@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { type Task } from './api'
 import type { Conversation, LiveConversation } from './conversation'
-import { timeOf } from './detail'
+import { soon } from './detail'
 import { say } from './text'
 
 /** What a conversation or a Task shows, as the server worked it out. The screens only read it. */
@@ -21,7 +21,11 @@ export const states: Record<Attention['state'], string> = {wait: say('확인 필
 export const shows = (live: Attentions, of: {id: string; attention?: Attention}): Attention => live[of.id] ?? of.attention ?? {state: 'seen'}
 
 /** What the lists show one of: a conversation with its Tasks, a Task no conversation reports, or an error of the app. */
-export interface Item { id: string; title: string; repo: string; at: Attention; chat?: LiveConversation; kids: Task[]; task?: Task }
+export interface Item {
+  id: string; title: string; repo: string; at: Attention; chat?: LiveConversation; kids: Task[]; task?: Task
+  /** The conversations it stands for, which got the same words: see folded. */
+  members?: Item[]
+}
 
 const taskNumber = (t: Task) => Number(t.id.slice(2))
 
@@ -51,9 +55,7 @@ export function listed(items: Item[], latest: number) {
 }
 
 export function untilText(until: string) {
-  if (until === 'answer') return say('다음 답')
-  const time = timeOf(until)
-  return new Date(until).toDateString() === new Date().toDateString() ? time : say('내일 {time}', {time})
+  return until === 'answer' ? say('다음 답') : soon(until)
 }
 
 /** A dot that something is at work. All of them blink together. */

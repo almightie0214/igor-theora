@@ -88,6 +88,9 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations/{id}/overview": a.look(func(r *http.Request) (any, error) {
 			return a.conversations.Overview(r.Context(), r.PathValue("id"))
 		}),
+		"GET /api/conversations/{id}/first-word": a.look(func(r *http.Request) (any, error) {
+			return a.conversations.FirstWord(r.PathValue("id"))
+		}),
 		"POST /api/conversations/{id}/reveal":   a.revealFile,
 		"GET /api/conversations/{id}/file-path": a.look(a.filePath),
 		"POST /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
@@ -211,11 +214,18 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
-	if err := a.checkChatModel(r.Context(), &b.Model); err != nil {
-		return nil, err
+	models := []*config.ChatTarget{&b.Model}
+	if b.Apart != nil {
+		for i := range b.Apart.Models {
+			models = append(models, &b.Apart.Models[i])
+		}
 	}
-	b.Model.ContextWindow = 0
-	b.Model.Thresholds = nil
+	for _, m := range models {
+		if err := a.checkChatModel(r.Context(), m); err != nil {
+			return nil, err
+		}
+		m.ContextWindow, m.Thresholds = 0, nil
+	}
 	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}

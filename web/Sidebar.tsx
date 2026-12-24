@@ -1,7 +1,8 @@
-import { Fragment, useContext, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { conversationPath, projectName, request, taskPath, type Account, type AccountProvider, type Project } from './api'
 import { byState, listed as latest, shows, states, type Attentions, type Item } from './attention'
 import { act, keyOf, tip, useActions } from './actions'
+import { comparePath, folded, membersOf } from './compared'
 import { startOf, type Unsent } from './draft'
 import { Icon, IconButton } from './icons'
 import { setLook, useLook } from './look'
@@ -13,7 +14,7 @@ import { QuotaMenu } from './QuotaMenu'
 import { LabelMark } from './RowMenu'
 import { Rows } from './rows'
 import { sections, type Section } from './sections'
-import { ConversationRow, TaskRow, UnsentRow } from './SideRow'
+import { ComparedRow, ConversationRow, ModelRow, TaskRow, UnsentRow } from './SideRow'
 import './sidebar.css'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
@@ -24,7 +25,7 @@ import { ViewMenu } from './ViewMenu'
 interface Props {
   /** Those of the project, and those of every project. */
   items: Item[]; all: Item[]
-  live: Attentions; conversation: string; now: boolean; archive: boolean
+  live: Attentions; conversation: string; /** The number of those that are being compared. */ compare: string; now: boolean; archive: boolean
   /** Rows are picked here, not in the overview over the screen. */
   picks: boolean
   /** How many of the latest are listed. */
@@ -41,7 +42,9 @@ interface Props {
 }
 
 export function Sidebar(props: Props) {
-  const {items, live, project, current, conversation, written, navigate} = props
+  const {live, project, current, conversation, compare, written, navigate} = props
+  // Those that got the same words are one row.
+  const items = useMemo(() => folded(props.items), [props.items]), all = useMemo(() => folded(props.all), [props.all])
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState<'' | 'wait' | 'work'>('')
   const {group} = usePreferences()
@@ -50,15 +53,20 @@ export function Sidebar(props: Props) {
   // While the pointer is over the list its rows keep the places of the states it had then: a row must not move away under a click.
   const [held, setHeld] = useState<Attentions>()
   const place = (i: Item) => held?.[i.id] ?? i.at
+  /** Whether it, or one of those it stands for, is on the screen. */
+  const isAt = (i: Item) => i.members ? i.id === 'compare-' + compare || i.members.some(m => m.id === conversation) : i.id === conversation
+  const pathOf = (i: Item) => i.members ? comparePath(i.chat!.worktree!.compared!) : conversationPath(i.id)
   const passing = items.filter(i => !filter || place(i).state === filter).sort((a, b) => byState(place(a), place(b)))
   const recent = new Set(latest(items, props.listing))
-  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || i.id === conversation || i.id === current)
+  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || isAt(i) || i.id === current)
   const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
   const later: Section = {key: 'later', name: say('나중에'), items: chats.filter(i => i.at.until)}
   const parts = sections(chats.filter(i => !i.at.until), group, props.projects, place)
   const {put} = useContext(Rows)
-  const whole = (key: string) => sections(props.all.filter(i => i.chat).sort((a, b) => byState(place(a), place(b))), group, props.projects, place).find(p => p.key === key)!.items.map(i => i.id)
-  const drag = useDragging(parts, whole, (ids, to) => void put(ids, to).catch(toastFailure), () => setHeld(undefined))
+  const whole = (key: string) => sections(all.filter(i => i.chat).sort((a, b) => byState(place(a), place(b))), group, props.projects, place).find(p => p.key === key)!.items.map(i => i.id)
+  // What moves one row moves all that it stands for.
+  const every = (ids: string[]) => ids.flatMap(id => membersOf(all.find(i => i.id === id)!).map(m => m.id))
+  const drag = useDragging(parts, whole, (ids, to) => void put(every(ids), {...to, order: to.order && every(to.order)}).catch(toastFailure), () => setHeld(undefined))
   const files = useFileDrop(props.attach)
   const [removed, setRemoved] = useState<number[]>([])
   const unsent = filter ? [] : props.unsent.filter(u => (!project || u.project === project) && !removed.includes(u.id))
@@ -70,23 +78,29 @@ export function Sidebar(props: Props) {
     toast(say('쓰다 만 글을 지웠습니다'), back, () => request('/api/drafts', {input: {id}}, undefined, 'PUT')
       .then(() => { if (task) startOf(0, task).load() }, e => { back(); toastFailure(e) }))
   }
-  const listed = [...parts, later].flatMap(p => closed[p.key] ? [] : p.items).map(i => i.id)
+  const listed = [...parts, later].flatMap(p => closed[p.key] ? [] : p.items)
   function step(by: number) {
-    const at = listed.indexOf(conversation)
-    navigate(conversationPath(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
+    const at = listed.findIndex(isAt)
+    navigate(pathOf(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
   }
   useActions({prevChat: listed.length > 0 && (() => step(-1)), nextChat: listed.length > 0 && (() => step(1))})
   // One row is selected: the page the main area shows. A Task opened inside its conversation sits in the panel, so the conversation's row stands for both.
-  const page = shown.some(i => i.id === conversation) ? '' : current
+  const page = shown.some(i => membersOf(i).some(m => m.id === conversation)) ? '' : current
   const idWidth = items.reduce((width, i) => Math.max(width, ...[...i.kids, ...i.task ? [i.task] : []].map(t => t.id.length)), 3)
+  const taskRow = (t: Item['kids'][number], id: string) => <TaskRow key={t.id} task={t} at={shows(live, t)} current={t.id === page} sub open={() => navigate(taskPath(t.id, id))}/>
   function row(item: Item) {
-    const {id, title, kids} = item, open = folds[id] ?? conversation === id
+    const {id, title, kids, members} = item, open = folds[id] ?? isAt(item)
+    if (members) return <Fragment key={id}>
+      <ComparedRow item={item} path={pathOf(item)} current={id === 'compare-' + compare} mark={drag.mark(id)} navigate={navigate}><button className="fold" aria-expanded={open} aria-label={open ? say('{name} 대화 접기', {name: title}) : say('{name} 대화 펴기', {name: title})}
+        onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button></ComparedRow>
+      {open && members.flatMap(m => [<ModelRow key={m.id} item={m} current={m.id === conversation} navigate={navigate}/>, ...m.kids.map(t => taskRow(t, m.id))])}
+    </Fragment>
     return <Fragment key={id}>
       <ConversationRow item={item} chat={item.chat!} project={projectName(props.projects, item.chat!.playground ? '' : item.repo)} current={conversation === id} mark={drag.mark(id) + (files.over === id ? ' over' : '')} navigate={navigate}>
         {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name: title}) : say('{name} Task 펴기', {name: title})}
           onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>
-      {open && kids.map(t => <TaskRow key={t.id} task={t} at={shows(live, t)} current={t.id === page} sub open={() => navigate(taskPath(t.id, id))}/>)}
+      {open && kids.map(t => taskRow(t, id))}
     </Fragment>
   }
   const section = ({key, name, items, repo, label}: Pick<Section, 'key' | 'name' | 'repo' | 'label'> & {items: unknown[]}, rows: ReactNode) => items.length > 0 && <section key={key} data-part={key} className={drag.takes(key) ? 'takes' : undefined}>

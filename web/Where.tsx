@@ -23,10 +23,11 @@ export function Where({repo, branch, apart, set, version, back}: Chosen & {/** A
   const [open, setOpen] = useState(false), label = say('작업할 곳'), now = apart ? say('새 작업 사본') : say('프로젝트 폴더')
   const read = useRead<ProjectGit>(open || apart ? '/api/projects/git?' + new URLSearchParams({repo}) : '', version), git = read?.data
   const off = branch === '' ? say('Git 저장소가 아니어서 작업 사본을 만들 수 없습니다') : git && !git.commit ? say('커밋이 없는 저장소라 작업 사본을 만들 수 없습니다') : ''
+  const compares = apart?.models && say('비교할 때는 늘 새 작업 사본에서 합니다. 한 폴더에서 함께 고치면 견줄 수 없습니다')
   const pick = (to: Apart | null) => () => { setOpen(false); set(to); back() }
   return <>
     <Popover label={label} placement="below" padding={0} hasCloseButton={false} isOpen={open} onOpenChange={setOpen} className="pick-pop where" content={open && <ChoiceList label={label} rows={[
-      {id: 'project', name: say('프로젝트 폴더'), detail: say('파일을 바로 고칩니다'), tall: true, icon: 'folder', on: !apart, run: pick(null)},
+      {id: 'project', name: say('프로젝트 폴더'), detail: compares || say('파일을 바로 고칩니다'), off: compares, tall: true, icon: 'folder', on: !apart, run: pick(null)},
       {id: 'apart', name: say('새 작업 사본'), detail: off || say('따로 꺼낸 폴더에서 고치고, 끝나면 가져옵니다'), off, tall: true, icon: 'folders', on: !!apart, run: pick(apart ?? {branch: '', changes: false})}]}/>}>
       {trigger => <button type="button" className="ctx where" aria-label={label + ': ' + now} title={label} {...trigger}><Icon name={apart ? 'folders' : 'folder'}/><span>{now}</span></button>}
     </Popover>
@@ -40,7 +41,7 @@ export function Where({repo, branch, apart, set, version, back}: Chosen & {/** A
 /** The branch that a checkout starts from. The project stays on its own. */
 function From({git, error, apart, branch, set}: {git?: ProjectGit; error?: string; apart: Apart; branch?: string; set: (apart: Apart) => void}) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), label = say('시작할 브랜치'), from = apart.branch || branch || ''
-  const rows = git ? branchRows(git, query.trim(), name => ({on: name === from, run: () => { setOpen(false); set(name === git.branch ? {...apart, branch: ''} : {branch: name, changes: false}) }})) : []
+  const rows = git ? branchRows(git, query.trim(), name => ({on: name === from, run: () => { setOpen(false); set(name === git.branch ? {...apart, branch: ''} : {...apart, branch: name, changes: false}) }})) : []
   return <Popover label={label} placement="below" padding={0} hasCloseButton={false} isOpen={open} onOpenChange={setOpen} className="pick-pop branches"
     content={open && <SearchList label={label} placeholder={say('브랜치 찾기')} query={query} setQuery={setQuery} rows={rows} none={git ? undefined : error || say('불러오는 중…')}/>}>
     {trigger => <button type="button" className="branch ctx" aria-label={label + ': ' + from} title={label} {...trigger}><Icon name="branch"/><span className="ell">{say('{b}에서 시작', {b: from})}</span></button>}

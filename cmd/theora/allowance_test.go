@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -118,6 +120,37 @@ func TestConversationAllowedForItself(t *testing.T) {
 	other.sandboxAnswer(other.sandboxPending(), "deny")
 	other.sandboxResult("Write from there")
 	other.allowed()
+	c.comparedApart()
+}
+
+// comparedApart sees that those that got the same words to be compared do not give each other what a person allowed one of them.
+func (c *sandboxChat) comparedApart() {
+	c.t.Helper()
+	targets := []config.Target{modelTarget("openai", "chat"), modelTarget("openai", "other")}
+	c.call("POST", "/api/conversations", map[string]any{"project": c.repo, "text": "Compare", "model": targets[0], "mode": c.mode, "apart": map[string]any{"models": targets}}, 200)
+	for range targets {
+		receive(c.t, c.provider, c.eventsCh, "both to begin").reply <- testdir.CallReply("write", "path", "docs/sixth.md", "content", "x")
+	}
+	var rows []conversation.ListEntry
+	c.get("/api/conversations", &rows)
+	rows = slices.DeleteFunc(rows, func(r conversation.ListEntry) bool { return r.Worktree == nil || r.Worktree.Compared == "" })
+	if len(rows) != 2 {
+		c.t.Fatalf("compared: %+v", rows)
+	}
+	one, other := *c, *c
+	one.path, other.path = "/api/conversations/"+rows[0].ID, "/api/conversations/"+rows[1].ID
+	asked := other.sandboxPending()
+	one.answerFor(one.sandboxPending(), "conversation", "docs/**", 200)
+	one.sandboxResult("Compare")
+	other.allowed()
+	if p := other.sandboxPending(); p.ID != asked.ID {
+		c.t.Fatalf("asked %+v, now %+v", asked, p)
+	}
+	other.sandboxAnswer(asked, "deny")
+	other.sandboxResult("Compare")
+	if _, err := os.Lstat(filepath.Join(rows[1].Folder, "docs", "sixth.md")); !errors.Is(err, os.ErrNotExist) {
+		c.t.Fatal("written without leave", err)
+	}
 }
 
 // A person lets one call the judge blocked pass: the assistant hears of it at once, makes the call again and goes on.

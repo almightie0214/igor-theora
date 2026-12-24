@@ -9,15 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
@@ -256,118 +253,6 @@ func (e *Engine) Close() {
 		}
 	}
 	e.boxMu.Unlock()
-}
-
-// Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
-func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, files []store.WordFile) (store.Conversation, error) {
-	w, err := prepareWord(text, "", files)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	if b.Mode != "" && !permission.ValidMode(b.Mode) {
-		return store.Conversation{}, lang.Errorf("알 수 없는 권한 모드")
-	}
-	for _, name := range b.LeftOut {
-		if _, server := strings.CutPrefix(name, store.LeftServer); !server && name != store.LeftMemory && name != store.LeftSkills {
-			return store.Conversation{}, lang.Errorf("새 대화에서 뺄 수 없는 것: %s", name)
-		}
-	}
-	if b.Planning {
-		if err := checkHeld(b.Model); err != nil {
-			return store.Conversation{}, err
-		}
-	}
-	if strings.TrimSpace(b.Project) == "" {
-		return e.createPlayground(ctx, b, w)
-	}
-	return e.create(ctx, b, w)
-}
-
-// createPlayground starts a conversation without a project in a new empty Git repository of its own,
-// so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
-func (e *Engine) createPlayground(ctx context.Context, b store.Beginning, w store.HumanWord) (store.Conversation, error) {
-	if b.Task != "" {
-		return store.Conversation{}, lang.Errorf("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
-	}
-	parent := config.PlaygroundDir(e.Profile)
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return store.Conversation{}, err
-	}
-	dir, err := os.MkdirTemp(parent, time.Now().Format("20060102-150405-"))
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, "init", "--quiet")
-	if err == nil {
-		var out []byte
-		if out, err = cmd.CombinedOutput(); err != nil {
-			err = gitops.CommandError(cmd.Args[1:], err, out)
-		}
-	}
-	var c store.Conversation
-	if err == nil {
-		b.Project = dir
-		c, err = e.create(ctx, b, w)
-	}
-	if err != nil {
-		if e := fileio.RemoveAll(dir); e != nil {
-			err = errors.Join(err, lang.Errorf("플레이그라운드 폴더를 지우지 못함 (%s): %w", dir, e))
-		}
-	}
-	return c, err
-}
-
-func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWord) (store.Conversation, error) {
-	root, branch, err := e.resolveProject(ctx, b.Project)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	key, err := taskloop.ProjectKey(root)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	folder := filepath.Join(e.Home, "projects", key, "conversations")
-	var apart *newWorktree
-	if b.Apart != nil {
-		if apart, err = e.planWorktree(ctx, root, branch, folder, *b.Apart); err != nil {
-			return store.Conversation{}, err
-		}
-		b.Worktree = apart.take
-	}
-	b.Project = root
-	c, err := e.begin(b, folder, branch, w, apart)
-	if apart != nil {
-		if left := apart.end(err == nil); left != nil {
-			e.Report(lang.Textf("새 작업 사본을 만들며 쓴 폴더를 지우지 못함"), left)
-		}
-	}
-	return c, err
-}
-
-func (e *Engine) begin(b store.Beginning, folder, branch string, w store.HumanWord, apart *newWorktree) (store.Conversation, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
-		return store.Conversation{}, err
-	}
-	drafts := e.newDrafts()
-	var made []string
-	c, err := e.Store.CreateConversation(b, folder, w, func(dir string) (err error) {
-		if err = clearFolder(dir); err != nil {
-			return err
-		}
-		if made, err = saveWord(dir, w, drafts); err == nil && apart != nil {
-			err = apart.begin(dir)
-		}
-		return err
-	})
-	if err == nil {
-		e.dropDraftFiles(drafts, w)
-		e.startLocked(c, branch)
-	} else if c.Dir != "" {
-		err = errors.Join(err, discardWord(c.Dir, made))
-	}
-	return c, err
 }
 
 // Send stores a human word. A later word waits until the assistant's current turn ends.

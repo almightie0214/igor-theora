@@ -12,6 +12,15 @@ var ErrWordGone error = lang.Errorf("이미 전달했거나 거두었거나 바�
 
 const pendingWords = wordColumns + "WHERE conversation_id=?1 AND (delivery='now' OR ?2 AND delivery='later' AND (?3=0 OR seq<?3)) ORDER BY seq"
 
+// FirstWord is what a conversation began with, whether or not the assistant received it.
+func (s *Store) FirstWord(id string) (HumanWord, error) {
+	words, err := readRows(s.db, wordColumns+"WHERE conversation_id=? ORDER BY seq LIMIT 1", readWord, id)
+	if err != nil || len(words) == 0 {
+		return HumanWord{}, err
+	}
+	return words[0], nil
+}
+
 // PendingWords lists words the assistant has not received, in the order they were sent.
 func (s *Store) PendingWords(id string) ([]HumanWord, error) {
 	return readRows(s.db, pendingWords, readWord, id, true, 0)

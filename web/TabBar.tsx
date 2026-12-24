@@ -13,10 +13,10 @@ import './tabs.css'
 
 /** What an address shows, for its name where the screen itself is not read. The id is the conversation's or the Task's, and that of a
  * new conversation stays the same when its address changes. */
-export interface About { id: string; name: string; label?: number; at?: Attention }
+export interface About { id: string; name: string; label?: number; at?: Attention; /** Its model, where others that got the same words have the same name. */ model?: string }
 
 /** The mark of the label, the state while there is something to say, and the name. */
-export const Named = ({of: {name, label, at}, open}: {of: About; /** Its screen shows it all, also when others look on. */ open?: boolean}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className={open ? 'ell' : 'ell priv'}>{name}</span></>
+export const Named = ({of: {name, label, at, model}, open}: {of: About; /** Its screen shows it all, also when others look on. */ open?: boolean}) => <>{label && <LabelMark id={label}/>}{at && <Dot at={at}/>}<span className={open ? 'ell' : 'ell priv'}>{name}</span>{model && <span className="by">{model}</span>}</>
 
 /** Tabs dragged to another place among the tabs, and rows of the lists dragged there to be opened. A tab is held by what its first
  * side shows: the tabs can change while the person drags. */

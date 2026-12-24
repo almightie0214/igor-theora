@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { tip, useActions, useOffers } from './actions'
 import { accountName, type AccountList } from './api'
 import type { Conversation } from './conversation'
-import { IconButton } from './icons'
+import { Icon, IconButton } from './icons'
 import { hidden, useLook } from './look'
 import { modelLabel, shortWindow } from './ModelPicker'
 import { Pick } from './Pick'
@@ -17,12 +17,12 @@ export interface Target {provider: string; model: string; effort: string; servic
 
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
-const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
+export const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
 // A conversation needs the model's context size, from its list or a role.
-const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
+export const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
 
-const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
-const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model, m.provider)})
+export const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
+export const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model, m.provider)})
 /** Why a model cannot answer while a conversation only reads. */
 export const looseModel = (models: UsedModel[], target?: Target) => {
   const model = target && models.find(m => key(m) === key(target))
@@ -128,8 +128,10 @@ export function ModelList({groups: companies, recent, head = say('최근'), limi
 }
 
 /** The model that answers, what is about to run out, how hard the model thinks and whether it goes first. */
-export function ChatModel({value: chosen, models, conversations, accounts, disabled, reads, save, back}: {
+export function ChatModel({value: chosen, models, conversations, accounts, disabled, reads, compare, save, back}: {
   value?: Target; models: UsedModel[]; conversations: Conversation[]; accounts?: AccountList; disabled: boolean; reads: boolean; save: (t: Target) => void
+  /** Offers to ask several models at once. */
+  compare?: () => void
   /** Gives the focus back to the message box. */
   back: () => void
 }) {
@@ -142,11 +144,12 @@ export function ChatModel({value: chosen, models, conversations, accounts, disab
   // The list goes first, so the focus it gives back does not take the message box's.
   const closing = (r: Found): Found => ({...r, run: () => {setOpen(''); r.run(); back()}})
   const tunable = !!value && efforts.length > 1
-  useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort'))})
+  useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort')), compare: !disabled && compare})
   useOffers(() => disabled ? [] : groups.flatMap(g => g.rows.map((r): Found => ({...r, id: 'model:' + r.id, icon: 'cube', name: say('모델: {name}', {name: r.name}), side: g.name, on: undefined}))))
   return <>
     <Pick label={say('대화 모델')} value={value ? modelLabel(value.model, value.provider) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
-      <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/></Pick>
+      <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/>
+      {compare && <div className="pick-foot"><button type="button" className="pick-row" onClick={() => {setOpen(''); compare()}}><Icon name="cols"/><span className="ell">{say('여러 모델로 비교…')}</span></button></div>}</Pick>
     {!!warning.length && <button type="button" className="limdot" aria-label={warning.join(', ')} title={warning.join('\n')}
       onClick={e => showTip({at: e.currentTarget.getBoundingClientRect(), words: warning.join('\n')})}><i className="dot err"/></button>}
     {tunable && <Pick label={say('추론 수준')} value={value.effort || say('기본')} title={tip(say('추론 수준'), 'effort')} disabled={disabled} open={open === 'effort'} setOpen={show => setOpen(show ? 'effort' : '')}>

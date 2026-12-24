@@ -57,6 +57,8 @@ import { StateSettings } from './StateSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
 import { Archive, withSides } from './Archive'
+import { Compare } from './Compare'
+import { comparedIn, comparedWith, folded, modelOf } from './compared'
 import { Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import { IconButton } from './icons'
@@ -96,7 +98,7 @@ function onVisibility(update: () => void) {
 
 const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(conversation) : startOf(start, id)
 /** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
-const sideKey = (route: Screen) => route.conversation || route.id || (route.archive ? route.side : draftFor(route).key)
+const sideKey = (route: Screen) => route.conversation || route.id || (route.archive || route.compare ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
   const {layout, now, settings: settingsPage, hash} = usePage()
@@ -192,6 +194,7 @@ function App({desktop}: {desktop: boolean}) {
   // Errors of the app that were settled and can still be brought back.
   const [settledErrors, setSettledErrors] = useState<string[]>([])
   const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !settledErrors.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, settledErrors])
+  const groups = useMemo(() => folded(items), [items])
   const scopedItems = project ? items.filter(i => i.repo === project) : items
   const unread = scopedItems.filter(i => i.at.state === 'wait').length
   // Every project counts here: a browser tab or the app's button in the taskbar stands for the whole console.
@@ -210,16 +213,18 @@ function App({desktop}: {desktop: boolean}) {
   }
   /** A Task shows beside the conversation it came from, as long as that one is not archived. */
   function beside(address: string) {
-    const {conversation, id} = readScreen(address)
+    const {conversation, id, compare} = readScreen(address), [one, other] = comparedIn(convList, compare)
+    // Nothing is left to compare the last one with.
+    if (one && !other) return conversationPath(one.id)
     const origin = !conversation && id && convList.find(c => c.id === allTasks.find(t => t.id === id)?.origin_conversation)
     return origin && !origin.archived ? conversationPath(origin.id) + address : address
   }
   /** Whether all that an address names is there. */
   const exists = (address: string) => {
-    const {conversation, id, start} = readScreen(address)
-    return (!conversation || convList.some(c => c.id === conversation && !c.archived)) && (!id || allTasks.some(t => t.id === id && !t.archived)) && (!start || !!unsent?.data?.some(u => u.id === start))
+    const {conversation, id, start, compare} = readScreen(address)
+    return (!compare || comparedIn(convList, compare).length > 0) && (!conversation || convList.some(c => c.id === conversation && !c.archived)) && (!id || allTasks.some(t => t.id === id && !t.archived)) && (!start || !!unsent?.data?.some(u => u.id === start))
   }
-  const names = (address: string, ids: string[]) => { const {conversation, id} = readScreen(address); return ids.includes(conversation) || ids.includes(id) }
+  const names = (address: string, ids: string[]) => { const {conversation, id, compare} = readScreen(address); return ids.includes(conversation) || ids.includes(id) || !!compare && comparedIn(convList, compare).every(c => ids.includes(c.id)) }
   const last = useRead<unknown>(leftAt, 0)
   const read = !!conversations?.data && !!tasks?.data && !!unsent?.data && (!leftAt || !!last)
   useLayoutEffect(() => {
@@ -270,7 +275,7 @@ function App({desktop}: {desktop: boolean}) {
     setPeek('')
     requestAnimationFrame(() => (before.current as HTMLElement | null)?.focus({preventScroll:true}))
   }
-  const starting = !conv && !route.id && !route.archive
+  const plainPage = route.archive || !!route.compare, starting = !conv && !route.id && !plainPage
   const draft = draftFor(route)
   const start = useSyncExternalStore(draft.subscribe, () => draft.read().start)
   /** Opens an empty box for a new conversation, in a tab of its own when it is asked to. */
@@ -307,14 +312,14 @@ function App({desktop}: {desktop: boolean}) {
   function selectProject(repo: string) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
-    if (!repo || now || route.archive) return
+    if (!repo || now || plainPage) return
     if (!starting) { if (repo !== (chat?.project || task?.repo)) navigate('/') }
     else if (!hasWords(draft.read().words)) draft.choose({project: repo})
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || last?.error || seenError || preferences.error
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
-  const repo = chat?.project || task?.repo || (start.project ?? newRepo)
+  const compared = comparedIn(convList, route.compare)[0], repo = (chat ?? compared)?.project || task?.repo || (start.project ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = living(chat)?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   /** Closes what shows one of these, also under the overview. Returns the way back. */
@@ -336,8 +341,9 @@ function App({desktop}: {desktop: boolean}) {
     })
   }
   function about(side: string): About {
-    const screen = readScreen(side), {conversation, id, archive} = screen, chat = convList.find(c => c.id === conversation)
-    return {id: sideKey(screen), label: living(chat)?.label?.id, at: attention[conversation || id],
+    const screen = readScreen(side), {conversation, id, archive, compare} = screen, chat = convList.find(c => c.id === conversation)
+    if (compare) return {id: side, name: say('비교: {name}', {name: oneLine(comparedIn(convList, compare)[0]?.title ?? '')}), at: groups.find(i => i.id === 'compare-' + compare)?.at}
+    return {id: sideKey(screen), label: living(chat)?.label?.id, at: attention[conversation || id], model: comparedWith(convList, chat).length > 0 ? modelOf(living(chat)!) : undefined,
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
   const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, reopenItem: panel.reopen, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
@@ -345,7 +351,7 @@ function App({desktop}: {desktop: boolean}) {
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
   function projectOf(side: string) {
-    const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? unsent?.data?.find(u => u.id === start))?.project ?? allTasks.find(t => t.id === id)?.repo
+    const {conversation, id, start, compare} = readScreen(side), repo = (comparedIn(convList, compare)[0] ?? convList.find(c => c.id === conversation) ?? unsent?.data?.find(u => u.id === start))?.project ?? allTasks.find(t => t.id === id)?.repo
     return projects?.data?.find(p => p.repo === repo)?.name ?? ''
   }
   const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
@@ -420,8 +426,8 @@ function App({desktop}: {desktop: boolean}) {
     const layout = readPage().layout!
     if (shownTab(layout).on !== j) move(pick(layout, layout.at, j))
   }
-  const title = chat?.title
-  const standing = now ? undefined : attention[conv || route.id]
+  const title = (chat ?? compared)?.title
+  const standing = now ? undefined : route.compare ? groups.find(i => i.id === 'compare-' + route.compare)?.at : attention[conv || route.id]
   const renaming = rows.value.renaming?.place === 'title' && rows.value.renaming.id === conv && <Rename id={conv} title={title || ''} place="title"/>
   const titleTask = !conv || phone && panelOpen && !cardOpen ? task : undefined
   const chatTitle = route.archive ? say('보관함') : title || conv || (route.id ? route.id+' '+(task?.title || '') : say('새 대화'))
@@ -448,6 +454,7 @@ function App({desktop}: {desktop: boolean}) {
     const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
     const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
+      : r.compare ? <Pane {...pane}><Compare first={r.compare} around={around} shown={visible && !now && !drawer && !pane.hidden} navigate={to} pair={tabs.pair}/></Pane>
       : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), toFiles: panel.toFiles, opens: panel.shells, shellLines: panel.shellLines, runCommand: panel.runCommand}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
@@ -465,23 +472,23 @@ function App({desktop}: {desktop: boolean}) {
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Guard name={say('옆 막대')}><Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+        <Guard name={say('옆 막대')}><Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} compare={now ? '' : route.compare} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
           accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} problems={problems?.data} current={now ? '' : route.id} unread={unread}
           start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !now ? exists(route.side) ? route.start : 0 : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} /></Guard>
       </div>
       {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
       <main className="mid" inert={drawer || now || phone && panelOpen}>
         {/* Over the archive the app's title bar says everything this row would, and beside each other the sides tell their names themselves. */}
-        {!(desktop && !phone && (route.archive || pair)) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
+        {!(desktop && !phone && (plainPage || pair)) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
           {!now && headTabs}
           {(!phone || desktop) && !headTabs && !pair && repoName && !route.archive && <span className={living(chat)?.playground ? 'crumb' : 'crumb priv'}>{repoName}</span>}
-          {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || (titleTask ?? chat)?.title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
+          {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || titleTask?.title || title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
           {!desktop && !phone && !headTabs && !pair && <Standing at={standing}/>}
           {!pair && cleaning}
           <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}{!chat.archived && <TokenUsage usage={chat.usage}/>}</>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
-            {!desktop && !route.archive && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} className={sideNews ? 'news' : ''} label={panelLabel} title={tip(panelLabel, 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
+            {!desktop && !plainPage && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} className={sideNews ? 'news' : ''} label={panelLabel} title={tip(panelLabel, 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
         </header>}
         {!(phone && panelOpen) && notices}
         {errors}
@@ -493,7 +500,7 @@ function App({desktop}: {desktop: boolean}) {
         {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
         <PanelBox panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks, attention}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose} front={setSlot} under={setLowSlot}/>
       </aside>
-      {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(scopedItems, listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
+      {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(folded(scopedItems), listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1></header>}

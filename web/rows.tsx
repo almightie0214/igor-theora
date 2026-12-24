@@ -3,6 +3,7 @@ import { act, keyOf } from './actions'
 import { conversationEndpoint, conversationPath, isRunning, panelPath, request, taskEndpoint, taskPath } from './api'
 import { eraseArchived, moveArchive, withSides } from './Archive'
 import type { Item } from './attention'
+import { folded } from './compared'
 import { send as tellApp } from './Desktop'
 import { Erase } from './Erase'
 import { Guard } from './Guard'
@@ -110,7 +111,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   const [menu, setMenu] = useState<RowsValue['menu']>()
   const [renaming, setRenaming] = useState<RowsValue['renaming']>()
   const [archiving, setArchiving] = useState<string[]>([])
-  const [erasing, setErasing] = useState<Item[]>()
+  /** Those the person is asked about, and how many they had picked with the ones that are at work. */
+  const [erasing, setErasing] = useState<{rows: Item[]; of: number}>()
   const picks = usePicks(items, shown)
   // An open row would count as looked at right away.
   const settle = (ids: string[]) => { fold(ids); return request('/api/seen', {ids}) }
@@ -170,12 +172,12 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     } : undefined)
   }
   /** Only what could be archived is deleted, so one that began to work after the person was asked stays. */
-  async function eraseAll(rows: Item[]) {
-    const ids = rows.map(i => i.id), chats = picks.rows.filter(i => i.chat).length
+  async function eraseAll({rows, of}: {rows: Item[]; of: number}) {
+    const ids = rows.map(i => i.id)
     picks.end()
     fold(ids)
     try {
-      const {done, error} = await moveArchive('in', ids), left = chats - done.length
+      const {done, error} = await moveArchive('in', ids), left = of - done.length
       leave(done)
       if (done.length) await eraseArchived(done)
       if (error) toastFailure(error)
@@ -192,7 +194,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       ...rows.some(i => i.chat) ? [
         {name: say('꼬리표'), icon: 'tag', page: 'label'},
         {name: say('보관'), icon: 'archive', run: all(archiveAll)},
-        {name: say('지우기'), icon: 'trash', run: () => still.length ? setErasing(still) : toast(say('작업 중이거나 답을 기다리는 대화는 지우지 않습니다'))},
+        {name: say('지우기'), icon: 'trash', run: () => still.length ? setErasing({rows: still, of: rows.filter(i => i.chat).length}) : toast(say('작업 중이거나 답을 기다리는 대화는 지우지 않습니다'))},
       ] : [],
     ].filter(c => !!c) as Choice[]
   }
@@ -202,12 +204,14 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put, picks, forPicked,
   }
   // The menu of one of several picked rows is for all of them, and so is what the bar opens.
-  const many = menu && (menu.place === 'bar' || menu.place !== 'tab' && picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id))
+  const many = menu && (menu.place === 'bar' || menu.place !== 'tab' && picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id)) ? picks.rows
+    // Those that got the same words are one row.
+    : menu?.id.startsWith('compare-') ? folded(items).find(i => i.id === menu.id)?.members ?? [] : undefined
   const tab = menu?.place === 'tab' ? tabChoices(menu.id) : []
   const item = menu && tab && (items.find(i => i.id === menu.id) ?? items.flatMap(i => i.kids).filter(t => t.id === menu.id).map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: {state: isRunning(t) ? 'work' : 'seen'}}))[0]
     // A tab can hold a new conversation or the archive, which have no row.
     ?? (menu.place === 'tab' ? {id: menu.id, title: say('탭'), repo: '', kids: [], at: {state: 'seen'}} satisfies Item : undefined))
-  const stands = many ? picks.rows.length > 0 : !!item
+  const stands = many ? many.length > 0 : !!item
   // The menu goes with what it was opened on, and does not come back with it.
   useEffect(() => { if (menu && !stands) setMenu(undefined) }, [menu, stands])
   function choices({id, at, chat, task}: Item, tab: Choice[], sheet: boolean): Choice[][] {
@@ -242,8 +246,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   }
   return {value, unsettle, settleAll, archiveAll,
     over: <Guard name={say('메뉴')} of={menu && menu.place + menu.id} close={() => { setMenu(undefined); setErasing(undefined) }}>
-      {menu && stands && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ? picks.rows : [item!]} place={menu.place} at={menu.at} first={menu.page}
-        choices={sheet => many ? [forPicked] : choices(item!, tab!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
-      {erasing && <Erase items={erasing} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</Guard>}
+      {menu && stands && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ?? [item!]} place={menu.place} at={menu.at} first={menu.page}
+        choices={sheet => many ? [choicesOfPicked(many)] : choices(item!, tab!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
+      {erasing && <Erase items={erasing.rows} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</Guard>}
 }
 const forget = (id: string) => tellApp('seen-error ' + id.slice(4))

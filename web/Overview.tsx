@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { keyFor, tip } from './actions'
 import { conversationEndpoint, conversationPath, errorText, projectName, request, taskPath, type AccountList, type Project } from './api'
 import { byLatest, byWait, Dot, shows, states, type Attentions, type Item } from './attention'
+import { comparePath, membersOf, modelCount, modelOf } from './compared'
 import { useChatError } from './ChatError'
 import type { Target } from './ChatModel'
 import type { Mode, View } from './conversation'
@@ -38,11 +39,11 @@ const count = (column: Column) => starts(column) < 0 ? 'amount' : undefined
 
 /** How long it worked: every turn that ended, and the one at work. */
 const took = ({at, chat, task}: Item, now: number) => ((chat ?? task)?.elapsed_ms ?? 0) + (at.state === 'work' && (task || at.kind === 'work') ? Math.max(0, now - Date.parse(at.since!)) : 0)
-const tokens = ({chat, task}: Item) => { const usage = (chat ?? task)?.usage; return usage ? usage.new_input + usage.output : 0 }
+export const tokens = ({chat, task}: Item) => { const usage = (chat ?? task)?.usage; return usage ? usage.new_input + usage.output : 0 }
 const code = ({kind}: Item['at']) => kind === 'permission' || kind === 'work' ? ' mono' : ''
-const path = ({id, chat, task}: Item) => chat ? conversationPath(id) : taskPath(id, task!.origin_conversation)
+const path = ({id, chat, task, members}: Item) => members ? comparePath(chat!.worktree!.compared!) : chat ? conversationPath(id) : taskPath(id, task!.origin_conversation)
 
-function Took({item}: {item: Item}) {
+export function Took({item}: {item: Item}) {
   const ms = took(item, useContext(Clock))
   return ms >= 1000 ? duration(ms) : null
 }
@@ -149,6 +150,7 @@ const Card = ({under, ...props}: RowProps & {under: ReactNode}) => <div classNam
 /** Every conversation and Task by its state, where the person answers without opening them.
  * It lies over the screen it was opened from, which stays as it was. */
 export function Overview({items, live, open, setOpen, projects, repo, selectRepo, write, settle, archive, inert, children, ...around}: Around & {
+  /** Those that got the same words are one of them. */
   items: Item[]; live: Attentions; projects: Project[]
   /** The row that is open. What it only tells counts as seen from then on. */
   open: string; setOpen: (id: string) => void
@@ -173,12 +175,15 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const {navigate} = around
   // An open row stays where it was opened until it is closed: looking settles it, and its work may end meanwhile.
   const [kept, setKept] = useState<Item['at']>()
-  const place = (i: Item) => i.id === open && kept || i.at
+  const every = items.flatMap(membersOf)
+  /** Whether it is open, or stands for one that is. */
+  const holds = (i: Item) => i.id === open || !!i.members?.some(m => m.id === open)
+  const place = (i: Item) => holds(i) && kept || i.at
   // A Task at work has a row of its own: under its conversation, or alone when that one is in another group.
   const running = (i: Item) => i.kids.map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: shows(live, t)})).filter(t => t.at.state === 'work')
-  const value = (i: Item, column: Column) => column === 'title' ? i.title : column === 'project' ? project(i) : column === 'model' ? model(i) : column === 'time' ? took(i, Date.now()) : tokens(i)
+  const value = (i: Item, column: Column) => column === 'title' ? i.title : column === 'project' ? project(i) : column === 'model' ? model(i) : i.members ? 0 : column === 'time' ? took(i, Date.now()) : tokens(i)
   const project = ({chat, repo}: Item) => chat?.playground ? say('플레이그라운드') : repo && projectName(projects, repo)
-  const model = ({chat, task}: Item) => chat ? modelLabel(chat.model.model, chat.model.provider) : task?.model ? modelLabel(task.model, '') : ''
+  const model = ({chat, task, members}: Item) => members ? modelCount(members.length) : chat ? modelOf(chat) : task?.model ? modelLabel(task.model, '') : ''
   function compare(a: Item, b: Item) {
     const [x, y] = [value(a, by as Column), value(b, by as Column)]
     return way * (typeof x === 'number' ? x - (y as number) : x.localeCompare(y as string))
@@ -187,19 +192,19 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     const rows = items.filter(i => place(i).state === state).sort((a, b) => (state === 'wait' ? byWait : byLatest)(place(a), place(b)))
     if (state === 'work') rows.push(...items.filter(i => place(i).state !== 'work').flatMap(running))
     if (by && !board) rows.sort(compare)
-    return {state, rows: rows.flatMap(item => [{item, under: false}, ...state === 'work' && item.chat ? running(item).map(item => ({item, under: true})) : []])}
+    return {state, rows: rows.flatMap(item => [{item, under: false}, ...item.members && holds(item) ? item.members.map(item => ({item, under: true})) : [], ...state === 'work' && item.chat ? running(item).map(item => ({item, under: true})) : []])}
   }).filter(g => board || g.rows.length)
   const rowsNow = () => [...box.current!.querySelectorAll<HTMLElement>('.nr')]
   function show(id: string) {
     const at = rowsNow().findIndex(row => row.dataset.now === (id || open))
-    flushSync(() => { setOpen(id); setKept(items.find(i => i.id === id)?.at) })
+    flushSync(() => { const row = items.find(i => membersOf(i).some(m => m.id === id) || i.id === id); setOpen(id); setKept(row && place(row)) })
     const rows = rowsNow(), row = id ? rows.find(row => row.dataset.now === id) : rows[Math.min(Math.max(at, 0), rows.length - 1)]
     if (id) row?.nextElementSibling?.scrollIntoView({block: 'nearest'})
     row?.focus()
   }
   const close = () => show('')
   // An answered card makes way for the next one.
-  const answered = () => show(items.filter(i => i.at.ask && i.id !== open).sort((a, b) => byWait(a.at, b.at))[0]?.id ?? '')
+  const answered = () => show(every.filter(i => i.at.ask && i.id !== open).sort((a, b) => byWait(a.at, b.at))[0]?.id ?? '')
   const press = useRef((_: KeyboardEvent) => {})
   press.current = e => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.querySelector('dialog[open]')) return
@@ -215,7 +220,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     } else if (at >= 0 && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault()
       // On an open card Enter only ever answers.
-      if (!e.repeat && !(rows[at].dataset.now === open && items.find(i => i.id === open)?.at.ask)) rows[at].click()
+      if (!e.repeat && !(rows[at].dataset.now === open && every.find(i => i.id === open)?.at.ask)) rows[at].click()
     }
   }
   useEffect(() => {
@@ -235,25 +240,25 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   }
   const sortBy = (column: Column) => setSort(by !== column ? [column, starts(column)] : way === starts(column) ? [column, -way] : ['', 1])
   const width = Object.keys(columns).length + 2
-  const shown = (state: Item['at']['state'], rows: {item: Item}[]) => rows.filter(({item}) => item.at.state === state).length || ''
-  function sweep(state: Item['at']['state'], rows: {item: Item}[]) {
-    const looked = rows.map(({item}) => item).filter(canSettle), idle = rows.map(({item}) => item).filter(i => i.chat && i.at.state === 'seen')
+  const shown = (state: Item['at']['state'], rows: {item: Item; under: boolean}[]) => rows.filter(({item, under}) => item.at.state === state && !(under && item.chat)).length || ''
+  function sweep(state: Item['at']['state'], rows: {item: Item; under: boolean}[]) {
+    const all = rows.filter(r => !r.under).flatMap(({item}) => membersOf(item)), looked = all.filter(canSettle), idle = all.filter(i => i.chat && i.at.state === 'seen')
     if (state === 'wait' && looked.length) return <button type="button" className="btn" onClick={() => settle(looked)}>{say('모두 확인함으로')}</button>
     if (state === 'seen' && idle.length) return <button type="button" className="btn" onClick={() => archive(idle)}>{say('모두 보관')}</button>
   }
-  const name = (item: Item) => <div>{picks.picking && items.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
-    ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}<span className="priv">{item.title}</span></button> : <span className="nmb priv">{item.title}</span>}</div>
+  const name = (item: Item) => <div>{picks.picking && every.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
+    ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.chat && !item.members && !items.includes(item) ? <span>{model(item)}</span> : <span className="priv">{item.title}</span>}</button> : <span className="nmb priv">{item.title}</span>}</div>
   const line = (item: Item) => archiving.includes(item.id) ? say('보관 중') : item.at.line
-  const toggle = (item: Item) => () => show(item.id === open ? '' : item.id)
+  const toggle = (item: Item) => () => show(item.id === open || item.members && holds(item) ? '' : item.id)
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
     <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects}} chosen={selectRepo} write={write} refresh={around.refresh}/>}
       {!phone && <div className="s-seg views" role="group" aria-label={say('보기 방식')}>{(['table', 'board'] as const).map(v => <IconButton key={v} name={v} label={v === 'table' ? say('표#보기') : say('보드')} aria-pressed={v === view} onClick={() => setView(v)}/>)}</div>}</div>
     <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
       {board ? <div className="nowboard">{groups.map(({state, rows}) => <section key={state}><div className="shead section"><span>{states[state]} <span className="n">{shown(state, rows)}</span></span>{sweep(state, rows)}</div>
-        <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={item.id === open} press={toggle(item)} under={item.id === open && opened(item)}>
-          {name(item)}{item.id !== open && line(item) && <p className={code(item.at)}><span className="priv">{line(item)}</span></p>}
-          <small><span className="priv">{project(item)}</span>{item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
+        <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={holds(item)} press={toggle(item)} under={item.id === open && !item.members && opened(item)}>
+          {name(item)}{(item.members || item.id !== open) && line(item) && <p className={code(item.at)}><span className="priv">{line(item)}</span></p>}
+          <small><span className="priv">{project(item)}</span>{item.members ? ' · ' + model(item) : item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
       : groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
         {groups.map(({state, rows}) => {
@@ -261,11 +266,11 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
           return <tbody key={state}><tr className="grp"><th colSpan={width} scope="rowgroup"><div><button type="button" className="sfold" aria-expanded={!shut} onClick={() => setFolded(shut ? folded.filter(s => s !== state) : [...folded, state])}>
             {states[state]}<span className="n">{shown(state, rows)}</span><Icon name={shut ? 'chev' : 'down'}/></button>{sweep(state, rows)}</div></th></tr>
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
-              <Row item={item} open={item.id === open} press={toggle(item)}>
+              <Row item={item} open={holds(item)} press={toggle(item)}>
                 <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
-                <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount"><Took item={item}/></td><td className="c amount">{tokens(item) > 0 && compact(tokens(item))}</td>
+                <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount">{!item.members && <Took item={item}/>}</td><td className="c amount">{!item.members && tokens(item) > 0 && compact(tokens(item))}</td>
                 <td className={'says' + code(item.at)}><span className="priv">{line(item)}</span></td></Row>
-              {item.id === open && <tr className="openrow"><td colSpan={width}>{opened(item)}</td></tr>}
+              {item.id === open && !item.members && <tr className="openrow"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}
     </VisibleClock></div>

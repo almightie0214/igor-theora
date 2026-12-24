@@ -24,6 +24,8 @@ import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './dra
 import { Pick } from './Pick'
 import { PlanCard } from './Plan'
 import { BranchPick } from './BranchPick'
+import { Comparing, CompareModels } from './CompareModels'
+import { comparedWith, comparePath } from './compared'
 import { Where, WorksHere } from './Where'
 import { WorktreeButton } from './Worktree'
 import { usePreferences, type Preferences } from './preferences'
@@ -97,6 +99,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const [finding,setFinding] = useState(false)
   const [allowed,setAllowed] = useState(false)
   const [pulling,setPulling] = useState(false)
+  const [picking,setPicking] = useState(false)
   const [quoted,setQuoted] = useState<PanelComment>()
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
@@ -114,8 +117,10 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
   useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left, apart} })
-  const loose = looseModel(models?.data?.models ?? [], model)
-  const needsModel = !view && !model
+  // The same words can go to several models, each in a conversation of its own.
+  const several = apart?.models, comparable = !view && !cli && !!branch
+  const loose = (several ?? [model]).map(m => looseModel(models?.data?.models ?? [], m)).find(Boolean) ?? ''
+  const needsModel = !view && !model && !several
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
@@ -145,9 +150,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,apart,text,files,box:draft.number})
+        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model:several?.[0] ?? model,left_out:left,apart,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
-        else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
+        else renamed(cli ? taskPath(cli.id) : startPath(draft.number), several ? comparePath(c.id) : conversationPath(c.id))
       }, how === 'stay')
       setWide(false)
       refresh()
@@ -278,7 +283,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       <ChoiceList label={say('권한 모드')} rows={[...names.map(m => ({id: m, name: leaves[m], icon: leaveIcons[m], on: m === leave, ...m === 'plan' && loose ? {off: loose, detail: loose, tall: true} : {[touch ? 'detail' : 'title']: leaveHelp[m]},
         run: () => {setModesOpen(false); void changeMode(m); back()}})),
         ...view?.allowed ? [{id: 'allowed', head: <hr/>, name: say('이 대화에서 허용한 것'), side: view.allowed, run: () => {setModesOpen(false); setAllowed(true)}}] : []]}/></Pick></span>
-      <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} save={value => void changeModel(value)} back={back}/>
+      {several ? <Comparing models={several} open={() => setPicking(true)} disabled={locked}/>
+        : <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} compare={comparable ? () => setPicking(true) : undefined} save={value => void changeModel(value)} back={back}/>}
       <input type="file" hidden multiple ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>
@@ -305,7 +311,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
-    {pulling && view && <PullWindow view={view} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
+    {picking && <CompareModels models={models?.data?.models ?? []} accounts={accounts} conversations={conversations} value={model} chosen={several} reads={leave === 'plan'} close={() => {setPicking(false); if (!touch) back()}}
+      set={models => draft.choose({apart: models && {branch: '', changes: false, ...apart, models}})}/>}
+    {pulling && view && <PullWindow of={view} others={comparedWith(conversations, view)} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
     {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

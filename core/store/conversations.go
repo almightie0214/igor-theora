@@ -90,7 +90,9 @@ func (w HumanWord) empty() bool {
 }
 
 // Conversation numbers increase on creation, even if the wall clock changes.
-const latestConversation = " FROM conversations JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide + " ORDER BY length(id) DESC,id DESC LIMIT 1"
+// Of those that are compared only the first counts, with the model that the person had before.
+const latestConversation = " FROM conversations c JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide +
+	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) ORDER BY length(id) DESC,id DESC LIMIT 1"
 
 func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	var mode string
@@ -109,65 +111,77 @@ func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	return mode, &model, nil
 }
 
-func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWord, prepare func(dir string) error) (Conversation, error) {
-	var c Conversation
+// CreateConversations begins a conversation with the same words for each of these. Several are to be compared.
+func (s *Store) CreateConversations(begin []Beginning, parentDir string, first HumanWord, prepare func(at int, dir string) error) ([]Conversation, error) {
 	if first.empty() {
-		return c, lang.Errorf("첫 말이 비어 있음")
+		return nil, lang.Errorf("첫 말이 비어 있음")
 	}
+	made := make([]Conversation, len(begin))
+	err := s.write(func(tx *sql.Tx) (err error) {
+		if err := emptyBox(tx, "", begin[0].Box); err != nil {
+			return err
+		}
+		for i, b := range begin {
+			if made[i], err = b.create(tx, parentDir, first); err != nil {
+				return err
+			}
+			if err := prepare(i, made[i].Dir); err != nil {
+				return err
+			}
+			if len(begin) == 1 {
+				return nil
+			}
+			made[i].Worktree.Compared = made[0].ID
+			if _, err := tx.Exec("UPDATE worktrees SET compared=? WHERE conversation_id=?", made[0].ID, made[i].ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return made, err
+}
+
+func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conversation, error) {
+	c := Conversation{Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, Status: "preparing", Title: cmp.Or(b.Title, firstTitle(first.Body))}
 	project, err := filepath.Abs(b.Project)
 	if err != nil {
 		return c, err
 	}
 	c.Project = fileio.NormalizedPath(project)
 	c.worksIn(nil)
-	c.Task, c.Mode, c.Planning, c.Model, c.Status = b.Task, b.Mode, b.Planning, b.Model, "preparing"
-	c.Title = cmp.Or(b.Title, firstTitle(first.Body))
-	err = s.write(func(tx *sql.Tx) error {
-		if b.Mode == "" {
-			if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
-				return err
-			}
+	if b.Mode == "" {
+		if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
+			return c, err
 		}
-		if b.Task != "" {
-			var taskRepo string
-			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", b.Task).Scan(&taskRepo); err != nil {
-				return err
-			}
-			if taskRepo != c.Project {
-				return lang.Errorf("Task 프로젝트가 다름")
-			}
+	}
+	if b.Task != "" {
+		var taskRepo string
+		if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", b.Task).Scan(&taskRepo); err != nil {
+			return c, err
 		}
-		c.CreatedAt = stamp()
-		var err error
-		c.ID, err = nextItem(tx, "C-", c.CreatedAt)
-		if err != nil {
-			return err
+		if taskRepo != c.Project {
+			return c, lang.Errorf("Task 프로젝트가 다름")
 		}
-		c.Dir = filepath.Join(parentDir, c.ID)
-		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Project, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
-			return err
-		}
-		if err := b.keep(tx, &c); err != nil {
-			return err
-		}
-		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
-			return err
-		}
-		if err := emptyBox(tx, "", b.Box); err != nil {
-			return err
-		}
-		if b.Task != "" {
-			if err := recordPriorTaskNotices(tx, c.ID, b.Task); err != nil {
-				return err
-			}
-		}
-		if prepare != nil {
-			return prepare(c.Dir)
-		}
-		return nil
-	})
-	return c, err
+	}
+	c.CreatedAt = stamp()
+	if c.ID, err = nextItem(tx, "C-", c.CreatedAt); err != nil {
+		return c, err
+	}
+	c.Dir = filepath.Join(parentDir, c.ID)
+	c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
+	if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Project, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
+		return c, err
+	}
+	if err := b.keep(tx, &c); err != nil {
+		return c, err
+	}
+	if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
+		return c, err
+	}
+	if b.Task != "" {
+		return c, recordPriorTaskNotices(tx, c.ID, b.Task)
+	}
+	return c, nil
 }
 
 const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM side_questions WHERE conversation_id=c.id),c.model,c.dir,
@@ -182,7 +196,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
- coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
+ coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`

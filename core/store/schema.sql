@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS starts (
 CREATE TABLE IF NOT EXISTS start_places (
     draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
     branch TEXT NOT NULL,
-    changes INTEGER NOT NULL CHECK(changes IN (0,1))
+    changes INTEGER NOT NULL CHECK(changes IN (0,1)),
+    models TEXT NOT NULL CHECK(json_valid(models)) -- to compare, null for one conversation
 );
 -- The tabs a window of this kind was last left with, for the next one that opens without an address.
 CREATE TABLE IF NOT EXISTS layouts (
@@ -275,6 +276,7 @@ CREATE TABLE IF NOT EXISTS worktrees (
     branch TEXT NOT NULL,
     base TEXT NOT NULL, -- the commit it began at
     origin TEXT NOT NULL, -- the branch that led there then
+    compared TEXT NOT NULL DEFAULT '', -- the first of the conversations that got the same words, to compare what their models do
     state TEXT NOT NULL CHECK(state IN ('new','made','cleared')) -- new: nobody has written in the folder yet; cleared: it was removed, and turns.git keeps what was in there
 );
 -- The folders of cleared worktrees that are still to be removed, under the names they got then.

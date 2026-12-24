@@ -12,6 +12,8 @@ type Worktree struct {
 	Base   string `json:"base"`   // the commit it began at
 	Origin string `json:"origin"` // the branch that led there then, empty for none
 	State  string `json:"state"`
+	// Compared is the first of the conversations that got the same words, to compare what their models do.
+	Compared string `json:"compared,omitempty"`
 }
 
 const (

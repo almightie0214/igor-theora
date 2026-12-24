@@ -5,7 +5,7 @@ import { readScreen } from './route'
 import type { Choice } from './RowMenu'
 import { useTabDrop, type About } from './TabBar'
 import { readPage, readRecent, settle } from './page'
-import { addTab, holdsPanel, inUse, moveTab, pick, placeOf, reopen, shownTab, shut, split, without, type Layout, type Shut } from './tabs'
+import { addTab, go, holdsPanel, inUse, moveTab, pick, placeOf, reopen, shownTab, shut, split, without, type Layout, type Shut } from './tabs'
 import { say } from './text'
 import { toast } from './Toast'
 
@@ -64,6 +64,15 @@ export function useTabs({layout, now, phone, zen, big, plain, held, reopenItem, 
     if (!other && (!to || !tab.sides[1] && readScreen(to).side === inUse(layout))) return toast(say('나란히 볼 다른 대화가 없습니다'))
     const next = split(layout, to, i, other)
     move(next, readScreen(to).hash)
+    paired(next)
+  }
+  /** Opens two addresses beside each other, the first in the place of what the tab shows. */
+  function openPair(one: string, two: string) {
+    const next = split(go(held(), one), two, 1, one)
+    move(next)
+    paired(next)
+  }
+  function paired(next: Layout) {
     plain()
     if (!pairFits(innerWidth, holdsPanel(shownTab(next)))) toast(say('창이 좁아 한쪽만 보입니다. 넓히면 함께 보입니다'))
     requestAnimationFrame(() => act('box'))
@@ -109,7 +118,7 @@ export function useTabs({layout, now, phone, zen, big, plain, held, reopenItem, 
     })})
   return {
     remember, close: () => closeTab(layout.at),
-    open: phone ? undefined : (address: string) => open(address), beside: phone ? undefined : openBeside, dropBeside: phone ? undefined : dropBeside, closeSide,
+    open: phone ? undefined : (address: string) => open(address), beside: phone ? undefined : openBeside, pair: phone ? undefined : openPair, dropBeside: phone ? undefined : dropBeside, closeSide,
     /** What the menu of a tab does with it, as long as it is there. */
     choices(id: string): Choice[] | undefined {
       const at = layout.tabs.findIndex(tab => tab.sides.some(side => about(side).id === id)), sides = layout.tabs[at]?.sides

@@ -64,6 +64,22 @@ func (e *Engine) planWorktree(ctx context.Context, project, branch, conversation
 	return n, nil
 }
 
+// another plans one more worktree that begins with the same files.
+func (n *newWorktree) another(conversations string) (*newWorktree, error) {
+	next := &newWorktree{Worktree: n.Worktree, project: n.project, taken: n.taken}
+	if n.keep == "" {
+		return next, nil
+	}
+	var err error
+	if next.keep, err = os.MkdirTemp(conversations, forkFolder); err != nil {
+		return nil, err
+	}
+	if err := os.CopyFS(next.keep, os.DirFS(n.keep)); err != nil {
+		return nil, errors.Join(err, fileio.RemoveAll(next.keep))
+	}
+	return next, nil
+}
+
 // roomFor reads which names are taken in a project whose Git may be run.
 func roomFor(ctx context.Context, project string) (n *newWorktree, err error) {
 	n = &newWorktree{taken: map[string]bool{}}

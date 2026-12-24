@@ -37,6 +37,8 @@ type Start struct {
 type Apart struct {
 	Branch  string `json:"branch"`  // where it starts, empty for what the project has checked out
 	Changes bool   `json:"changes"` // with what is not committed there
+	// Models get the same words, each in a conversation of its own, to compare what they do. There are none for one conversation.
+	Models []config.ChatTarget `json:"models,omitempty"`
 }
 
 // Drafts are the words left in a conversation's message box and those put aside.
@@ -99,7 +101,7 @@ func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 		return d, err
 	}
 	starts, err := readRows(db, `SELECT repo,coalesce(task_id,''),mode,planning,model,left_out,
- coalesce((SELECT json_object('branch',branch,'changes',json(iif(changes,'true','false'))) FROM start_places p WHERE p.draft_id=s.draft_id),'null') FROM starts s WHERE draft_id=?`, func(r *sql.Rows, s *Start) error {
+ coalesce((SELECT json_object('branch',branch,'changes',json(iif(changes,'true','false')),'models',json(models)) FROM start_places p WHERE p.draft_id=s.draft_id),'null') FROM starts s WHERE draft_id=?`, func(r *sql.Rows, s *Start) error {
 		var model, left, apart []byte
 		if err := r.Scan(&s.Project, &s.Task, &s.Mode, &s.Planning, &model, &left, &apart); err != nil {
 			return err
@@ -162,7 +164,7 @@ func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, err
 	if err == nil && box != 0 && conversation == "" && start != nil {
 		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model,left_out) VALUES(?,?,nullif(?,''),?,?,?,?)", box, start.Project, start.Task, start.Mode, start.Planning, jsonText{start.Model}, jsonText{start.LeftOut})
 		if err == nil && start.Apart != nil {
-			_, err = tx.Exec("INSERT INTO start_places(draft_id,branch,changes) VALUES(?,?,?)", box, start.Apart.Branch, start.Apart.Changes)
+			_, err = tx.Exec("INSERT INTO start_places(draft_id,branch,changes,models) VALUES(?,?,?,?)", box, start.Apart.Branch, start.Apart.Changes, jsonText{start.Apart.Models})
 		}
 	}
 	return box, err

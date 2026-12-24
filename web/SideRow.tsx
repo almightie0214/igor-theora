@@ -1,6 +1,7 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, startPath, taskPath, type Task } from './api'
 import { Dot, untilText, type Attention, type Item } from './attention'
+import { modelCount, modelOf } from './compared'
 import type { LiveConversation } from './conversation'
 import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
@@ -20,6 +21,29 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
       {t.archived ? <span className="r">{say('보관됨')}</span> : <Dot at={at}/>}
     </button>
     <span className="rowacts"><RowButton id={t.id} place="side"/></span>
+  </div>
+}
+
+/** One line for all that got the same words, with the state of the most urgent of them. */
+export function ComparedRow({item: {id, title, at, members}, path, current, mark, navigate, children}: {item: Item; path: string; current: boolean; mark: string; navigate: (path: string) => void; children: ReactNode}) {
+  const {rows} = usePreferences(), line = (at.ask || rows.includes('line')) && at.line
+  return <div className={'conv' + mark} data-row={id} data-place={path} draggable={matchMedia('(hover: hover)').matches} {...useRow(id, 'side', false)}>
+    <button className={'srow' + (current ? ' cur' : '') + (line ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)}>
+      <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{modelCount(members!.length)}</span>{at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
+      {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
+    </button>{children}
+    <span className="rowacts"><RowButton id={id} place="side"/></span>
+  </div>
+}
+
+/** One of those, under its line. Its model tells it from the others. */
+export function ModelRow({item, current, navigate}: {item: Item; current: boolean; navigate: (path: string) => void}) {
+  const {id, at, chat} = item, summary = useSummary(item), path = conversationPath(id)
+  return <div className="conv" data-place={path} data-files={id} {...useRow(id, 'side', false)}>
+    <button className={'srow sub' + (current ? ' cur' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)} {...summary}>
+      <span className="t">{modelOf(chat!)}</span>{at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
+    </button>
+    <span className="rowacts"><RowButton id={id} place="side"/></span>
   </div>
 }
 

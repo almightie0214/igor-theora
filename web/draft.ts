@@ -18,7 +18,7 @@ export interface Aside extends Words { id: number; erased?: boolean }
 /** Where a new conversation begins. */
 export interface Start { project: string; task: string; mode: Mode | ''; planning: boolean; model: Target | null; /** What stays out of it, as LeaveOut names it. */ left_out?: string[] | null; /** Not in the folder of the project. */ apart?: Apart | null }
 /** A worktree of its own: from which branch, empty for the one that the project is on, and whether with what is not committed there. */
-export interface Apart { branch: string; changes: boolean }
+export interface Apart { branch: string; changes: boolean; /** Each of these gets the words, in a worktree of its own. */ models?: Target[] }
 /** A new conversation whose words were not sent, as the list shows it. */
 export interface Unsent { id: number; text: string; attached: number; project: string; task?: string }
 interface Kept { input: Words & {id?: number}; stash: Aside[]; start?: Start }

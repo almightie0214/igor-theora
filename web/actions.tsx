@@ -112,6 +112,7 @@ const table = {
   pull: {name: say('프로젝트 폴더로 가져오기'), group: 'box', icon: 'arrow'},
   mode: {name: say('권한 모드 바꾸기'), group: 'box', key: 'Shift+Tab', icon: 'shield', only: '.edit'},
   plan: {name: say('계획 모드'), group: 'box', icon: 'plan'},
+  compare: {name: say('여러 모델로 비교'), group: 'box', icon: 'cols'},
   model: {name: say('모델 고르기'), group: 'box', key: 'Ctrl+Shift+M', icon: 'cube'},
   effort: {name: say('추론 수준 바꾸기'), group: 'box', key: 'Ctrl+Shift+E', icon: 'sliders'},
   run: {name: say('첫 글자로 쓰면 터미널에서 실행'), group: 'box', key: '!', told: true},

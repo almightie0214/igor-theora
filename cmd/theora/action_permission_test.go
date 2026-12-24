@@ -21,7 +21,7 @@ func actionConsole(t *testing.T, classifier testdir.Answer, env ...string) *sand
 func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, env ...string) *sandboxChat {
 	t.Helper()
 	assistant := make(chatProvider)
-	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "action-judge": classifier}))
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "other": assistant.chatServe, "action-judge": classifier}))
 	home, profile := configuredHome(t)
 	if classifier != nil {
 		roles := allRoles(modelTarget("openai", "chat"))

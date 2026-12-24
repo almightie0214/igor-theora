@@ -159,6 +159,13 @@ export function rowTime(at: string) {
 }
 
 export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
+/** A time to come: the day only when it is not today. */
+export function soon(at: string) {
+  const date = new Date(at), tomorrow = new Date()
+  if (date.toDateString() === tomorrow.toDateString()) return timeOf(at)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  return date.toDateString() === tomorrow.toDateString() ? say('내일 {time}', {time: timeOf(at)}) : date.toLocaleDateString(locale, {month: 'long', day: 'numeric'}) + ' ' + timeOf(at)
+}
 
 export const stageNames: Record<string, string> = {feedback: say('피드백 강화'), new_session: say('새 세션'), piece_fix: say('담당 조각 재수정'), split: say('분할'), stop: say('멈춤')}
 

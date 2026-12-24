@@ -10,6 +10,8 @@
 .titlebar .tab .tname:hover { background: none; color: inherit }
 .tab .ell { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .tab.on .tname.in .ell { font-weight: 600 }
+/* The model, where others have the same name. */
+:is(.tab, .pane-head, .recent) .by { flex: none; max-width: 50%; overflow: hidden; color: var(--muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap }
 .tab.duo.on .tname:not(.in) { color: var(--muted) }
 .tab .cut { flex: none; width: 1px; height: 14px; background: var(--line-strong); opacity: .6 }
 .tab .x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0 }

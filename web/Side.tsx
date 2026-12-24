@@ -8,6 +8,7 @@ import { ChatError } from './ChatError'
 import { useChatModels } from './ChatModel'
 import type { Finding } from './ChatFind'
 import { commentKey, type PanelComment } from './Code'
+import { comparePath, comparedWith } from './compared'
 import { changesPath } from './comparison'
 import { Composer } from './Composer'
 import type { Conversation, NextWord } from './conversation'
@@ -18,6 +19,7 @@ import { isAbsolute, inProject } from './files'
 import { reveal } from './FileTree'
 import { Guard } from './Guard'
 import { copyLink } from './address'
+import { Icon } from './icons'
 import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
 import { ErrorBand } from './Panel'
@@ -255,7 +257,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       rows.value.open(conv, 'side', {x: right - 40, y: bottom}, 'snooze')
     }),
   })
-  const failed = error || detail.error
+  const failed = error || detail.error, compared = comparedWith(around.conversations, view).length
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
@@ -265,6 +267,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
+    {compared > 0 && <button type="button" className="forked-off" onClick={() => navigate(comparePath(view!.worktree!.compared!))}><Icon name="cols"/><span>{say('같은 말을 모델 {n}개에 보냄', {n: compared + 1})} · {say('비교 보기')}</span></button>}
     {view && <Leads value={leads}><Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
       filesVersion={filesVersion} navigate={navigate} jumpTo={jumpTo}
       commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={word => void take(word)}/></Leads>}

@@ -23,9 +23,9 @@ export function readScreen(address: string) {
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
   const query = new URLSearchParams(search), item = Number(query.get('id')) || 0
   const view = (conversation && match?.[6] || '') as PanelView | ''
-  const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0
-  const side = !match && !archive && !start ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : startPath(start)
-  return {side, path: id || view ? path + search : side, archive, start, hash, conversation, id, piece, view,
+  const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0, compare = /^\/compare\/(C-\d+)$/.exec(path)?.[1] ?? ''
+  const side = !match && !archive && !start && !compare ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : compare ? path : startPath(start)
+  return {side, path: id || view ? path + search : side, archive, compare, start, hash, conversation, id, piece, view,
     file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'), session: query.get('session')}
 }
