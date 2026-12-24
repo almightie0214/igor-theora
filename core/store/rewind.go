@@ -207,7 +207,7 @@ func tellTasks(head string, tasks []TaskSummary) (text string) {
 	return text
 }
 
-// takeWords withdraws the words that are gone back over and those that wait. It gives what the message box gets of them:
+// takeWords withdraws the words that are gone back over and those that wait, but for those that wait for a time. It gives what the message box gets of them:
 // all that the person said in the first of the turns, and what waits.
 func takeWords(tx *sql.Tx, id string, from int64, r *Rewind) (box []HumanWord, err error) {
 	first, err := readRows(tx, `SELECT data->>'seq' FROM events WHERE conversation_id=?1 AND id>=?2 AND role='human' AND kind='turn'
@@ -215,7 +215,7 @@ func takeWords(tx *sql.Tx, id string, from int64, r *Rewind) (box []HumanWord, e
 	if err != nil {
 		return nil, err
 	}
-	words, err := readRows(tx, wordColumns+`WHERE conversation_id=?1 AND (delivery IN ('now','later')
+	words, err := readRows(tx, wordColumns+`WHERE conversation_id=?1 AND (delivery IN ('now','later') AND `+untimed+`
  OR seq IN (SELECT data->>'seq' FROM events WHERE conversation_id=?1 AND id>=?2 AND role='human' AND kind='turn')) ORDER BY seq`, readWord, id, from)
 	for _, w := range words {
 		waits := w.Delivery != "delivered"

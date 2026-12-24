@@ -170,6 +170,10 @@ func (l *live) closeAsk() {
 	l.resumeWork()
 	if l.idle {
 		l.status("idle", "기다림")
+		select {
+		case l.wake <- struct{}{}: // Words whose time came may have waited for the answer.
+		default:
+		}
 	} else {
 		l.status("working", "일하는 중")
 	}

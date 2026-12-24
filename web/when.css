@@ -1,0 +1,20 @@
+.when-win .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 12px }
+.when-win .quick button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--hover); color: var(--ink); font: 13px var(--sans); cursor: pointer }
+.when-win .quick button:hover { background: var(--press) }
+.when-win .quick button, .when-win .quick small { white-space: nowrap }
+.when-win .s-field input { width: 100% }
+@media (max-width: 480px) { .when-win .quick { grid-template-columns: 1fr } .when-win .quick button { min-height: 44px } }
+
+/* Beside the button that sends. A finger rests on that one instead. */
+.cbox .ib.send-when { width: 18px; margin-left: -2px }
+.cbox .ib.send-when svg.i { width: 12px; height: 12px }
+@media (hover: none), (max-width: 759.98px) { .cbox .ib.send-when { display: none } }
+
+/* A word that goes at a time. */
+.wrow.timed > svg.i { flex: none; width: 14px; height: 14px; color: var(--muted) }
+.wrow .word-time { flex: none; height: 28px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: 12px/28px var(--sans); cursor: pointer }
+.wrow .word-time:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+.wrow .word-time.missed { color: var(--err) }
+.wrow:has(textarea) .word-time { display: none }
+@media (max-width: 759.98px) { .wrow.timed { min-height: 44px } .wrow .word-time { height: 44px; line-height: 44px } }
+@media (max-width: 480px) { .wrow.timed.missed { flex-wrap: wrap } .wrow.timed.missed .wt { flex-basis: calc(100% - 28px) } .wrow .word-time.missed { margin: 0 auto 0 18px } }

@@ -61,7 +61,7 @@ func (a *consoleAPI) placed(change endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
 		value, err := change(r)
 		if err == nil {
-			a.publishList()
+			a.publishList("")
 		}
 		return value, err
 	}

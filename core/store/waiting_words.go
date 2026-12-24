@@ -10,7 +10,7 @@ import (
 // ErrWordGone is why a word can no longer be changed as it stood on the screen.
 var ErrWordGone error = lang.Errorf("이미 전달했거나 거두었거나 바뀐 말입니다")
 
-const pendingWords = wordColumns + "WHERE conversation_id=?1 AND (delivery='now' OR ?2 AND delivery='later' AND (?3=0 OR seq<?3)) ORDER BY seq"
+const pendingWords = wordColumns + "WHERE conversation_id=?1 AND (delivery='now' OR ?2 AND delivery='later' AND (?3=0 OR seq<?3))"
 
 // FirstWord is what a conversation began with, whether or not the assistant received it.
 func (s *Store) FirstWord(id string) (HumanWord, error) {
@@ -21,9 +21,15 @@ func (s *Store) FirstWord(id string) (HumanWord, error) {
 	return words[0], nil
 }
 
-// PendingWords lists words the assistant has not received, in the order they were sent.
+// PendingWords lists words the assistant has not received, in the order they were sent, also those that wait for a time.
 func (s *Store) PendingWords(id string) ([]HumanWord, error) {
-	return readRows(s.db, pendingWords, readWord, id, true, 0)
+	return readRows(s.db, pendingWords+" ORDER BY seq", readWord, id, true, 0)
+}
+
+// WordsWait tells whether words wait that the assistant can take, now or at the end of its turn.
+func (s *Store) WordsWait(id string) (wait bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM human_words WHERE conversation_id=? AND delivery IN ('now','later') AND "+untimed+")", id).Scan(&wait)
+	return wait, err
 }
 
 // TakeWords marks pending words delivered and places them in the conversation at this point, in send order: those that go
@@ -35,7 +41,7 @@ func (s *Store) TakeWords(id string, all bool, changing int) ([]HumanWord, error
 		return nil, err
 	}
 	defer tx.Rollback()
-	words, err := readRows(tx, pendingWords, readWord, id, all, changing)
+	words, err := readRows(tx, pendingWords+" AND "+untimed+" ORDER BY seq", readWord, id, all, changing)
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
@@ -52,12 +58,19 @@ func (s *Store) TakeWords(id string, all bool, changing int) ([]HumanWord, error
 	return words, s.commit(tx)
 }
 
-// SetWordDelivery changes when a waiting word is delivered, or withdraws it.
-func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
+// SetWordDelivery changes when a waiting word is delivered, or withdraws it, and gives its number from then on. One that
+// waits for a time goes on doing so when it is to go later.
+func (s *Store) SetWordDelivery(id string, seq int, delivery string) (int, error) {
 	if delivery != "now" && delivery != "later" && delivery != "withdrawn" {
-		return lang.Errorf("알 수 없는 전달 시점")
+		return seq, lang.Errorf("알 수 없는 전달 시점")
 	}
-	return wordChanged(s.exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq))
+	err := s.write(func(tx *sql.Tx) (err error) {
+		if err = wordChanged(tx.Exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq)); err == nil && delivery != "later" {
+			seq, err = untime(tx, id, seq, delivery == "now")
+		}
+		return err
+	})
+	return seq, err
 }
 
 func wordChanged(res sql.Result, err error) error {
@@ -88,7 +101,7 @@ func (s *Store) SetWordBody(id string, seq int, was, body string) error {
 // OrderWords puts waiting words in the order given. Each goes on under the number of the one whose place it takes.
 func (s *Store) OrderWords(id string, order []int) error {
 	return s.write(func(tx *sql.Tx) error {
-		words, err := readRows(tx, wordColumns+"WHERE conversation_id=? AND delivery IN ('now','later') AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq", readWord, id, jsonText{order})
+		words, err := readRows(tx, wordColumns+"WHERE conversation_id=? AND delivery IN ('now','later') AND "+untimed+" AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq", readWord, id, jsonText{order})
 		if err != nil {
 			return err
 		}

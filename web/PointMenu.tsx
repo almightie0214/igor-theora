@@ -26,8 +26,8 @@ export function openMenu(name: string, at: Point, groups: Line[][], note?: strin
 }
 /** Opens it under what was pressed. */
 export function openUnder(pressed: Element, name: string, groups: Line[][], note?: string) {
-  const {left, bottom} = pressed.getBoundingClientRect()
-  openMenu(name, {x: left, y: bottom + 4}, groups, note)
+  const {left, top, bottom} = pressed.getBoundingClientRect()
+  openMenu(name, {x: left, y: bottom + 4, above: top - 4}, groups, note)
 }
 
 /** The one such menu of the window. */

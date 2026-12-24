@@ -43,7 +43,7 @@ export function Icon({name, className = ''}: {name: Shape; className?: string}) 
   return <Drawing className={'i ' + className} size={16} strokeWidth={1.5} aria-hidden="true"/>
 }
 
-type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls'> & {
+type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls' | 'onContextMenu' | 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'> & {
   disabled?: boolean
   title?: string
   ref?: Ref<HTMLButtonElement>

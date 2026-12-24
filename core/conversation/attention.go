@@ -15,11 +15,13 @@ import (
 // Attention is the one state a person sees of a conversation or a Task, in every list, title and notice.
 type Attention struct {
 	State string `json:"state"`          // wait for the person, work, or seen
-	Kind  string `json:"kind,omitempty"` // why it waits or works: permission, question, answer, error, task or work
+	Kind  string `json:"kind,omitempty"` // why it waits or works: permission, question, answer, error, late, task or work
 	Since string `json:"since,omitempty"`
 	Line  string `json:"line,omitempty"`
 	Ask   string `json:"ask,omitempty"`   // the open question, which only an answer settles
 	Until string `json:"until,omitempty"` // when a conversation the person put off comes back: a time, or answer. Until then it does not wait
+	Goes  string `json:"goes,omitempty"`  // the next time at which something of it goes by itself
+	late  string // the last time that passed without that
 	side  bool   // a question on the side, which shows it where it was asked and tells the person nowhere else
 	news  int64  // what last told the person something: the event of the open question, the error or the last answer, or the end of the Task
 }
@@ -35,6 +37,17 @@ type AttentionChange struct {
 // Stirred reports more than a new line or time.
 func (c AttentionChange) Stirred() bool {
 	return c.Before == nil || c.Now == nil || c.Before.State != c.Now.State || c.Before.Kind != c.Now.Kind || c.Before.Ask != c.Now.Ask
+}
+
+// newer reports that it tells something the person was not told of before.
+func (a Attention) newer(before Attention) bool {
+	switch {
+	case a.Ask != "":
+		return a.Ask != before.Ask
+	case a.Kind == "late":
+		return a.late > before.late
+	}
+	return a.news > before.news
 }
 
 // Attentions is what every live conversation and Task shows now.
@@ -70,10 +83,7 @@ func (e *Engine) attend(ids []string, restored bool) error {
 	}
 	for id, a := range now {
 		before, had := e.attention[id]
-		fresh := a.news > before.news
-		if a.Ask != "" {
-			fresh = a.Ask != before.Ask
-		}
+		fresh := a.newer(before)
 		a.news = max(a.news, before.news) // At work it tells nothing, and what it told stays told.
 		if before == a {
 			continue
@@ -88,36 +98,8 @@ func (e *Engine) attend(ids []string, restored bool) error {
 	if len(changed) > 0 {
 		e.AttentionChanged(changed)
 	}
-	e.setAlarm()
+	e.setAlarm(0)
 	return nil
-}
-
-// setAlarm has the conversation put off until the earliest time come back then.
-func (e *Engine) setAlarm() {
-	if e.alarm != nil {
-		e.alarm.Stop()
-	}
-	var first string
-	var when time.Time
-	for id, a := range e.attention {
-		if at, err := time.Parse(time.RFC3339, a.Until); err == nil && (first == "" || at.Before(when)) {
-			first, when = id, at
-		}
-	}
-	if first == "" || e.ctx.Err() != nil {
-		return
-	}
-	e.alarm = time.AfterFunc(time.Until(when), func() {
-		if err := e.Attend(first); err != nil && e.ctx.Err() == nil {
-			e.Report(lang.Textf("미룬 대화를 되돌리지 못함"), err)
-		}
-	})
-}
-
-// came reports that the time is here. answer is no time.
-func came(until string) bool {
-	at, err := time.Parse(time.RFC3339, until)
-	return err == nil && !time.Now().Before(at)
 }
 
 // Snooze puts a conversation off until a time or, with answer, until its next answer. Without either it comes back as it was.
@@ -133,8 +115,8 @@ func (e *Engine) Snooze(id, until string) error {
 }
 
 // Follow attends to what changed in the store after the cursor and moves it. A Task whose process died is stopped here
-// first. A waiting Task is read again without a new event, for theora status can show it to the person elsewhere, and so is
-// a conversation whose time came while the PC slept. A Task that cannot be stopped is told of and holds up nothing else.
+// first. A waiting Task is read again without a new event, for theora status can show it to the person elsewhere. A Task
+// that cannot be stopped is told of and holds up nothing else.
 func (e *Engine) Follow(after int64) (int64, error) {
 	open, failed := e.Store.OpenRuns()
 	for _, id := range open {
@@ -147,7 +129,7 @@ func (e *Engine) Follow(after int64) (int64, error) {
 		return after, errors.Join(failed, err)
 	}
 	for id, a := range e.Attentions() {
-		if a.State == "wait" && strings.HasPrefix(id, "T-") || came(a.Until) {
+		if a.State == "wait" && strings.HasPrefix(id, "T-") {
 			ids = append(ids, id)
 		}
 	}
@@ -198,7 +180,7 @@ func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 				return nil, err
 			}
 		}
-		a.side = c.Side
+		a.Goes, a.late, a.side = c.Goes, c.Missed, c.Side
 		now[c.ID] = a
 	}
 	return now, nil
@@ -246,6 +228,8 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 		a.State, a.Kind = "wait", "error"
 	case c.Unread:
 		a.State, a.Kind = "wait", "answer"
+	case c.Missed != "":
+		a.State, a.Kind, a.Since, a.Line = "wait", "late", c.Missed, language.Say("정한 때가 지나 보내지 않은 말이 있습니다")
 	case len(running) > 0:
 		a.State, a.Kind, a.Line = "work", "task", strings.Join(running, " · ")
 	}

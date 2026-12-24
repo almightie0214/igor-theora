@@ -90,7 +90,7 @@ type View struct {
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
 // turn, for the end of a turn the human stopped, while the person changes one before it, and when no session runs to take
-// it. A session that is preparing or waiting takes the rest at once, so they read as sent.
+// it, or until its time comes. A session that is preparing or waiting takes the rest at once, so they read as sent.
 func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	e.mu.Lock()
 	l := e.active[c.ID]
@@ -106,7 +106,7 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	first := e.rewording.first(c.ID)
 	e.rewording.Unlock()
 	return func(w store.HumanWord) bool {
-		return turn || w.Delivery == "later" && (stopped || first != 0 && w.Seq >= first)
+		return turn || w.At != "" || w.Delivery == "later" && (stopped || first != 0 && w.Seq >= first)
 	}
 }
 
@@ -154,6 +154,7 @@ func (e *Engine) goOn(id string) error {
 	pending := e.halted[id]
 	delete(e.halted, id)
 	e.mu.Unlock()
+	e.wind()
 	if pending && e.ctx.Err() == nil {
 		// Wake re-reads the live row. A failed archive must not lose
 		// a notice already consumed by the watcher's cursor.

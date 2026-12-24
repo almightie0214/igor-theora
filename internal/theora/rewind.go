@@ -75,7 +75,7 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, clientError(err)
 			}
-			a.publishFork(id)
+			a.publishList(id)
 			return map[string]string{"id": fork}, nil
 		}),
 		"GET /api/conversations/{id}/rewound/{event}": a.look(byEvent(func(ctx context.Context, id string, event int64) (any, error) {

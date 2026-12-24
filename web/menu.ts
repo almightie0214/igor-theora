@@ -43,7 +43,7 @@ export function useEscape(open: boolean, close: () => void) {
   }, [open])
 }
 
-export interface Point { x: number; y: number }
+export interface Point { x: number; y: number; /** Where it ends instead when there is no room for it under the point. */ above?: number }
 
 /** Puts the menu in the box where it was asked for, inside the window. It closes when the list it is about moves or the focus leaves. */
 export function useFloating(show: boolean, box: RefObject<HTMLElement | null>, point: Point, list: () => Element | null | undefined, close: () => void) {
@@ -53,7 +53,8 @@ export function useFloating(show: boolean, box: RefObject<HTMLElement | null>, p
     // What it shows may be read after it opened and make it longer.
     const place = () => {
       menu.style.left = Math.max(4, Math.min(point.x, innerWidth - menu.offsetWidth - 4)) + 'px'
-      menu.style.top = Math.max(4, Math.min(point.y, innerHeight - menu.offsetHeight - 4)) + 'px'
+      const low = innerHeight - menu.offsetHeight - 4
+      menu.style.top = Math.max(4, point.above !== undefined && point.y > low ? point.above - menu.offsetHeight : Math.min(point.y, low)) + 'px'
     }
     place()
     const size = new ResizeObserver(place)

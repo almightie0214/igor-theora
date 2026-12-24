@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { conversationPath, request } from './api'
 import { untilText, type Item } from './attention'
 import type { Label } from './conversation'
-import { timeOf } from './detail'
+import { soon } from './detail'
 import { copyChat, saveChat } from './exportChat'
 import { Icon, IconButton, type Shape } from './icons'
 import { copyLink } from './address'
@@ -12,6 +12,7 @@ import { Summary } from './Summary'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
+import { nearTimes } from './When'
 
 /** Where a row or a name stands: in the list beside the screens, in the overview, over the open conversation, or in a tab. The bar is where picked rows are told. */
 export type Place = 'side' | 'now' | 'title' | 'tab' | 'bar'
@@ -33,11 +34,11 @@ interface Props {
   id: string; place: Place; at: Point; first?: Page
   /** The rows its choices are for: one, or all that are picked. */
   rows: Item[]; choices: (sheet: boolean) => Choice[][]
-  put: (ids: string[], to: Placing) => Promise<unknown>; snooze: (id: string, until: string) => Promise<unknown>
+  put: (ids: string[], to: Placing) => Promise<unknown>; snooze: (id: string, until: string) => Promise<unknown>; /** Asks until when. */ pick: (id: string) => void
   close: () => void
 }
 
-export function RowMenu({id, rows, place, at, first, choices, put, snooze, close}: Props) {
+export function RowMenu({id, rows, place, at, first, choices, put, snooze, pick, close}: Props) {
   const item = rows.length === 1 ? rows[0] : undefined, title = item?.title ?? say('{n}개 골랐습니다', {n: rows.length})
   const [sheet] = useState(() => matchMedia('(hover: none), (max-width: 759.98px)').matches)
   const [page, setPage] = useState(first)
@@ -62,7 +63,8 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
       {sheet && !page && (item?.chat ? <Summary item={item}/> : <div className="about">{item?.task && <span className="task-id">{item.id} </span>}<span className={item && 'priv'}>{title}</span></div>)}
       {groups.flatMap((group, i) => [i > 0 && <hr key={i}/>, ...group.map(line)])}
       {page && <button type="button" role="menuitem" className="back" onClick={() => setPage(undefined)}><Icon name="back"/><span className="tt">{pages[page]}</span></button>}
-      {page === 'snooze' && times().map(([name, icon, until]) => line({name, icon, side: until === 'answer' ? undefined : timeOf(until), run: () => snooze(id, until)}))}
+      {page === 'snooze' && [...nearTimes().map(([name, at]): Choice => ({name, icon: 'record', side: soon(at), run: () => snooze(id, at)})),
+        {name: say('다음 답이 올 때까지'), icon: 'comment', run: () => snooze(id, 'answer')} satisfies Choice, {name: say('때 고르기…'), icon: 'alarm', run: () => pick(id)} satisfies Choice].map(line)}
       {page === 'export' && line({name: say('마크다운으로 저장'), icon: 'export', run: () => saveChat(id, title)})}
       {page === 'export' && line({name: say('마크다운으로 복사'), icon: 'copy', run: () => copyChat(id, title)})}
       {page === 'export' && line({name: say('주소 복사'), icon: 'link', run: () => copyLink(conversationPath(id))})}
@@ -71,12 +73,6 @@ export function RowMenu({id, rows, place, at, first, choices, put, snooze, close
   </div>
 }
 
-function times(): [string, Shape, string][] {
-  const morning = new Date()
-  morning.setDate(morning.getDate() + 1)
-  morning.setHours(9, 0, 0, 0)
-  return [[say('1시간 뒤'), 'record', new Date(Date.now() + 36e5).toISOString()], [say('내일 아침'), 'record', morning.toISOString()], [say('다음 답이 올 때까지'), 'comment', 'answer']]
-}
 export const snoozed = (until: string) => until === 'answer' ? say('다음 답이 올 때까지 미뤘습니다') : say('{when}까지 미뤘습니다', {when: untilText(until)})
 
 /** Puts a label on, takes it off, makes one and deletes one. The focus can come in when they are read. */

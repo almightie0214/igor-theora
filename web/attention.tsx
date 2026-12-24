@@ -7,12 +7,14 @@ import { say } from './text'
 /** What a conversation or a Task shows, as the server worked it out. The screens only read it. */
 export interface Attention {
   state: 'wait' | 'work' | 'seen'
-  kind?: 'permission' | 'question' | 'plan' | 'answer' | 'error' | 'task' | 'work'
+  kind?: 'permission' | 'question' | 'plan' | 'answer' | 'error' | 'late' | 'task' | 'work'
   since?: string; line?: string
   /** The open question or permission: only an answer settles it. */
   ask?: string
   /** The person put it off until this time, or until its next answer. It does not wait meanwhile. */
   until?: string
+  /** When something of it goes by itself. */
+  goes?: string
 }
 export type Attentions = Record<string, Attention>
 export const states: Record<Attention['state'], string> = {wait: say('확인 필요'), work: say('작업 중'), seen: say('확인함')}
@@ -48,10 +50,10 @@ export const byLatest = (a: Attention, b: Attention) => since(b).localeCompare(s
 export const byWait = (a: Attention, b: Attention) => Number(!!b.ask) - Number(!!a.ask) || since(a).localeCompare(since(b))
 /** Where the person goes next. An error of the app has no screen to go to. */
 export const queueOf = (items: Item[]) => items.filter(i => i.at.state === 'wait' && (i.chat || i.task)).sort((a, b) => byWait(a.at, b.at))
-/** What the lists show, given how many of the latest: what waits or works stays whatever its age, and so does what is pinned or put off. */
+/** What the lists show, given how many of the latest: what waits or works stays whatever its age, and so does what is pinned, put off or goes on by itself. */
 export function listed(items: Item[], latest: number) {
   const recent = new Set(items.toSorted((a, b) => byLatest(a.at, b.at)).slice(0, latest))
-  return items.filter(i => recent.has(i) || i.at.state !== 'seen' || i.at.until || i.chat?.pinned)
+  return items.filter(i => recent.has(i) || i.at.state !== 'seen' || i.at.until || i.at.goes || i.chat?.pinned)
 }
 
 export function untilText(until: string) {
@@ -66,6 +68,12 @@ export function Busy({label}: {label?: string}) {
 
 export const Dot = ({at}: {at: Attention}) => at.state === 'seen' ? null : at.kind === 'error' ? <i className="bang" role="img" aria-label={say('오류')}>!</i>
   : at.state === 'work' ? <Busy label={states.work}/> : <i className="dot wait" role="img" aria-label={states.wait}/>
+
+/** What a row of the list ends with: when it comes back or goes on, or else its state. */
+export const Mark = ({at}: {at: Attention}) => {
+  const time = at.until ? untilText(at.until) : at.state === 'seen' && at.goes ? soon(at.goes) : ''
+  return time ? <span className="r">{time}</span> : <Dot at={at}/>
+}
 
 /** The state beside a title, in words. */
 export const Standing = ({at}: {at?: Attention}) => at && at.state !== 'seen' ? <span className="standing"><Dot at={at}/><span>{at.kind === 'error' ? say('오류') : states[at.state]}</span></span> : null

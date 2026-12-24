@@ -2,7 +2,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardE
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking } from './conversation'
-import { availableModel, ChatModel, looseModel, type ChatModels, type Target } from './ChatModel'
+import { availableModel, ChatModel, freeAgain, looseModel, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
@@ -25,6 +25,9 @@ import { Pick } from './Pick'
 import { PlanCard } from './Plan'
 import { BranchPick } from './BranchPick'
 import { Comparing, CompareModels } from './CompareModels'
+import { useLongPress } from './menu'
+import { openUnder } from './PointMenu'
+import { PickTime, sendTimes } from './When'
 import { comparedWith, comparePath } from './compared'
 import { Where, WorksHere } from './Where'
 import { WorktreeButton } from './Worktree'
@@ -101,6 +104,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const [pulling,setPulling] = useState(false)
   const [picking,setPicking] = useState(false)
   const [quoted,setQuoted] = useState<PanelComment>()
+  const [timing,setTiming] = useState(false)
   // The card folded to one line. The next one comes open.
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project, left = start.left_out ?? [], apart = repo ? start.apart ?? null : null
@@ -142,15 +146,15 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
     return true
   }
   const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
-  async function send(how: '' | 'later' | 'stay' = '') {
+  async function send(how: '' | 'later' | 'stay' = '', at?: string) {
     if (command && text.slice(1).trim()) return runCommand()
     if (needsModel || busy || modeBusy || !view && !newMode || reading || !filled) return
     setError('')
     try {
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
-        if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model:several?.[0] ?? model,left_out:left,apart,text,files,box:draft.number})
+        if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later', at})
+        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model:several?.[0] ?? model,left_out:left,apart,text,files,box:draft.number,at})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), several ? comparePath(c.id) : conversationPath(c.id))
       }, how === 'stay')
@@ -254,6 +258,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const staying = !view && !cli
   const sendLabel = command ? say('터미널에서 실행') : working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
+  const timed = filled && !command && !needsModel
+  const sendLater = (pressed: Element) => timed && openUnder(pressed,say('나중에 보내기'),sendTimes({later: working ? () => send('later') : undefined, free: several ? undefined : freeAgain(model,accounts), send: at => send('',at), pick: () => setTiming(true)}))
+  const hold = useLongPress<HTMLButtonElement>(sendLater)
   const ask = view?.pending
   const card = view && ask && {p: ask, conversation: view.id, refresh: () => {refresh(); answered()}, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
@@ -295,7 +302,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
       {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
       {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={needsModel} onClick={() => void send('stay')}/>}
-      {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onClick={() => void send()}/>}
+      {timed && <IconButton name="down" className="send-when" label={say('나중에 보내기')} aria-haspopup="menu" onClick={e => sendLater(e.currentTarget)}/>}
+      {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onContextMenu={hold.contextMenu} onPointerDown={hold.start} onPointerMove={hold.move} onPointerUp={hold.cancel} onPointerCancel={hold.cancel}
+        onClick={() => {if (hold.suppressClick.current) hold.suppressClick.current = false; else void send()}}/>}
     </div></div></>
   const projectLine = <><div className={repo ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b className={repo && 'priv'}>{repo.split(/[\\/]/).pop() || say('플레이그라운드')}</b>
@@ -313,6 +322,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {picking && <CompareModels models={models?.data?.models ?? []} accounts={accounts} conversations={conversations} value={model} chosen={several} reads={leave === 'plan'} close={() => {setPicking(false); if (!touch) back()}}
       set={models => draft.choose({apart: models && {branch: '', changes: false, ...apart, models}})}/>}
+    {timing && <PickTime title={say('나중에 보내기')} pick={at => void send('',at)} close={() => {setTiming(false); if (!touch) back()}}/>}
     {pulling && view && <PullWindow of={view} others={comparedWith(conversations, view)} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
     {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>

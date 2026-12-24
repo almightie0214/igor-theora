@@ -1,6 +1,6 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, startPath, taskPath, type Task } from './api'
-import { Dot, untilText, type Attention, type Item } from './attention'
+import { Dot, type Attention, type Item, Mark } from './attention'
 import { modelCount, modelOf } from './compared'
 import type { LiveConversation } from './conversation'
 import type { Unsent } from './draft'
@@ -29,7 +29,7 @@ export function ComparedRow({item: {id, title, at, members}, path, current, mark
   const {rows} = usePreferences(), line = (at.ask || rows.includes('line')) && at.line
   return <div className={'conv' + mark} data-row={id} data-place={path} draggable={matchMedia('(hover: hover)').matches} {...useRow(id, 'side', false)}>
     <button className={'srow' + (current ? ' cur' : '') + (line ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)}>
-      <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{modelCount(members!.length)}</span>{at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
+      <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{modelCount(members!.length)}</span><Mark at={at}/>
       {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
     </button>{children}
     <span className="rowacts"><RowButton id={id} place="side"/></span>
@@ -41,7 +41,7 @@ export function ModelRow({item, current, navigate}: {item: Item; current: boolea
   const {id, at, chat} = item, summary = useSummary(item), path = conversationPath(id)
   return <div className="conv" data-place={path} data-files={id} {...useRow(id, 'side', false)}>
     <button className={'srow sub' + (current ? ' cur' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)} {...summary}>
-      <span className="t">{modelOf(chat!)}</span>{at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
+      <span className="t">{modelOf(chat!)}</span><Mark at={at}/>
     </button>
     <span className="rowacts"><RowButton id={id} place="side"/></span>
   </div>
@@ -108,7 +108,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
         {c.label && (group !== 'label' || c.pinned) && <LabelMark id={c.label.id}/>}
         <span className={current ? 't' : 't priv'}>{title}</span>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
-        {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : at.until ? <span className="r">{untilText(at.until)}</span> : <Dot at={at}/>}
+        {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : <Mark at={at}/>}
         {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
         {facts.length > 0 && <span className="l2">{facts.map((fact, i) => <Fragment key={i}>{i > 0 && <span className="sep">·</span>}{fact}</Fragment>)}</span>}
       </button>}

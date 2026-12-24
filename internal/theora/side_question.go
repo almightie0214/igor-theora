@@ -23,7 +23,7 @@ func (a *consoleAPI) sideRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, clientError(err)
 			}
-			a.publishFork(origin)
+			a.publishList(origin)
 			return okResult(nil)
 		}),
 		"POST /api/conversations/{id}/grow": a.open(func(r *http.Request) (any, error) {
@@ -31,7 +31,7 @@ func (a *consoleAPI) sideRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, clientError(err)
 			}
-			a.publishFork(origin)
+			a.publishList(origin)
 			return okResult(nil)
 		}),
 	} {
@@ -60,6 +60,6 @@ func (a *consoleAPI) askOnSide(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, movedError(err)
 	}
-	a.publishFork(id)
+	a.publishList(id)
 	return map[string]string{"id": side}, nil
 }

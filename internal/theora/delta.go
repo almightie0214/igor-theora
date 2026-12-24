@@ -66,13 +66,9 @@ func (a *consoleAPI) publishFiles(repo string) {
 	a.publish("event: files\ndata: " + string(data) + "\n\n")
 }
 
-// publishList tells every screen that a conversation's row changed without a new event in it.
-func (a *consoleAPI) publishList() {
-	a.publish("event: list\ndata: {}\n\n")
-}
-
-// publishFork tells the same of a conversation that another forked off, whose own screens show that too.
-func (a *consoleAPI) publishFork(id string) {
+// publishList tells every screen that what the lists show changed without a new event. With a conversation, its own screens
+// show it too.
+func (a *consoleAPI) publishList(id string) {
 	data, _ := json.Marshal(map[string]string{"conversation": id})
 	a.publish("event: list\ndata: " + string(data) + "\n\n")
 }

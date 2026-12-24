@@ -175,7 +175,7 @@ export interface Origin {id: string; title: string; event: number; carried?: boo
 export interface Fork {id: string; title: string; answer: number}
 export interface SideQuestion {id: string; title: string; at: string}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
-export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}
+export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'; /** When it goes, if the person chose a time. */ at?: string; /** That passed without it. */ missed?: boolean}
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
 export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'

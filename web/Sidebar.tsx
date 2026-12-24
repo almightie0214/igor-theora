@@ -58,7 +58,7 @@ export function Sidebar(props: Props) {
   const pathOf = (i: Item) => i.members ? comparePath(i.chat!.worktree!.compared!) : conversationPath(i.id)
   const passing = items.filter(i => !filter || place(i).state === filter).sort((a, b) => byState(place(a), place(b)))
   const recent = new Set(latest(items, props.listing))
-  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || isAt(i) || i.id === current)
+  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || i.at.goes || isAt(i) || i.id === current)
   const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
   const later: Section = {key: 'later', name: say('나중에'), items: chats.filter(i => i.at.until)}
   const parts = sections(chats.filter(i => !i.at.until), group, props.projects, place)

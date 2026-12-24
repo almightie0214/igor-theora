@@ -101,6 +101,22 @@ export function companyLimits(list?: AccountList) {
   return limits
 }
 
+const groupOf = (list: AccountList, provider: string) => list.providers.find(p => p.id === provider)?.group
+
+/** What is left of the limits of a company: its account with the most, or when the first of them answers again. Nothing where an
+ * account without limits, such as a key, answers whatever the others have left. */
+export function room(group?: string, list?: AccountList): {left?: number; until?: string} {
+  const company = companyLimits(list).get(group ?? '')
+  if (!company || list!.accounts.some(a => groupOf(list!, a.provider) === group && a.logged_in && !a.auth_error && !a.windows?.some(w => w.remaining_percent !== null))) return {}
+  const left = Math.max(...company.accounts.map(a => Math.min(...a.windows.map(w => w.remaining_percent!))))
+  if (left > 0) return {left: Math.round(left)}
+  const back = company.accounts.map(a => a.windows.flatMap(w => w.remaining_percent! <= 0 && w.resets_at || []).sort().at(-1) ?? '')
+  return {left: 0, until: back.filter(Boolean).sort()[0]}
+}
+
+/** When a model answers again whose accounts have all used up their limits. */
+export const freeAgain = (target?: Target, list?: AccountList) => target && list && room(groupOf(list, target.provider), list).until
+
 /** What is about to run out, the least first: one line a window. Empty when nothing is. */
 function lowLimits(limits: Limits) {
   const lines = [...limits.values()].flatMap(c => c.accounts.flatMap(a => a.windows.map(w => ({left: percent(w), text: [c.name, c.accounts.length > 1 && hidden(a.name), w.label].filter(Boolean).join(' ')}))))

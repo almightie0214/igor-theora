@@ -28,7 +28,7 @@ func (e *Engine) left(ctx context.Context, c store.Conversation, touched bool) {
 		err = e.Store.TurnLeft(c.ID, branch, changed)
 	}
 	if err == nil {
-		e.Listed()
+		e.Listed(c.ID)
 	} else if ctx.Err() == nil {
 		e.Report(lang.Textf("바뀐 줄과 브랜치를 목록에 남기지 못함"), err)
 	}

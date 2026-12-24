@@ -62,7 +62,7 @@ func (e *Engine) KeepWord(id string, seq int) error {
 		return err
 	}
 	w := waitingWord{id, seq}
-	if err := e.Store.SetWordDelivery(id, seq, "later"); err != nil {
+	if _, err := e.Store.SetWordDelivery(id, seq, "later"); err != nil {
 		e.rewording.stay(w, nil)
 		return err
 	}
@@ -97,13 +97,15 @@ func (e *Engine) LetWordGo(id string, seq int, was, text string) error {
 	return err
 }
 
-// goOnWithWords has a session at rest take what waited for the person. One that is not there leaves it waiting, as before.
+// goOnWithWords has a session at rest take what waited for the person. One that is not there leaves it waiting, as before,
+// unless its time came.
 func (e *Engine) goOnWithWords(id string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.ctx.Err() == nil && e.active[id] != nil {
 		e.wakeLocked(store.Conversation{ID: id})
 	}
+	e.mu.Unlock()
+	e.wind()
 }
 
 // OrderWords puts waiting words in the order given.
@@ -118,19 +120,27 @@ func (e *Engine) OrderWords(id string, order []int) error {
 
 // SetDelivery changes when a waiting word goes, or withdraws it.
 func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
+	if err := e.setDelivery(id, seq, delivery); err != nil {
+		return err
+	}
+	return e.waits(id)
+}
+
+func (e *Engine) setDelivery(id string, seq int, delivery string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ctx.Err(); err != nil {
 		return err
 	}
-	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery == "later" {
+	goes, err := e.Store.SetWordDelivery(id, seq, delivery)
+	if err != nil || delivery == "later" {
 		return err
 	}
 	e.rewording.Lock()
 	kept := e.rewording.stay(waitingWord{id, seq}, nil)
 	e.rewording.Unlock()
 	if delivery == "now" {
-		if err := e.closeAskWithWords(id, seq); err != nil {
+		if err := e.closeAskWithWords(id, goes); err != nil {
 			return err
 		}
 	} else if !kept || e.active[id] == nil {

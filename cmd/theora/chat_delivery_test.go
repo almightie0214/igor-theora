@@ -1,11 +1,15 @@
 package main_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -135,4 +139,48 @@ func TestSRTChatChangeWaitingWords(t *testing.T) {
 		t.Fatal("the word did not arrive as the person changed it")
 	}
 	after.reply <- testdir.Text("A shorter draft.")
+}
+
+// Words that go at a time outlive the console, also those that begin a conversation. What came due a moment ago goes. What
+// has long been due does not go by itself: it waits for the person, who is told.
+func TestChatAtTime(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	model := testdir.ModelServer(t, provider.chatServe)
+	c := startConsole(t, home, profile, model)
+	c.listChatModels("openai")
+	const soon, late = "Water the basil.", "Close the shop."
+	at := time.Now().Add(time.Hour)
+	var made struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"project": projectRepo(t), "text": soon, "model": modelTarget("openai", "chat"), "at": at}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/conversations/" + made.ID
+	c.call("POST", path+"/messages", map[string]any{"text": late, "at": at.Add(time.Hour)}, 200)
+	c.call("POST", path+"/messages", map[string]any{"text": "Too late.", "at": time.Now().Add(-time.Second)}, 400)
+	if v := c.view(path); v.Status != "idle" || len(v.Waiting) != 2 || len(v.Items) != 0 {
+		t.Fatalf("before its time: %+v", v)
+	}
+	c.stop()
+	if _, err := policyDB(t, home).Exec("UPDATE timed SET at=iif(seq=1,?,?)", store.Timed(time.Now().Add(-time.Minute)), store.Timed(time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	c = startConsole(t, home, profile, model)
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), ""), path: path}
+	request := receive(t, provider, s.events, "the word whose time came")
+	if !testdir.HasMessage(request.input, "user", soon) || testdir.HasMessage(request.input, "user", late) {
+		t.Fatalf("after the restart the model heard %+v", request.input.Items)
+	}
+	request.reply <- testdir.Text("Watered.")
+	s.chatAnswer(soon, "Watered")
+	var list []struct{ Attention conversation.Attention }
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{made.ID}}, 200)
+	c.get("/api/conversations", &list)
+	if w := c.view(path).Waiting; len(w) != 1 || w[0].Body != late || !w[0].Missed || list[0].Attention.State != "wait" || list[0].Attention.Kind != "late" {
+		t.Fatalf("the word that missed its time: %+v, %+v", w, list[0].Attention)
+	}
+	s.chatDelivery(late, "now")
+	receive(t, provider, s.events, "the word that the person sent").reply <- testdir.Text("Closed.")
+	s.chatAnswer(late, "Closed")
 }

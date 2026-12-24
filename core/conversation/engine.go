@@ -53,7 +53,7 @@ type Options struct {
 	// MCPConnected takes how a session's connection to a server went, or why it ended.
 	MCPConnected   func(server config.MCPServer, status session.MCPStatus)
 	CleanupChanged func()
-	Listed         func() // what the lists show of a conversation changed without an event
+	Listed         func(id string) // what the lists and its screens show of a conversation changed without an event
 	TaskStatus     func(context.Context, string) (string, error)
 	RunTask        func(context.Context, string) error
 	StopTask       func(id string) error
@@ -106,7 +106,7 @@ type Engine struct {
 	terms       terminals
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
-	alarm       *time.Timer          // for the conversation put off until the earliest time
+	alarm       *time.Timer          // see setAlarm
 	rewording   rewording
 	commits     commits
 	reviews     reviews
@@ -164,9 +164,10 @@ type live struct {
 
 func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
 	e.checker = checker
+	e.mu.Unlock()
+	e.wind() // Until now nothing could go by itself.
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
@@ -234,7 +235,6 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	if e.attention, err = e.readAttention(nil); err != nil {
 		return nil, err
 	}
-	e.setAlarm()
 	return e, nil
 }
 
@@ -255,15 +255,22 @@ func (e *Engine) Close() {
 	e.boxMu.Unlock()
 }
 
-// Send stores a human word. A later word waits until the assistant's current turn ends.
-func (e *Engine) Send(id, text, looking string, files []store.WordFile, later bool) error {
+// Send stores a human word, which goes when the person chose.
+func (e *Engine) Send(id, text, looking string, files []store.WordFile, when When) error {
 	w, err := prepareWord(text, looking, files)
+	if err == nil {
+		err = when.set(&w)
+	}
 	if err != nil {
 		return err
 	}
-	if later {
-		w.Delivery = "later"
+	if err := e.send(id, w); err != nil || w.At == "" {
+		return err
 	}
+	return e.waits(id)
+}
+
+func (e *Engine) send(id string, w store.HumanWord) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ctx.Err(); err != nil {
@@ -288,7 +295,10 @@ func (e *Engine) Send(id, text, looking string, files []store.WordFile, later bo
 		return errors.Join(err, discardWord(c.Dir, made))
 	}
 	e.dropDraftFiles(drafts, w)
-	if !later {
+	if w.At != "" {
+		return nil
+	}
+	if w.Delivery != "later" {
 		if err := e.closeAskWithWords(id, seq); err != nil {
 			return err
 		}
@@ -400,8 +410,8 @@ func (l *live) wordsWait() bool {
 	if !l.posted {
 		return false
 	}
-	words, err := l.Store.PendingWords(l.c.ID)
-	return err != nil || len(words) > 0
+	wait, err := l.Store.WordsWait(l.c.ID)
+	return err != nil || wait
 }
 
 // status records what the session does now. One that already rests records no rest again: nothing happened. The caller

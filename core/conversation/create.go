@@ -22,9 +22,12 @@ import (
 const mostCompared = 4
 
 // Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
-// With models to compare it starts one for each and returns the first.
-func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, files []store.WordFile) (store.Conversation, error) {
+// With models to compare it starts one for each and returns the first. When the words go at a time, it rests until then.
+func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, files []store.WordFile, when When) (store.Conversation, error) {
 	w, err := prepareWord(text, "", files)
+	if err == nil {
+		err = when.set(&w)
+	}
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -184,7 +187,9 @@ func (e *Engine) begin(all []beginning, folder, branch string, w store.HumanWord
 	}
 	e.dropDraftFiles(drafts, w)
 	for _, c := range conversations {
-		e.startLocked(c, branch)
+		if w.At == "" {
+			e.startLocked(c, branch)
+		}
 	}
 	return conversations[0], nil
 }

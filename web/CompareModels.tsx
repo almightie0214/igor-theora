@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import type { AccountList } from './api'
-import { companyLimits, effortFor, isHeld, offered, whyLoose, type Target } from './ChatModel'
+import { effortFor, isHeld, offered, room, whyLoose, type Target } from './ChatModel'
 import { modelCount } from './compared'
 import { living, type Conversation } from './conversation'
 import { soon } from './detail'
 import { IconButton } from './icons'
 import { modelLabel } from './ModelPicker'
 import { priceWords } from './Prices'
-import type { QuotaWindow } from './Quota'
 import { say } from './text'
 import { byCompany, checkUsedModels, type UsedModel } from './UsedModels'
 import './compare.css'
@@ -16,15 +15,6 @@ import './compare.css'
 const most = 4
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 const target = (m: UsedModel, effort: string): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : effort)})
-
-/** What is left of the limits of a company: its account with the most, or when the first of them answers again. */
-function room(company?: {accounts: {windows: QuotaWindow[]}[]}): {left?: number; until?: string} {
-  if (!company) return {}
-  const left = Math.max(...company.accounts.map(a => Math.min(...a.windows.map(w => w.remaining_percent!))))
-  if (left > 0) return {left: Math.round(left)}
-  const back = company.accounts.map(a => a.windows.flatMap(w => w.remaining_percent! <= 0 && w.resets_at || []).sort().at(-1) ?? '')
-  return {left: 0, until: back.filter(Boolean).sort()[0]}
-}
 
 /** Picks two to four models that all get the same words, and how hard each of them thinks. */
 export function CompareModels({models, accounts, conversations, value, chosen, reads, set, close}: {
@@ -34,13 +24,11 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
   /** Compares these, or with null none. */
   set: (models: Target[] | null) => void; close: () => void
 }) {
-  const title = say('여러 모델로 비교'), limits = companyLimits(accounts)
+  const title = say('여러 모델로 비교')
   useEffect(checkUsedModels, [])
   const groups = byCompany(models.filter(offered), m => !!value && key(m) === key(value))
-  // An account without limits, such as a key, answers whatever the others have left.
-  const open = new Set(accounts?.accounts.filter(a => a.logged_in && !a.auth_error && !a.windows?.some(w => w.remaining_percent !== null)).map(a => accounts.providers.find(p => p.id === a.provider)?.group))
   const rows = groups.flatMap(g => g.models.map(({model, same}) => {
-    const m = reads && same.find(isHeld) || model, {left, until} = open.has(g.id) ? {} : room(limits.get(g.id))
+    const m = reads && same.find(isHeld) || model, {left, until} = room(g.id, accounts)
     return {m, company: g.id, same, off: reads && !isHeld(m) ? whyLoose(m) : left === 0 ? until ? say('{at}에 풀림', {at: soon(until)}) : say('남은 한도 {n}%', {n: 0}) : '',
       side: m.price ? priceWords(m.price) : left === undefined ? '' : say('남은 한도 {n}%', {n: left})}
   }))

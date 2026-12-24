@@ -95,8 +95,8 @@ func (e *Engine) CloseSide(id string, closed bool) (origin string, err error) {
 		return "", err
 	}
 	if !closed {
-		words, err := e.Store.PendingWords(id)
-		if err != nil || len(words) == 0 {
+		wait, err := e.Store.WordsWait(id)
+		if err != nil || !wait {
 			return origin, err
 		}
 		c, err := e.Store.Conversation(id)

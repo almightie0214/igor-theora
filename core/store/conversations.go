@@ -59,6 +59,8 @@ type Conversation struct {
 	// Until is when a conversation put off after the event PutOffAt comes back: a time, or answer for its next answer.
 	Until    string `json:"-"`
 	PutOffAt int64  `json:"-"`
+	// Goes is the next time at which something of it goes by itself, and Missed the last that passed without that.
+	Goes, Missed string `json:"-"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -76,6 +78,9 @@ type HumanWord struct {
 	Looking    string     `json:"looking,omitempty"` // what was in front of the person: a file and the lines in sight
 	Delivery   string     `json:"delivery"`
 	RecordedAt string     `json:"recorded_at"`
+	// At is when it goes, if the person chose a time. Missed: that passed without it.
+	At     string `json:"at,omitempty"`
+	Missed bool   `json:"missed,omitempty"`
 }
 
 // WordFile is a PDF or text attached to a human word: the name the person's file had
@@ -178,6 +183,11 @@ func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conver
 	if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 		return c, err
 	}
+	if first.At != "" { // It rests until then.
+		if err := conversationEvent(tx, c.ID, "idle", "status", "기다림", c.CreatedAt, nil); err != nil {
+			return c, err
+		}
+	}
 	if b.Task != "" {
 		return c, recordPriorTaskNotices(tx, c.ID, b.Task)
 	}
@@ -196,6 +206,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
+ coalesce((SELECT min(at) FROM timed WHERE conversation_id=c.id AND NOT missed),''),coalesce((SELECT max(at) FROM timed WHERE conversation_id=c.id AND missed),''),
  coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
@@ -204,7 +215,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label, worktree []byte
-		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &worktree); err != nil {
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &worktree); err != nil {
 			return err
 		}
 		var w *Worktree
@@ -338,15 +349,20 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	if err == nil && word.Looking != "" {
 		_, err = tx.Exec("INSERT INTO looking(conversation_id,seq,body) VALUES(?,?,?)", id, seq, word.Looking)
 	}
+	if err == nil && word.At != "" {
+		err = setTime(tx, id, seq, word.At)
+	}
 	return seq, err
 }
 
 const wordColumns = `SELECT seq,body,images,files,delivery,recorded_at,
- coalesce((SELECT l.body FROM looking l WHERE l.conversation_id=human_words.conversation_id AND l.seq=human_words.seq),'') FROM human_words `
+ coalesce((SELECT l.body FROM looking l WHERE l.conversation_id=human_words.conversation_id AND l.seq=human_words.seq),''),
+ coalesce((SELECT t.at FROM timed t WHERE t.conversation_id=human_words.conversation_id AND t.seq=human_words.seq),''),
+ coalesce((SELECT t.missed FROM timed t WHERE t.conversation_id=human_words.conversation_id AND t.seq=human_words.seq),0) FROM human_words `
 
 func readWord(r *sql.Rows, w *HumanWord) error {
 	var images, files []byte
-	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt, &w.Looking); err != nil {
+	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt, &w.Looking, &w.At, &w.Missed); err != nil {
 		return err
 	}
 	return w.readAttachments(images, files)

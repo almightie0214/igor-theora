@@ -55,7 +55,7 @@ func (a *consoleAPI) changeDrafts(r *http.Request) (any, error) {
 	id := r.PathValue("id")
 	left, turned, err := a.conversations.ChangeDrafts(id, c)
 	if err == nil && turned {
-		a.publishList()
+		a.publishList("")
 	}
 	return left, clientError(err)
 }
@@ -90,7 +90,7 @@ func (a *consoleAPI) renameConversation(r *http.Request) (any, error) {
 	}
 	err := a.db.RenameConversation(r.PathValue("id"), title)
 	if err == nil {
-		a.publishList()
+		a.publishList("")
 	}
 	return okResult(err)
 }

@@ -17,8 +17,9 @@ type TaskOrigin struct {
 }
 
 // Words before the first waiting one are settled: the assistant received them or they were withdrawn.
-// A word sent later but delivered earlier waits with it, so no received word skips a registration.
-const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later')),
+// A word sent later but delivered earlier waits with it, so no received word skips a registration. One that waits for a time
+// holds up none, for it gets a new number when it goes.
+const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later') AND ` + untimed + `),
  (SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=?1))`
 const unregistered = "WHERE conversation_id=?1 AND delivery='delivered' AND seq>(SELECT registered_through FROM conversations WHERE id=?1) AND seq<=" + settledThrough
 

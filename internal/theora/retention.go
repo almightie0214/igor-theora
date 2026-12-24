@@ -364,9 +364,10 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	if err != nil {
 		return err
 	}
-	// What still waits for the person stays, however long ago it was opened, and so does what the person put off.
+	// What still waits for the person stays, however long ago it was opened, and so does what the person put off or
+	// has go at a time.
 	now := a.conversations.Attentions()[item.ID]
-	if after > 0 && time.Since(opened) >= time.Duration(after)*24*time.Hour && now.State != "wait" && now.Until == "" {
+	if after > 0 && time.Since(opened) >= time.Duration(after)*24*time.Hour && now.State != "wait" && now.Until == "" && now.Goes == "" {
 		_, err = a.archiveItem(ctx, item, true)
 		if errors.Is(err, errActive) {
 			return nil

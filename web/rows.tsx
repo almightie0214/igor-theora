@@ -10,6 +10,7 @@ import { Guard } from './Guard'
 import { IconButton } from './icons'
 import { useLongPress, type Point } from './menu'
 import { openOutside } from './open'
+import { PickTime } from './When'
 import { RowMenu, rowOf, snoozed, type Choice, type Page, type Place, type Placing } from './RowMenu'
 import './rows.css'
 import { NameBox } from './NameBox'
@@ -36,7 +37,7 @@ export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: asyn
 const isApp = (id: string) => id.startsWith('app-')
 /** What was looked at can wait again: the last answer, the error, or how a Task ended. */
 export const canWait = ({at, task}: Item) => at.state === 'seen' && !at.until && !!(task ? task.ended_at : at.line)
-export const canSettle = ({at}: Item) => at.state === 'wait' && !at.ask
+export const canSettle = ({at}: Item) => at.state === 'wait' && !at.ask && at.kind !== 'late'
 /** Nothing of it is at work or waits for an answer: it can be archived. */
 export const isIdle = ({at}: Item) => at.state !== 'work' && !at.ask
 
@@ -113,6 +114,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   const [archiving, setArchiving] = useState<string[]>([])
   /** Those the person is asked about, and how many they had picked with the ones that are at work. */
   const [erasing, setErasing] = useState<{rows: Item[]; of: number}>()
+  /** The one that is put off until a time the person picks. */
+  const [timing, setTiming] = useState('')
   const picks = usePicks(items, shown)
   // An open row would count as looked at right away.
   const settle = (ids: string[]) => { fold(ids); return request('/api/seen', {ids}) }
@@ -245,9 +248,10 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
-    over: <Guard name={say('메뉴')} of={menu && menu.place + menu.id} close={() => { setMenu(undefined); setErasing(undefined) }}>
+    over: <Guard name={say('메뉴')} of={menu && menu.place + menu.id} close={() => { setMenu(undefined); setErasing(undefined); setTiming('') }}>
       {menu && stands && <RowMenu key={menu.place + menu.id} id={menu.id} rows={many ?? [item!]} place={menu.place} at={menu.at} first={menu.page}
-        choices={sheet => many ? [choicesOfPicked(many)] : choices(item!, tab!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} close={() => setMenu(undefined)}/>}
+        choices={sheet => many ? [choicesOfPicked(many)] : choices(item!, tab!, sheet)} put={(ids, to) => { if (many) picks.end(); return put(ids, to) }} snooze={snooze} pick={setTiming} close={() => setMenu(undefined)}/>}
+      {timing && <PickTime title={say('나중에 다시 보기')} pick={at => void snooze(timing, at).catch(toastFailure)} close={() => setTiming('')}/>}
       {erasing && <Erase items={erasing.rows} erase={() => eraseAll(erasing)} close={() => setErasing(undefined)}/>}</Guard>}
 }
 const forget = (id: string) => tellApp('seen-error ' + id.slice(4))

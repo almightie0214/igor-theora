@@ -87,6 +87,14 @@ CREATE TABLE IF NOT EXISTS snoozes (
     until TEXT NOT NULL,
     last_event INTEGER NOT NULL
 );
+-- When a waiting word goes. missed: the time passed while the console could not send it, so it waits for the person.
+CREATE TABLE IF NOT EXISTS timed (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    missed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(conversation_id,seq)
+);
 CREATE TABLE IF NOT EXISTS labels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE

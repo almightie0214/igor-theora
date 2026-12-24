@@ -210,6 +210,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		LeftOut             store.LeftOut `json:"left_out"`
 		Apart               *store.Apart  // the worktree it is to have, if not the folder of the project
 		Box                 int64         // the number the words were kept under until now, if any
+		At                  string        // when the words go, if not now
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
@@ -226,7 +227,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		}
 		m.ContextWindow, m.Thresholds = 0, nil
 	}
-	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files)
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files, conversation.When{At: b.At})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}
@@ -236,7 +237,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later    bool                   `json:"later"`
+		conversation.When
 		Looking  string                 `json:"looking"` // a file and the lines in sight
 		Comments []conversation.Comment `json:"comments"`
 	}
@@ -247,7 +248,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{400, err}
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), text, b.Looking, b.Files, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), text, b.Looking, b.Files, b.When))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
@@ -292,6 +293,7 @@ func (a *consoleAPI) changeWord(r *http.Request) (any, error) {
 		Rewording bool    `json:"rewording"`
 		Was       string  `json:"was"`
 		Text      *string `json:"text"`
+		At        string  `json:"at"`
 	}
 	if err := decode(r, &b, 1<<20); err != nil {
 		return nil, err
@@ -302,6 +304,8 @@ func (a *consoleAPI) changeWord(r *http.Request) (any, error) {
 		err = a.conversations.KeepWord(id, seq)
 	case b.Text != nil:
 		err = a.conversations.LetWordGo(id, seq, b.Was, *b.Text)
+	case b.At != "":
+		err = a.conversations.SetTime(id, seq, b.At)
 	default:
 		err = a.conversations.SetDelivery(id, seq, b.Delivery)
 	}
