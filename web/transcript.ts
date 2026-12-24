@@ -38,7 +38,7 @@ export interface Transcript {
 }
 
 const headNames: Record<string, string> = {contract: say('계약'), tools: say('Theora 도구'), task: say('Task 설계서'), project: say('프로젝트 정보'), user_memory: say('사용자 기억'),
-  project_memory: say('프로젝트 기억'), skills: say('스킬 목록'), mcp: say('연결하지 못한 MCP 서버'), worktree: say('작업 사본'), brief: say('그 밖의 첫 입력')}
+  project_memory: say('프로젝트 기억'), skills: say('스킬 목록'), mcp: say('연결하지 못한 MCP 서버'), worktree: say('작업 사본'), schedule: say('예약'), brief: say('그 밖의 첫 입력')}
 export const headName = ({kind, name}: {kind: string; name?: string}) => name || headNames[kind] || kind
 
 export interface ContextPart { name: string; tokens: number; /** What it is made of. */ parts: {of: HeadPart; tokens: number}[] }

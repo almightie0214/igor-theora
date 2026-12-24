@@ -83,8 +83,10 @@ func (s *Store) SendDue(id, delivery string, now, tooLate time.Time) (going int,
 				return err
 			}
 		}
-		going = len(due)
-		return nil
+		if going = len(due); going == 0 {
+			return nil
+		}
+		return unheld(tx, id)
 	})
 	return going, err
 }

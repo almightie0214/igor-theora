@@ -18,6 +18,8 @@ type Beginning struct {
 	// Apart is the worktree it is to have, and Worktree makes room for that one under the number of the conversation.
 	Apart    *Apart
 	Worktree func(id string) (Worktree, error)
+	// Run is the turn of a schedule that begins it.
+	Run *Run
 }
 
 // keep writes what only some conversations have.
@@ -36,6 +38,11 @@ func (b Beginning) keep(tx *sql.Tx, c *Conversation) error {
 			return err
 		}
 		c.worksIn(&w)
+	}
+	if b.Run != nil {
+		if err := b.Run.begin(tx, c); err != nil {
+			return err
+		}
 	}
 	return b.LeftOut.write(tx, c.ID)
 }

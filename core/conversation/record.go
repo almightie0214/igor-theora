@@ -122,7 +122,7 @@ func (l *live) recordIdle(interrupted bool) {
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false
-	stopped := interrupted && !l.tidying
+	stopped := interrupted && !l.tidying || l.saysNothing()
 	answered := !interrupted && !l.tidying && l.turn.Model != ""
 	touched := l.touched()
 	if err := l.Store.EndLeave(l.c.ID, stopped); err != nil {
@@ -136,13 +136,18 @@ func (l *live) recordIdle(interrupted bool) {
 	told, seq := l.turnEnded(interrupted), l.turnSeq
 	l.progress = Progress{}
 	l.forget()
-	if stopped { // The person who stopped it has seen what it wrote so far.
+	if stopped { // The person who stopped it has seen what it wrote so far. One that has nothing to tell has nothing to see.
 		if err := l.Store.See([]string{l.c.ID}); err != nil {
 			l.cancel(err)
 		}
 	}
 	if l.pending == nil {
 		l.status("idle", "기다림")
+	}
+	if l.held != nil {
+		l.heldIdle(interrupted)
+		l.mu.Unlock()
+		return
 	}
 	l.mu.Unlock()
 	l.pullAfter(l.c.ID, seq, !interrupted)
@@ -177,6 +182,9 @@ func (l *live) recordItem(ev session.Event) error {
 		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", store.Line(text, 140), map[string]int64{"offset": ev.Offset})
 		l.mu.Lock()
 		l.stream = nil
+		if l.held != nil {
+			l.held.answer = text
+		}
 		l.mu.Unlock()
 		return errors.Join(err, l.keepThoughts())
 	case "function_call":

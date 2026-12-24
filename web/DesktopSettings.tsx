@@ -22,7 +22,7 @@ export function DesktopSettings() {
   const [phone, showPhone] = useState(false)
   if (!app) return null
   return <section className="s-group"><div className="s-head"><h2>{say('앱')}</h2></div>
-    <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
+    <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다. 예약도 다시 켤 때까지 돌지 않습니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
     <CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
     {app.error && <p role="alert">{app.error}</p>}
     <Setting of="browser"><button className="s-text s-end" onClick={() => send('browser')}>{say('열기')}</button></Setting>

@@ -243,7 +243,7 @@ func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
 	}
 	r := ask()
 	l.step.ruled(r)
-	if r.Effect == "deny" {
+	if r.Effect == "deny" && !l.alone() { // What the turn of a schedule was refused is for another turn to do.
 		l.step.Request = request
 	}
 	return r

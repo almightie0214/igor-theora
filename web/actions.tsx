@@ -61,6 +61,8 @@ const table = {
   side: {name: say('옆 막대 여닫기'), group: 'screen', key: 'Ctrl+B', icon: 'side'},
   allSteps: {name: say('작업 과정 모두 펼치기'), group: 'screen', key: 'Ctrl+D', icon: 'rows'},
   archived: {name: say('보관함'), group: 'screen', icon: 'archive'},
+  schedules: {name: say('예약 보기'), group: 'screen', icon: 'record'},
+  newSchedule: {name: say('새 예약'), group: 'screen', icon: 'plus'},
   stars: {name: say('별표한 메시지'), group: 'screen', icon: 'star'},
   zoomIn: {name: say('화면 크게'), group: 'screen', app: 'Ctrl+=', icon: 'plus', terminal: 'both', window: true},
   zoomOut: {name: say('화면 작게'), group: 'screen', app: 'Ctrl+-', icon: 'minus', terminal: 'both', window: true},

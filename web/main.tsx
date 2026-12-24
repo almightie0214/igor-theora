@@ -56,6 +56,8 @@ import { SkillSettings } from './SkillSettings'
 import { StateSettings } from './StateSettings'
 import { NotifySettings } from './NotifySettings'
 import { Overview } from './Overview'
+import { newSchedulePath, schedulesPath } from './schedule'
+import { Schedules } from './Schedules'
 import { Archive, withSides } from './Archive'
 import { Compare } from './Compare'
 import { comparedIn, comparedWith, folded, modelOf } from './compared'
@@ -101,7 +103,7 @@ const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(c
 const sideKey = (route: Screen) => route.conversation || route.id || (route.archive || route.compare ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
-  const {layout, now, settings: settingsPage, hash} = usePage()
+  const {layout, now, schedules, settings: settingsPage, hash} = usePage()
   const tab = shownTab(layout ?? blank), routes = tab.sides.map((side, j) => ({...readScreen(side), hash: j === tab.on ? hash : ''})), route = routes[tab.on]
   const [project, setProject] = useState('')
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
@@ -115,6 +117,7 @@ function App({desktop}: {desktop: boolean}) {
   const [stances, setStances] = useState<Record<string, Stance>>({})
   const zen = alone && !phone
   const [settingsVersion, setSettingsVersion] = useState(0)
+  const [scheduleVersion, setScheduleVersion] = useState(0)
   const preferences = useSavedPreferences(settingsVersion)
   useKeys(preferences.keys)
   const mode = preferences.theme
@@ -160,6 +163,7 @@ function App({desktop}: {desktop: boolean}) {
     attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
     sound: ring,
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); rereadChats(); refreshDetail()},
+    schedules: () => setScheduleVersion(v => v + 1),
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refreshAll(); rereadChats() },
     connection: state => setDisconnected(state === 'error'),
@@ -385,7 +389,7 @@ function App({desktop}: {desktop: boolean}) {
     side: sideVisible ? collapse : openSidebar,
     closeTab: !phone && (() => { if (now) uncover(); else if (inPanel()) panel.closeFront(); else tabs.close() }),
     focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
-    archived: () => navigate('/archive'), settings: () => navigate('/settings/general'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+    archived: () => navigate('/archive'), schedules: () => navigate(schedulesPath), newSchedule: () => navigate(newSchedulePath), settings: () => navigate('/settings/general'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
@@ -502,6 +506,7 @@ function App({desktop}: {desktop: boolean}) {
       </aside>
       {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(folded(scopedItems), listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
+        schedules={schedules && <Schedules project={project} repo={newRepo} projects={projects?.data || []} version={scheduleVersion + settingsVersion + resetVersion} navigate={navigate}/>}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
         {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1></header>}
         {notices}

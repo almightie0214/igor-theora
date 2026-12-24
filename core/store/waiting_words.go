@@ -68,6 +68,9 @@ func (s *Store) SetWordDelivery(id string, seq int, delivery string) (int, error
 		if err = wordChanged(tx.Exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq)); err == nil && delivery != "later" {
 			seq, err = untime(tx, id, seq, delivery == "now")
 		}
+		if err == nil && delivery == "now" {
+			err = unheld(tx, id)
+		}
 		return err
 	})
 	return seq, err

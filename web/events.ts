@@ -56,6 +56,8 @@ export const rereadChats = () => shown.forEach(chat => chat.reread())
 
 type Hooks = {
   settings(): void
+  /** Something that runs by itself, or a turn of it. */
+  schedules(): void
   /** Conversations changed that the lists tell of. */
   conversations(): void
   /** The Tasks on the screen. */
@@ -186,6 +188,7 @@ export function connectEvents(hooks: Hooks) {
         hooks.settings()
         return
       }
+      if (event.type === 'schedules') return hooks.schedules()
       if (event.type === 'files' || event.type === 'commit') {
         const {repo, line} = JSON.parse(event.data)
         if (event.type === 'commit') return tellProject(repo, line)
@@ -255,7 +258,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

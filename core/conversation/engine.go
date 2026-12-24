@@ -61,6 +61,11 @@ type Options struct {
 	Hold func(ctx context.Context, id string) (release func(), err error)
 	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
 	AttentionChanged func(map[string]AttentionChange)
+	// SchedulesChanged tells that a schedule or how one of its turns went is another one. NothingToTell takes the conversation
+	// of a turn that has nothing for the person, and RunFailed a turn that did not even get one.
+	SchedulesChanged func()
+	NothingToTell    func(id string)
+	RunFailed        func(s store.Schedule, why string)
 	// Digest tells the person once a day what waits and what ended. See SetDaily.
 	Digest func() error
 }
@@ -109,6 +114,8 @@ type Engine struct {
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // see setAlarm
+	turnAt      time.Time            // when the next turn of a schedule is
+	turning     sync.Mutex           // held while a turn of a schedule begins
 	daily       string               // the time of the clock at which Digest runs
 	dailyAt     time.Time            // when that is next
 	rewording   rewording
@@ -145,6 +152,7 @@ type live struct {
 	approvedTask    *taskArgs
 	mode            string
 	planning        bool              // the conversation only reads
+	held            *heldTurn         // the turn that a schedule began, nil for a session with a person
 	under           bounds            // what the call at work was let run under
 	loose           string            // the agent that has the turn, when it runs commands of its own
 	model           config.ChatTarget // guarded by Engine.mu
@@ -171,7 +179,10 @@ func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, er
 	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
 	e.checker = checker
 	e.mu.Unlock()
-	e.wind() // Until now nothing could go by itself.
+	if err := e.reschedule(); err != nil { // Until now nothing could go by itself.
+		e.Report(lang.Textf("예약을 읽지 못함"), err)
+		e.wind()
+	}
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
@@ -200,7 +211,7 @@ func (l *live) beginTurn(s *session.Session) error {
 	}
 	s.Provider, l.reader = chatModel{l}, e.readerModel
 	advice := sandbox.ShellAdvice
-	if l.mode == "full" {
+	if l.currentMode() == "full" {
 		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
 	}
 	if config.IsPlayground(e.Profile, l.c.Project) {
@@ -219,6 +230,9 @@ func (l *live) beginTurn(s *session.Session) error {
 
 func New(ctx context.Context, options Options) (*Engine, error) {
 	if err := options.Store.EndLeftTurns(func(t store.LeftTurn) (string, any) { return options.leftTurn(ctx, t) }); err != nil {
+		return nil, err
+	}
+	if err := options.Store.EndLeftRuns(config.Language(options.Home).Error(errConsoleOff)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -289,7 +303,7 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 			return err
 		}
 	}
-	if c.Resumes != "" {
+	if c.Resumes != "" || c.Scheduled != nil && c.Scheduled.Held && e.active[id] != nil { // The turn at work has nobody there.
 		w.Delivery = "later"
 	}
 	drafts := filepath.Join(c.Dir, draftFolder)
@@ -375,7 +389,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if cause := context.Cause(ctx); errors.Is(cause, errSessionEnd) || errors.Is(cause, errSessionAnew) {
+		if cause := context.Cause(ctx); errors.Is(cause, errSessionEnd) || errors.Is(cause, errSessionAnew) || errors.Is(cause, errHeldOver) {
 			err = cause
 		}
 		anew := errors.Is(err, errSessionAnew) && e.ctx.Err() == nil // It took words that it answers nowhere, and rested before.
@@ -386,13 +400,15 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if e.ctx.Err() == nil && !errors.Is(err, errSessionEnd) && (anew || l.wordsWait()) {
 			c.Mode, c.Planning, c.Model = l.mode, l.planning, l.model
 			e.wakeLocked(c)
+		} else if l.held != nil && l.held.nothing && e.ctx.Err() == nil {
+			e.wg.Go(func() { e.NothingToTell(c.ID) })
 		}
 	})
 }
 
 // ended records how the session ended. Callers hold the engine's lock.
 func (l *live) ended(err error, anew bool) {
-	over := l.ctx.Err() != nil || errors.Is(err, errSessionEnd)
+	over := l.ctx.Err() != nil || errors.Is(err, errSessionEnd) || errors.Is(err, errHeldOver)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ctx.Err() != nil && !l.idle {
@@ -408,8 +424,11 @@ func (l *live) ended(err error, anew bool) {
 	l.pullAfter(l.c.ID, l.turnSeq, false)
 	if (over || anew) && !errors.Is(err, errConsoleOff) {
 		l.status("idle", "기다림")
+		l.runEnds("stopped", "")
 	} else {
-		l.status("error", l.language().Error(err), failureOf(err))
+		why := l.language().Error(err)
+		l.status("error", why, failureOf(err))
+		l.runEnds("failed", why)
 	}
 }
 
@@ -438,6 +457,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
 	c, err := l.ensureFolder(ctx, l.c.ID)
+	l.hold(c)
 	if err != nil {
 		return err
 	}
@@ -523,6 +543,9 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 			l.pluginInput(ctx, worker, settings.Stall, &first)
 		}
 		first.add("worktree", "", worktreeInput(l.c))
+		if err := l.scheduleInput(&first); err != nil {
+			return err
+		}
 		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact
@@ -530,6 +553,10 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	s.Tools.Harness, s.Tools.Stall = l.tools(), settings.Stall
 	if l.c.Side {
 		s.Tools.Missing = l.notOnSide
+		return nil
+	}
+	if l.held != nil { // No servers either.
+		s.Tools.Harness = l.toolsAlone(s.Tools.Harness)
 		return nil
 	}
 	l.openMCP(s)

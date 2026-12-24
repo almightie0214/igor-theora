@@ -300,6 +300,44 @@ CREATE TABLE IF NOT EXISTS side_questions (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     closed_at TEXT
 );
+-- What runs by itself at set times. body is what to say, every when, and since the time from which its turns count. One that
+-- was deleted can come back until the next cleanup.
+CREATE TABLE IF NOT EXISTS schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK(kind IN ('ask','task')),
+    name TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    body TEXT NOT NULL,
+    model TEXT NOT NULL CHECK(json_valid(model)),
+    every TEXT NOT NULL CHECK(json_valid(every)),
+    paused INTEGER NOT NULL DEFAULT 0,
+    since TEXT NOT NULL,
+    deleted_at TEXT
+);
+-- The turns of a schedule. item is the conversation or Task that a turn began, answer what the next turn hears of it, and
+-- archived_at when it was put away because there was nothing to tell.
+CREATE TABLE IF NOT EXISTS schedule_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    result TEXT NOT NULL CHECK(result IN ('running','answered','nothing','stopped','skipped','missed','failed')),
+    reason TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1,
+    item TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    answer TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    archived_at TEXT
+);
+CREATE INDEX IF NOT EXISTS runs_of_schedule ON schedule_runs(schedule);
+CREATE INDEX IF NOT EXISTS run_of_item ON schedule_runs(item);
+-- The conversations that a schedule began. held: the turn that it began, in which nobody is there to ask, is not over.
+CREATE TABLE IF NOT EXISTS scheduled (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    name TEXT NOT NULL,
+    held INTEGER NOT NULL
+);
 -- What was said in archived conversations, so that it is found without opening the archives.
 CREATE TABLE IF NOT EXISTS archived_texts (
     event_id INTEGER PRIMARY KEY NOT NULL,

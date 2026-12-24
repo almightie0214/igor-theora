@@ -28,6 +28,10 @@ var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "c
 
 var onSide = &onlyReading{readers, false, "error: 곁질문에서는 읽기만 한다. 실행하지 않았다.", sideMark}
 
+// alone holds the turn that a schedule began. What would be asked of the person is refused, see ask.
+var alone = &onlyReading{append(slices.Clip(readers), nothingToReport), false,
+	"error: 예약이 연 차례에서는 읽기만 한다. 실행하지 않았다. 필요하면 답에 적어라.", aloneMark}
+
 // reads is what the conversation is held to now, nil for nothing.
 func (l *live) reads() *onlyReading { return l.bounds().only }
 
@@ -43,7 +47,7 @@ func (l *live) bounds() bounds {
 	return l.boundsLocked()
 }
 
-func (l *live) boundsLocked() bounds { return bounds{l.mode, l.readsLocked()} }
+func (l *live) boundsLocked() bounds { return bounds{l.modeLocked(), l.readsLocked()} }
 
 // stillLet checks just before the call at work changes something that the person holds the conversation to no other bounds
 // than those it was let run under.
@@ -58,6 +62,8 @@ func (l *live) readsLocked() *onlyReading {
 	switch {
 	case l.c.Side:
 		return onSide
+	case l.held != nil:
+		return alone
 	case l.planning:
 		return planning
 	}

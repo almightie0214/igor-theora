@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
-import { Blocked, Fresh, Packed, Switched } from './ChatLines'
+import { Blocked, Fresh, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
@@ -274,6 +274,9 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   // Unfolded calls, a drawing or a blocked call in between split it.
   const passage = new Map<Item, Item[]>(), within = new Set<Item>()
   let run: Item[] = []
+  // The turn that a schedule began, in which nobody was there to ask.
+  const alone = view.scheduled ? view.words[0]?.seq : undefined
+  const refused = (turn: {seq?: number} | undefined, c: ToolCall) => alone !== undefined && turn?.seq === alone && c.status === 'blocked'
   const closeRun = () => {
     if (run.length) passage.set(run.at(-1)!, run)
     for (const it of run.slice(0, -1)) within.add(it)
@@ -293,7 +296,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       }
     }
     if (it.kind === 'assistant' && !line) run.push(it)
-    else if (line || it.kind !== 'tools' && it.kind !== 'chapter' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request)) closeRun()
+    else if (line || it.kind !== 'tools' && it.kind !== 'chapter' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request || refused(turn, c))) closeRun()
   }
   closeRun()
   const textOf = (it?: Item) => it ? (passage.get(it) ?? [it]).map(part => part.text || '').join('\n\n') : ''
@@ -358,6 +361,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{range: 'turn:' + turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{conversation: view.id, folder: view.folder, changes}}/>}
           {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
+          {(it.calls || []).filter(c => refused(turn, c)).map(c => <Refused call={c} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
@@ -438,6 +442,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     {picking && <Suspense fallback={null}>{picking === 'word' ? <PickWord words={starts} close={() => setPicking('')} pick={w => picked(() => askBack(view.id,w))}/>
       : <PickModel current={view.model} accounts={accounts} close={() => setPicking('')} pick={model => picked(() => answerAgain(model))}/>}</Suspense>}
     {view.origin && <ForkedOff origin={view.origin}/>}
+    {view.scheduled && <ScheduledBy of={view.scheduled}/>}
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop

@@ -21,6 +21,7 @@ import { PickBar, Tick } from './PickBar'
 import { usePreferences } from './preferences'
 import { QuestionCard } from './Question'
 import { canSettle, Rename, RowButton, Rows, useRow } from './rows'
+import { schedulesPath } from './schedule'
 import { withSecrets } from './Secret'
 import { say } from './text'
 import { useRead } from './useRead'
@@ -149,7 +150,7 @@ const Card = ({under, ...props}: RowProps & {under: ReactNode}) => <div classNam
 
 /** Every conversation and Task by its state, where the person answers without opening them.
  * It lies over the screen it was opened from, which stays as it was. */
-export function Overview({items, live, open, setOpen, projects, repo, selectRepo, write, settle, archive, inert, children, ...around}: Around & {
+export function Overview({items, live, open, setOpen, projects, repo, selectRepo, write, settle, archive, inert, schedules, children, ...around}: Around & {
   /** Those that got the same words are one of them. */
   items: Item[]; live: Attentions; projects: Project[]
   /** The row that is open. What it only tells counts as seen from then on. */
@@ -160,7 +161,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   write: (text: string) => Promise<void>
   /** Marks all of these as seen, and archives those that are conversations. */
   settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
-  inert: boolean; children: ReactNode
+  inert: boolean; /** What runs by itself, which stands here instead of the rows while it is asked for. */ schedules: ReactNode; children: ReactNode
 }) {
   const {renaming, archiving, picks} = useContext(Rows)
   const main = useRef<HTMLElement>(null)
@@ -207,7 +208,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const answered = () => show(every.filter(i => i.at.ask && i.id !== open).sort((a, b) => byWait(a.at, b.at))[0]?.id ?? '')
   const press = useRef((_: KeyboardEvent) => {})
   press.current = e => {
-    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.querySelector('dialog[open]')) return
+    if (schedules || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.querySelector('dialog[open]')) return
     if (e.key === 'Escape') {
       if (open) { e.preventDefault(); close() }
       return
@@ -253,8 +254,9 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
     <div className="nowbar">{picks.picking && !inert ? <PickBar/> : <NewWork {...{repo, projects}} chosen={selectRepo} write={write} refresh={around.refresh}/>}
-      {!phone && <div className="s-seg views" role="group" aria-label={say('보기 방식')}>{(['table', 'board'] as const).map(v => <IconButton key={v} name={v} label={v === 'table' ? say('표#보기') : say('보드')} aria-pressed={v === view} onClick={() => setView(v)}/>)}</div>}</div>
-    <div className="nowbody" ref={box}><VisibleClock active={items.some(i => i.at.state === 'work')}>
+      <div className="s-seg views" role="group" aria-label={say('보기 방식')}>{(phone ? ['table'] as const : ['table', 'board'] as const).map(v => <IconButton key={v} name={v} label={v === 'table' ? say('표#보기') : say('보드')} aria-pressed={!schedules && (phone || v === view)}
+        onClick={() => { if (!phone) setView(v); if (schedules) navigate('/now') }}/>)}<IconButton name="record" label={say('예약')} aria-pressed={!!schedules} onClick={() => navigate(schedulesPath)}/></div></div>
+    <div className="nowbody" ref={box}>{schedules || <VisibleClock active={items.some(i => i.at.state === 'work')}>
       {board ? <div className="nowboard">{groups.map(({state, rows}) => <section key={state}><div className="shead section"><span>{states[state]} <span className="n">{shown(state, rows)}</span></span>{sweep(state, rows)}</div>
         <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={holds(item)} press={toggle(item)} under={item.id === open && !item.members && opened(item)}>
           {name(item)}{(item.members || item.id !== open) && line(item) && <p className={code(item.at)}><span className="priv">{line(item)}</span></p>}
@@ -273,6 +275,6 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
               {item.id === open && !item.members && <tr className="unfolded"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}
-    </VisibleClock></div>
+    </VisibleClock>}</div>
   </main>
 }

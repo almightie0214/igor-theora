@@ -19,7 +19,7 @@ type itemTable struct{ name, owner string }
 
 func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
-		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"looking", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"timed", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"rewound", "conversation_id"}, {"forks", "conversation_id"}, {"planning", "conversation_id"}, {"left_out", "conversation_id"}, {"worktrees", "conversation_id"}}
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"looking", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"timed", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"rewound", "conversation_id"}, {"forks", "conversation_id"}, {"planning", "conversation_id"}, {"left_out", "conversation_id"}, {"worktrees", "conversation_id"}, {"scheduled", "conversation_id"}}
 	}
 	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
 		{"decisions", "task_id"}, {"events", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}

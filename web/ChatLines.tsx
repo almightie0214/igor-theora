@@ -1,10 +1,12 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useContext, useEffect, useState } from 'react'
 import { accountTitle, conversationEndpoint, errorText, request, type AccountList } from './api'
 import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { modelLabel } from './ModelPicker'
+import { Leads } from './open'
 import { undoFresh } from './rewind'
+import { schedulesPath } from './schedule'
 import { hideSecrets } from './Secret'
 import { Body, gravest } from './Steps'
 import { useRead } from './useRead'
@@ -48,6 +50,15 @@ export function Switched({item, accounts}: {item: Item; accounts?: AccountList})
   const why = window ? say('{window} 한도', {window}) : kind && (reasons[kind] || say('요청 실패'))
   return <div className="flow"><Icon name="swap"/><span>{name(from)} → {name(to)}</span>{why && <span className="dim">{why}</span>}</div>
 }
+
+/** Tells over a conversation that a schedule began it. */
+export function ScheduledBy({of: {name, held}}: {of: {name: string; held: boolean}}) {
+  const {go} = useContext(Leads)
+  return <button type="button" className="forked-off" onClick={() => go(schedulesPath, false)}><Icon name="record"/><span>{say('예약이 연 대화')} · <b className="priv">{name}</b>{held && ' · ' + say('읽기만 합니다')}</span></button>
+}
+
+/** What a turn that a schedule began did not do, for nobody was there to allow it. */
+export const Refused = ({call}: {call: ToolCall}) => <div className="flow"><Icon name="shield"/><span>{say('읽기만 하는 차례라 하지 않음')}</span><code>{hideSecrets(call.target || call.name)}</code></div>
 
 /** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. It opens, so a
  * person can read the whole of what they would let pass. */

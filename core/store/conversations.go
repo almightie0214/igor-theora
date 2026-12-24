@@ -63,6 +63,8 @@ type Conversation struct {
 	Goes, Missed string `json:"-"`
 	// Resumes is when the turn that stopped goes on by itself, if the person chose so.
 	Resumes string `json:"resumes,omitempty"`
+	// Scheduled is set for one that a schedule began.
+	Scheduled *Scheduled `json:"scheduled,omitempty"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -97,9 +99,9 @@ func (w HumanWord) empty() bool {
 }
 
 // Conversation numbers increase on creation, even if the wall clock changes.
-// Of those that are compared only the first counts, with the model that the person had before.
+// Of those that are compared only the first counts, with the model that the person had before. Those that a schedule began do not.
 const latestConversation = " FROM conversations c JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide +
-	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) ORDER BY length(id) DESC,id DESC LIMIT 1"
+	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) AND NOT EXISTS(SELECT 1 FROM scheduled WHERE conversation_id=c.id) ORDER BY length(id) DESC,id DESC LIMIT 1"
 
 func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
 	var mode string
@@ -210,19 +212,20 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
  coalesce((SELECT min(at) FROM timed WHERE conversation_id=c.id AND NOT missed),''),coalesce((SELECT max(at) FROM timed WHERE conversation_id=c.id AND missed),''),
  coalesce((SELECT at FROM timed WHERE conversation_id=c.id AND seq=0),''),
- coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
+ coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null'),
+ coalesce((SELECT json_object('name',name,'held',json(iif(held,'true','false'))) FROM scheduled WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`
 
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		var model, changed, label, worktree []byte
-		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &c.Resumes, &worktree); err != nil {
+		var model, changed, label, worktree, scheduled []byte
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &c.Resumes, &worktree, &scheduled); err != nil {
 			return err
 		}
 		var w *Worktree
-		err := errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label), json.Unmarshal(worktree, &w))
+		err := errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label), json.Unmarshal(worktree, &w), json.Unmarshal(scheduled, &c.Scheduled))
 		c.worksIn(w)
 		return err
 	}, keys...)
@@ -344,6 +347,9 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	}
 	// Who speaks to a conversation is back at it.
 	if _, err := tx.Exec("DELETE FROM snoozes WHERE conversation_id=?", id); err != nil {
+		return 0, err
+	}
+	if err := unheld(tx, id); err != nil {
 		return 0, err
 	}
 	var seq int

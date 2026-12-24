@@ -16,9 +16,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
-const turnEnd Reason = "turn_end"
+// TurnEnd ends the turn of an assistant and not its session.
+const TurnEnd Reason = "turn_end"
 
-var interrupted = lang.Errorf("사람이 멈춤")
+var (
+	interrupted = lang.Errorf("사람이 멈춤")
+	toolEnded   = lang.Errorf("도구가 턴을 끝냄")
+)
 
 // expandUserPath resolves ~ to profile, which the program's entry point checked is absolute.
 func expandUserPath(profile, path string) string {
@@ -37,7 +41,7 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 			}
 		}
 		result, err := s.assistantTurn(ctx)
-		if result.Reason != turnEnd || err != nil {
+		if result.Reason != TurnEnd || err != nil {
 			return result, err
 		}
 		s.waiting = true
@@ -97,7 +101,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 			s.log.add("instructions", next, nil)
 		}
 	}
-	s.endChecked = false
+	s.endChecked, s.cliEnd = false, Result{}
 	var result Result
 	stopped, err := s.interruptible(ctx, func(turn context.Context) (err error) {
 		result, err = s.run(turn)
@@ -109,9 +113,9 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 	if !stopped {
 		return result, err
 	}
-	s.finishInterrupted()
+	s.closeTurn(interrupted)
 	s.interrupted = true
-	return Result{Reason: turnEnd}, s.log.err
+	return Result{Reason: TurnEnd}, s.log.err
 }
 
 // interruptible does work that the person may stop, and tells whether they did.
@@ -137,19 +141,20 @@ func (s *conversation) interruptible(ctx context.Context, work func(context.Cont
 // endTurn ends the assistant's turn unless the caller, asked once per turn, has a notice that holds it open.
 func (s *conversation) endTurn() (Reason, error) {
 	if s.BeforeTurnEnd == nil || s.endChecked {
-		return turnEnd, nil
+		return TurnEnd, nil
 	}
 	s.endChecked = true
 	notice, err := s.BeforeTurnEnd()
 	if err != nil || notice == "" {
-		return turnEnd, err
+		return TurnEnd, err
 	}
 	item := message(notice)
 	s.appendTail(s.log.writeEntry(entry[any]{Source: "harness", Item: item, Holds: true}), item, "")
 	return "", s.log.err
 }
 
-func (s *conversation) finishInterrupted() {
+// closeTurn ends a turn after which the model would go on. What it called and did not run ends for the reason.
+func (s *conversation) closeTurn(why error) {
 	s.work, s.toolImage = nil, nil
 	// The most recent response and its completed outputs are already durable.
 	items := s.tail[s.recent:]
@@ -163,12 +168,12 @@ func (s *conversation) finishInterrupted() {
 		if call.Kind != "function_call" || done[call.CallID] {
 			continue
 		}
-		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: 사람이 멈춤"}
+		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: " + why.Error()}
 		s.appendItem("tool_output", out)
 		s.record(Event{Item: &out, Offset: s.log.start(s.ids[len(s.ids)-1]), Interrupted: true})
 	}
 	s.appendImages()
-	s.log.add("turn_end", interrupted.Error(), nil)
+	s.log.add("turn_end", why.Error(), nil)
 }
 
 // Delivered returns every human word and the last harness notice written to this transcript, also those the person went

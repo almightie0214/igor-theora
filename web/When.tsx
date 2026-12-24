@@ -7,7 +7,8 @@ import { say } from './text'
 import './when.css'
 
 const inHours = (n: number) => new Date(Date.now() + n * 36e5)
-function nine(days: number) {
+/** Nine in the morning, so many days from now. */
+export function nine(days: number) {
   const at = new Date()
   at.setDate(at.getDate() + days)
   at.setHours(9, 0, 0, 0)
@@ -26,7 +27,8 @@ export function sendTimes({later, free, send, pick}: {later?: () => unknown; fre
     [...nearTimes(), ...free ? [[say('한도가 풀리면'), free]] : []].map(([name, at]): Line => ({name, icon: 'record', side: soon(at), run: () => send(at)})).concat({name: say('때 고르기…'), icon: 'alarm', run: pick})]
 }
 
-const local = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 6e4).toISOString().slice(0, 16)
+/** As the browser's own box for a time holds it. */
+export const local = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 6e4).toISOString().slice(0, 16)
 
 /** The one window that asks for a time to come. */
 export function PickTime({title, at, pick, close}: {title: string; at?: string; pick: (at: string) => void; close: () => void}) {

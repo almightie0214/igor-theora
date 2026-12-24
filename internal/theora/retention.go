@@ -418,7 +418,7 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		}
 	}
 	if sweep {
-		errs = append(errs, a.sweepDeleted(), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
+		errs = append(errs, a.sweepRuns(ctx), a.sweepDeleted(), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
 	}
 	return errors.Join(errs...)
 }

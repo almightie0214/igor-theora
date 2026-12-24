@@ -2,6 +2,8 @@ package main_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -18,7 +20,7 @@ import (
 // While a conversation only plans, or is a question on the side of one, nothing it calls writes a file or registers a Task,
 // whatever its mode, not even a command that the judge takes for one that only reads, or a file that the judge still looked at
 // when the person turned planning on. It does once the person lets the plan begin, or makes the question a conversation of its
-// own.
+// own. Nor does it in a turn that a schedule began, where nobody is asked.
 func TestSRTConversationReadsOnly(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -70,6 +72,7 @@ func TestSRTConversationReadsOnly(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(c.repo, "made.txt")); err != nil || string(data) != "made" {
 		t.Fatalf("after growing: %q, %v", data, err)
 	}
+	c.heldAlone(calls)
 }
 
 // changesNothing has the assistant make each call and checks that none of them did anything.
@@ -86,6 +89,47 @@ func (c *sandboxChat) changesNothing(calls map[string]codex.Response) {
 	if c.get("/api/tasks", &tasks); len(tasks) != 0 {
 		c.t.Fatal(tasks)
 	}
+}
+
+// heldAlone has a schedule begin a turn after a conversation that could do everything, and the assistant make each call in it.
+// Once the person speaks there, it reaches the MCP servers again.
+func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
+	c.t.Helper()
+	if err := os.Remove(filepath.Join(c.repo, "made.txt")); err != nil {
+		c.t.Fatal(err)
+	}
+	reached := installDeskHTTP(c.t, c.home, c.profile)
+	body := wire{"repo": c.repo, "body": "Alone", "model": modelTarget("openai", "chat"), "every": wire{"unit": "day", "clock": "09:00"}}
+	var schedule struct{ ID int }
+	var run struct{ Item string }
+	if err := errors.Join(json.Unmarshal(c.call("POST", "/api/schedules", body, 200), &schedule),
+		json.Unmarshal(c.call("POST", fmt.Sprintf("/api/schedules/%d/run", schedule.ID), nil, 200), &run)); err != nil {
+		c.t.Fatal(err)
+	}
+	c.path = "/api/conversations/" + run.Item
+	all := testdir.Reply(testdir.Call("mcp__desk__reserve"), testdir.Call("schedule_add"))
+	for _, call := range calls {
+		all.Items = append(all.Items, call.Items...)
+	}
+	turn := receive(c.t, c.provider, c.eventsCh, "turn of the schedule")
+	if testdir.HasTool(turn.input, "mcp__desk__reserve") {
+		c.t.Fatal("offered an MCP server")
+	}
+	turn.reply <- all
+	out := c.sandboxResult("Alone")
+	if _, err := os.Stat(filepath.Join(c.repo, "made.txt")); !os.IsNotExist(err) || len(reached) > 0 {
+		c.t.Fatalf("done alone (%v): %s", err, out)
+	}
+	var tasks []store.TaskSummary
+	if c.get("/api/tasks", &tasks); len(tasks) != 0 {
+		c.t.Fatal(tasks)
+	}
+	c.sendMessage(c.path, "Here now")
+	turn = receive(c.t, c.provider, c.eventsCh, "turn of the person")
+	if !testdir.HasTool(turn.input, "mcp__desk__reserve") {
+		c.t.Fatal("no MCP server for the person")
+	}
+	turn.reply <- testdir.Text("Hello.")
 }
 
 // heldMeanwhile has the person hold the conversation to less while the judge looks at a file, and leaves it planning.

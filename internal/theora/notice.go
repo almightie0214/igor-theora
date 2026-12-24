@@ -37,6 +37,7 @@ type Notice struct {
 	Body   string    `json:"body,omitempty"`
 	At     time.Time `json:"at,omitzero"`      // when the phones were woken
 	Always bool      `json:"always,omitempty"` // also while the console is in front
+	news   bool      // of no conversation or Task that waits, so the phones show it for a day
 }
 
 // attentionChanged runs under the lock of the states, so what it starts must not wait for them.
@@ -142,7 +143,7 @@ func (a *consoleAPI) announce(n Notice, ask bool) (Notice, bool) {
 // testNotice shows the person what notices look like, on this PC and on the phones, even with the console in front.
 func (a *consoleAPI) testNotice(*http.Request) (any, error) {
 	l := a.language()
-	n, _ := a.announce(Notice{ID: testNoticeID, Path: "/now", Title: l.Say("시험 알림"), Body: l.Say("대화가 끝나면 답의 앞부분이 여기에 보입니다."), Always: true}, false)
+	n, _ := a.announce(Notice{ID: testNoticeID, Path: "/now", Title: l.Say("시험 알림"), Body: l.Say("대화가 끝나면 답의 앞부분이 여기에 보입니다."), Always: true, news: true}, false)
 	a.wg.Go(func() { a.push(n) })
 	return okResult(nil)
 }
@@ -157,12 +158,16 @@ func (a *consoleAPI) digest() error {
 	if err != nil {
 		return err
 	}
+	failed, err := a.db.FailedRuns(time.Now().AddDate(0, 0, -1))
+	if err != nil {
+		return err
+	}
 	l, waiting := a.language(), a.conversations.Waiting()
 	var said []string
 	for _, count := range []struct {
 		n    int
 		text string
-	}{{waiting, l.Say("확인 필요 %d", waiting)}, {landed, l.Say("끝난 Task %d", landed)}, {stopped, l.Say("멈춘 Task %d", stopped)}} {
+	}{{waiting, l.Say("확인 필요 %d", waiting)}, {landed, l.Say("끝난 Task %d", landed)}, {stopped, l.Say("멈춘 Task %d", stopped)}, {failed, l.Say("예약 실패 %d", failed)}} {
 		if count.n > 0 {
 			said = append(said, count.text)
 		}
@@ -170,20 +175,23 @@ func (a *consoleAPI) digest() error {
 	if len(said) == 0 {
 		return nil
 	}
-	n := Notice{ID: digestNoticeID, Path: "/now", Title: l.Say("하루 정리"), Body: strings.Join(said, " · "), Always: true}
+	n := Notice{ID: digestNoticeID, Path: "/now", Title: l.Say("하루 정리"), Body: strings.Join(said, " · "), Always: true, news: true}
 	a.output.publish(DesktopEvent{Notice: &n})
 	a.push(n)
 	return nil
 }
 
-// phoneNotices is what the service worker shows after a push: what was told and still waits, and the last digest, the
+// phoneNotices is what the service worker shows after a push: what was told and still waits, and the news of the day, the
 // latest last.
 func (a *consoleAPI) phoneNotices(*http.Request) (any, error) {
 	now := a.conversations.Attentions()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	maps.DeleteFunc(a.notices, func(id string, _ Notice) bool {
-		return id != testNoticeID && id != digestNoticeID && now[id].State != "wait"
+	maps.DeleteFunc(a.notices, func(id string, n Notice) bool {
+		if n.news {
+			return time.Since(n.At) > 24*time.Hour
+		}
+		return now[id].State != "wait"
 	})
 	return slices.SortedFunc(maps.Values(a.notices), func(a, b Notice) int { return a.At.Compare(b.At) }), nil
 }

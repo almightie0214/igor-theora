@@ -5,7 +5,7 @@ import { addressOf, blank, go, inUse, isLayout, lookOf, narrow, rename, shownTab
 import { toastFailure } from './Toast'
 
 // The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
-interface Page { layout?: Layout; now: boolean; settings?: ReturnType<typeof readOver>['settings']; hash: string }
+interface Page { layout?: Layout; now: boolean; schedules: boolean; settings?: ReturnType<typeof readOver>['settings']; hash: string }
 const here = () => location.pathname + location.search
 const covered = () => { const {now, settings} = readOver(); return now || !!settings }
 /** Whether the page wrote the entry of the visited pages that is open, and not the person or the app. */

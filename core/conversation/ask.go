@@ -73,6 +73,9 @@ type askResult struct {
 }
 
 func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
+	if l.alone() {
+		return "", errAlone
+	}
 	// Network requests from background commands share the conversation's one card.
 	select {
 	case l.askSlot <- struct{}{}:

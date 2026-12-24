@@ -55,6 +55,10 @@ func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 		case <-l.wake:
 		}
 		l.mu.Lock()
+		if ctx.Err() != nil { // The next session takes them.
+			l.mu.Unlock()
+			return
+		}
 		messages, err := l.due()
 		if err == nil && len(messages) > 0 && !l.tidying && l.outdated() {
 			err = errSessionAnew // The next session takes the words again, for the record does not hold them yet.

@@ -452,7 +452,7 @@ func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
 
 func (l *live) permitCall(ctx context.Context, p Pending) (string, error) {
 	out, err := l.authorize(ctx, p)
-	if errors.Is(err, errWords) {
+	if errors.Is(err, errWords) || errors.Is(err, errAlone) {
 		out, err = "error: "+err.Error(), nil
 	}
 	return l.step.blocked(out, err)
@@ -512,6 +512,14 @@ func changedBoundary(before, after permission.Decision) bool {
 func (l *live) currentMode() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.modeLocked()
+}
+
+// modeLocked is the mode that the person chose. While they are not there the judge looks at what they would be asked.
+func (l *live) modeLocked() string {
+	if l.held != nil {
+		return "auto"
+	}
 	return l.mode
 }
 

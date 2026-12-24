@@ -75,7 +75,10 @@ func existingFolder(path string) (string, error) {
 		return "", err
 	}
 	info, err := os.Stat(path)
-	if err == nil && !info.IsDir() {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = lang.Errorf("프로젝트 폴더를 찾을 수 없음 · %s", path)
+	case err == nil && !info.IsDir():
 		err = lang.Errorf("프로젝트 폴더가 아님: %s", path)
 	}
 	return path, err

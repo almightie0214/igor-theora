@@ -18,6 +18,8 @@ export interface Target {provider: string; model: string; effort: string; servic
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
 export const effortFor = (efforts: string[], wanted: string) => efforts.includes(wanted) ? wanted : efforts.includes('medium') ? 'medium' : efforts[0] ?? ''
+/** Asks for a model with the effort that was in use, as far as it can take that. */
+export const asTarget = (m: UsedModel, effort = 'medium'): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : effort)})
 // A conversation needs the model's context size, from its list or a role.
 export const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
 
@@ -63,7 +65,7 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   // Every account of a company tries a model any of its providers lists, so a company shows each model once.
   const groups = byCompany(listed, m => m === current)
   const known = current?.efforts ?? []
-  const target = (m: UsedModel): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : value?.effort ?? 'medium')})
+  const target = (m: UsedModel) => asTarget(m, value?.effort)
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
     id: place + key(m), name: modelLabel(m.model, m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
     title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),

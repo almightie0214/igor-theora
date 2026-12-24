@@ -6,7 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -18,6 +17,8 @@ const (
 	// tooLate is how long after its time something may still go by itself. Hours later it may not be what the person wanted.
 	tooLate = 10 * time.Minute
 )
+
+var errPast = lang.Errorf("이미 지난 때입니다")
 
 // When is when a word goes: as soon as the assistant can hear it, at the end of the turn at work, or at a time.
 type When struct {
@@ -37,7 +38,7 @@ func (t When) set(w *store.HumanWord) error {
 		return lang.Errorf("보낼 때가 올바르지 않습니다")
 	}
 	if !time.Now().Before(at) {
-		return lang.Errorf("이미 지난 때입니다")
+		return errPast
 	}
 	w.Delivery, w.At = "later", store.Timed(at)
 	return nil
@@ -128,15 +129,10 @@ func (e *Engine) SetDaily(clock string) {
 
 // nextDaily is the first time after now at which a clock shows it, zero without one.
 func nextDaily(clock string, now time.Time) time.Time {
-	at, err := time.Parse(config.DailyClock, clock)
-	if err != nil {
+	if clock == "" {
 		return time.Time{}
 	}
-	next := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.Local)
-	if !next.After(now) {
-		next = next.AddDate(0, 0, 1)
-	}
-	return next
+	return store.Every{Unit: "day", Clock: clock}.Next(now)
 }
 
 // dayOver reports that the time of the digest is here, once a day. A day on which nothing ran then goes without.
@@ -172,6 +168,9 @@ func (e *Engine) setAlarm(wait time.Duration) {
 		e.alarm.Stop()
 	}
 	next := e.dailyAt
+	if !e.turnAt.IsZero() && (next.IsZero() || e.turnAt.Before(next)) && e.bound() {
+		next = e.turnAt
+	}
 	for id, a := range e.attention {
 		if a.Goes != "" && !e.mayGo(id) {
 			a.Goes = ""
@@ -230,6 +229,10 @@ func (e *Engine) ring() {
 			wait = lookAgain
 			e.Report(lang.Textf("%s: 정한 때에 할 일을 하지 못함", id), err)
 		}
+	}
+	if err := e.runDue(); err != nil && e.ctx.Err() == nil {
+		wait = lookAgain
+		e.Report(lang.Textf("예약을 돌리지 못함"), err)
 	}
 	if e.dayOver() {
 		if err := e.Digest(); err != nil {

@@ -491,15 +491,17 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		}
 	}
 	if s.cliEnd.Reason != "" {
-		return s.cliEnd.Report, s.cliEnd.Reason, nil
+		return s.toolEnds(s.cliEnd.Report, s.cliEnd.Reason)
 	}
 	if lastCall < 0 && s.Role == "assistant" {
 		reason, err := s.endTurn()
 		return nil, reason, err
 	}
 	s.idle++
-	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); reason != "" || err != nil {
+	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); err != nil {
 		return report, reason, err
+	} else if reason != "" {
+		return s.toolEnds(report, reason)
 	}
 	s.appendImages()
 	if s.idle >= noProgressLimit {
@@ -509,6 +511,14 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		s.appendItem("harness", message(continuePrompt))
 	}
 	return nil, "", nil
+}
+
+// toolEnds has the session or the turn end as a tool said.
+func (s *conversation) toolEnds(report *Report, reason Reason) (*Report, Reason, error) {
+	if reason == TurnEnd {
+		s.closeTurn(toolEnded)
+	}
+	return report, reason, s.log.err
 }
 
 func (s *conversation) appendImages() {

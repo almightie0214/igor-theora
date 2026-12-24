@@ -9,8 +9,8 @@ export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'vi
 
 /** What lies over the screen, by the address of the page. */
 export function readOver(path = location.pathname) {
-  const section = /^\/settings\/([^/]+)\/?$/.exec(path.split('#')[0])?.[1] ?? null
-  return {now: path === '/now', settings: isSection(section) ? section : undefined}
+  const page = path.split('#')[0], section = /^\/settings\/([^/]+)\/?$/.exec(page)?.[1] ?? null, schedules = page === '/now/schedules'
+  return {now: page === '/now' || schedules, /** The overview shows what runs by itself. */ schedules, settings: isSection(section) ? section : undefined}
 }
 
 /** Reads the address of a screen: a conversation, a new one, a Task or the archive, and what the panel shows beside it.

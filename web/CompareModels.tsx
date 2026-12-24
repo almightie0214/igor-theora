@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import type { AccountList } from './api'
-import { effortFor, isHeld, offered, room, whyLoose, type Target } from './ChatModel'
+import { asTarget, isHeld, offered, room, whyLoose, type Target } from './ChatModel'
 import { modelCount } from './compared'
 import { living, type Conversation } from './conversation'
 import { soon } from './detail'
@@ -14,7 +14,6 @@ import './compare.css'
 
 const most = 4
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
-const target = (m: UsedModel, effort: string): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : effort)})
 
 /** Picks two to four models that all get the same words, and how hard each of them thinks. */
 export function CompareModels({models, accounts, conversations, value, chosen, reads, set, close}: {
@@ -38,7 +37,7 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
     // The one used last of another company says the most beside it.
     const used = conversations.flatMap(c => others.find(r => r.company !== first?.company && r.same.some(m => living(c) && key(m) === key(living(c)!.model))) ?? [])[0]
     const second = used ?? others[0]
-    return [...value && first && !first.off ? [value] : [], ...second ? [target(second.m, value?.effort ?? 'medium')] : []]
+    return [...value && first && !first.off ? [value] : [], ...second ? [asTarget(second.m, value?.effort)] : []]
   })
   const at = (same: UsedModel[]) => picked.findIndex(t => same.some(m => key(m) === key(t))), full = picked.length >= most
   return <Dialog isOpen width={520} className="mdlg compare-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
@@ -47,7 +46,7 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
       const n = at(same), name = modelLabel(m.model, m.provider), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]
       const shut = n < 0 && (!!off || full)
       return <div key={key(m)} className={shut ? 'off' : undefined}>
-        <label title={key(m)}><input type="checkbox" checked={n >= 0} disabled={shut} onChange={() => setPicked(n < 0 ? [...picked, target(m, value?.effort ?? 'medium')] : picked.toSpliced(n, 1))}/><span>{name}</span></label>
+        <label title={key(m)}><input type="checkbox" checked={n >= 0} disabled={shut} onChange={() => setPicked(n < 0 ? [...picked, asTarget(m, value?.effort)] : picked.toSpliced(n, 1))}/><span>{name}</span></label>
         {efforts.length > 1 && <select className="s-quiet" aria-label={say('{name} 추론 수준', {name})} value={picked[n].effort} onChange={e => setPicked(picked.with(n, {...picked[n], effort: e.target.value}))}>
           {efforts.map(e => <option key={e} value={e}>{e || say('기본')}</option>)}</select>}
         <small>{off || side}</small></div>
