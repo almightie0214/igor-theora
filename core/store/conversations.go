@@ -429,21 +429,22 @@ type HumanWordOutline struct {
 	Summary    string `json:"summary"`
 	Answer     string `json:"answer"` // how the answer to it starts
 	RecordedAt string `json:"recorded_at"`
+	Starts     bool   `json:"starts,omitzero"` // it began a turn, to which the person can go back
 	Images     int    `json:"-"`
 	Files      int    `json:"-"`
 }
 
 // ConversationWords lists delivered words independently of event pagination.
 func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
-	return readRows(s.db, `WITH said AS (SELECT data->>'seq' AS seq, id, lead(id,1,9223372036854775807) OVER (ORDER BY id) AS next
-			FROM events WHERE conversation_id = ?1 AND role = 'human')
-		SELECT w.seq, body, images, files, recorded_at, coalesce((SELECT summary FROM events e WHERE e.conversation_id = ?1
+	return readRows(s.db, `WITH said AS (SELECT data->>'seq' AS seq, id, lead(id,1,9223372036854775807) OVER (ORDER BY id) AS next,
+			`+beginsTurn+` AS starts FROM events h WHERE conversation_id = ?1 AND role = 'human')
+		SELECT w.seq, body, images, files, recorded_at, coalesce(starts, 0), coalesce((SELECT summary FROM events e WHERE e.conversation_id = ?1
 			AND e.role = 'assistant' AND e.kind = 'turn' AND e.id > said.id AND e.id < said.next ORDER BY e.id DESC LIMIT 1), '')
 		FROM human_words w LEFT JOIN said ON said.seq = w.seq
 		WHERE conversation_id = ?1 AND delivery = 'delivered' ORDER BY w.seq`, func(r *sql.Rows, w *HumanWordOutline) error {
 		var body string
 		var images, files []byte
-		if err := r.Scan(&w.Seq, &body, &images, &files, &w.RecordedAt, &w.Answer); err != nil {
+		if err := r.Scan(&w.Seq, &body, &images, &files, &w.RecordedAt, &w.Starts, &w.Answer); err != nil {
 			return err
 		}
 		if text := strings.TrimSpace(body); text != "" {

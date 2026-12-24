@@ -185,7 +185,15 @@ export function Composer({view,cli,project,projects,conversations,listed,account
   }
   const working = isWorking(view)
   const stoppable = working || view?.status === 'preparing'
-  const stop = () => {request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}
+  async function stop() {
+    // The words come back into the box when nothing has come of them. What was just typed goes aside then.
+    void draft.settle()
+    try {
+      const {returned} = await request<{returned: boolean}>(conversationEndpoint(view!.id)+'/interrupt',{})
+      if (returned && !matchMedia('(pointer: coarse)').matches) back()
+      refresh()
+    } catch (err) {setError(errorText(err))}
+  }
   const field = menu.input.ref
   // What was over the page goes first, and gives the focus back to where it came from. A person who went to the other
   // side meanwhile keeps the focus there.

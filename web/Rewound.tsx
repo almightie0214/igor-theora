@@ -18,13 +18,13 @@ import { useRead } from './useRead'
 /** Where the person went back. What they went back over opens there, to be read and copied. */
 export function Rewound({item, conversation}: {item: Item; conversation: string}) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
-  const {words, files, undo, open: undoable} = item.rewound!
+  const {again, words, files, undo, open: undoable} = item.rewound!
   async function back() {
     setBusy(true)
     try { await undoBack(conversation, item.id, undo) } catch (e) { toastFailure(e) } finally { setBusy(false) }
   }
-  return <div className="rewound"><div className="rewound-head"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" className="chev"/><Icon name="rewind"/>
-      <span>{[say('되감음'), words > 0 && say('말 {n}개', {n: words}), files > 0 && say('파일 {n}개 되돌림', {n: files})].filter(Boolean).join(' · ')}</span></button>
+  return <div className="rewound"><div className="rewound-head"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" className="chev"/><Icon name={again ? 'refresh' : 'rewind'}/>
+      <span>{[...again ? [say('다시 받음')] : [say('되감음'), words > 0 && say('말 {n}개', {n: words})], files > 0 && say('파일 {n}개 되돌림', {n: files}), again && (open ? say('앞의 답 접기') : say('앞의 답 보기'))].filter(Boolean).join(' · ')}</span></button>
       {undoable && <button type="button" className="btn" disabled={busy} onClick={() => void back()}>{say('실행 취소')}</button>}</div>
     {open && <Over path={conversationEndpoint(conversation) + '/rewound/' + item.id} conversation={conversation}/>}</div>
 }

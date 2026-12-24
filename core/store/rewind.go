@@ -14,6 +14,7 @@ import (
 type Rewind struct {
 	ID    int64  `json:"-"`
 	Seq   int    `json:"seq"`
+	Again bool   `json:"again,omitzero"`    // the word stays, and the assistant answers it again
 	Words int    `json:"words"`             // how many of theirs were gone back over
 	Files int    `json:"files"`             // how many files were put back
 	Undo  int    `json:"undo,omitzero"`     // the copy of what they held
@@ -37,6 +38,8 @@ type takenWord struct {
 // Rewinding is what a person goes back to, and with which files.
 type Rewinding struct {
 	Seq         int
+	Again       bool // as in Rewind
+	Bare        bool // only while nothing has come of the words
 	Back        bool // the files are as they were then
 	Files, Undo int  // as in Rewind
 	At          string
@@ -44,8 +47,12 @@ type Rewinding struct {
 	Box func([]HumanWord) (Draft, error)
 }
 
-// ErrMovedOn says that the conversation went on after a person went back.
-var ErrMovedOn = lang.Errorf("다음 말을 보낸 뒤에는 되감기를 취소할 수 없습니다")
+var (
+	// ErrMovedOn says that the conversation went on after a person went back.
+	ErrMovedOn = lang.Errorf("다음 말을 보낸 뒤에는 되감기를 취소할 수 없습니다")
+	// ErrNotBare says that something had come of the words.
+	ErrNotBare = lang.Errorf("이미 답하기 시작했습니다")
+)
 
 // A word begins a turn when none is at work and no other word came with it. asking is no sign: a card also waits between turns.
 const beginsTurn = `h.role='human' AND h.kind='turn' AND coalesce((SELECT role FROM events e WHERE e.conversation_id=h.conversation_id AND e.sequence<h.sequence
@@ -82,6 +89,25 @@ func startOf(db queryer, id string, seq int) (int64, error) {
 	return rows[0], nil
 }
 
+// LastTurn is the word that began the last turn, and whether nothing has come of it.
+func (s *Store) LastTurn(id string) (seq int, bare bool, err error) {
+	var from sql.NullInt64
+	if err := s.db.QueryRow("SELECT max(id) FROM events h WHERE conversation_id=? AND "+beginsTurn, id).Scan(&from); err != nil || !from.Valid {
+		return 0, false, err
+	}
+	err = s.db.QueryRow("SELECT data->>'seq' FROM events WHERE id=?", from.Int64).Scan(&seq)
+	if err == nil {
+		bare, err = nothingCame(s.db, id, from.Int64)
+	}
+	return seq, bare, err
+}
+
+func nothingCame(db queryer, id string, from int64) (bare bool, err error) {
+	rows, err := readRows(db, "SELECT count(*)=0 FROM events WHERE "+goneOver+" AND kind<>'status' AND (role IN ('assistant','ask','rewind','task','tell','compact') OR role='tool' AND data->>'kind'<>'think' OR "+taskNotice+")",
+		func(r *sql.Rows, bare *bool) error { return r.Scan(bare) }, id, from)
+	return err == nil && rows[0], err
+}
+
 // What goes with the word at ?2. An answer stays that ends what the person allowed before it. A Task notice that came with
 // the word would start a turn of its own once the answer to it is gone.
 const goneOver = `events.conversation_id=?1 AND (events.id>=?2 AND NOT (role='answer' AND EXISTS(SELECT 1 FROM events a WHERE a.conversation_id=?1 AND a.id<?2 AND a.role='answer' AND a.data->>'id'=events.data->>'id'))
@@ -90,18 +116,21 @@ const goneOver = `events.conversation_id=?1 AND (events.id>=?2 AND NOT (role='an
 // Rewind takes a word and what came after it out of the conversation, which waits for the person then.
 func (s *Store) Rewind(id string, to Rewinding) (event int64, err error) {
 	err = s.write(func(tx *sql.Tx) error {
-		from, err := startOf(tx, id, to.Seq)
+		from, take, err := firstGone(tx, id, to)
 		if err != nil {
 			return err
 		}
 		if err := errors.Join(endLeave(tx, stamp(), "conversation_id=?", id), endRewinding(tx, id)); err != nil {
 			return err
 		}
-		r := Rewind{Seq: to.Seq, Files: to.Files, Undo: to.Undo, At: to.At}
+		r := Rewind{Seq: to.Seq, Again: to.Again, Files: to.Files, Undo: to.Undo, At: to.At}
 		if err := s.describe(tx, id, from, to.Back, &r); err != nil {
 			return err
 		}
-		box, err := takeWords(tx, id, from, &r)
+		box, err := take(tx, id, from, &r)
+		if err == nil && to.Bare && !r.Bare {
+			err = ErrNotBare
+		}
 		if err != nil {
 			return err
 		}
@@ -117,23 +146,43 @@ func (s *Store) Rewind(id string, to Rewinding) (event int64, err error) {
 		if err := setApart(tx, id, from, event); err != nil {
 			return err
 		}
-		words, err := to.Box(box)
-		if err != nil {
-			return err
+		if !to.Again {
+			words, err := to.Box(box)
+			if err = errors.Join(err, fillAgain(tx, id, words)); err != nil {
+				return err
+			}
 		}
-		return errors.Join(fillAgain(tx, id, words), rest(tx, id, "idle", "기다림", nil))
+		return rest(tx, id, "idle", "기다림", nil)
 	})
 	return event, err
 }
 
+// firstGone is where that begins which leaves the conversation, and what becomes of the words in it.
+func firstGone(tx *sql.Tx, id string, to Rewinding) (from int64, take func(*sql.Tx, string, int64, *Rewind) ([]HumanWord, error), err error) {
+	if from, err = startOf(tx, id, to.Seq); err != nil || !to.Again {
+		return from, takeWords, err
+	}
+	var last int64
+	err = tx.QueryRow("SELECT max(id) FROM events h WHERE conversation_id=? AND "+beginsTurn, id).Scan(&last)
+	if err == nil && last != from {
+		err = lang.Errorf("마지막 답만 다시 받을 수 있습니다")
+	}
+	return from + 1, sayAgain, err // The word stays.
+}
+
 // describe tells whether anything had come of the words, and what the assistant hears.
-func (s *Store) describe(tx *sql.Tx, id string, from int64, back bool, r *Rewind) error {
-	if err := tx.QueryRow("SELECT count(*) FILTER (WHERE role='human')=1 AND count(*) FILTER (WHERE role IN ('assistant','ask','rewind','task','tell','compact') OR role='tool' AND data->>'kind'<>'think' OR "+taskNotice+")=0 FROM events WHERE "+goneOver+" AND kind<>'status'", id, from).Scan(&r.Bare); err != nil {
+func (s *Store) describe(tx *sql.Tx, id string, from int64, back bool, r *Rewind) (err error) {
+	if r.Bare, err = nothingCame(tx, id, from); err != nil {
 		return err
 	}
-	r.Text = "사람이 대화를 여기로 되감았다. 파일은 되돌리지 않았으므로 앞에서 읽은 내용과 다를 수 있다."
+	r.Text = "사람이 대화를 여기로 되감았다."
+	if r.Again {
+		r.Text = "사람이 바로 앞의 말에 답을 다시 받는다. 앞서 한 답은 버렸다."
+	}
 	if back {
-		r.Text = "사람이 대화를 여기로 되감았다. 파일은 그때로 되돌렸다."
+		r.Text += " 파일은 그때로 되돌렸다."
+	} else {
+		r.Text += " 파일은 되돌리지 않았으므로 앞에서 읽은 내용과 다를 수 있다."
 	}
 	tasks, err := s.summaries(tx, "WHERE id IN (SELECT data->>'task' FROM events WHERE "+goneOver+" AND role='task' AND kind='turn') ORDER BY created_at,id", id, from)
 	if err != nil {
@@ -173,10 +222,28 @@ func takeWords(tx *sql.Tx, id string, from int64, r *Rewind) (box []HumanWord, e
 			box = append(box, w)
 		}
 	}
+	r.Bare = r.Bare && r.Words == len(first)
 	if err == nil {
 		err = deliver(tx, id, r.Taken, func(takenWord) string { return "withdrawn" })
 	}
 	return box, err
+}
+
+// sayAgain has what the person added while the turn was at work wait again. The transcript has it after what is answered
+// again, so it goes under a new number.
+func sayAgain(tx *sql.Tx, id string, from int64, r *Rewind) ([]HumanWord, error) {
+	words, err := readRows(tx, wordColumns+"WHERE conversation_id=?1 AND seq IN (SELECT data->>'seq' FROM events WHERE conversation_id=?1 AND id>=?2 AND role='human' AND kind='turn') ORDER BY seq", readWord, id, from)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range words {
+		r.Taken, r.Words = append(r.Taken, takenWord{Seq: w.Seq, Delivery: w.Delivery}), r.Words+1
+		w.Delivery = "now"
+		if _, err := addWord(tx, id, w, stamp()); err != nil {
+			return nil, err
+		}
+	}
+	return nil, deliver(tx, id, r.Taken, func(takenWord) string { return "withdrawn" })
 }
 
 func deliver(tx *sql.Tx, id string, words []takenWord, as func(takenWord) string) error {

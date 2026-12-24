@@ -15,7 +15,8 @@ export function turnRows(items: Item[], words: WordOutline[], hideThoughts: bool
     const item = hideThoughts && it.calls ? {...it, calls: it.calls.filter(c => c.kind !== 'think')} : it
     if (item.calls && !item.calls.length) continue
     const begins = item.kind === 'human' || item.kind === 'rewind'
-    if (begins) turn = {seq: item.seq, rows: [], calls: []}
+    // An answer given again belongs to the turn of the word that stands before it.
+    if (begins && !item.rewound?.again) turn = {seq: item.seq, rows: [], calls: []}
     if (item.calls?.length) {
       if (!turn.rows.length) rows.splice(start, 0, {item: rows[start]?.item ?? item, turn, line: true})
       turn.rows.push(item.id)

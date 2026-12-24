@@ -94,6 +94,7 @@ const table = {
   newline: {name: say('줄바꿈#입력'), group: 'box', key: 'Shift+Enter', told: true},
   stop: {name: say('응답 멈춤'), group: 'box', key: 'Esc', icon: 'stop'},
   past: {name: say('지난 말 찾기'), group: 'box', key: 'Ctrl+R', icon: 'undo', only: '.edit'},
+  rewind: {name: say('앞의 말로 되감기'), group: 'box', key: 'Alt+U', icon: 'rewind'},
   aside: {name: say('쓰던 글 치워 두기'), group: 'box', key: 'Ctrl+S', icon: 'stash', only: '.edit'},
   wide: {name: say('입력창 넓히기'), group: 'box', key: 'Ctrl+E', icon: 'max'},
   quote: {name: say('고른 글 인용'), group: 'box', key: "Ctrl+'", icon: 'quote', terminal: true},

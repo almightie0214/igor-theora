@@ -128,7 +128,10 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
 			return okResult(a.conversations.Retry(r.PathValue("id")))
 		}),
-		"POST /api/conversations/{id}/interrupt":        func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
+		"POST /api/conversations/{id}/interrupt": a.look(func(r *http.Request) (any, error) {
+			returned, err := a.conversations.Interrupt(r.Context(), r.PathValue("id"))
+			return map[string]bool{"returned": returned}, clientError(err)
+		}),
 		"POST /api/conversations/{id}/asks/{pid}":       a.replyAsk,
 		"POST /api/conversations/{id}/asks/{pid}/files": a.attachFile,
 		"PUT /api/conversations/{id}/mode":              a.changeMode,
@@ -308,12 +311,16 @@ func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	if err := a.checkChatModel(r.Context(), &b); err != nil {
+	if err := a.chosenModel(r.Context(), &b); err != nil {
 		return nil, err
 	}
-	b.ContextWindow = 0
-	b.Thresholds = nil
 	return okResult(a.conversations.SetModel(r.PathValue("id"), b))
+}
+
+// chosenModel checks a model that a person picked for a conversation, and leaves out what only a role has.
+func (a *consoleAPI) chosenModel(ctx context.Context, t *config.ChatTarget) error {
+	t.ContextWindow, t.Thresholds = 0, nil
+	return a.checkChatModel(ctx, t)
 }
 
 func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {

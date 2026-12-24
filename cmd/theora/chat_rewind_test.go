@@ -96,6 +96,58 @@ func TestChatRewind(t *testing.T) {
 	checkWentBack(t, again.input, covering.input, cloth, "Covered.", "Covers are cloth.", press, burn)
 	again.reply <- testdir.Text("Covered.")
 	s.chatFinish(leather)
+	answeredAgain(t, s, provider)
+	stoppedEarly(t, s, provider)
+}
+
+// answeredAgain has the last answer given again. The model gets the words, also those added while it was at work, and
+// nothing of the answer.
+func answeredAgain(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	const title, gilt, answer = "Set the title.", "In gilt.", "Set in black."
+	s.sendMessage(s.path, title)
+	first := receive(t, provider, s.events, title)
+	s.chatQueue(gilt, true)
+	s.chatDelivery(gilt, "now")
+	first.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	receive(t, provider, s.events, gilt).reply <- testdir.Text(answer)
+	s.chatFinish(title)
+	v := s.view(s.path)
+	s.call("POST", s.path+"/rewind", conversation.RewindWish{Seq: startedTurn(t, v, title), What: "talk", Last: v.Words[len(v.Words)-1].Seq, Again: true}, 200)
+	next := receive(t, provider, s.events, "the words again")
+	if !testdir.HasMessage(next.input, "user", title) || !testdir.HasMessage(next.input, "user", gilt) || testdir.ContainsText(next.input, answer) {
+		t.Fatalf("what the model answers again: %+v", next.input.Items)
+	}
+	next.reply <- testdir.Text("Set in gilt.")
+	s.chatFinish(gilt)
+	if got := said(s.view(s.path)); !slices.Equal(got[len(got)-3:], []string{title, gilt, "Set in gilt."}) {
+		t.Fatalf("after it answered again: %q", got)
+	}
+}
+
+// stoppedEarly stops a turn that nothing has come of. The words are in the message box again and leave no trace.
+func stoppedEarly(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	const wrong, waits, right = "Burn it all.", "And the shelf.", "Shelve it."
+	before := said(s.view(s.path))
+	s.sendMessage(s.path, wrong)
+	receive(t, provider, s.events, wrong)
+	s.chatQueue(waits, true)
+	s.chatInterrupt()
+	v := s.view(s.path)
+	if d := s.drafts(s.path); !slices.Equal(said(v), before) || len(v.Waiting) != 0 || d.Input.Text != wrong+"\n\n"+waits {
+		t.Fatalf("after an early stop: %q, waiting %+v, box %+v", said(v), v.Waiting, d)
+	}
+	if last := v.Items[len(v.Items)-1]; last.Kind == "rewind" {
+		t.Fatalf("an early stop left a line: %+v", last)
+	}
+	s.sendMessage(s.path, right)
+	next := receive(t, provider, s.events, right)
+	if testdir.ContainsText(next.input, wrong) || testdir.ContainsText(next.input, waits) {
+		t.Fatal("the model got what was taken back")
+	}
+	next.reply <- testdir.Text("Shelved.")
+	s.chatFinish(right)
 }
 
 // checkWentBack checks that a request goes on from what the model got before the last word of an earlier one.
@@ -123,9 +175,9 @@ func checkWentBack(t *testing.T, got, earlier codex.Request, gone ...string) {
 
 func startedTurn(t *testing.T, v conversation.View, text string) int {
 	t.Helper()
-	for _, i := range v.Items {
-		if i.Starts && i.Text == text {
-			return i.Seq
+	for _, w := range v.Words {
+		if w.Starts && w.Summary == text {
+			return w.Seq
 		}
 	}
 	t.Fatalf("cannot go back to %q", text)

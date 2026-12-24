@@ -173,28 +173,21 @@ func restorableWord(t *testing.T, c *sandboxChat, text string) int {
 // changedTurn finds the turn that a word began, to which a person can go back, with the files that it changed.
 func changedTurn(t *testing.T, v conversation.View, text string) int {
 	t.Helper()
-	for _, item := range v.Items {
-		if item.Starts && item.Text == text && slices.ContainsFunc(v.Turns, func(s conversation.TurnStart) bool { return s.Seq == item.Seq }) {
-			return item.Seq
-		}
+	seq := startedTurn(t, v, text)
+	if !slices.ContainsFunc(v.Turns, func(s conversation.TurnStart) bool { return s.Seq == seq }) {
+		t.Fatalf("cannot put back the files that %q changed", text)
 	}
-	t.Fatalf("cannot put back the files that %q changed", text)
-	return 0
+	return seq
 }
 
 // stuckTurn checks that the files that a word changed cannot be put back, and that the person hears why.
 func stuckTurn(t *testing.T, c *testConsole, path, text string) {
 	t.Helper()
-	for _, item := range c.view(path).Items {
-		if item.Starts && item.Text == text {
-			if look := c.lookBack(path, item.Seq); look.Stuck == "" {
-				t.Fatalf("a turn without backup offers to restore: %+v", look)
-			}
-			c.goBack(path, item.Seq, "files", 400)
-			return
-		}
+	seq := startedTurn(t, c.view(path), text)
+	if look := c.lookBack(path, seq); look.Stuck == "" {
+		t.Fatalf("a turn without backup offers to restore: %+v", look)
 	}
-	t.Fatalf("missing %q", text)
+	c.goBack(path, seq, "files", 400)
 }
 
 func (c *testConsole) lookBack(path string, seq int) (look conversation.RewindLook) {

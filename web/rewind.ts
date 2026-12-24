@@ -1,7 +1,9 @@
 import { act } from './actions'
+import type { Target } from './ChatModel'
 import { conversationEndpoint, request, statusOf, type Task } from './api'
 import type { ChangedFile } from './comparison'
 import { ask, bringBack } from './discard'
+import type { WordOutline } from './conversation'
 import { draftOf } from './draft'
 import type { Moves } from './GoingBack'
 import { say } from './text'
@@ -22,22 +24,25 @@ export interface Look {
 }
 interface Ran { count: number; first: string[] }
 export type What = 'both' | 'talk' | 'files'
-export interface Back { seq: number; /** How the word begins. */ words: string; what: What; look: Look }
+/** Has the assistant answer the word again, with this model if it is given. */
+export interface Again { model?: Target }
+export interface Back { seq: number; /** How the word begins. */ words: string; what: What; look: Look; again?: Again }
 
 export const lookBack = (conversation: string, seq: number) => request<Look>(conversationEndpoint(conversation) + '/rewind?seq=' + seq)
 export const filesGo = ({files, git, stuck}: Look) => !stuck && (files.length > 0 || !!git.moved)
 
 /** Goes back to the start of a turn. A window asks first when something is lost by that or stays. */
-export async function askBack(conversation: string, seq: number, words: string, what: What = 'both') {
-  const look = await lookBack(conversation, seq), back = {seq, words, look, what: filesGo(look) ? what : 'talk' as const}
+export async function askBack(conversation: string, {seq, summary: words}: Pick<WordOutline, 'seq' | 'summary'>, what: What = 'both', again?: Again) {
+  const look = await lookBack(conversation, seq), back = {seq, words, look, again, what: filesGo(look) ? what : 'talk' as const}
   if (what === 'files' && !filesGo(look) && !look.stuck) return toast(say('그 뒤로 바뀐 파일이 없습니다'))
   return look.ask ? ask({conversation, ...back}) : goBack(conversation, back)
 }
 
-export async function goBack(conversation: string, {seq, what, look}: Pick<Back, 'seq' | 'what' | 'look'>) {
+export async function goBack(conversation: string, {seq, what, look, again}: Omit<Back, 'words'>) {
   // What was just typed goes aside with the rest.
   if (what !== 'files') await draftOf(conversation).settle()
-  const {rewind, undo} = await request<{rewind?: number; undo?: number}>(conversationEndpoint(conversation) + '/rewind', {seq, what, last: look.last}), n = look.files.length
+  const {rewind, undo} = await request<{rewind?: number; undo?: number}>(conversationEndpoint(conversation) + '/rewind', {seq, what, last: look.last, again: !!again, model: again?.model}), n = look.files.length
+  if (again) return
   // The words are in the message box now, for the person to go on with.
   if (rewind && !matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => act('box'))
   toast(what === 'files' ? say('파일을 되돌렸습니다') : undo && n ? say('되감고 파일 {n}개를 되돌렸습니다', {n}) : say('되감았습니다'),

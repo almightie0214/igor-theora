@@ -23,6 +23,11 @@ type RewindWish struct {
 	Seq  int    `json:"seq"`
 	What string `json:"what"` // both, talk or files
 	Last int    `json:"last"` // the last word of the conversation that the person knows of
+	// Again has the assistant answer the word again, with Model if it is given. The word stays.
+	Again bool               `json:"again"`
+	Model *config.ChatTarget `json:"model"`
+
+	bare bool // only while nothing has come of the word
 }
 
 // WentBack names what takes it back: the row of the conversation, and the copy of the files.
@@ -71,7 +76,7 @@ func (e *Engine) Rewind(ctx context.Context, id string, w RewindWish) (out WentB
 	var talk func(Undo, int) error
 	if w.What != "files" {
 		talk = func(undo Undo, files int) (err error) {
-			out.Rewind, err = e.Store.Rewind(id, store.Rewinding{Seq: w.Seq, Back: len(to.list) > 0, Files: files, Undo: undo.N, At: undo.At, Box: func(words []store.HumanWord) (store.Draft, error) {
+			out.Rewind, err = e.Store.Rewind(id, store.Rewinding{Seq: w.Seq, Again: w.Again, Bare: w.bare, Back: len(to.list) > 0, Files: files, Undo: undo.N, At: undo.At, Box: func(words []store.HumanWord) (store.Draft, error) {
 				d := e.boxOf(words)
 				return d, attachAgain(c.Dir, d.Files)
 			}})
@@ -80,7 +85,48 @@ func (e *Engine) Rewind(ctx context.Context, id string, w RewindWish) (out WentB
 	}
 	undo, err := e.goBack(ctx, c, to, talk)
 	out.Undo = undo.N
-	return out, err
+	if err != nil || !w.Again {
+		return out, err
+	}
+	if w.Model != nil {
+		err = e.SetModel(id, *w.Model)
+	}
+	return out, errors.Join(err, e.Wake(id))
+}
+
+// returnWords goes back to before the turn at work, to have its words in the message box again, when nothing has come of
+// them. It leaves one with commands that would stop with it.
+func (e *Engine) returnWords(ctx context.Context, id string) (returned bool, err error) {
+	if !e.silent(id) || slices.ContainsFunc(e.Background(id), func(j Job) bool { return j.EndedAt.IsZero() }) {
+		return false, nil
+	}
+	seq, bare, err := e.Store.LastTurn(id)
+	if err != nil || !bare {
+		return false, err
+	}
+	last, err := e.Store.LastWord(id)
+	if err != nil {
+		return false, err
+	}
+	_, err = e.Rewind(ctx, id, RewindWish{Seq: seq, What: "talk", Last: last, bare: true})
+	if errors.Is(err, store.ErrNotBare) {
+		return false, nil // It came in the meantime. The turn has ended all the same.
+	}
+	return err == nil, err
+}
+
+// silent tells that a turn is at work and has said nothing yet. To stop the compaction it begins with is no wish to take
+// the words back.
+func (e *Engine) silent(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	l := e.active[id]
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.preparing && !l.idle && !l.tidying && !l.progress.Compacting && l.pending == nil && len(l.stream) == 0
 }
 
 // backTo picks the backups that hold a project as it was at the start of a turn. A Git backup holds every file, so the
@@ -111,7 +157,7 @@ func (e *Engine) UndoRewind(ctx context.Context, id string, event int64, files, 
 		return err
 	}
 	r, err := e.Store.OpenRewind(id)
-	if err == nil && (r == nil || r.ID != event) {
+	if err == nil && (r == nil || r.ID != event || r.Again) {
 		err = store.ErrMovedOn
 	}
 	if err != nil {
@@ -369,6 +415,7 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 
 // GoneBack is the row of a person who went back, as the screen shows it.
 type GoneBack struct {
+	Again bool `json:"again,omitzero"` // to have the word before it answered again
 	Words int  `json:"words"`
 	Files int  `json:"files"`
 	Undo  int  `json:"undo,omitzero"`
@@ -378,7 +425,7 @@ type GoneBack struct {
 func (it *Item) wentBack(data []byte) error {
 	var r store.Rewind
 	err := json.Unmarshal(data, &r)
-	it.Rewound = &GoneBack{r.Words, r.Files, r.Undo, !r.Heard}
+	it.Rewound = &GoneBack{r.Again, r.Words, r.Files, r.Undo, !r.Heard && !r.Again}
 	return err
 }
 
@@ -415,7 +462,7 @@ func (e *Engine) goesBack(id string) (*session.Rewind, error) {
 	if err != nil || r == nil {
 		return nil, err
 	}
-	return &session.Rewind{Word: r.Seq, Text: r.Text}, nil
+	return &session.Rewind{Word: r.Seq, Again: r.Again, Text: r.Text}, nil
 }
 
 var (

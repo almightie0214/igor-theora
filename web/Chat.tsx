@@ -1,5 +1,6 @@
 import { GrantAccess } from './Sandbox'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Target } from './ChatModel'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, isRunning, isStopped, panelPath, request, taskEndpoint, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type Pending, type Spent, type ToolCall, type View } from './conversation'
@@ -37,6 +38,8 @@ import { copyAndSay, toast, toastFailure } from './Toast'
 import { TurnChanges } from './TurnChanges'
 import { turnRows, type Turn } from './turns'
 import { say } from './text'
+
+const PickWord = lazy(() => import('./PickBack').then(m => ({default: m.PickWord}))), PickModel = lazy(() => import('./PickBack').then(m => ({default: m.PickModel})))
 
 export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: () => void}) {
   const [error,setError] = useState('')
@@ -105,9 +108,9 @@ function Folded({children}: {children: ReactNode}) {
     {long && <button type="button" className="more" onClick={() => setOpen(!open)}><Icon name={open ? 'up' : 'down'}/>{open ? say('접기') : say('더 보기')}</button>}</>
 }
 
-/** The other ways to copy an answer. last is the newest answer, when this is an older one. */
-const MoreCopies = ({text,last,address,starred,star}: {text: string; last?: string; address: string; starred: boolean; star: () => void}) =>
-  <IconButton name="more" className="more-copies" label={say('다르게 복사')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('다르게 복사'), [[
+/** What else can be done with an answer. last is the newest answer, when this is an older one. again gets another in its place. */
+const AnswerMenu = ({text,last,address,starred,star,again}: {text: string; last?: string; address: string; starred: boolean; star: () => void; again: Line[]}) =>
+  <IconButton name="more" className="more-copies" label={say('답 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('답 메뉴'), [again, [
     // A phone has no room for one more button under an answer.
     ...matchMedia('(max-width: 759.98px)').matches ? [{name: starred ? say('별표 떼기') : say('별표'), icon: 'star', run: star} satisfies Line] : [],
     {name: say('서식 있는 글로 복사'), icon: 'copy', run: () => copyAndSay(text,toHtml(text))},
@@ -295,22 +298,30 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
     catch (err) { show(!on); toastFailure(err) }
   }
   useActions({copyAnswer: lastAnswer && (() => {const text = textOf(lastAnswer); void copyAndSay(text,toHtml(text))})})
-  const goBack = (seq: number, what?: 'files') => askBack(view.id,seq,view.words.find(w => w.seq === seq)?.summary ?? '',what).catch(toastFailure)
+  const starts = view.words.filter(w => w.starts), goBack = (seq: number, what?: 'files') => askBack(view.id,view.words.find(w => w.seq === seq)!,what).catch(toastFailure)
+  const [picking,setPicking] = useState<'' | 'word' | 'model'>('')
+  useActions({rewind: () => starts.length ? setPicking('word') : toast(say('되감을 말이 없습니다'))})
+  const working = !view.pending && ['working','preparing','rewinding'].includes(view.status)
+  const lastWord = starts.at(-1), answerAgain = (model?: Target) => askBack(view.id,lastWord!,'both',{model})
+  // The last answer can also be to an earlier word, or to what a Task told. The word may stand on a page not read yet.
+  const answered = items.slice(0,items.indexOf(lastAnswer!)).findLast(it => it.spent || starts.some(w => w.seq === it.seq))
+  const again: Line[] = working || view.pending || !lastWord || (answered ? answered.seq !== lastWord.seq : items.some(it => it.seq === lastWord.seq)) ? [] : [
+    {name: say('다시 받기'), icon: 'refresh', run: () => answerAgain()}, {name: say('다른 모델로 다시 받기'), icon: 'cube', side: <Icon name="chev"/>, run: () => setPicking('model')}]
   function messageMeta(it: Item) {
     const starred = (passage.get(it) ?? [it]).some(isStarred)
     return <span className="message-meta">
       <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
       {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}
-      {it.starts && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
+      {starts.some(w => w.seq === it.seq) && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>
-      {it.kind === 'assistant' && <MoreCopies text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
+      {it.kind === 'assistant' && <AnswerMenu again={it === lastAnswer ? again : []} text={textOf(it)} last={it === lastAnswer ? undefined : textOf(lastAnswer)} starred={starred} star={() => void star(it)}
         address={conversationPath(view.id)+'#item-'+it.id}/>}
     </span>
   }
   const ownWords = useOwnWords(place => {
     const it = items.find(it => 'word-'+it.seq === place)
-    return it ? [...it.starts ? [{name: say('고쳐 다시 보내기'), icon: 'pencil' as const, run: () => goBack(it.seq!)}] : [],
+    return it ? [...starts.some(w => w.seq === it.seq) ? [{name: say('고쳐 다시 보내기'), icon: 'pencil' as const, run: () => goBack(it.seq!)}] : [],
       {name: isStarred(it) ? say('별표 떼기') : say('별표'), icon: 'star', run: () => star(it)}, {name: say('복사'), icon: 'copy', run: () => copyAndSay(it.text ?? '')}] : []
   })
   function content(it: Item, turn?: Turn, sent = false) {
@@ -360,7 +371,6 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       default: return <div>{it.text}</div>
     }
   }
-  const working = !view.pending && ['working','preparing','rewinding'].includes(view.status)
   const todo = view.todos.find(t => t.status === 'doing') || view.todos.find(t => t.status === 'todo')
   const drawn = rows.flatMap(({item: it,turn,line},i) => {
     const day = (!i || dayLabel(it.recorded_at) !== dayLabel(rows[i-1].item.recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>
@@ -401,7 +411,10 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - 44
     } : undefined
   }
+  const picked = (run: () => Promise<unknown>) => { setPicking(''); void run().catch(toastFailure) }
   return <>
+    {picking && <Suspense fallback={null}>{picking === 'word' ? <PickWord words={starts} close={() => setPicking('')} pick={w => picked(() => askBack(view.id,w))}/>
+      : <PickModel current={view.model} accounts={accounts} close={() => setPicking('')} pick={model => picked(() => answerAgain(model))}/>}</Suspense>}
     <div className="chat-stage">
       <div className="chat" ref={chat} tabIndex={-1} onScroll={({currentTarget:box}) => {
         const distance = box.scrollHeight - box.clientHeight - box.scrollTop

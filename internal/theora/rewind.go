@@ -30,6 +30,14 @@ func (a *consoleAPI) rewindRoutes(mux *http.ServeMux) {
 			if !slices.Contains([]string{"both", "talk", "files"}, b.What) {
 				return nil, &apiError{400, lang.Errorf("되감을 것은 both, talk, files 중 하나여야 함")}
 			}
+			if b.What == "files" && b.Again {
+				return nil, &apiError{400, lang.Errorf("답을 다시 받으려면 대화를 되감아야 함")}
+			}
+			if b.Model != nil {
+				if err := a.chosenModel(r.Context(), b.Model); err != nil {
+					return nil, err
+				}
+			}
 			back, err := a.conversations.Rewind(r.Context(), r.PathValue("id"), b)
 			return back, movedError(err)
 		}),

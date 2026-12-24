@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -57,13 +58,13 @@ func (l *live) backupTurn(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// An earlier session may have tried this turn already. A late backup would
+	// An earlier session may have tried this turn already, also for an answer that was given up for another. A late backup would
 	// not hold the state before the turn's first change.
-	lost, err := l.Store.TurnWithoutBackup(l.c.ID, seq)
+	lost, err := l.Store.TurnsWithoutBackup(l.c.ID)
 	if err != nil {
 		return err
 	}
-	if lost {
+	if slices.Contains(lost, seq) {
 		l.backedUp, l.fileTurn = seq, false
 		return nil
 	}

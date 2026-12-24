@@ -20,7 +20,6 @@ import (
 
 type Item struct {
 	Grants     []GrantRequest  `json:"grants,omitempty"`
-	Starts     bool            `json:"starts,omitzero"` // a word that began a turn, to which the person can go back
 	ID         int64           `json:"id"`
 	Kind       string          `json:"kind"`
 	Text       string          `json:"text,omitempty"`
@@ -273,10 +272,6 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 	if err != nil {
 		return nil, err
 	}
-	starts, err := e.Store.TurnStarts(c.ID)
-	if err != nil {
-		return nil, err
-	}
 	for {
 		batch := min(max(limit, 16), 200)
 		rows, err := e.Store.ConversationEvents(c.ID, before, batch)
@@ -291,9 +286,7 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 			if out, err = e.addRow(ctx, c, out, row); err != nil {
 				return nil, err
 			}
-			item := &out[len(out)-1]
-			item.Starred = slices.Contains(stars, item.ID)
-			item.Starts = item.Kind == "human" && slices.Contains(starts, item.Seq)
+			out[len(out)-1].Starred = slices.Contains(stars, out[len(out)-1].ID)
 		}
 		if len(rows) < batch {
 			return chronological(out), nil

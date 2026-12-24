@@ -584,7 +584,15 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	return nil
 }
 
-func (e *Engine) Interrupt(id string) error {
+// Interrupt stops the turn at work. It tells whether its words went back into the message box, nothing having come of them.
+func (e *Engine) Interrupt(ctx context.Context, id string) (returned bool, err error) {
+	if returned, err = e.returnWords(ctx, id); returned || err != nil {
+		return returned, err
+	}
+	return false, e.interrupt(id)
+}
+
+func (e *Engine) interrupt(id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	l := e.active[id]

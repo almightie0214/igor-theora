@@ -98,8 +98,6 @@ export interface Answering {provider: string; model: string; account: string}
 export interface Failure {kind?: string; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
 export interface Item {
   starred?: boolean
-  /** A word that began a turn, to which the person can go back. */
-  starts?: boolean
   id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
@@ -108,13 +106,14 @@ export interface Item {
   compacted?: {from: number; to?: number}
   /** Another account answered. kind says why the one before could not, and window which of its limits was full. */
   switched?: {from: Answering; to: Answering; kind?: string; window?: string}
-  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. */
-  rewound?: {words: number; files: number; undo?: number; open?: boolean}
+  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. again: to have the word before it answered again. */
+  rewound?: {again?: boolean; words: number; files: number; undo?: number; open?: boolean}
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
-export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string}
+/** starts: it began a turn, to which the person can go back. */
+export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string; starts?: boolean}
 export interface View extends LiveConversation {
   words: WordOutline[]
   /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */

@@ -89,6 +89,8 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	if !testdir.HasMessage(after.input, "assistant", finished) || !testdir.HasMessage(after.input, "user", later) {
 		t.Fatal("the deferred word did not reach the turn after the review")
 	}
+	after.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	receive(t, provider, s.events, "conversation request")
 	const held = "Send the cover estimate after this turn."
 	s.chatQueue(held, true)
 	s.chatInterrupt()
