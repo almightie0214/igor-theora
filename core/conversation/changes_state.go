@@ -90,7 +90,7 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 		saved := map[string]turnFile{}
 		_, err := fileio.ReadJSON(b.path(c.Dir), &saved, false)
 		for path, f := range saved {
-			s.files[displayPath(c.Repo, path)] = savedState(f)
+			s.files[displayPath(c.Folder, path)] = savedState(f)
 		}
 		return s, err
 	}
@@ -190,23 +190,23 @@ func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start source, fi
 		if !snapshot.Covers(excludes, file) {
 			return nil
 		}
-		s, err := diskState(filepath.Join(cmpr.c.Repo, filepath.FromSlash(file)))
+		s, err := diskState(filepath.Join(cmpr.c.Folder, filepath.FromSlash(file)))
 		if err == nil && !s.missing {
 			cmpr.now.files[file] = s
 		}
 		return err
 	}
 	dir := filepath.Join(cmpr.c.Dir, "turns.git")
-	r, err := snapshot.Open(ctx, cmpr.c.Repo, dir, "refs/snapshots/compare", excludes)
+	r, err := snapshot.Open(ctx, cmpr.c.Folder, dir, "refs/snapshots/compare", excludes)
 	if err != nil {
 		return err
 	}
 	r.Project(maps.Keys(start.files))
-	cache, _ := e.stats.LoadOrStore(cmpr.c.Repo, &snapshot.StatCache{})
+	cache, _ := e.stats.LoadOrStore(cmpr.c.Folder, &snapshot.StatCache{})
 	listed, err := r.WorkFiles(ctx, cache.(*snapshot.StatCache))
 	cmpr.now.turn.Excludes = r.Excludes()
 	for p, f := range listed {
-		path := filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))
+		path := filepath.Join(cmpr.c.Folder, filepath.FromSlash(p))
 		if f.Mode != linkMode {
 			cmpr.now.files[p] = state{mode: f.Mode, id: f.ID, size: -1, disk: path}
 			continue
@@ -240,7 +240,7 @@ func (cmpr *comparison) states() (start, end map[string]state, err error) {
 	for p := range start {
 		var ok bool
 		if end[p], ok = firstKnown(later, p); !ok {
-			if end[p], err = diskState(diskPath(cmpr.c.Repo, p)); err != nil {
+			if end[p], err = diskState(diskPath(cmpr.c.Folder, p)); err != nil {
 				return nil, nil, err
 			}
 		}

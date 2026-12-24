@@ -312,7 +312,7 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 		return out, lang.Errorf("프로젝트 안 폴더여야 함: %q", folder)
 	}
 	err := e.withBoard(id, func(c store.Conversation, root *os.Root, b *board) error {
-		project, err := os.OpenRoot(c.Repo)
+		project, err := os.OpenRoot(c.Folder)
 		if err != nil {
 			return err
 		}
@@ -336,10 +336,10 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 				return err
 			}
 			if !written {
-				out.Existing = append(out.Existing, filepath.Join(c.Repo, target))
+				out.Existing = append(out.Existing, filepath.Join(c.Folder, target))
 				continue
 			}
-			out.Saved = append(out.Saved, filepath.Join(c.Repo, target))
+			out.Saved = append(out.Saved, filepath.Join(c.Folder, target))
 		}
 		if chosen == 0 {
 			return lang.Errorf("저장할 캔버스 화면이 없음")

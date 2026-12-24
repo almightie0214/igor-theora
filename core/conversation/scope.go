@@ -172,7 +172,7 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 		}
 		return "ask", false
 	}
-	if plan.mode == "auto" && !plan.free() && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
+	if plan.mode == "auto" && !plan.free() && d.Effect == "allow" && (!expand || inside(l.c.Folder, plan.root) || plan.repo && inside(plan.root, l.c.Folder)) {
 		return "allow", false
 	}
 	judged := *p

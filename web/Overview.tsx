@@ -87,7 +87,7 @@ function OpenedChat({item: {id, at}, answered, sent, close, link, ...around}: Ar
     const card = {p: view.pending, conversation: id, refresh: answered, back: () => {}, folded: false, fold: close, setCard: () => {},
       openCard: (card: string) => around.navigate(conversationPath(id), {card: conversationPath(id) + '#' + card})}
     return <div className="iopen">{last && <div className="said">{withSecrets(last)}</div>}
-      {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : view.pending.kind === 'plan' ? <PlanCard key={view.pending.id} {...card} view={view} navigate={around.navigate}/> : <Permission key={view.pending.id} {...card} repo={view.repo}/>}
+      {view.pending.kind === 'question' ? <QuestionCard key={view.pending.id} {...card}/> : view.pending.kind === 'plan' ? <PlanCard key={view.pending.id} {...card} view={view} navigate={around.navigate}/> : <Permission key={view.pending.id} {...card} repo={view.project}/>}
       <div className="oacts">{link}</div></div>
   }
   const reply = <Reply conversation={id} sent={sent}/>
@@ -116,7 +116,7 @@ function NewWork({repo, projects, chosen, write, refresh}: {repo: string; projec
       const {mode, model} = await request<{mode: Mode; model: Target | null}>('/api/conversations/defaults')
       // The first conversation of all: its screen is where a model is picked.
       if (!model) await write(text)
-      else await request('/api/conversations', {repo, mode, model, text, files: []})
+      else await request('/api/conversations', {project: repo, mode, model, text, files: []})
       setText('')
       refresh()
     } catch (e) { setError(errorText(e)) }

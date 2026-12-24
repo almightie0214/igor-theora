@@ -24,7 +24,7 @@ func (d Draft) empty() bool {
 
 // Start is where a new conversation begins.
 type Start struct {
-	Repo     string             `json:"repo"`
+	Project  string             `json:"project"`
 	Task     string             `json:"task"`
 	Mode     string             `json:"mode"` // this and the model are empty until the screen knows them
 	Planning bool               `json:"planning"`
@@ -53,7 +53,7 @@ type Unsent struct {
 	ID       int64  `json:"id"`
 	Text     string `json:"text"` // how it begins
 	Attached int    `json:"attached"`
-	Repo     string `json:"repo"`
+	Project  string `json:"project"`
 	Task     string `json:"task,omitzero"`
 }
 
@@ -93,7 +93,7 @@ func readDrafts(db queryer, conversation string, box int64) (Drafts, error) {
 	}
 	starts, err := readRows(db, "SELECT repo,coalesce(task_id,''),mode,planning,model,left_out FROM starts WHERE draft_id=?", func(r *sql.Rows, s *Start) error {
 		var model, left []byte
-		if err := r.Scan(&s.Repo, &s.Task, &s.Mode, &s.Planning, &model, &left); err != nil {
+		if err := r.Scan(&s.Project, &s.Task, &s.Mode, &s.Planning, &model, &left); err != nil {
 			return err
 		}
 		return errors.Join(json.Unmarshal(model, &s.Model), json.Unmarshal(left, &s.LeftOut))
@@ -119,7 +119,7 @@ func (s *Store) TaskDraft(task string) (box int64, err error) {
 func (s *Store) Unsent() ([]Unsent, error) {
 	return readRows(s.db, `SELECT d.id,substr(trim(d.body),1,80),json_array_length(d.files)+json_array_length(d.comments),coalesce(s.repo,''),coalesce(s.task_id,'')
  FROM drafts d LEFT JOIN starts s ON s.draft_id=d.id WHERE d.conversation_id IS NULL AND d.place='input' ORDER BY d.id DESC`,
-		func(r *sql.Rows, u *Unsent) error { return r.Scan(&u.ID, &u.Text, &u.Attached, &u.Repo, &u.Task) })
+		func(r *sql.Rows, u *Unsent) error { return r.Scan(&u.ID, &u.Text, &u.Attached, &u.Project, &u.Task) })
 }
 
 // putDraft keeps the words under the number they had, if any, and returns their number.
@@ -152,7 +152,7 @@ func fillBox(tx *sql.Tx, conversation string, d Draft, start *Start) (int64, err
 	}
 	box, err := putDraft(tx, conversation, "input", box, d)
 	if err == nil && box != 0 && conversation == "" && start != nil {
-		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model,left_out) VALUES(?,?,nullif(?,''),?,?,?,?)", box, start.Repo, start.Task, start.Mode, start.Planning, jsonText{start.Model}, jsonText{start.LeftOut})
+		_, err = tx.Exec("INSERT INTO starts(draft_id,repo,task_id,mode,planning,model,left_out) VALUES(?,?,nullif(?,''),?,?,?,?)", box, start.Project, start.Task, start.Mode, start.Planning, jsonText{start.Model}, jsonText{start.LeftOut})
 	}
 	return box, err
 }

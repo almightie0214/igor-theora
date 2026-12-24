@@ -42,7 +42,7 @@ func (x *executor) networkRule(host string) (bool, string, bool) {
 	if err != nil {
 		return false, err.Error(), true
 	}
-	return rules.Network(l.c.Repo, host)
+	return rules.Network(l.c.Project, host)
 }
 
 // Session-start hooks have neither a user request to review nor a permission card.

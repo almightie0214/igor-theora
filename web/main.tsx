@@ -180,7 +180,7 @@ function App({desktop}: {desktop: boolean}) {
   const allTasks = tasks?.data || []
   const conversations = useRead<Conversation[]>('/api/conversations',listVersion)
   const convList = conversations?.data || []
-  const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.repo)])].sort()
+  const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.project)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
@@ -308,13 +308,13 @@ function App({desktop}: {desktop: boolean}) {
     setOver(''); setProject(repo)
     if (repo) chooseRepo(repo)
     if (!repo || now || route.archive) return
-    if (!starting) { if (repo !== (chat?.repo || task?.repo)) navigate('/') }
-    else if (!hasWords(draft.read().words)) draft.choose({repo})
+    if (!starting) { if (repo !== (chat?.project || task?.repo)) navigate('/') }
+    else if (!hasWords(draft.read().words)) draft.choose({project: repo})
   }
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || last?.error || seenError || preferences.error
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
-  const repo = chat?.repo || task?.repo || (start.repo ?? newRepo)
+  const repo = chat?.project || task?.repo || (start.project ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = living(chat)?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   /** Closes what shows one of these, also under the overview. Returns the way back. */
@@ -345,7 +345,7 @@ function App({desktop}: {desktop: boolean}) {
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
   function projectOf(side: string) {
-    const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? allTasks.find(t => t.id === id) ?? unsent?.data?.find(u => u.id === start))?.repo
+    const {conversation, id, start} = readScreen(side), repo = (convList.find(c => c.id === conversation) ?? unsent?.data?.find(u => u.id === start))?.project ?? allTasks.find(t => t.id === id)?.repo
     return projects?.data?.find(p => p.repo === repo)?.name ?? ''
   }
   const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
@@ -515,7 +515,7 @@ function App({desktop}: {desktop: boolean}) {
       </Guard></SettingsModal>}
       {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
-        <Find start={over} conversations={convList} live={attention} here={living(chat)?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={chat?.repo || ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
+        <Find start={over} conversations={convList} live={attention} here={living(chat)?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={living(chat)?.folder ?? chat?.project ?? ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
       {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
       <Tips/>
       {rows.over}

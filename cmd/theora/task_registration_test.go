@@ -220,7 +220,7 @@ func TestTaskLinkedConversation(t *testing.T) {
 	defer cancel()
 	events := c.events(ctx, "")
 	c.listChatModels("openai")
-	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": p.repo, "task": id, "text": "Discuss the index."}, 200)
+	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": p.repo, "task": id, "text": "Discuss the index."}, 200)
 	var created struct{ ID string }
 	if err := json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)

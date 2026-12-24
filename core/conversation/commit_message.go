@@ -91,7 +91,7 @@ func (e *Engine) commitWork(ctx context.Context, c store.Conversation, between s
 
 // projectRules reads what the project tells every model that works on it.
 func (e *Engine) projectRules(c store.Conversation) (string, error) {
-	path := filepath.Join(projectFolder(c), "AGENTS.md")
+	path := filepath.Join(folderOf(c), "AGENTS.md")
 	if ok, err := e.readable(c, path); err != nil || !ok {
 		return "", err
 	}
@@ -145,7 +145,7 @@ func (e *Engine) patchFor(ctx context.Context, c store.Conversation, d differenc
 
 // changeFor writes the change of one file for a model, empty when it may not read the file.
 func (e *Engine) changeFor(ctx context.Context, c store.Conversation, d difference, path string, limit int) (string, error) {
-	if ok, err := e.readable(c, diskPath(projectFolder(c), path)); err != nil || !ok {
+	if ok, err := e.readable(c, diskPath(folderOf(c), path)); err != nil || !ok {
 		return "", err
 	}
 	lines, err := d.lines(ctx, path)
@@ -164,5 +164,5 @@ func (e *Engine) readable(c store.Conversation, path string) (bool, error) {
 	e.settings.Lock()
 	rules, err := e.loadRules()
 	e.settings.Unlock()
-	return err == nil && rules.Decide(c.Repo, c.Mode, "read", path).Effect == "allow", err
+	return err == nil && rules.Decide(c.Project, c.Mode, "read", path).Effect == "allow", err
 }

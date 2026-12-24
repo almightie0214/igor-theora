@@ -189,7 +189,7 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 	}
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
-	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Repo), c.Repo)
+	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project)
 	if branch != "" {
 		fmt.Fprintf(&b, "브랜치 %s\n", branch)
 	}
@@ -199,7 +199,7 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 	}
 	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
 		name := contractNames[i]
-		body, missing, err := l.read(f, "file", name, filepath.Join(c.Repo, name))
+		body, missing, err := l.read(f, "file", name, filepath.Join(c.Folder, name))
 		if err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ func (l *live) optionalText(path string) (text string, missing, barred bool, err
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", true, false, nil
 	}
-	if rules.Decide(l.c.Repo, l.c.Mode, "read", path).Effect != "allow" {
+	if rules.Decide(l.c.Project, l.c.Mode, "read", path).Effect != "allow" {
 		return "", false, true, nil
 	}
 	b, err := fileio.ReadFile(path)

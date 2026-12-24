@@ -9,6 +9,7 @@ import (
 type ArchiveItem struct {
 	LandingPending                                           bool
 	ID, Repo, Title, Status, CreatedAt, OpenedAt, ArchivedAt string
+	Folder                                                   string // where it works, that of a Task being its project's
 	PackHash, Dir                                            string
 }
 
@@ -28,7 +29,9 @@ const retentionSQL = `SELECT i.landing_pending,i.id,coalesce(i.repo,t.repo,c.rep
  FROM item_lifetimes i LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id`
 
 func scanItem(row interface{ Scan(...any) error }, item *ArchiveItem) error {
-	return row.Scan(&item.LandingPending, &item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir)
+	err := row.Scan(&item.LandingPending, &item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir)
+	item.Folder = item.Repo
+	return err
 }
 
 func (s *Store) RetentionItems() ([]ArchiveItem, error) {

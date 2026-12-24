@@ -8,13 +8,13 @@ import (
 
 // Beginning is how a new conversation starts.
 type Beginning struct {
-	Repo, Task string
-	Title      string // empty for how its first words begin
-	Mode       string // empty for that of the last conversation
-	Planning   bool
-	Model      config.ChatTarget
-	LeftOut    LeftOut
-	Box        int64 // the number that its words were kept under until now, if any
+	Project, Task string
+	Title         string // empty for how its first words begin
+	Mode          string // empty for that of the last conversation
+	Planning      bool
+	Model         config.ChatTarget
+	LeftOut       LeftOut
+	Box           int64 // the number that its words were kept under until now, if any
 }
 
 // keep writes what only some conversations have.

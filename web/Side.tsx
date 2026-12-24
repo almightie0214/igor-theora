@@ -124,7 +124,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.repo ?? '')
+  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.folder ?? '')
   const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
   const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.
@@ -160,16 +160,16 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   }
   const window = useContext(Leads), go = (address: string, apart: boolean) => apart ? window.go(address, true) : navigate(address)
   function openFolder(path: string) {
-    const named = inProject(path, view!.repo).replace(/[\\/]+$/, '').replaceAll('\\', '/')
+    const named = inProject(path, view!.folder).replace(/[\\/]+$/, '').replaceAll('\\', '/')
     if (!isAbsolute(named)) {
-      reveal(view!.repo, named, true)
+      reveal(view!.folder, named, true)
       panel.toFiles()
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
   const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, files})
-  // What a Task says of its files is looked up in the folder of the conversation, so only when both are of one project.
-  const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.repo ? undefined : files
+  // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.
+  const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.folder ? undefined : files
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
@@ -206,7 +206,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     else toBox()
   }
   const take = async ({text, apart}: NextWord) => {
-    if (apart) return (await around.openNew(view!.playground ? '' : view!.repo)).add(text)
+    if (apart) return (await around.openNew(view!.playground ? '' : view!.project)).add(text)
     if (!pane.on) pane.use()
     draft.add(text)
     toBox()
@@ -271,7 +271,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
-      projects={around.projects} project={view?.repo || selected?.repo || (start.repo ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({repo: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
+      projects={around.projects} project={view?.project || selected?.repo || (start.project ?? repo)} selectRepo={chosen => { selectRepo(chosen); draft.choose({project: chosen}) }} navigate={navigate} refresh={refresh} setCard={setCard} openCard={openCard} answered={() => around.answered(route.side)}
       standing={around.big ? attention[conv] : undefined} unfold={around.plain}/>}
     <Under value={now}>
       <Part slot={slot} open={panel.open} shown={!!front || choosing || panel.card} leads={frontLeads} of={[front?.path, panel.card].join()}>{part(front, detail, panel.card ? card : undefined)}</Part>

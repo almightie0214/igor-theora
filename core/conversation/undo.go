@@ -337,7 +337,7 @@ func (e *Engine) bringBack(ctx context.Context, c store.Conversation, n int) err
 	if err := json.Unmarshal(body, &f); err != nil {
 		return err
 	}
-	project := projectFolder(c)
+	project := folderOf(c)
 	index, git, err := e.freeIndex(project)
 	if err != nil {
 		return err

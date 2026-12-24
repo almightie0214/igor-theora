@@ -41,7 +41,7 @@ func (x *executor) ensureHost(ctx context.Context) error {
 	dir := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
 	life, cancel := context.WithCancel(context.WithoutCancel(x.life))
 	end := context.AfterFunc(x.life, cancel)
-	worker, err := sandbox.StartHost(life, l.Worker, l.c.Repo, dir, x.stall)
+	worker, err := sandbox.StartHost(life, l.Worker, l.c.Folder, dir, x.stall)
 	end()
 	if err != nil {
 		cancel()
@@ -84,7 +84,7 @@ func (x *executor) ReadLines(path string, first, last int) (string, error) {
 
 func (x *executor) Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error) {
 	l, ctx := x.l, x.callCtx
-	return search(ctx, l.c.Repo, l.Profile, pattern, path, glob, around, 0, func(path string) (bool, error) {
+	return search(ctx, l.c.Folder, l.Profile, pattern, path, glob, around, 0, func(path string) (bool, error) {
 		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
 		out, err := l.authorize(ctx, p)
 		return out == "", err

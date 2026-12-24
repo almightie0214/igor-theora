@@ -69,13 +69,13 @@ func (e *Engine) Discard(ctx context.Context, id string, d Discard) (int, error)
 	return n, err
 }
 
-// projectFolder is where the folder of a conversation really is.
-func projectFolder(c store.Conversation) string { return cmp.Or(physical(c.Repo), c.Repo) }
+// folderOf is where the folder of a conversation really is.
+func folderOf(c store.Conversation) string { return cmp.Or(physical(c.Folder), c.Folder) }
 
 func (e *Engine) takeBack(ctx context.Context, c store.Conversation, s fileSides, hunk *int) (int, error) {
 	// Half of it would be left if it ended with the request.
 	ctx = context.WithoutCancel(ctx)
-	project := projectFolder(c)
+	project := folderOf(c)
 	e.projects.Lock()
 	defer e.projects.Unlock()
 	path, err := e.restorablePath(project, s.Path)
@@ -339,6 +339,6 @@ func (r lineRun) find(places []int, lines int) (int, error) {
 
 // changedFiles tells the screens of a conversation that a person changed its files here, and the lists what it changed so far.
 func (e *Engine) changedFiles(ctx context.Context, c store.Conversation) {
-	e.FilesChanged(c.Repo)
+	e.FilesChanged(c.Folder)
 	e.left(ctx, c, true)
 }

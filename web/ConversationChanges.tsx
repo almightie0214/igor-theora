@@ -101,7 +101,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
     return left > 0 && <button type="button" className="bunch" onClick={() => draw({...drawn, [kind]: (drawn[kind] ?? most) + most})}><Icon name="down"/>{say('{n}개 더 보기 · 아래에 파일 {left}개가 더 있습니다', {n: next, left})}</button>
   }
   return <div className="changes-view" ref={box}>
-    <ChangesHead conversation={conversation} repo={view?.repo ?? ''} turns={view?.turns ?? []} range={range} files={files} seen={files.filter(isSeen).length} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
+    <ChangesHead conversation={conversation} repo={view?.folder ?? ''} turns={view?.turns ?? []} range={range} files={files} seen={files.filter(isSeen).length} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
       view && files.length ? [{name: say('검토 받기…'), icon: 'eye', off: !!run && !run.failed, run: () => setPicking(true)}] : [],
       [{name: say('찾기'), icon: 'search', side: keyName('findChange'), run: look}],
       [{name: say('모두 펼치기'), icon: 'unfold', run: () => foldAll(true)}, {name: say('모두 접기'), icon: 'fold', run: () => foldAll(false)},
@@ -120,7 +120,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
         {isShown(kind) && <>{cut(kind).map(file => row(file))}{more(kind)}</>}</div>)}
       {read?.data?.next?.apart && <p className="apart dim">{say('다른 Git 저장소라 커밋하지 않는 폴더: {names}', {names: read.data.next.apart.join(', ')})}</p>}
     </div>
-    {view && read?.data?.next && <Commit conversation={conversation} repo={view.repo} next={read.data.next}/>}
+    {view && read?.data?.next && <Commit conversation={conversation} repo={view.folder} next={read.data.next}/>}
   </div>
 }
 

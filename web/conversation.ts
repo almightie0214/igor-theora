@@ -22,7 +22,7 @@ export const leaveHelp: Record<Leave,string> = {
 }
 export type Mode = keyof typeof modes
 export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
-interface Named { id: string; repo: string; title: string; task?: string; status: string; created_at: string; opened_at: string }
+interface Named { id: string; /** The folder of its project. */ project: string; title: string; task?: string; status: string; created_at: string; opened_at: string }
 /** What is known of an archived conversation without restoring it. */
 interface ArchivedConversation extends Named { archived: true }
 /** A conversation as the list names it. */
@@ -32,7 +32,9 @@ export interface LiveConversation extends Named {
   /** Only in the list. */
   attention?: Attention
   sandbox_pending?: boolean
-  // playground: started without a project, in an empty folder of its own (repo).
+  /** Where the files are that it works on: the folder of its project, or a checkout of its own. */
+  folder: string
+  // playground: started without a project, in an empty folder of its own.
   playground?: boolean
   error?: string
   /** How its last reply starts, and what the last turn left: the branch and what the conversation changed so far. */

@@ -201,11 +201,11 @@ func (a *consoleAPI) compact(r *http.Request) (any, error) {
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Repo, Task, Mode string
-		Planning         bool
-		Model            config.ChatTarget
-		LeftOut          store.LeftOut `json:"left_out"`
-		Box              int64         // the number the words were kept under until now, if any
+		Project, Task, Mode string
+		Planning            bool
+		Model               config.ChatTarget
+		LeftOut             store.LeftOut `json:"left_out"`
+		Box                 int64         // the number the words were kept under until now, if any
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
@@ -215,7 +215,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	b.Model.ContextWindow = 0
 	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), store.Beginning{Repo: b.Repo, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Box: b.Box}, b.Text, b.Files)
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Box: b.Box}, b.Text, b.Files)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}

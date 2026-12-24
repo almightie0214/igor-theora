@@ -161,7 +161,7 @@ func (e *Engine) goOn(id string) error {
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progress) {
-	c.Playground = config.IsPlayground(e.Profile, c.Repo)
+	c.Playground = config.IsPlayground(e.Profile, c.Project)
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()

@@ -89,19 +89,19 @@ func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err 
 	if err != nil || saved {
 		return files, err
 	}
-	whole, err := l.wholeCheckout(ctx, l.c.Repo)
+	whole, err := l.wholeCheckout(ctx, l.c.Folder)
 	if err != nil || !whole {
 		return !whole, err
 	}
-	protect, err := l.protectedPaths(l.c.Repo)
+	protect, err := l.protectedPaths(l.c.Folder)
 	if err != nil {
 		return false, err
 	}
-	tracked, err := snapshot.TrackedFiles(ctx, l.c.Repo)
+	tracked, err := snapshot.TrackedFiles(ctx, l.c.Folder)
 	if err != nil {
 		return false, err
 	}
-	excludes, err := snapshot.OutsideFolders(ctx, l.c.Repo, tracked, protect...)
+	excludes, err := snapshot.OutsideFolders(ctx, l.c.Folder, tracked, protect...)
 	if err != nil {
 		return false, err
 	}
@@ -125,7 +125,7 @@ func (l *live) loseTurn(cause error) error {
 // capture saves a project under a name, with its Git when it is a whole checkout. It removes the refs of a capture that did
 // not finish, so that no partial backup is kept. The record is written last.
 func capture(ctx context.Context, c store.Conversation, name string, excludes []string, files iter.Seq[string], whole bool) (err error) {
-	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
+	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
 	if err != nil {
 		return err
 	}

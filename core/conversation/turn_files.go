@@ -76,7 +76,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if create {
 		name := path
 		if !filepath.IsAbs(name) {
-			name = l.c.Repo + string(filepath.Separator) + name
+			name = l.c.Folder + string(filepath.Separator) + name
 		}
 		parent, _ := filepath.Split(name)
 		if err := x.host.MakeDirectory(parent); err != nil {
@@ -96,7 +96,7 @@ func (l *live) writeSaved(path string, write func(string) error) error {
 	if err := l.stillLet(); err != nil {
 		return err
 	}
-	dest, err := turnFilePath(l.c.Repo, path)
+	dest, err := turnFilePath(l.c.Folder, path)
 	if err != nil {
 		return err
 	}

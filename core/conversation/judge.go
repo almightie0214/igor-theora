@@ -44,7 +44,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 }
 
 func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) judge.Ruling {
-	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
+	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Folder)}
 	if p.Action == "shell" {
 		action.Command, action.Stdin, action.Env, action.Scope = p.Target, p.Stdin, p.Env, p.Scope
 		if p.agent.ID != "" {
@@ -66,7 +66,7 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		}
 		action.Exists = new(err == nil)
 	}
-	action.Project = l.c.Repo
+	action.Project = l.c.Project
 	words, err := l.recentJudgeWords(ctx)
 	if err != nil {
 		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}

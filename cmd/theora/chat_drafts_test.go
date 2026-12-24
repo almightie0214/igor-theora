@@ -43,7 +43,7 @@ func TestChatDrafts(t *testing.T) {
 	const note = "Water the basil at dawn.\n"
 	repo := projectRepo(t)
 	c.call("PUT", "/api/drafts", map[string]any{"input": map[string]any{"text": "Plan the garden", "files": c.attach("/api", codex.File{Name: "note.txt", Data: []byte(note)})}}, 200)
-	c.call("PUT", "/api/drafts", map[string]any{"input": map[string]any{"text": "Paint the fence"}, "start": map[string]any{"repo": repo, "mode": "full", "model": modelTarget("openai", "chat")}}, 200)
+	c.call("PUT", "/api/drafts", map[string]any{"input": map[string]any{"text": "Paint the fence"}, "start": map[string]any{"project": repo, "mode": "full", "model": modelTarget("openai", "chat")}}, 200)
 	c.stop()
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
@@ -55,14 +55,14 @@ func TestChatDrafts(t *testing.T) {
 	if left.Text != "Plan the garden" || string(c.call("GET", "/api/drafts/files/"+left.Files[0].Stored, nil, 200)) != note {
 		t.Fatalf("after the restart: %+v", left)
 	}
-	fence := map[string]any{"text": boxes[0].Input.Text, "repo": boxes[0].Start.Repo, "mode": boxes[0].Start.Mode, "model": boxes[0].Start.Model.Model}
-	if want := map[string]any{"text": "Paint the fence", "repo": repo, "mode": "full", "model": "chat"}; !maps.Equal(fence, want) {
+	fence := map[string]any{"text": boxes[0].Input.Text, "project": boxes[0].Start.Project, "mode": boxes[0].Start.Mode, "model": boxes[0].Start.Model.Model}
+	if want := map[string]any{"text": "Paint the fence", "project": repo, "mode": "full", "model": "chat"}; !maps.Equal(fence, want) {
 		t.Fatalf("after the restart: %v, want %v", fence, want)
 	}
 	events := c.events(t.Context(), "")
 	c.listChatModels("openai")
 	var created store.Conversation
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "text": left.Text, "files": left.Files, "box": left.ID}, 200), &created); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": left.Text, "files": left.Files, "box": left.ID}, 200), &created); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/conversations/" + created.ID

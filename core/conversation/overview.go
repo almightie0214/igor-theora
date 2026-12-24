@@ -98,7 +98,7 @@ func (e *Engine) newFiles(ctx context.Context, c store.Conversation) ([]Made, er
 		if s.missing || !start[p].missing {
 			continue
 		}
-		info, err := os.Lstat(diskPath(c.Repo, p))
+		info, err := os.Lstat(diskPath(c.Folder, p))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

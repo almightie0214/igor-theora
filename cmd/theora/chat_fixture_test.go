@@ -92,7 +92,7 @@ func (c *testConsole) listChatModels(provider string) {
 func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {
 	c.t.Helper()
 	var created struct{ ID string }
-	word := map[string]any{"repo": repo, "text": text, "model": target}
+	word := map[string]any{"project": repo, "text": text, "model": target}
 	if mode != "" {
 		word["mode"] = mode
 	}

@@ -136,7 +136,7 @@ func (e *Engine) remembers(c store.Conversation, s Step) string {
 	}
 	path := s.Target
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(c.Repo, path)
+		path = filepath.Join(c.Folder, path)
 	}
 	switch fileio.NormalizedPath(path) {
 	case fileio.NormalizedPath(userMemoryPath(e.Home)):

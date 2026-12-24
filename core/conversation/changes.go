@@ -179,7 +179,7 @@ func (e *Engine) difference(ctx context.Context, id, between string) (difference
 		}
 		return e.goingBack(c, list)
 	}
-	d, err := gitDifference(ctx, c.Repo, kind, name)
+	d, err := gitDifference(ctx, c.Folder, kind, name)
 	if err != nil {
 		return nil, err
 	}

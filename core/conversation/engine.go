@@ -197,7 +197,7 @@ func (l *live) beginTurn(s *session.Session) error {
 	if l.mode == "full" {
 		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
 	}
-	if config.IsPlayground(e.Profile, l.c.Repo) {
+	if config.IsPlayground(e.Profile, l.c.Project) {
 		advice += "\n" + playgroundAdvice
 	}
 	s.Contract = contract + "\n" + advice
@@ -270,7 +270,7 @@ func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, fil
 			return store.Conversation{}, err
 		}
 	}
-	if strings.TrimSpace(b.Repo) == "" {
+	if strings.TrimSpace(b.Project) == "" {
 		return e.createPlayground(ctx, b, w)
 	}
 	return e.create(ctx, b, w)
@@ -299,7 +299,7 @@ func (e *Engine) createPlayground(ctx context.Context, b store.Beginning, w stor
 	}
 	var c store.Conversation
 	if err == nil {
-		b.Repo = dir
+		b.Project = dir
 		c, err = e.create(ctx, b, w)
 	}
 	if err != nil {
@@ -311,7 +311,7 @@ func (e *Engine) createPlayground(ctx context.Context, b store.Beginning, w stor
 }
 
 func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWord) (store.Conversation, error) {
-	root, branch, err := e.resolveProject(ctx, b.Repo)
+	root, branch, err := e.resolveProject(ctx, b.Project)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -326,7 +326,7 @@ func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWor
 	}
 	drafts := e.newDrafts()
 	var made []string
-	b.Repo = root
+	b.Project = root
 	c, err := e.Store.CreateConversation(b, filepath.Join(e.Home, "projects", key, "conversations"), w, func(dir string) (err error) {
 		if err = clearFolder(dir); err == nil {
 			made, err = saveWord(dir, w, drafts)
@@ -506,7 +506,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.mu.Lock()
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
-	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
@@ -573,7 +573,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		}
 	} else {
 		if branch == "" {
-			_, branch, err = l.resolveProject(ctx, l.c.Repo)
+			_, branch, err = l.resolveProject(ctx, l.c.Folder)
 			if err != nil {
 				return err
 			}

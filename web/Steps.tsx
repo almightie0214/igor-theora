@@ -20,7 +20,7 @@ import { useRead } from './useRead'
 interface Detail { input?: Record<string, unknown>; output: string; patch?: string; truncated?: boolean; files?: string[] }
 
 /** Where the calls were made: the conversation, its project folder, and the change view of the turn when it changed files. */
-export interface Place { conversation: string; repo: string; changes?: (path: string) => void }
+export interface Place { conversation: string; folder: string; changes?: (path: string) => void }
 
 const took = (c: ToolCall) => c.start && c.end ? Date.parse(c.end) - Date.parse(c.start) : 0
 /** How long something took, when it is worth saying. */
@@ -90,7 +90,7 @@ export function Judged({judge, head = true}: {judge: Judge; head?: boolean}) {
 }
 const Shield = ({judge}: {judge: Judge}) => <span className="wm" title={[rulings[judge.effect], ...scoresOf(judge).map(s => s.name + ' ' + s.percent + '%')].join('\n')}><Icon name="shield"/></span>
 
-function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
+function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
   const c = row.calls[0], ms = took(c)
   const line = (shape: Shape, verb: ReactNode, target: string, ...marks: (string | false | undefined)[]) => {
     const said = [c.status && states[c.status], ...marks].filter(Boolean).join(' · ')
@@ -100,13 +100,13 @@ function Head({row, open, repo}: {row: Row; open: boolean; repo: string}) {
   if (row.group) return <><Icon name="fread"/><span className="wv">{deeds(row.calls)}</span></>
   const done = !c.status, shape = shapes[c.kind]
   switch (c.kind) {
-    case 'read': return line(shape, done ? say('읽음#도구') : nameOf(c), inProject(c.target, repo), !!c.first_line && c.first_line + '–' + c.last_line)
+    case 'read': return line(shape, done ? say('읽음#도구') : nameOf(c), inProject(c.target, folder), !!c.first_line && c.first_line + '–' + c.last_line)
     case 'search': return line(shape, done ? say('찾음') : nameOf(c), c.target, c.found !== undefined && (c.more ? say('{n}곳 넘음', {n: c.found}) : say('{n}곳', {n: c.found})))
     case 'shell': return line(shape, <span className="visually-hidden">{nameOf(c)}</span>, open ? c.target : c.target.split('\n')[0],
       !!c.exit_code && say('종료 {code}', {code: c.exit_code}), !!c.job && say('뒤에서 실행'), lasted(ms))
     case 'edit': {
       const sum = (side: 'added' | 'deleted') => row.calls.reduce((n, e) => n + (e.change?.[side] ?? 0), 0)
-      return <>{line(shape, done ? say('고침') : nameOf(c), inProject(c.target, repo))}
+      return <>{line(shape, done ? say('고침') : nameOf(c), inProject(c.target, folder))}
         {sum('added') > 0 && <span className="plus">+{sum('added')}</span>}{sum('deleted') > 0 && <span className="minus">−{sum('deleted')}</span>}</>
     }
     case 'web': {
@@ -186,10 +186,10 @@ function StepRow({row, place}: {row: Row; place: Place}) {
   const [chosen, setOpen] = useState<boolean>()
   const {think} = usePreferences()
   const {files} = useContext(Leads), c = row.calls[0], open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
-  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} repo={place.repo}/></button>
+  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} folder={place.folder}/></button>
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && files && <IconButton name="file" label={say('파일 열기')} onClick={() => files.open(path, c.first_line)}/>}
-    {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.repo))}/>}</div>
+    {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.folder))}/>}</div>
     {open && <div className="wkb">{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} conversation={place.conversation} key={call.id}/>)}</div>}</div>
 }
 

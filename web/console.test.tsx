@@ -1371,7 +1371,7 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})
   const create = vi.fn((req:RequestInit) => {
     if (req.method !== 'POST') return Response.json([])
-    conversation({mode:'full', repo:'/notes'})
+    conversation({mode:'full', project:'/notes'})
     return Response.json({id:'spring'})
   })
   reply('/api/conversations', create)
@@ -1401,7 +1401,7 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   send.click()
   await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
   const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body
-  expect(JSON.parse(String(posted))).toMatchObject({mode:'full', repo:'/notes', model, text:'파일을 확인해 줘'})
+  expect(JSON.parse(String(posted))).toMatchObject({mode:'full', project:'/notes', model, text:'파일을 확인해 줘'})
 })
 
 it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스템 폴더 선택 창으로 프로젝트를 고른다', async () => {
@@ -1412,7 +1412,7 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
   reply('/api/projects/branch', {branch:'main'})
   const create = vi.fn((req:RequestInit) => {
     if (req.method !== 'POST') return Response.json([])
-    conversation({repo:'/profile/theora-playground/1', playground:true})
+    conversation({project:'/profile/theora-playground/1', playground:true})
     return Response.json({id:'spring'})
   })
   reply('/api/conversations', create)
@@ -1440,7 +1440,7 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
     ;(await button('보내기')).click()
     await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
     const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body
-    expect(JSON.parse(String(posted))).toMatchObject({repo:'', text:'실험해 보자'})
+    expect(JSON.parse(String(posted))).toMatchObject({project:'', text:'실험해 보자'})
     await element('.crumb','플레이그라운드')
   } finally {
     window.chrome = original

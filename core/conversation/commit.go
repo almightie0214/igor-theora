@@ -162,7 +162,7 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 		return CommitEnd{}, err
 	}
 	life, stop := context.WithCancel(e.ctx)
-	run := &committing{c: c, stop: stop, done: make(chan struct{}), say: func(line string) { e.CommitLine(c.Repo, line) }}
+	run := &committing{c: c, stop: stop, done: make(chan struct{}), say: func(line string) { e.CommitLine(c.Folder, line) }}
 	if err := e.commits.begin(index, run); err != nil {
 		stop()
 		return CommitEnd{}, err
@@ -176,9 +176,9 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 		}
 		e.commits.finish(index, failed)
 		close(run.done)
-		e.FilesChanged(c.Repo)
+		e.FilesChanged(c.Folder)
 	})
-	e.FilesChanged(c.Repo)
+	e.FilesChanged(c.Folder)
 	select {
 	case <-run.done:
 		return run.end, run.err
@@ -304,7 +304,7 @@ func (e *Engine) StopCommit(id string) error {
 	if err != nil {
 		return err
 	}
-	index, err := openIndex(projectFolder(c))
+	index, err := openIndex(folderOf(c))
 	if err != nil {
 		return err
 	}
@@ -345,7 +345,7 @@ func (e *Engine) LastCommit(ctx context.Context, id string) (LastCommit, error) 
 	if err != nil {
 		return LastCommit{}, err
 	}
-	index, err := openIndex(projectFolder(c))
+	index, err := openIndex(folderOf(c))
 	if err != nil {
 		return LastCommit{}, err
 	}

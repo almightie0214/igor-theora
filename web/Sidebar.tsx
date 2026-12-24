@@ -61,7 +61,7 @@ export function Sidebar(props: Props) {
   const drag = useDragging(parts, whole, (ids, to) => void put(ids, to).catch(toastFailure), () => setHeld(undefined))
   const files = useFileDrop(props.attach)
   const [removed, setRemoved] = useState<number[]>([])
-  const unsent = filter ? [] : props.unsent.filter(u => (!project || u.repo === project) && !removed.includes(u.id))
+  const unsent = filter ? [] : props.unsent.filter(u => (!project || u.project === project) && !removed.includes(u.id))
   // The words go for good once the way back has passed.
   function remove({id, task}: Unsent) {
     const back = () => setRemoved(ids => ids.filter(other => other !== id))
@@ -111,7 +111,7 @@ export function Sidebar(props: Props) {
     </div>
     <div className={'task-scroll' + (drag.held ? ' moving' : '')} {...drag.handlers} style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}
       onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(Object.fromEntries(items.map(i => [i.id, i.at]))) }} onPointerLeave={() => { if (!drag.held) setHeld(undefined) }}>
-      {section({key: 'unsent', name: say('쓰다 만 글'), items: unsent}, unsent.map(u => <UnsentRow key={u.id} words={u} project={projectName(props.projects, u.repo)} current={written === u.id} remove={() => remove(u)} navigate={navigate}/>))}
+      {section({key: 'unsent', name: say('쓰다 만 글'), items: unsent}, unsent.map(u => <UnsentRow key={u.id} words={u} project={projectName(props.projects, u.project)} current={written === u.id} remove={() => remove(u)} navigate={navigate}/>))}
       {parts.map(p => section(p, p.items.map(row)))}
       {section({key: 'tasks', name: 'Task', items: loose}, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
       {section(later, later.items.map(row))}

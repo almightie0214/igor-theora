@@ -15,7 +15,7 @@ func (e *Engine) DiffTool(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return diffTool(ctx, projectFolder(c))
+	return diffTool(ctx, folderOf(c))
 }
 
 // diffTool reads only the person's own settings: the program starts outside the sandbox, and the repository may be anyone's.

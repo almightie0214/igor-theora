@@ -76,11 +76,11 @@ func (a *consoleAPI) findSaid(r *http.Request) (any, error) {
 	}
 	var ids []string
 	for _, c := range list {
-		repo := c.Repo
+		project := c.Project
 		if c.Playground {
-			repo = ""
+			project = ""
 		}
-		if q.Has("project") && repo != q.Get("project") || q.Has("archived") && !c.Archived || q.Has("waiting") && c.Attention.State != "wait" {
+		if q.Has("project") && project != q.Get("project") || q.Has("archived") && !c.Archived || q.Has("waiting") && c.Attention.State != "wait" {
 			continue
 		}
 		ids = append(ids, c.ID)

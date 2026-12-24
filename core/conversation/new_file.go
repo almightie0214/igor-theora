@@ -22,11 +22,11 @@ func (e *Engine) NewFile(id, path, text string) error {
 	if err != nil {
 		return err
 	}
-	name, err := filepath.Rel(item.Repo, full)
+	name, err := filepath.Rel(item.Folder, full)
 	if err != nil || !filepath.IsLocal(name) || name == "." {
 		return lang.Errorf("프로젝트 안의 경로여야 함: %s", path)
 	}
-	root, err := os.OpenRoot(item.Repo)
+	root, err := os.OpenRoot(item.Folder)
 	if err != nil {
 		return err
 	}

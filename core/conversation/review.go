@@ -236,7 +236,7 @@ func (e *Engine) Review(ctx context.Context, id, between string, t config.ChatTa
 	if len(files) == 0 {
 		return lang.Errorf("검토할 변경이 없습니다")
 	}
-	r := &reviewer{Engine: e, c: c, folder: projectFolder(c), d: d, files: files}
+	r := &reviewer{Engine: e, c: c, folder: folderOf(c), d: d, files: files}
 	if err := r.start(between, t); err != nil {
 		return err
 	}

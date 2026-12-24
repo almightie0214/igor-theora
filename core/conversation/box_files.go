@@ -88,7 +88,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
 	policy.Stall = x.stall
-	worker, err := sandbox.Start(life, l.Worker, l.c.Repo, policy, env)
+	worker, err := sandbox.Start(life, l.Worker, l.c.Folder, policy, env)
 	if err != nil {
 		return nil, err
 	}

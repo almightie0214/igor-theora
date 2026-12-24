@@ -68,7 +68,7 @@ func TestSRTConsoleUsageScope(t *testing.T) {
 	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	usageReply(c, other, "anthropic", "Another project")
 	current := usageReply(c, repo, "anthropic", "Current edition")
-	stored := c.view("/api/conversations/" + current).Repo
+	stored := c.view("/api/conversations/" + current).Project
 	claude := store.UsageTotals{Input: 92, NewInput: 50, CachedInput: 30, CacheWrite: 12, Output: 7}
 	codexUse := store.UsageTotals{Input: 93, NewInput: 73, CachedInput: 20, Output: 11, CacheWriteUnknown: 1}
 	both, twice, once := usageFigures(claude, claude, codexUse), usageFigures(claude, claude), usageFigures(codexUse)
@@ -120,7 +120,7 @@ func usageReply(c *testConsole, repo, provider, title string) string {
 	defer cancel()
 	events := c.events(ctx, "")
 	var created struct{ ID string }
-	body := map[string]any{"repo": repo, "text": title, "model": modelTarget(provider, "chat")}
+	body := map[string]any{"project": repo, "text": title, "model": modelTarget(provider, "chat")}
 	c.listChatModels(provider)
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &created); err != nil {
 		c.t.Fatal(err)

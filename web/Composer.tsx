@@ -100,9 +100,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const repo = cli?.repo || project, left = start.left_out ?? []
   // A shell belongs to a conversation, so before the first word it is one like any other.
   const command = !!view && text.startsWith('!')
-  const menu = useComposerMenu({text, setText: draft.type, repo, conversations, view, command})
+  const menu = useComposerMenu({text, setText: draft.type, repo: view?.folder ?? repo, conversations, view, command})
   // Every reading is a git call: when the page opens, and after a turn or what a person did here, which may have switched it.
-  const on = view ? !view.playground && view.repo : repo
+  const on = view ? !view.playground && view.folder : repo
   const changed = useFilesChanged(on || '')
   const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',(view?.items.findLast(it => it.kind === 'done')?.id || 0) + '/' + changed)?.data?.branch
   const [modeBusy,setModeBusy] = useState(false)
@@ -110,7 +110,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
   const newMode = start.mode || defaults?.data?.mode || ''
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
-  useEffect(() => { if (!view) draft.begins = {repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left} })
+  useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left} })
   const loose = looseModel(models?.data?.models ?? [], model)
   const needsModel = !view && !model
   const input = useRef<HTMLInputElement>(null)
@@ -141,7 +141,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later'})
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,text,files,box:draft.number})
+        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model,left_out:left,text,files,box:draft.number})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), conversationPath(c.id))
       }, how === 'stay')
@@ -250,7 +250,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
   const box = <>{standing && !card && standing.state !== 'seen' && <button type="button" className="standline" title={say('누르면 패널이 줄고 대화가 보입니다')} onClick={() => {unfold(); back()}}>
       <Dot at={standing}/><b>{standing.kind === 'error' ? say('오류') : standing.kind === 'answer' && standing.state === 'wait' ? say('답이 왔습니다') : states[standing.state]}</b><span>{oneLine(standing.line ?? '')}</span></button>}
-    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : ask.kind === 'plan' ? <PlanCard key={ask.id} {...card} view={view} navigate={navigate}/> : <Permission key={ask.id} {...card} repo={view.repo}/>)}
+    {card && (ask.kind === 'question' ? <QuestionCard key={ask.id} {...card}/> : ask.kind === 'plan' ? <PlanCard key={ask.id} {...card} view={view} navigate={navigate}/> : <Permission key={ask.id} {...card} repo={view.project}/>)}
     {view && <Jobs view={view} navigate={navigate}/>}
     {stash.map(aside => <div className="stashrow" key={aside.id}>
       <button type="button" className="go" title={[say('누르면 입력창으로 돌아옵니다'),firstWords(aside.text)].filter(Boolean).join('\n')} disabled={busy} onClick={() => {draft.takeBack(aside); back()}}>
@@ -300,5 +300,5 @@ export function Composer({view,runInShell,cli,project,projects,conversations,lis
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
-    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.repo : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
+    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

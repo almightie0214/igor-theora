@@ -75,7 +75,7 @@ func (e *Engine) goBack(ctx context.Context, c store.Conversation, to goingTo, t
 		err = errors.Join(err, e.Store.Settle(c.ID))
 	}
 	if undo.N != 0 {
-		e.FilesChanged(c.Repo)
+		e.FilesChanged(c.Folder)
 	}
 	e.left(ctx, c, true)
 	return undo, errors.Join(err, e.goOn(c.ID))
@@ -86,7 +86,7 @@ func (e *Engine) filesBack(ctx context.Context, c store.Conversation, to goingTo
 		return undo, 0, err
 	}
 	// A Git folder that broke is one that a restore repairs. The files are kept without it.
-	whole, _ := e.wholeCheckout(ctx, c.Repo)
+	whole, _ := e.wholeCheckout(ctx, c.Folder)
 	e.projects.Lock()
 	defer e.projects.Unlock()
 	return e.putBack(ctx, c, to, whole)
@@ -120,7 +120,7 @@ func (e *Engine) haltLocked(id string) (ended func()) {
 
 // mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task that lands.
 func (e *Engine) mayGoBack(c store.Conversation) error {
-	project := projectFolder(c)
+	project := folderOf(c)
 	index, git, err := e.freeIndex(project)
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 	}
 	files, err := savedFiles(c.Dir, to.list)
 	if err == nil {
-		err = e.mayRestoreFiles(projectFolder(c), files)
+		err = e.mayRestoreFiles(folderOf(c), files)
 	}
 	if err != nil {
 		return undo, 0, err
@@ -218,7 +218,7 @@ func nothingBack(ctx context.Context, c store.Conversation, to goingTo, whole bo
 // stagedNow reads what is staged, if the project has Git, and for the copy what the index holds of the files that going
 // back changes.
 func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo, changed []ChangedFile) (index projectIndex, kept undoTurn, was *stage, err error) {
-	index, git, err := e.freeIndex(projectFolder(c))
+	index, git, err := e.freeIndex(folderOf(c))
 	if index.prefix != "." && slices.ContainsFunc(to.list, func(b backup) bool { return !b.files }) {
 		git = false // The repository of the project is gone, and this is one around it.
 	}
@@ -356,7 +356,7 @@ func (e *Engine) restoreAll(ctx context.Context, c store.Conversation, list []ba
 		}
 		break
 	}
-	project := projectFolder(c)
+	project := folderOf(c)
 	if err := e.mayRestoreFiles(project, files); err != nil {
 		return err
 	}
@@ -370,7 +370,7 @@ func (e *Engine) restoreAll(ctx context.Context, c store.Conversation, list []ba
 
 // moves tells what the Git backup among some would change in the project's Git.
 func (e *Engine) moves(ctx context.Context, c store.Conversation, list []backup) (snapshot.Moves, error) {
-	if whole, err := e.wholeCheckout(ctx, c.Repo); err != nil || !whole {
+	if whole, err := e.wholeCheckout(ctx, c.Folder); err != nil || !whole {
 		return snapshot.Moves{}, nil // It is made anew.
 	}
 	return movesOf(ctx, c, list)
@@ -393,7 +393,7 @@ func openTurn(ctx context.Context, c store.Conversation, b backup) (*snapshot.Re
 	if err != nil {
 		return nil, turn, err
 	}
-	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+b.name, turn.Excludes)
+	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+b.name, turn.Excludes)
 	return r, turn, err
 }
 

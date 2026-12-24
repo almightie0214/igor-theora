@@ -194,7 +194,7 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	defer cancel()
 	events := c.events(ctx, "")
 	c.listChatModels("openai")
-	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "text": "Read the attached edition",
+	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": "Read the attached edition",
 		"files": c.attach("/api", codex.File{Name: "cover.png", Data: png}, codex.File{Name: "edition.txt", Data: []byte("First edition\n")})}, 200)
 	if err = json.Unmarshal(data, &created); err != nil {
 		t.Fatal(err)

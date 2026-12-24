@@ -18,17 +18,19 @@ import (
 type Conversation struct {
 	SandboxPending bool `json:"sandbox_pending,omitzero"`
 	Archived       bool `json:"archived,omitzero"`
-	// Playground marks a conversation started without a project; Repo is then its own empty folder.
+	// Playground marks a conversation started without a project; Project is then its own empty folder.
 	Playground bool   `json:"playground,omitzero"`
 	OpenedAt   string `json:"opened_at"`
 	ID         string `json:"id"`
-	Repo       string `json:"repo"`
-	Task       string `json:"task,omitempty"`
-	Title      string `json:"title"`
-	CreatedAt  string `json:"created_at"`
-	ActiveAt   string `json:"active_at"`
-	SeenAt     string `json:"seen_at"`
-	Mode       string `json:"mode"`
+	// Project is the folder that the person chose, whose rules and memory hold. Folder is where the files are that it works on.
+	Project   string `json:"project"`
+	Folder    string `json:"folder"`
+	Task      string `json:"task,omitempty"`
+	Title     string `json:"title"`
+	CreatedAt string `json:"created_at"`
+	ActiveAt  string `json:"active_at"`
+	SeenAt    string `json:"seen_at"`
+	Mode      string `json:"mode"`
 	// Planning holds it to reading, whatever the mode, which holds again after.
 	Planning bool `json:"planning,omitzero"`
 	// Side is a question on the side of the conversation it forked off, which only reads.
@@ -110,11 +112,12 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 	if first.empty() {
 		return c, lang.Errorf("첫 말이 비어 있음")
 	}
-	repo, err := filepath.Abs(b.Repo)
+	project, err := filepath.Abs(b.Project)
 	if err != nil {
 		return c, err
 	}
-	c.Repo = fileio.NormalizedPath(repo)
+	c.Project = fileio.NormalizedPath(project)
+	c.Folder = c.Project
 	c.Task, c.Mode, c.Planning, c.Model, c.Status = b.Task, b.Mode, b.Planning, b.Model, "preparing"
 	c.Title = cmp.Or(b.Title, firstTitle(first.Body))
 	err = s.write(func(tx *sql.Tx) error {
@@ -128,7 +131,7 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", b.Task).Scan(&taskRepo); err != nil {
 				return err
 			}
-			if taskRepo != c.Repo {
+			if taskRepo != c.Project {
 				return lang.Errorf("Task 프로젝트가 다름")
 			}
 		}
@@ -140,7 +143,7 @@ func (s *Store) CreateConversation(b Beginning, parentDir string, first HumanWor
 		}
 		c.Dir = filepath.Join(parentDir, c.ID)
 		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Project, c.Task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{c.Model}, c.Dir); err != nil {
 			return err
 		}
 		if err := b.keep(tx, c.ID); err != nil {
@@ -184,9 +187,10 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt); err != nil {
 			return err
 		}
+		c.Folder = c.Project
 		return errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label))
 	}, keys...)
 }

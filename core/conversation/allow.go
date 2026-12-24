@@ -96,7 +96,7 @@ func (e *Engine) TakeBack(id, ask string) error {
 	x := l.exec
 	l.mu.Unlock()
 	if x != nil {
-		x.network.Forget(func(host string) bool { return rules.Matches(*list[i].Rule, l.c.Repo, "web", host) })
+		x.network.Forget(func(host string) bool { return rules.Matches(*list[i].Rule, l.c.Project, "web", host) })
 	}
 	return nil
 }
@@ -127,7 +127,7 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 		return needed
 	}
 	covers := func(r *permission.Rules) error {
-		if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
+		if !r.Matches(*a.Rule, l.c.Project, p.Action, p.Target) {
 			return lang.Errorf("이번 호출에 맞지 않는 규칙")
 		}
 		return nil
@@ -183,7 +183,7 @@ func (l *live) kept(p Pending) (*store.Allowance, error) {
 			if err := json.Unmarshal(a.Rule, &rule); err != nil {
 				return nil, err
 			}
-			covers = rules.Matches(rule, l.c.Repo, p.Action, p.Target)
+			covers = rules.Matches(rule, l.c.Project, p.Action, p.Target)
 		}
 		if covers {
 			return &a, nil
@@ -297,7 +297,7 @@ func (e *Engine) AllowStep(id string, event int64) error {
 	if err != nil {
 		return err
 	}
-	p, err := e.blockedAsk(c.Repo, transcript, step)
+	p, err := e.blockedAsk(c.Folder, transcript, step)
 	if err != nil {
 		return err
 	}

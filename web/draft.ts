@@ -16,9 +16,9 @@ export interface Words { text: string; files: DraftFile[]; comments: PanelCommen
 export interface Aside extends Words { id: number; erased?: boolean }
 
 /** Where a new conversation begins. */
-export interface Start { repo: string; task: string; mode: Mode | ''; planning: boolean; model: Target | null; /** What stays out of it, as LeaveOut names it. */ left_out?: string[] | null }
+export interface Start { project: string; task: string; mode: Mode | ''; planning: boolean; model: Target | null; /** What stays out of it, as LeaveOut names it. */ left_out?: string[] | null }
 /** A new conversation whose words were not sent, as the list shows it. */
-export interface Unsent { id: number; text: string; attached: number; repo: string; task?: string }
+export interface Unsent { id: number; text: string; attached: number; project: string; task?: string }
 interface Kept { input: Words & {id?: number}; stash: Aside[]; start?: Start }
 
 const maxBytes = 10*1024*1024
@@ -128,7 +128,7 @@ class Draft {
     this.saveSoon()
   }
   /** Forgets what was chosen in an empty box. */
-  restart = (repo?: string) => this.set({start: repo === undefined ? {} : {repo}})
+  restart = (project?: string) => this.set({start: project === undefined ? {} : {project}})
 
   save = () => {
     clearTimeout(this.timer)
@@ -258,11 +258,11 @@ export function startOf(number: number, task = '') {
   return draft
 }
 /** An empty box for a new conversation, in the folder if one is given. Words the server does not have yet go there first, so the list has them. */
-export async function emptyStart(repo?: string) {
+export async function emptyStart(project?: string) {
   const last = startOf(0)
   if (hasWords(last.read().words)) await last.settle()
   const next = startOf(0)
-  if (!hasWords(next.read().words)) next.restart(repo)
+  if (!hasWords(next.read().words)) next.restart(project)
   return next
 }
 export type { Draft }

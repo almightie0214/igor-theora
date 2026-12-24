@@ -86,7 +86,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		}
 		dir := filepath.Join(filepath.Dir(from.Dir), id)
 		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir,registered_through)
- VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Repo, from.Task, title, at, at, at, from.Mode, jsonText{model}, dir, way.registered); err != nil {
+ VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?,?)`, id, from.Project, from.Task, title, at, at, at, from.Mode, jsonText{model}, dir, way.registered); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("INSERT INTO forks(conversation_id,origin_conversation,answer,carried,unsaved) VALUES(?,?,?,?,?)", id, from.ID, f.Answer, f.Carried, jsonText{slices.Compact(way.unsaved)}); err != nil {

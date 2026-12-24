@@ -16,7 +16,7 @@ func (e *Engine) left(ctx context.Context, c store.Conversation, touched bool) {
 	}
 	e.leaving.Lock() // The later turn reads the files later and keeps the last word.
 	defer e.leaving.Unlock()
-	branch, err := e.ProjectBranch(ctx, c.Repo)
+	branch, err := e.ProjectBranch(ctx, c.Folder)
 	var changed *store.Changed
 	if touched && err == nil {
 		var files []ChangedFile

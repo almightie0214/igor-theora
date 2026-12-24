@@ -27,7 +27,7 @@ const taskNumber = (t: Task) => Number(t.id.slice(2))
 
 /** What is live, latest first. A Task stays with the conversation it was registered from, whatever its project. */
 export function listItems(conversations: Conversation[], tasks: Task[], errors: {id: number; text: string; recorded_at: string}[], live: Attentions): Item[] {
-  const chats = conversations.filter(c => !c.archived).map((c): Item => ({id: c.id, title: c.title || c.id, repo: c.repo, chat: c, at: shows(live, c),
+  const chats = conversations.filter(c => !c.archived).map((c): Item => ({id: c.id, title: c.title || c.id, repo: c.project, chat: c, at: shows(live, c),
     kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a, b) => taskNumber(a) - taskNumber(b))}))
   const held = new Set(chats.flatMap(c => c.kids.map(t => t.id)))
   return [...chats,

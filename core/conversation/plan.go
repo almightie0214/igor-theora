@@ -215,7 +215,7 @@ func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []
 		return c, err
 	}
 	files := []store.WordFile{f}
-	c, err = e.Create(ctx, store.Beginning{Repo: was.Repo, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, words, files)
+	c, err = e.Create(ctx, store.Beginning{Project: was.Project, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, words, files)
 	if err != nil {
 		e.dropDraftFiles(e.newDrafts(), store.HumanWord{Files: files})
 		return c, err

@@ -39,17 +39,17 @@ func TestRevealConversationFile(t *testing.T) {
 	c := startConsole(t, home, profile, model, searchPath)
 	path := c.createConversationWithMode(repo, "Hello", "full")
 	var view struct {
-		Repo      string
+		Folder    string
 		CanReveal bool `json:"can_reveal"`
 	}
 	c.get(path, &view)
-	full := filepath.Join(view.Repo, file)
+	full := filepath.Join(view.Folder, file)
 	if !view.CanReveal {
 		t.Fatal("local view should allow reveal")
 	}
-	checkCopiedPath(t, c, path, file, view.Repo)
+	checkCopiedPath(t, c, path, file, view.Folder)
 	checkRemoteReveal(t, c, path)
-	checkRawPage(t, c, path, view.Repo)
+	checkRawPage(t, c, path, view.Folder)
 	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt", "as": "folder"}, 404)
 	// Told to open one of these, the system would run it.
 	for _, script := range []string{"run.bat", "run.js"} {

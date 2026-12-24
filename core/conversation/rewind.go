@@ -316,7 +316,7 @@ func (e *Engine) LookBack(ctx context.Context, id string, seq int) (look RewindL
 	if err != nil {
 		return look, err
 	}
-	wrote, err := look.done(projectFolder(c), events)
+	wrote, err := look.done(folderOf(c), events)
 	if err != nil {
 		return look, err
 	}
@@ -448,7 +448,7 @@ func (look *RewindLook) keeps(d *turnChanges, wrote []string) error {
 	}
 	saved := map[string]bool{}
 	for path := range files {
-		saved[displayPath(d.c.Repo, path)] = true
+		saved[displayPath(d.c.Folder, path)] = true
 	}
 	slices.Sort(wrote)
 	for _, path := range slices.Compact(wrote) {

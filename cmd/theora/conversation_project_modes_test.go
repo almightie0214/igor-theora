@@ -56,7 +56,7 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 
 	defaults("default", nil)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
-	c.call("POST", "/api/conversations", map[string]string{"repo": firstRepo, "text": "Hello"}, 400)
+	c.call("POST", "/api/conversations", map[string]string{"project": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
 	c.call("PUT", first+"/model", map[string]string{}, 400)
 	chat := config.Target{Provider: "openai", Model: "chat", Effort: "low"}
@@ -94,7 +94,7 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 func checkUnavailableChat(t *testing.T, c *testConsole, path, repo string, target config.Target) {
 	t.Helper()
 	for _, reason := range [][]byte{
-		c.call("POST", "/api/conversations", map[string]any{"repo": repo, "model": target, "text": "Hello"}, 400),
+		c.call("POST", "/api/conversations", map[string]any{"project": repo, "model": target, "text": "Hello"}, 400),
 		c.call("PUT", path+"/model", target, 400),
 	} {
 		if !strings.Contains(string(reason), "대화에 쓸 수 없습니다") {
@@ -226,7 +226,7 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
 	}
 	// The turn also fills an empty file: its backup holds empty content.
-	testdir.Write(t, filepath.Join(c.view(path).Repo, "empty.txt"), "")
+	testdir.Write(t, filepath.Join(c.view(path).Folder, "empty.txt"), "")
 	req.reply <- testdir.Reply(testdir.Call("write", "path", draft, "content", "final"), testdir.Call("write", "path", "empty.txt", "content", "filled"))
 	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
 	view := s.chatFinish(sent)
@@ -409,8 +409,8 @@ func (c repoInitChat) checkRegisteredOrigin(id, repo, word string) {
 func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start string, repos, ids []string) {
 	t := c.t
 	t.Helper()
-	if view.Repo != start || len(view.Tasks) != len(ids) {
-		t.Fatalf("reopened conversation: %s, %+v", view.Repo, view.Tasks)
+	if view.Project != start || len(view.Tasks) != len(ids) {
+		t.Fatalf("reopened conversation: %s, %+v", view.Project, view.Tasks)
 	}
 	var projects []store.Project
 	c.get("/api/projects", &projects)

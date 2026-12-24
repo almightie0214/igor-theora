@@ -120,7 +120,7 @@ func TestCustomProviderCatalogScope(t *testing.T) {
 				t.Fatalf("stale role model: %s", data)
 			}
 			old.Model, old.Effort = "old-chat", "high"
-			a.call("POST", "/api/conversations", map[string]any{"repo": projectRepo(t), "model": old, "text": "hello"}, 400)
+			a.call("POST", "/api/conversations", map[string]any{"project": projectRepo(t), "model": old, "text": "hello"}, 400)
 		})
 	}
 }

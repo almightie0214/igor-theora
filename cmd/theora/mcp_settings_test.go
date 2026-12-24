@@ -560,7 +560,7 @@ func TestSRTChatMCPSettings(t *testing.T) {
 	}
 	// A conversation begun without the server never has it, and neither has one that forks off.
 	var made struct{ ID string }
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Without", "model": modelTarget("openai", "chat"), "left_out": []string{"mcp:desk"}}, 200), &made); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"project": repo, "text": "Without", "model": modelTarget("openai", "chat"), "left_out": []string{"mcp:desk"}}, 200), &made); err != nil {
 		t.Fatal(err)
 	}
 	s.path = "/api/conversations/" + made.ID

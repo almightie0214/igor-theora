@@ -170,7 +170,7 @@ function Asked({home, id, around, models, add}: Asking & {id: string; add: (c: P
       {working && !pending && <Working view={view} last={commandOutput}/>}
       {view.status === 'error' && <ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/>}</div>
     {/* The keys that answer a card belong to the message box of the conversation. */}
-    {pending && <Under value={true}><Permission key={pending.id} p={pending} conversation={id} repo={view.repo} refresh={refresh} setCard={() => {}} openCard={() => {}} back={() => {}}
+    {pending && <Under value={true}><Permission key={pending.id} p={pending} conversation={id} repo={view.project} refresh={refresh} setCard={() => {}} openCard={() => {}} back={() => {}}
       folded={folded === pending.id} fold={() => setFolded(folded ? '' : pending.id)}/></Under>}
     <Box text={text} comments={comments} change={words => draft.change(words)} ask={ask} stop={working ? () => attempt(() => request(at + '/interrupt', {})) : undefined}
       model={view.model} pick={model => attempt(() => request(at + '/model', model, undefined, 'PUT'))} around={around} models={models} busy={sending} error={error || unsaved}/>

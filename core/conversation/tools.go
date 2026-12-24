@@ -70,7 +70,7 @@ func (l *live) tools() []session.HarnessTool {
 	withID := map[string]any{"id": str}
 	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
 	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
-	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 시작 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 시작 폴더 기준이다."}
+	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 프로젝트 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 프로젝트 폴더 기준이다."}
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "design"} {
 		props[k] = array(str)
 	}
@@ -142,7 +142,7 @@ func (l *live) visualTools() []session.HarnessTool {
 					return "", lang.Errorf("html과 path 중 하나만 줌")
 				case a.Path != "":
 					var err error
-					if kind, data, err = canvasSource(l.c.Repo, l.Profile, a.Path); err != nil {
+					if kind, data, err = canvasSource(l.c.Folder, l.Profile, a.Path); err != nil {
 						return "", err
 					}
 				}

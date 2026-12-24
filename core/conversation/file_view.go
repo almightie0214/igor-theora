@@ -51,7 +51,7 @@ func (e *Engine) FilePath(id, path string) (string, error) {
 		return "", lang.Errorf("경로가 필요함")
 	}
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(item.Repo, path)
+		path = filepath.Join(item.Folder, path)
 	}
 	return filepath.Abs(path)
 }

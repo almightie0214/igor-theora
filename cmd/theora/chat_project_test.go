@@ -37,10 +37,10 @@ func TestChatPlayground(t *testing.T) {
 		testdir.Fixed(testdir.Text("Changed.")))
 	s := chatOpen(t, home, profile, "", steps)
 	view := s.view(s.path)
-	if !view.Playground || !config.IsPlayground(profile, view.Repo) {
+	if !view.Playground || !config.IsPlayground(profile, view.Project) {
 		t.Fatalf("playground conversation: %+v", view.Conversation)
 	}
-	if info, err := os.Stat(filepath.Join(view.Repo, ".git")); err != nil || !info.IsDir() {
+	if info, err := os.Stat(filepath.Join(view.Folder, ".git")); err != nil || !info.IsDir() {
 		t.Fatal("the playground is not a Git repository", err)
 	}
 	var projects []struct{ Repo string }
@@ -65,11 +65,11 @@ func TestChatPlayground(t *testing.T) {
 		t.Fatalf("cover = %q: %v", data, err)
 	}
 	s.call("POST", s.path+"/archive", nil, 200)
-	if _, err := os.Stat(view.Repo); err != nil {
+	if _, err := os.Stat(view.Folder); err != nil {
 		t.Fatal("archiving removed the playground", err)
 	}
 	s.call("POST", "/api/archives/delete", map[string][]string{"ids": {view.ID}}, 200)
-	if _, err := os.Stat(view.Repo); !os.IsNotExist(err) {
+	if _, err := os.Stat(view.Folder); !os.IsNotExist(err) {
 		t.Fatal("deleting the conversation left its playground", err)
 	}
 }

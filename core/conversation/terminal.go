@@ -203,7 +203,7 @@ func (e *Engine) OpenTerminal(id, shell string, cols, rows int) (*TerminalTab, e
 	if i < 0 {
 		return nil, fmt.Errorf("%w: %s", ErrNoShell, sandbox.ShellTitle(shell, ""))
 	}
-	term, err := sandbox.StartTerminal(e.Worker, shells[i], c.Repo, cols, rows)
+	term, err := sandbox.StartTerminal(e.Worker, shells[i], c.Folder, cols, rows)
 	if err != nil {
 		return nil, lang.Errorf("셸을 띄우지 못함: %w", err)
 	}

@@ -67,7 +67,7 @@ export default function Find({start, tasks, every, conversations, live, projects
   // What is found under all kinds together shows the first few of each.
   const few = <T,>(list: T[]) => kind === 'all' ? list.slice(0, 4) : list
   const by = kind === 'chats' ? narrow : {waiting: false, archived: false, here: false, made: false}
-  const homeOf = (c: Conversation) => living(c)?.playground ? '' : c.repo
+  const homeOf = (c: Conversation) => living(c)?.playground ? '' : c.project
   const inside = wanted('chats') && query.length > 1
   const texts = useRead<Excerpts>(inside && settled === query ? '/api/find?' + new URLSearchParams({q: query, limit: kind === 'all' ? '3' : '30', ...by.here && {project: here},
     ...by.waiting && {waiting: '1'}, ...by.archived && {archived: '1'}, ...by.made && {made: '1'}}) : '', 0)
@@ -108,7 +108,7 @@ export default function Find({start, tasks, every, conversations, live, projects
   // A pasted address leads to one place.
   const linked = link && (link.conversation ? conversations.find(c => c.id === link.conversation) : every.find(t => t.id === link.id))
   if (link) rows.splice(0, rows.length, ...linked ? [{id: linked.id, priv: true, chat: link.conversation, icon: 'link' as const, name: link.conversation ? linked.title || linked.id : linked.id + ' ' + linked.title,
-    detail: projectName(projects, 'playground' in linked && linked.playground ? '' : linked.repo), side: linked.archived && say('보관됨'), place: link.path, run: () => navigate(link.path)}] : [])
+    detail: projectName(projects, 'playground' in linked && linked.playground ? '' : 'project' in linked ? linked.project : linked.repo), side: linked.archived && say('보관됨'), place: link.path, run: () => navigate(link.path)}] : [])
   const kinds: [FindKind, string][] = [['all', say('전체')], ['chats', say('대화')], ...tasks.length ? [['tasks', 'Task'] as [FindKind, string]] : [],
     ...repo ? [['files', say('파일#여럿')] as [FindKind, string]] : [], ['stars', say('별표#여럿')], ['actions', say('동작')]]
   function type(value: string) {

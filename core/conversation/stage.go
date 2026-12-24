@@ -155,7 +155,7 @@ func (e *Engine) Stage(ctx context.Context, id string, s Staging) error {
 	if err := s.do(ctx, d, index, list[0]); err != nil {
 		return err
 	}
-	e.FilesChanged(c.Repo)
+	e.FilesChanged(c.Folder)
 	return nil
 }
 

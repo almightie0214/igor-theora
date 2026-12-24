@@ -125,7 +125,7 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 	}
 	p.Action, p.Target = action, t
 	if action == "shell" {
-		p.Dir = shellDirectory(l.c.Repo, p.Dir)
+		p.Dir = shellDirectory(l.c.Folder, p.Dir)
 		if aid.Read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
 				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: store.Cut(path, 140)}
@@ -312,9 +312,9 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 	if err := a.SetDefaults(l.Home); err != nil {
 		return err
 	}
-	path := cmp.Or(a.Repo, l.c.Repo)
+	path := cmp.Or(a.Repo, l.c.Project)
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(l.c.Repo, path)
+		path = filepath.Join(l.c.Project, path)
 	}
 	root, branch, err := l.resolveProject(ctx, path)
 	if err != nil {
@@ -405,7 +405,7 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		if err := p.confirmTaskDefinition(a.ReadFolderGate()); err != nil {
 			return err
 		}
-		if a.Repo == l.c.Repo {
+		if a.Repo == l.c.Folder {
 			if err := l.backupTurn(ctx); err != nil {
 				return err
 			}
@@ -522,5 +522,5 @@ func (l *live) decision(p Pending, mode string) (permission.Decision, error) {
 	if err != nil {
 		return permission.Decision{}, err
 	}
-	return rules.Decide(l.c.Repo, mode, p.Action, p.Target), nil
+	return rules.Decide(l.c.Project, mode, p.Action, p.Target), nil
 }

@@ -88,7 +88,7 @@ export function FileTree({view, changed, path, version, pick, close}: {
   view: View; /** What is not committed. */ changed: string[]; /** The file that is open, as the project names it. */ path: string; version: string
   pick: (path: string, line?: number) => void; close: () => void
 }) {
-  const {repo} = view, {open: opened, words, to, wanted, asked} = useTree(), leads = useContext(Leads), files = leads.files!
+  const {folder: repo} = view, {open: opened, words, to, wanted, asked} = useTree(), leads = useContext(Leads), files = leads.files!
   const box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null)
   const isOpen = (dir: string) => opened.has(repo + '/' + dir)
   const dirs = [...opened].filter(at => at.startsWith(repo + '/')).map(at => at.slice(repo.length + 1)).filter(dir => foldersOf(dir).every(isOpen))

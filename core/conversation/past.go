@@ -45,7 +45,7 @@ func (l *live) past(ctx context.Context, raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	list = slices.DeleteFunc(list, func(c store.Conversation) bool { return c.ID == l.c.ID || !others && !l.together(c.Repo) })
+	list = slices.DeleteFunc(list, func(c store.Conversation) bool { return c.ID == l.c.ID || !others && !l.together(c.Project) })
 	var out strings.Builder
 	fmt.Fprintf(&out, "오늘은 %s. 최근에 쓴 대화부터.\n", time.Now().Format(time.DateOnly))
 	shown := 0
@@ -101,7 +101,7 @@ func day(at *string, date string, later int) error {
 
 // together tells whether a conversation in a folder is of the same project. Those without a project are, as the lists show them.
 func (l *live) together(repo string) bool {
-	return repo == l.c.Repo || config.IsPlayground(l.Profile, repo) && config.IsPlayground(l.Profile, l.c.Repo)
+	return repo == l.c.Project || config.IsPlayground(l.Profile, repo) && config.IsPlayground(l.Profile, l.c.Project)
 }
 
 // remembered finds the words in what was said in a conversation. One whose title has them shows how its last messages start.
@@ -122,8 +122,8 @@ func (l *live) remembered(ctx context.Context, c store.Conversation, s finding) 
 func (l *live) writePast(out *strings.Builder, c store.Conversation, found []Excerpt, failed error) {
 	name := strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`).Replace(store.Line(c.Title, 120))
 	fmt.Fprintf(out, "\n[%s](theora://c/%s)", name, c.ID)
-	if !l.together(c.Repo) {
-		fmt.Fprintf(out, " · 프로젝트 %s", c.Repo)
+	if !l.together(c.Project) {
+		fmt.Fprintf(out, " · 프로젝트 %s", c.Project)
 	}
 	if c.Archived {
 		out.WriteString(" · 보관함")

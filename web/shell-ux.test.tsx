@@ -322,14 +322,14 @@ it('요청 카드에서 고른 파일과 기간만큼만 계속 허용한다', a
   reply('/api/conversations/spring/asks/server', post)
   const sent = () => JSON.parse(String(post.mock.calls.at(-1)![0].body))
   const asked = {id: 'server', kind: 'permission' as const, tool: 'edit', action: 'write', target: 'src/server.go', name: '파일 고치기', summary: '', rule: null, keep: 'conversation' as const}
-  await open(conversation({repo: '/orchard', status: 'asking', pending: asked}))
+  await open(conversation({project: '/orchard', status: 'asking', pending: asked}))
   ;(await element('.ask-card button', '이 대화 동안 허용…')).click()
   const files = await element('input[aria-label="허용할 파일"]') as HTMLInputElement
   write(files, 'src/**')
   press(files, 'Enter')
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(sent()).toEqual({decision: 'conversation', rule: {action: 'write', target: 'src/**', effect: 'allow', project: ''}})
-  await open(conversation({repo: '/orchard', status: 'asking', pending: {...asked, tool: 'search', action: 'read', target: '/seeds/', name: '파일 찾기', keep: 'always'}}))
+  await open(conversation({project: '/orchard', status: 'asking', pending: {...asked, tool: 'search', action: 'read', target: '/seeds/', name: '파일 찾기', keep: 'always'}}))
   ;(await element('.ask-card button', '계속 허용…')).click()
   const span = await element('select[aria-label="허용할 동안"]') as HTMLSelectElement
   span.value = 'project'

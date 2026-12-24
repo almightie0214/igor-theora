@@ -344,10 +344,10 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]bool) {
 	t.Helper()
 	var rows []struct {
-		ID, Title, Repo, Status string
-		CreatedAt               string `json:"created_at"`
-		OpenedAt                string `json:"opened_at"`
-		Archived                bool
+		ID, Title, Repo, Project, Status string
+		CreatedAt                        string `json:"created_at"`
+		OpenedAt                         string `json:"opened_at"`
+		Archived                         bool
 	}
 	c.get(url, &rows)
 	if len(rows) != len(want) {
@@ -355,7 +355,7 @@ func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]b
 	}
 	for _, row := range rows {
 		archived, ok := want[row.ID]
-		if !ok || archived != row.Archived || row.Repo == "" || row.Title == "" || row.Status == "" || row.CreatedAt == "" || row.OpenedAt == "" {
+		if !ok || archived != row.Archived || row.Repo+row.Project == "" || row.Title == "" || row.Status == "" || row.CreatedAt == "" || row.OpenedAt == "" {
 			t.Errorf("unexpected item in %s: %+v", url, row)
 		}
 	}

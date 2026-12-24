@@ -58,8 +58,8 @@ export function FileView({view, conversation, path, line, to, low, version, comm
   const uncover = useEffectEvent(() => { if (covered) setTree({shown: undefined}) })
   // Another file than the one it lay over is to be seen.
   useEffect(() => uncover, [path])
-  const changed = useRead<{paths: string[]}>(view ? '/api/projects/changed?' + new URLSearchParams({repo: view.repo}) : '', version)?.data?.paths ?? none
-  const {here} = useContext(Leads).files ?? {}, repo = view?.repo ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
+  const changed = useRead<{paths: string[]}>(view ? '/api/projects/changed?' + new URLSearchParams({repo: view.folder}) : '', version)?.data?.paths ?? none
+  const {here} = useContext(Leads).files ?? {}, repo = view?.folder ?? '', named = view ? inProject(path, repo) : path, folders = named.split(/[\\/]/).slice(0, -1), inside = !!view && !isAbsolute(named)
   useLooking(box, conversation, file && !file.gone && !covered ? named : '', low)
   function pick(path: string, line?: number) {
     follow('')
