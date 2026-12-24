@@ -156,6 +156,7 @@ func (e *Engine) Commit(ctx context.Context, id string, wish CommitWish) (Commit
 		return CommitEnd{}, err
 	}
 	d := compared.(*gitChanges)
+	d.counts = nil // It needs what the files hold: see keepChanged.
 	index, err := openIndex(d.dir)
 	if err != nil {
 		return CommitEnd{}, err

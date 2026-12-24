@@ -88,6 +88,7 @@ type Engine struct {
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
 	stats          sync.Map
+	counts         sync.Map // by the folder of a project a map of countedFile, those of its last list
 	access         accessRequests
 	pendingCleanup map[string]error
 	staleTasks     *taskloop.StaleWorkspaces

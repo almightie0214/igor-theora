@@ -156,7 +156,12 @@ func (e *Engine) difference(ctx context.Context, id, between string) (difference
 	if kind == "all" || kind == "turn" || kind == "since" {
 		return e.turnDifference(c, kind, name)
 	}
-	return gitDifference(ctx, c.Repo, kind, name)
+	d, err := gitDifference(ctx, c.Repo, kind, name)
+	if err != nil {
+		return nil, err
+	}
+	d.counts = &e.counts
+	return d, nil
 }
 
 // Changes lists the files that differ between two points.

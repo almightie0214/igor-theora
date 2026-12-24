@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -33,11 +35,31 @@ type gitChanges struct {
 	uncommitted bool
 	// apart are the folders that entries left out: repositories of their own, whose files are not the project's.
 	apart []string
+	// counts is the engine's. Without it a list also keeps what the files hold.
+	counts *sync.Map
 }
+
+// countedFile is what a list tells of a file that Git does not know, for as long as the file is this old and this large. Of
+// those Git keeps no record, and there can be thousands.
+type countedFile struct {
+	size     int64
+	modified time.Time
+	mode     os.FileMode
+	entry    gitEntry
+}
+
+// is tells whether nobody wrote the file since.
+func (f countedFile) is(info os.FileInfo) bool {
+	return f.size == info.Size() && f.modified.Equal(info.ModTime()) && f.mode == info.Mode()
+}
+
+// heldLimit is how many bytes of such files a commit keeps in memory, to bring them back when a hook that is stopped put
+// them aside.
+const heldLimit = 256 << 20
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
-func gitDifference(ctx context.Context, repo, kind, name string) (difference, error) {
+func gitDifference(ctx context.Context, repo, kind, name string) (*gitChanges, error) {
 	dir, err := fileio.ResolveLinks(repo)
 	if err != nil {
 		return nil, err
@@ -159,24 +181,59 @@ func (d *gitChanges) entries(ctx context.Context, paths ...string) ([]gitEntry, 
 		return list, nil
 	}
 	loose, err := readProjectGit(ctx, d.dir, nil, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...)...)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
 	d.apart = nil
 	for _, path := range strings.Split(string(loose), "\x00") {
 		if strings.HasSuffix(path, "/") {
 			d.apart = append(d.apart, path)
-			continue
+		} else if path != "" && !known[path] {
+			names = append(names, path)
 		}
-		if path == "" || known[path] {
-			continue
-		}
-		var f fileLines
-		var now state
-		if f, now, err = d.loose(ctx, path); err != nil {
-			return nil, err
-		}
-		list = append(list, gitEntry{ChangedFile: f.ChangedFile, loose: true, now: now})
 	}
+	added, err := d.looseEntries(ctx, names, len(paths) == 0)
+	list = append(list, added...)
 	slices.SortStableFunc(list, func(a, b gitEntry) int { return strings.Compare(a.Path, b.Path) })
 	return list, err
+}
+
+// looseEntries reads the files that Git does not know. When these are all of them and nobody asks what they hold, it reads
+// only those that changed since the last time.
+func (d *gitChanges) looseEntries(ctx context.Context, names []string, all bool) ([]gitEntry, error) {
+	list, held := make([]gitEntry, 0, len(names)), 0
+	brief := all && d.counts != nil
+	var before map[string]countedFile
+	if brief {
+		if last, ok := d.counts.Load(d.dir); ok {
+			before = last.(map[string]countedFile)
+		}
+	}
+	next := map[string]countedFile{}
+	for _, path := range names {
+		info, err := os.Lstat(diskPath(d.dir, path))
+		if was, ok := before[path]; ok && err == nil && was.is(info) {
+			list, next[path] = append(list, was.entry), was
+			continue
+		}
+		f, now, readErr := d.loose(ctx, path)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if held += len(now.data); brief || held > heldLimit {
+			now.data, now.held = nil, false
+		}
+		e := gitEntry{ChangedFile: f.ChangedFile, loose: true, now: now}
+		// One changed just now may change again within the same tick of the clock.
+		if list = append(list, e); err == nil && time.Since(info.ModTime()) > 2*time.Second {
+			next[path] = countedFile{info.Size(), info.ModTime(), info.Mode(), e}
+		}
+	}
+	if brief {
+		d.counts.Store(d.dir, next)
+	}
+	return list, nil
 }
 
 // parseEntries reads the answer of git diff --raw --numstat -z: the files, and then how many lines of each changed.

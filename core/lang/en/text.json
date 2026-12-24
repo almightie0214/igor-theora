@@ -453,6 +453,7 @@
   "{now} 바로 전달 · {later} 끝나면 전달 · Esc 멈춤": "{now} send now · {later} send when done · Esc stop",
   "{n}개": "{n}",
   "{n}개 골랐습니다": "{n} selected",
+  "{n}개 더 보기 · 아래에 파일 {left}개가 더 있습니다": "Show {n} more · {left} more files below",
   "{n}개 중 {m}개 봄": "{m} of {n} seen",
   "{n}개를 되살렸습니다": "Restored {n}",
   "{n}개를 멈췄습니다": "{n} stopped",

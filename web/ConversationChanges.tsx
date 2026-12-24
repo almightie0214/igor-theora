@@ -26,6 +26,8 @@ import { useRead } from './useRead'
 import { markSeen, useReview } from './useReview'
 
 const none: ChangedFile[] = [], inTwo = 'theora.changes.two', room = 720
+/** How many files are drawn before the person asks for more: a folder of packages that Git does not ignore yet has thousands. */
+const most = 300
 /** What stands at the end of the list, folded. */
 const asides = [['tests', (n: number) => say('시험 {n}개', {n})], ['made', (n: number) => say('만들어진 파일 {n}개', {n})]] as const
 
@@ -48,9 +50,13 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
   const reviewed = useReview(conversation, reviewVersion), {seen, review, run} = reviewed, isSeen = ({path, sum}: ChangedFile) => seen?.[path] === sum
   const isOpen = (file: ChangedFile) => folds[file.path] ?? (!isSeen(file) && !first.current.many && !aside.made.includes(file))
   const isShown = (kind: 'tests' | 'made') => !!folds['#' + kind]
+  const [drawn, draw] = useKept<Record<string, number>>('drawn of changes ' + address, {}), groups = {main, ...aside}
+  const cut = (kind: keyof typeof groups) => groups[kind].slice(0, drawn[kind] ?? most)
   const open = (path: string) => {
-    const kind = asides.map(([kind]) => kind).find(kind => aside[kind].some(f => f.path === path))
-    setFolds({...folds, [path]: true, ...kind && {['#' + kind]: true}})
+    const kind = (Object.keys(groups) as (keyof typeof groups)[]).find(kind => groups[kind].some(f => f.path === path)) ?? 'main'
+    setFolds({...folds, [path]: true, ...kind !== 'main' && {['#' + kind]: true}})
+    const at = groups[kind].findIndex(f => f.path === path)
+    if (at >= (drawn[kind] ?? most)) draw({...drawn, [kind]: at + most})
   }
 
   const box = useRef<HTMLDivElement>(null), [wide, setWide] = useState(false), [asTwo, setTwo] = useState(() => readPreference(inTwo) === '1'), two = asTwo && wide && !phone
@@ -68,7 +74,7 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
   }
 
   const [words, find] = useState<string>(), wanted = words?.trim() ?? ''
-  const shown = list.filter(f => { const kind = asideOf(f); return !kind || isShown(kind) })
+  const shown = [...cut('main'), ...asides.flatMap(([kind]) => isShown(kind) ? cut(kind) : [])]
   const known = useFileChanges(address, wanted ? list.filter(inPatch) : shown, path => !!wanted || isOpen(files.find(f => f.path === path)!))
   const {count, at, hit: found, step} = useChangeFind(box, list, known, wanted, open), looking = !!wanted && list.some(f => inPatch(f) && known[f.path]?.state !== stateOf(f))
   const hunk = useHunks(box, open), look = () => find(words ?? '')
@@ -90,6 +96,10 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
     seen={isSeen(file)} mark={view && (() => mark(file))} review={reviewOf(conversation, review, range, file, view && add)}
     toggle={() => setFolds({...folds, [file.path]: !isOpen(file)})} conversation={conversation} range={range} address={address} two={two} commented={commented} add={add} mention={mention} here={here} tool={tool} openFile={openFile}
     find={wanted ? {words: wanted, here: found?.path === file.path ? found : undefined} : undefined}/>
+  const more = (kind: keyof typeof groups) => {
+    const left = groups[kind].length - (drawn[kind] ?? most), next = Math.min(left, most)
+    return left > 0 && <button type="button" className="bunch" onClick={() => draw({...drawn, [kind]: (drawn[kind] ?? most) + most})}><Icon name="down"/>{say('{n}개 더 보기 · 아래에 파일 {left}개가 더 있습니다', {n: next, left})}</button>
+  }
   return <div className="changes-view" ref={box}>
     <ChangesHead conversation={conversation} repo={view?.repo ?? ''} turns={view?.turns ?? []} range={range} files={files} seen={files.filter(isSeen).length} choose={choose} two={two} toggleTwo={phone ? undefined : toggleTwo} tree={tree} toggleTree={() => setTree(!tree)} more={[
       view && files.length ? [{name: say('검토 받기…'), icon: 'eye', off: !!run && !run.failed, run: () => setPicking(true)}] : [],
@@ -103,10 +113,11 @@ export function ConversationChanges({view, conversation, range, file: asked, hit
     <div className="pbody changed">
       {!read && <Loading/>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
       {read?.data && !files.length && <div className="instead"><Icon name="check"/><b>{range === 'work' ? say('커밋 안 한 변경이 없습니다') : range === 'staged' ? say('스테이지에 올린 것이 없습니다') : say('바뀐 파일이 없습니다')}</b></div>}
-      {tree ? <Folders files={main} folds={folds} setFolds={setFolds} row={file => row(file, true)}/> : main.map(file => row(file))}
+      {tree ? <Folders files={main} most={drawn.main ?? most} folds={folds} setFolds={setFolds} row={file => row(file, true)}/> : cut('main').map(file => row(file))}
+      {more('main')}
       {asides.map(([kind, name]) => aside[kind].length > 0 && <div key={kind}>
         <button type="button" className="bunch" aria-expanded={isShown(kind)} onClick={() => setFolds({...folds, ['#' + kind]: !isShown(kind)})}><Icon name={isShown(kind) ? 'down' : 'chev'}/>{name(aside[kind].length)}<Counts of={aside[kind]}/></button>
-        {isShown(kind) && aside[kind].map(file => row(file))}</div>)}
+        {isShown(kind) && <>{cut(kind).map(file => row(file))}{more(kind)}</>}</div>)}
       {read?.data?.next?.apart && <p className="apart dim">{say('다른 Git 저장소라 커밋하지 않는 폴더: {names}', {names: read.data.next.apart.join(', ')})}</p>}
     </div>
     {view && read?.data?.next && <Commit conversation={conversation} repo={view.repo} next={read.data.next}/>}
@@ -145,16 +156,23 @@ function within(files: ChangedFile[], depth: number) {
   const dirs = new Map<string, ChangedFile[]>(), here: {name?: string; of: ChangedFile[]}[] = []
   for (const file of files) {
     const [name, ...rest] = file.path.split('/').slice(depth)
-    if (rest.length) dirs.set(name, [...dirs.get(name) ?? [], file]); else here.push({of: [file]})
+    if (!rest.length) here.push({of: [file]})
+    else if (dirs.has(name)) dirs.get(name)!.push(file)
+    else dirs.set(name, [file])
   }
   return [...[...dirs].sort(([a], [b]) => a.localeCompare(b)).map(([name, of]) => ({name, of})), ...here]
 }
 
-function Folders({files, folds, setFolds, row, depth = 0}: {files: ChangedFile[]; folds: Record<string, boolean>; setFolds: (next: Record<string, boolean>) => void; row: (file: ChangedFile) => ReactNode; depth?: number}) {
+/** The first ones, as many as are wanted, in their folders. */
+function Folders({files, most, folds, setFolds, row, depth = 0}: {files: ChangedFile[]; most: number; folds: Record<string, boolean>; setFolds: (next: Record<string, boolean>) => void; row: (file: ChangedFile) => ReactNode; depth?: number}) {
+  let left = most
   return within(files, depth).map(({name, of}) => {
+    const most = left
+    left -= of.length
+    if (most <= 0) return null
     if (name === undefined) return <div key={of[0].path} style={{paddingLeft: depth * 14}}>{row(of[0])}</div>
     const path = of[0].path.split('/').slice(0, depth + 1).join('/') + '/', open = folds[path] ?? true
     return <div key={path}><TreeRow depth={depth} shape={open ? 'openf' : 'folder'} name={name} open={open} data-path={path} onClick={() => setFolds({...folds, [path]: !open})}><Counts of={of}/></TreeRow>
-      {open && <Folders files={of} folds={folds} setFolds={setFolds} row={row} depth={depth + 1}/>}</div>
+      {open && <Folders files={of} most={most} folds={folds} setFolds={setFolds} row={row} depth={depth + 1}/>}</div>
   })
 }
