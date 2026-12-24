@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -39,6 +40,10 @@ func diffTool(ctx context.Context, dir string) (name string, window bool, err er
 	return name, window, err
 }
 
+// inTool starts the person's program for git diff as git difftool does. The settings and variables that Git hands on to
+// all that it starts would go on to that program, which stays open for a commit too, so it takes them back first.
+const inTool = "unset GIT_CONFIG_PARAMETERS GIT_LITERAL_PATHSPECS GIT_PAGER; GIT_DIFFTOOL_NO_PROMPT=true GIT_MERGETOOL_GUI=%t git-difftool--helper"
+
 // CompareOutside is the command that shows what changed in a file since the last commit in that program.
 func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git string, args []string, err error) {
 	d, err := e.difference(ctx, id, "work")
@@ -53,11 +58,8 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 	if name == "" {
 		return "", nil, lang.Errorf("Git 설정에 비교 도구(diff.tool)가 없습니다")
 	}
-	args = []string{"-C", dir, "--literal-pathspecs", "difftool", "--no-prompt", "--ignore-submodules=dirty"}
-	if window {
-		args = append(args, "--gui")
-	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, append(args, "HEAD", "--", path)...)
+	cmd, err := gitops.ProjectCommand(ctx, dir, "-C", dir, "--literal-pathspecs", "--no-pager", "-c", "diff.external="+fmt.Sprintf(inTool, window),
+		"diff", "--ext-diff", "--ignore-submodules=dirty", "HEAD", "--", path)
 	if err != nil {
 		return "", nil, err
 	}

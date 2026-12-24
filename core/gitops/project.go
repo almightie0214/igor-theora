@@ -30,16 +30,19 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 // its call says --ignore-submodules, and fetch and push say so themselves,
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
-	options, env, err := policy(ctx, repo, args)
+	args, env, err := policy(ctx, repo, args)
 	if err != nil {
 		return nil, err
 	}
-	cmd, err := projectCommand(ctx, repo, append(options, args...)...)
+	cmd, err := projectCommand(ctx, repo, args...)
 	if err == nil {
 		cmd.Env = append(cmd.Env, env...)
 	}
 	return cmd, err
 }
+
+// English has Git answer in the words that Theora reads. What it starts still reads text as UTF-8.
+var English = []string{"LC_ALL=C.UTF-8", "LANGUAGE="}
 
 func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := Executable()
@@ -47,13 +50,13 @@ func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd
 		return nil, err
 	}
 	// Some calls write the project's files into Task folders deeper than the project.
-	cmd := Command(ctx, exe, append([]string{"-c", LongPaths, "-c", "submodule.recurse=false"}, args...)...)
+	cmd := Command(ctx, exe, append([]string{"-c", LongPaths}, args...)...)
 	cmd.Dir = repo
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool {
 		key, _, _ := strings.Cut(strings.ToUpper(s), "=")
 		return slices.Contains([]string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}, key)
 	})
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(append(cmd.Env, "GIT_TERMINAL_PROMPT=0"), English...)
 	return cmd, nil
 }
 

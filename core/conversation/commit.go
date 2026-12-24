@@ -277,7 +277,7 @@ func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error
 		return err
 	}
 	// The hooks speak the person's language.
-	cmd.Env = slices.DeleteFunc(cmd.Env, func(s string) bool { return s == "LC_ALL=C" })
+	cmd.Env = slices.DeleteFunc(cmd.Env, func(s string) bool { return slices.Contains(gitops.English, s) })
 	message, input, err := os.Pipe()
 	if err != nil {
 		return err
