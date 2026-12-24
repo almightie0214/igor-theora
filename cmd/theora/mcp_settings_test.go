@@ -160,7 +160,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	}
 }
 
-// expectServersOff brings a server in from another tool and from the settings of another computer.
+// expectServersOff brings a server in from another tool.
 func (c *testConsole) expectServersOff(profile, path string) {
 	t := c.t
 	t.Helper()
@@ -171,6 +171,14 @@ func (c *testConsole) expectServersOff(profile, path string) {
 		t.Fatalf("server of another tool: %+v, saved %v", r, s)
 	}
 	c.call("PUT", "/api/mcp/figma/on", map[string]any{"on": true}, 200)
+	file := c.expectNoSecrets()
+	c.call("DELETE", "/api/mcp/figma", nil, 200)
+	c.expectImport(path, file)
+}
+
+// expectNoSecrets gives the file of settings for another computer. Neither it nor the report has what may hold a key.
+func (c *testConsole) expectNoSecrets() string {
+	c.t.Helper()
 	failing := map[string]any{"name": "failing", "from": "failing", "command": []string{"node", "-e", "console.error('secret 4'); process.exit(3)"}}
 	c.call("PUT", "/api/mcp/failing", map[string]any{"command": failing["command"]}, 200)
 	c.mcpTest(failing)
@@ -178,13 +186,17 @@ func (c *testConsole) expectServersOff(profile, path string) {
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
 	if report := string(c.call("GET", "/api/report", nil, 200)); strings.Contains(file+report, "secret") ||
 		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(report, "failing 연결 실패") {
-		t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
+		c.t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
 	}
 	c.call("DELETE", "/api/mcp/wiki", nil, 200)
 	c.call("DELETE", "/api/mcp/failing", nil, 200)
+	return file
+}
 
-	c.call("DELETE", "/api/mcp/figma", nil, 200)
-	// So does one from the settings of another computer, though it was on there.
+// expectImport brings in the settings of another computer, with a server that was on there, and takes them back.
+func (c *testConsole) expectImport(path, file string) {
+	t := c.t
+	t.Helper()
 	c.call("PUT", "/api/settings/console", map[string]any{"rows": []string{"line"}}, 200)
 	file = strings.NewReplacer(`"rows":[]`, `"rows":["stat"]`, `"theme":"system"`, `"theme":"dark"`).Replace(file)
 	price := `{"date":"2026-12-01","input":"1","cached_input":"1","cache_write":"1","output":"1"}`

@@ -2679,7 +2679,6 @@
   "클립보드에 복사": "Copy to clipboard",
   "클립보드에 복사할 수 없음": "Could not copy to the clipboard",
   "클립보드에 복사할 수 없음 · {error}": "Could not copy to the clipboard · {error}",
-  "키": "key",
   "키 바꾸기 키보드 shortcut": "change keys keyboard",
   "키 없음": "No key",
   "키=값": "KEY=value",

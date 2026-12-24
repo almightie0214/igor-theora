@@ -42,6 +42,28 @@ func (o outgoing) error(err error) string {
 		return e.With(o.value).In(o.lang)
 	case lang.List:
 		return o.each(e, " · ")
+	case interface{ Unwrap() []error }:
+		return o.each(e.Unwrap(), ": ")
+	}
+	if text := o.system(err); text != "" {
+		return text
+	}
+	if inner := errors.Unwrap(err); inner != nil {
+		text := o.error(inner)
+		if strings.HasPrefix(text, o.sign) { // One sign tells of all the words before.
+			return text
+		}
+		return o.sign + ": " + text
+	}
+	if i := slices.IndexFunc(fixed, func(own error) bool { return errors.Is(err, own) }); i >= 0 {
+		return fixed[i].Error()
+	}
+	return o.sign
+}
+
+// system tells an error of the system or of Go's own parts, and nothing for another.
+func (o outgoing) system(err error) string {
+	switch e := err.(type) {
 	case syscall.Errno, *exec.ExitError, *json.SyntaxError:
 		return e.Error()
 	case *fs.PathError:
@@ -58,22 +80,8 @@ func (o outgoing) error(err error) string {
 		return "DNS " + e.Name
 	case interface{ Code() int }: // SQLite
 		return fmt.Sprintf("%s %d", reflect.TypeOf(err), e.Code())
-	case interface{ Unwrap() []error }:
-		return o.each(e.Unwrap(), ": ")
 	}
-	if inner := errors.Unwrap(err); inner != nil {
-		text := o.error(inner)
-		if strings.HasPrefix(text, o.sign) { // One sign tells of all the words before.
-			return text
-		}
-		return o.sign + ": " + text
-	}
-	for _, own := range fixed {
-		if errors.Is(err, own) {
-			return own.Error()
-		}
-	}
-	return o.sign
+	return ""
 }
 
 func (o outgoing) each(errs []error, between string) string {
@@ -114,6 +122,8 @@ func (o outgoing) value(v any) any {
 }
 
 var (
+	// program is the first word of a command, unless a whole command line was written there.
+	program = regexp.MustCompile(`(?i)^(?:\S+|[a-z]:\\[^"]*\.(?:exe|cmd|bat|com))$`)
 	// valueless is a word of a command that carries no value: the name of an option, or what programs call their own parts.
 	valueless = regexp.MustCompile(`^(?:-[A-Za-z]|--[a-z][a-z-]*|/[cC]|npx|uvx|bunx|acp|mcp|run|serve|start|stdio)$`)
 	// fetcher runs a package whose name follows.
@@ -129,7 +139,7 @@ func shownCommand(args []string, sign string) []string {
 	fetches := false
 	for i, arg := range args {
 		switch {
-		case i == 0 || valueless.MatchString(arg):
+		case i == 0 && program.MatchString(arg) || valueless.MatchString(arg):
 			fetches = fetcher.MatchString(arg) || fetches && (arg == "-y" || arg == "--yes")
 			shown[i] = arg
 		case fetches && packageName.MatchString(arg):
