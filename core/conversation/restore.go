@@ -95,20 +95,27 @@ func (e *Engine) filesBack(ctx context.Context, c store.Conversation, to goingTo
 // halt ends the session of a conversation, which starts none before goOn. It refuses one that is halted.
 func (e *Engine) halt(id string) bool {
 	e.mu.Lock()
-	if _, busy := e.halted[id]; busy {
-		e.mu.Unlock()
+	ended := e.haltLocked(id)
+	e.mu.Unlock()
+	if ended == nil {
 		return false
+	}
+	ended()
+	return true
+}
+
+// haltLocked gives what waits for the session to end, or nil when the conversation is halted already.
+func (e *Engine) haltLocked(id string) (ended func()) {
+	if _, busy := e.halted[id]; busy {
+		return nil
 	}
 	e.halted[id] = false
 	l := e.active[id]
-	if l != nil {
-		l.cancel(errSessionEnd)
+	if l == nil {
+		return func() {}
 	}
-	e.mu.Unlock()
-	if l != nil {
-		<-l.done
-	}
-	return true
+	l.cancel(errSessionEnd)
+	return func() { <-l.done }
 }
 
 // mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task that lands.

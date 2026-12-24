@@ -150,19 +150,23 @@ func (e *Engine) removeSides(closedBefore time.Time) error {
 }
 
 func (e *Engine) removeSide(q store.GoneSide, closedBefore time.Time) error {
-	if !e.halt(q.ID) {
-		return nil // It is being removed, or grows.
+	// The person may have opened it again since, and its session goes on then. CloseSide takes the lock too.
+	e.mu.Lock()
+	still, err := e.Store.GoneSides(closedBefore)
+	var ended func()
+	if err == nil && slices.Contains(still, q) {
+		ended = e.haltLocked(q.ID)
+	}
+	e.mu.Unlock()
+	if ended == nil {
+		return err // Or it is being removed, or grows.
 	}
 	defer func() {
 		e.mu.Lock()
 		delete(e.halted, q.ID)
 		e.mu.Unlock()
 	}()
-	// The person may have opened it again before it stopped.
-	still, err := e.Store.GoneSides(closedBefore)
-	if err != nil || !slices.Contains(still, q) {
-		return err
-	}
+	ended()
 	if err := fileio.RemoveAll(q.Dir); err != nil {
 		return fmt.Errorf("%s: %w", q.Dir, err)
 	}
