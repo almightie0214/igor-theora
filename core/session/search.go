@@ -17,16 +17,12 @@ type searchSpan struct {
 }
 
 func (s *conversation) searchOutput(hits *sandbox.SearchResult) string {
-	var b strings.Builder
 	var spans []searchSpan
 	found := 0
 	for _, line := range hits.Lines {
-		sep := "-"
 		if line.Match {
-			sep = ":"
 			found++
 		}
-		fmt.Fprintf(&b, "%s:%d%s%s\n", line.Path, line.Number, sep, line.Text)
 		i := len(spans) - 1
 		if i >= 0 && spans[i].Path == line.Path && spans[i].Last+1 == line.Number {
 			spans[i].Last++
@@ -34,16 +30,10 @@ func (s *conversation) searchOutput(hits *sandbox.SearchResult) string {
 			spans = append(spans, searchSpan{line.Path, line.Number, line.Number})
 		}
 	}
-	if hits.Truncated {
-		b.WriteString("[output limit reached; narrow the query]\n")
-	}
-	if hits.Skipped > 0 {
-		fmt.Fprintf(&b, "[%d binary, oversized or long-line files skipped]\n", hits.Skipped)
-	}
 	if len(spans) > 0 && s.Role != "reviewer" {
 		s.work = &WorkFact{Action: "search", Search: spans, Found: found, More: hits.Truncated}
 	}
-	return b.String()
+	return hits.String()
 }
 
 func (f *WorkFact) readReference() string {

@@ -7,6 +7,7 @@ import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
 import type { Finding } from './ChatFind'
 import { commentKey, type PanelComment } from './Code'
+import { changesPath } from './comparison'
 import { Composer } from './Composer'
 import type { Conversation } from './conversation'
 import type { Detail } from './detail'
@@ -114,7 +115,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion} = useChat(conv), filesChanged = useFilesChanged(view?.repo ?? '')
+  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.repo ?? '')
   const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
   const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.
@@ -154,7 +155,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
-    if (c.range) navigate(panelPath(conv, 'changes', {range: c.range === 'all' ? '' : c.range, path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
+    if (c.range) navigate(changesPath(conv, c.range, {path: c.path, line: c.line, to: c.to ?? 0, old: c.deleted ? 1 : 0}))
     else openFile(c.path, c.line, c.to)
   }
   const [canvasError, setCanvasError] = useState('')
@@ -221,7 +222,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const failed = error || detail.error
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
-    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} commented={commented} addComment={addComment} mention={mention}
+    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpToWord(seq, true)} toCanvas={visualActions.toCanvas}
     archive={() => around.archive('task', at!.id)} refresh={refresh}/>
   return <Pane {...pane} ref={root}>

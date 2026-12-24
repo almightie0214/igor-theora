@@ -1,3 +1,4 @@
+import { panelPath } from './api'
 import type { CodeLine } from './Code'
 import { say } from './text'
 
@@ -35,6 +36,10 @@ export interface ProjectGit {
   /** What a model works on there. The branch stays as long as there is some. */
   busy?: AtWork[]
 }
+
+/** The address of the changes of a conversation, or of a file or a line in them. */
+export const changesPath = (conversation: string, range: string, at: Record<string, string | number> = {}) =>
+  panelPath(conversation, 'changes', {range: range === 'all' ? '' : range, ...at})
 
 /** Names what a comparison is of. The server reads the same words: Engine.difference. */
 export function rangeName(range: string) {

@@ -47,6 +47,13 @@ func (a *consoleAPI) publishTerminals(id string) {
 	a.publish("event: terminal\ndata: " + string(data) + "\n\n")
 }
 
+// publishReview tells the change view of a conversation that its review or what the person has seen is another one.
+// run: a review started or ended, which the conversation counts among what runs.
+func (a *consoleAPI) publishReview(id string, run bool) {
+	data, _ := json.Marshal(map[string]any{"conversation": id, "run": run})
+	a.publish("event: review\ndata: " + string(data) + "\n\n")
+}
+
 // publishFiles tells the screens of a project that a person changed its files here.
 func (a *consoleAPI) publishFiles(repo string) {
 	data, _ := json.Marshal(map[string]string{"repo": repo})

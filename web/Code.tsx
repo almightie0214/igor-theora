@@ -69,12 +69,14 @@ const Row = memo(function Row({line, colours, look, stop, side, find, here}: {
 })
 
 /** Code with line numbers. A press on a number takes the line, a drag or Shift more of them, to comment on or to name in the message. */
-export function CodeLines({path, range = '', text, lines: given, parts, two, language, hit, find, commented, add, mention, label}: {
+export function CodeLines({path, range = '', text, lines: given, parts, under, two, language, hit, find, commented, add, mention, label}: {
   path: string; /** What a change compares. */ range?: string
   /** The text of a file, or else the lines of a change. */
   text?: string; lines?: CodeLine[]
   /** How they stand together; without it they are one. */
   parts?: Part[]
+  /** What stands under a line. */
+  under?: ReadonlyMap<CodeLine, ReactNode>
   /** Shows what was beside what is. */
   two?: boolean
   language: string; hit?: LineHit
@@ -114,6 +116,7 @@ export function CodeLines({path, range = '', text, lines: given, parts, two, lan
     const l = lines[a ?? b!], was = a !== undefined, is = b !== undefined
     return <Fragment key={l.kind === 'h' ? 'h' + a : l.kind + l.n}>{l.kind === 'h' ? <div className="h">{l.text}</div> : !two ? row(a!)
       : <div className="pair">{was ? row(a, 'was') : <div className="l nil"/>}{is ? row(b, 'is') : <div className="l nil"/>}</div>}
+      {under?.get(lines[b ?? a!])}
       {picked && last >= 0 && (a === last || b === last) && !dragged && (writing === picked
         ? <CommentBubble className="onlines" label={say('{path}:{n} 댓글', {path, n: numbers!})} where={numbers} close={drop} save={text => comment(text, picked)}/>
         : <div className="linebar"><button type="button" className="btn" onClick={() => write(picked)}><Icon name="comment"/>{say('댓글')}</button>

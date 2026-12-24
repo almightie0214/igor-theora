@@ -105,21 +105,14 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	return r.output, nil
 }
 
-// runIsolated keeps the reader's transcript only while it runs: it holds external text.
-func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) (err error) {
+// runIsolated runs a reader that a turn waits for.
+func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) error {
 	if err := l.exec.claimFolders(ctx); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "transcript.jsonl")
-	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	record := s.Record
-	s.Role, s.Transcript = "reader", path
-	s.WorkDir, s.Worker = dir, l.Worker
 	s.Record = func(e session.Event) {
 		if e.Refused != nil {
 			l.record(e) // The person reads what this model's provider would not take.
@@ -139,15 +132,32 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 			record(e)
 		}
 	}
-	res, err := session.Run(ctx, s)
+	reason, err := isolated(ctx, l.Worker, dir, s)
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
 	if err != nil {
 		return readerFailure(err)
 	}
-	if res.Reason != session.Reported {
-		return lang.Errorf("보고 없이 종료 (%s)", res.Reason)
+	return reported(reason)
+}
+
+// isolated keeps a reader's transcript only while it runs: it holds external text.
+func isolated(ctx context.Context, worker, dir string, s session.Session) (reason session.Reason, err error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "transcript.jsonl")
+	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
+	s.Role, s.Transcript = "reader", path
+	s.WorkDir, s.Worker = dir, worker
+	res, err := session.Run(ctx, s)
+	return res.Reason, err
+}
+
+func reported(reason session.Reason) error {
+	if reason != session.Reported {
+		return lang.Errorf("보고 없이 종료 (%s)", reason)
 	}
 	return nil
 }

@@ -72,6 +72,8 @@ type View struct {
 	// Jobs are the background commands still running. Run is the console run their numbers are from.
 	Jobs []Job  `json:"jobs"`
 	Run  string `json:"run"`
+	// Reviewing is the review of its changes that runs.
+	Reviewing *Reviewing `json:"reviewing,omitempty"`
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
@@ -100,6 +102,10 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 		e.mu.Unlock()
 		return nil
 	}
+	if automatic && e.Reviewing(id) != nil {
+		e.mu.Unlock()
+		return nil
+	}
 	l := e.active[id]
 	if l != nil {
 		l.mu.Lock()
@@ -114,6 +120,7 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 	e.archiving[id] = false
 	delete(e.packing, id)
 	e.mu.Unlock()
+	e.StopReview(id)
 	if l != nil {
 		<-l.done
 	}
@@ -219,6 +226,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	allowed, _ := e.Allowed(id) // Rules that cannot be read say so where they are listed, not over the conversation.
 	v.Allowed = len(allowed)
 	v.Jobs, v.Run = slices.DeleteFunc(e.Background(id), func(j Job) bool { return !j.EndedAt.IsZero() }), e.TerminalRun()
+	v.Reviewing = e.Reviewing(id)
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
 		return v, err

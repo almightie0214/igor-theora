@@ -5,6 +5,7 @@ import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
 import { say } from './text'
+import type { Reviewing } from './useReview'
 
 export const modes = {default: say('묻기'), auto: say('자동'), full: say('전체 권한')}
 export const modeHelp: Record<Mode,string> = {
@@ -122,6 +123,8 @@ export interface View extends LiveConversation {
   retry?: {busy?: boolean; at: string; try: number; of: number}
   /** Background commands still running, numbered within this run of the console. */
   jobs: Job[]; run: string
+  /** The review of its changes that runs. */
+  reviewing?: Reviewing
   can_reveal?: boolean
   failure?: Failure | null
   /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */

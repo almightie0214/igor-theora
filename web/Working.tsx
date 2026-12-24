@@ -17,7 +17,7 @@ export function WorkTime({since}: {since: string}) {
   return <span role="timer">{duration(seconds * 1000)}</span>
 }
 
-function RetryLine({busy, at, try: n, of}: NonNullable<View['retry']>) {
+export function RetryLine({busy, at, try: n, of}: NonNullable<View['retry']>) {
   const s = Math.max(0, Math.ceil((Date.parse(at) - useContext(Clock)) / 1000))
   return <span className="warn">{say('{why} · {s}초 뒤 다시 시도 ({n}/{of})', {why: busy ? say('서버가 바쁨') : say('연결 끊김'), s, n, of})}</span>
 }

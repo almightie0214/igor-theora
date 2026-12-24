@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -123,7 +124,7 @@ func (p archivePaths) allowed(name string) bool {
 	switch parts[2] {
 	case "turns.git":
 		return len(parts) > 3
-	case "transcript.jsonl", "transcript.history.md":
+	case "transcript.jsonl", "transcript.history.md", conversation.ReviewFile:
 		return len(parts) == 3
 	}
 	return slices.Contains(conversationFolders, parts[2]) && len(parts) == 4

@@ -18,7 +18,7 @@ import (
 const (
 	messagePatch = 64 << 10
 	messageFiles = 300
-	messageRules = 32 << 10
+	rulesLimit   = 32 << 10
 )
 
 // CommitMessage has the judge model write a message for what the next commit would hold. Nothing is committed.
@@ -81,24 +81,36 @@ func (e *Engine) commitWork(ctx context.Context, c store.Conversation, between s
 		}
 		work.Last = last.Message
 	}
-	for _, f := range files[:min(len(files), messageFiles)] {
-		work.Changes = append(work.Changes, countLine(f))
-	}
-	if more := len(files) - messageFiles; more > 0 {
-		work.Changes = append(work.Changes, fmt.Sprintf("… %d more", more))
-	}
-	path := filepath.Join(d.dir, "AGENTS.md")
-	if ok, err := e.readable(c, path); err != nil {
+	work.Changes = countLines(files)
+	if work.Rules, err = e.projectRules(c); err != nil {
 		return work, err
-	} else if ok {
-		rules, err := readCapped(path, messageRules)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return work, err
-		}
-		work.Rules = string(rules.Data)
 	}
 	work.Patch, err = e.patchFor(ctx, c, d, files, messagePatch)
 	return work, err
+}
+
+// projectRules reads what the project tells every model that works on it.
+func (e *Engine) projectRules(c store.Conversation) (string, error) {
+	path := filepath.Join(projectFolder(c), "AGENTS.md")
+	if ok, err := e.readable(c, path); err != nil || !ok {
+		return "", err
+	}
+	rules, err := readCapped(path, rulesLimit)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return string(rules.Data), err
+}
+
+// countLines names the files of a comparison for a model.
+func countLines(files []ChangedFile) (lines []string) {
+	for _, f := range files[:min(len(files), messageFiles)] {
+		lines = append(lines, countLine(f))
+	}
+	if more := len(files) - messageFiles; more > 0 {
+		lines = append(lines, fmt.Sprintf("… %d more files", more))
+	}
+	return lines
 }
 
 func countLine(f ChangedFile) string {
@@ -119,25 +131,32 @@ func (e *Engine) patchFor(ctx context.Context, c store.Conversation, d differenc
 		if f.Made || !inPatch(f) {
 			continue
 		}
-		ok, err := e.readable(c, diskPath(projectFolder(c), f.Path))
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			continue
-		}
-		lines, err := d.lines(ctx, f.Path)
-		if err != nil {
-			return "", err
-		}
-		head := "--- " + f.Path + "\n"
-		if len(text)+len(head) >= limit {
+		if len(text) >= limit {
 			break
 		}
-		hunks, _ := linediff.Write(lines.lines, hunkLines, limit-len(text)-len(head))
-		text += head + lines.mode + hunks
+		change, err := e.changeFor(ctx, c, d, f.Path, limit-len(text))
+		if err != nil {
+			return "", err
+		}
+		text += change
 	}
 	return text, nil
+}
+
+// changeFor writes the change of one file for a model, empty when it may not read the file.
+func (e *Engine) changeFor(ctx context.Context, c store.Conversation, d difference, path string, limit int) (string, error) {
+	if ok, err := e.readable(c, diskPath(projectFolder(c), path)); err != nil || !ok {
+		return "", err
+	}
+	lines, err := d.lines(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	text, cut := linediff.Write(lines.lines, hunkLines, limit)
+	if cut {
+		text += "… cut\n"
+	}
+	return "--- " + path + "\n" + lines.mode + text, nil
 }
 
 // readable tells whether the rules let a model of the conversation read a file without asking.

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"regexp"
@@ -27,6 +28,25 @@ type SearchResult struct {
 	// PerFile is for a person's eyes: it keeps the first hits of each file, a long line cut to what is around its hit.
 	PerFile int `json:"-"`
 	size    int
+}
+
+// String writes the lines for a model.
+func (out *SearchResult) String() string {
+	var b strings.Builder
+	for _, line := range out.Lines {
+		sep := "-"
+		if line.Match {
+			sep = ":"
+		}
+		fmt.Fprintf(&b, "%s:%d%s%s\n", line.Path, line.Number, sep, line.Text)
+	}
+	if out.Truncated {
+		b.WriteString("[output limit reached; narrow the query]\n")
+	}
+	if out.Skipped > 0 {
+		fmt.Fprintf(&b, "[%d binary, oversized or long-line files skipped]\n", out.Skipped)
+	}
+	return b.String()
 }
 
 // Scan one allowed file. Discard its provisional hits on binary input.

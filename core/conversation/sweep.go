@@ -26,7 +26,12 @@ func (l *live) leftover(err error) {
 	if err == nil {
 		return
 	}
-	l.sandboxNotice(lang.Textf("세션 정리 실패: %w", err), l.access.cleanupTickets(err)...)
+	l.cleanupNotice(l.c.ID, err)
+}
+
+// cleanupNotice tells the conversation what could not be cleaned up after a model's session.
+func (e *Engine) cleanupNotice(id string, err error) {
+	e.recordSandboxNotice(id, lang.Textf("세션 정리 실패: %w", err), e.access.cleanupTickets(err)...)
 }
 
 // language is the person's. The model's text stays Korean whatever it is.
@@ -245,7 +250,7 @@ func (e *Engine) sweepFolders(root string) error {
 			}
 		case 2:
 			dir := filepath.Join(root, filepath.FromSlash(path))
-			for _, kind := range []string{"workers", "readers"} {
+			for _, kind := range []string{"workers", "readers", reviewFolder} {
 				e.removeStaleFolder(filepath.Join(dir, kind))
 			}
 			err = errors.Join(err, sweepDrafts(filepath.Join(dir, draftFolder), e.Store))
@@ -304,6 +309,9 @@ func (l *live) reserveFolders() func() {
 		l.folderMu.Lock()
 		defer l.folderMu.Unlock()
 		for _, path := range pending {
+			if _, left := l.staleFolders[path]; !left {
+				continue // another one uses its folder by now
+			}
 			l.removeStaleFolder(path)
 			if l.CleanupChanged != nil {
 				l.CleanupChanged()

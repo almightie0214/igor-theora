@@ -25,7 +25,7 @@ interface Node {
 const mark = (model: string) => (model[0] || '?').toUpperCase()
 const words: Record<State, string> = {run: say('도는 중'), done: say('끝남'), fail: say('멈춤#상태'), '': ''}
 const roleNames: Record<string, string> = {reader: say('읽는 모델')}
-const readerOrder = ['reader', 'judge', 'design-review']
+const readerOrder = ['reader', 'judge', 'design-review', 'review']
 
 /** The conversation's agents as a tree: background commands, reading models, then Tasks with their sessions. */
 function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (call?: number) => void, go: (path: string) => void): Node {

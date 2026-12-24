@@ -24,7 +24,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, FilesChanged: a.publishFiles, CommitLine: a.publishCommitLine, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, FilesChanged: a.publishFiles, CommitLine: a.publishCommitLine, ReviewChanged: a.publishReview, CleanupChanged: a.settingsChanged, Listed: a.publishList, AttentionChanged: a.attentionChanged,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -149,6 +149,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	a.findRoutes(mux)
 	a.placeRoutes(mux)
 	a.commitRoutes(mux)
+	a.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
 	mux.HandleFunc("GET /api/conversations/{id}/raw", a.rawFile)

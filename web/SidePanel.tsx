@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef } from 'react'
 import { AgentPanel } from './Agents'
 import { panelPath, type Task } from './api'
 import { Canvas } from './Canvas'
+import { changesPath } from './comparison'
 import { ConversationChanges } from './ConversationChanges'
 import type { CardContent, VisualActions } from './Chat'
 import type { PanelComment } from './Code'
@@ -32,7 +33,7 @@ interface SidePanelProps {
   /** The Task that stands in front, or why it could not be read. */
   detail?: Detail; detailError?: string
   card?: CardContent; shells?: Shells
-  chatVersion: number; agentsVersion: number; filesVersion: string
+  chatVersion: number; agentsVersion: number; filesVersion: string; reviewVersion: number
   commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
@@ -41,7 +42,7 @@ interface SidePanelProps {
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
-export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion,
+export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion, reviewVersion,
   commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, toCanvas, archive, refresh}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
@@ -55,9 +56,9 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} toCanvas={toCanvas}/>
       case 'file': return <FileView view={view} conversation={front.conversation} path={front.file} line={front.line} to={front.to} low={low} version={filesVersion} commented={commented} add={addComment} mention={mention}
         swap={(path, line, chosen) => swap(front.path, path, line, chosen)}
-        changes={() => navigate(panelPath(front.conversation, 'changes', {range: 'work', path: front.file}))}/>
-      case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} phone={phone} big={around.big}
-        choose={range => navigate(panelPath(front.conversation, 'changes', {range: range === 'all' ? '' : range}))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
+        changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
+      case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
+        choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
     if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}

@@ -1,6 +1,6 @@
 import { conversationEndpoint, request } from './api'
 import { rangeName, type ChangedFile, type ProjectGit } from './comparison'
-import { totals } from './Changes'
+import { Counts, totals } from './Changes'
 import type { TurnStart } from './conversation'
 import { timeOf } from './detail'
 import { bringBack, undoName, type Undo } from './discard'
@@ -10,8 +10,8 @@ import { say } from './text'
 import { toastFailure } from './Toast'
 
 /** What is compared, how much of it changed, and how it is shown. */
-export function ChangesHead({conversation, repo, turns, range, files, choose, two, toggleTwo, tree, toggleTree, more}: {
-  conversation: string; repo: string; turns: TurnStart[]; range: string; files?: ChangedFile[]; choose: (range: string) => void
+export function ChangesHead({conversation, repo, turns, range, files, seen, choose, two, toggleTwo, tree, toggleTree, more}: {
+  conversation: string; repo: string; turns: TurnStart[]; range: string; files?: ChangedFile[]; /** How many of them the person has seen. */ seen: number; choose: (range: string) => void
   two: boolean; /** Not where two columns have no room. */ toggleTwo?: () => void; tree: boolean; toggleTree: () => void; more: Line[][]
 }) {
   const row = (to: string, side?: string, name = rangeName(to)): Line => ({name, side, chosen: to === range, run: () => choose(to)})
@@ -33,7 +33,7 @@ export function ChangesHead({conversation, repo, turns, range, files, choose, tw
   }
   return <div className="chead">
     <button type="button" className="qbtn" aria-haspopup="menu" aria-label={say('무엇과 견줄지: {name}', {name: rangeName(range)})} onClick={e => void ranges(e.currentTarget)}>{rangeName(range)}</button>
-    <span className="csum">{!!files?.length && totals(files)}</span>
+    <span className="csum">{!!files?.length && (seen ? <>{say('{n}개 중 {m}개 봄', {n: files.length, m: seen})}{' '}<Counts of={files}/></> : totals(files))}</span>
     {toggleTwo && <IconButton name="cols" label={two ? say('한 단으로 보기') : say('두 단으로 보기')} aria-pressed={two} onClick={toggleTwo}/>}
     <IconButton name="folders" label={tree ? say('폴더로 묶지 않기') : say('폴더로 묶기')} aria-pressed={tree} onClick={toggleTree}/>
     <IconButton name="more" label={say('변경 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('변경'), more)}/></div>

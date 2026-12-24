@@ -47,7 +47,10 @@ type Options struct {
 	// FilesChanged tells that a person changed files of a project here, or what is staged of them.
 	FilesChanged func(repo string)
 	// CommitLine tells the last line that the commit under way in a project printed.
-	CommitLine     func(repo, line string)
+	CommitLine func(repo, line string)
+	// ReviewChanged tells that the review of a conversation's changes, or what the person marked in them, is another one.
+	// run: one started or ended.
+	ReviewChanged  func(id string, run bool)
 	CleanupChanged func()
 	Listed         func() // what the lists show of a conversation changed without an event
 	TaskStatus     func(context.Context, string) (string, error)
@@ -100,6 +103,7 @@ type Engine struct {
 	alarm       *time.Timer          // for the conversation put off until the earliest time
 	idleSeconds atomic.Int64
 	commits     commits
+	reviews     reviews
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
@@ -213,6 +217,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.archiving = make(map[string]bool)
 	e.packing = make(map[string]bool)
 	e.staleFolders = make(map[string]bool)
+	e.reviews.runs = make(map[string]*reviewRun)
 	e.idleSeconds.Store(seconds)
 	if e.attention, err = e.readAttention(nil); err != nil {
 		return nil, err

@@ -43,9 +43,6 @@ func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
 				continue
 			}
 		}
-		if !hostOnly && s.Role == "reader" && t.Name != "result" && t.Name != "fetch" {
-			continue
-		}
 		tools = append(tools, t)
 	}
 	return tools

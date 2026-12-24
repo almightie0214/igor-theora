@@ -23,6 +23,12 @@ export function availableModel(models: UsedModel[] | undefined, target?: Target 
   return target && models?.some(m => offered(m) && key(m) === key(target) && m.endpoint === target.endpoint) ? target : undefined
 }
 
+/** The same model where it can be picked now, for a target that a role names. */
+export function offeredModel(models: UsedModel[], target?: Target) {
+  const model = target && models.find(m => offered(m) && key(m) === key(target))
+  return model && {...target, endpoint: model.endpoint}
+}
+
 /** The used models a conversation can pick. */
 export function useChatModels(version: number) {
   const result = useUsedModels(version)
@@ -36,7 +42,7 @@ export function useChatModels(version: number) {
 }
 
 /** What a conversation can use: its models by company, the last ones first, and what the model in use takes. */
-function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void) {
+export function chatModels(models: UsedModel[], chosen: Target | undefined, conversations: Conversation[], save: (t: Target) => void) {
   const current = chosen && models.find(m => key(m) === key(chosen))
   const value = chosen?.endpoint && current?.endpoint !== chosen.endpoint ? undefined : chosen
   const listed = models.filter(m => offered(m) || m === current)
@@ -66,7 +72,7 @@ type Limits = Map<string, Company>
 const percent = (w: QuotaWindow) => Math.round(Math.max(0, w.remaining_percent!))
 
 /** Each company's accounts that report limits. An account's name matters only beside another. */
-function companyLimits(list?: AccountList) {
+export function companyLimits(list?: AccountList) {
   const limits: Limits = new Map()
   for (const a of list?.accounts || []) {
     const windows = a.logged_in && !a.auth_error ? (a.windows || []).filter(w => w.remaining_percent !== null) : []
@@ -92,13 +98,13 @@ function CompanyLimits({company, now}: {company: Company; now: number}) {
 }
 
 /** The models by company, with what is left of each company's limits beside its name. */
-function ModelList({groups: companies, recent, limits}: {groups: {id: string; name: string; rows: Found[]}[]; recent: Found[]; limits: Limits}) {
+export function ModelList({groups: companies, recent, head = say('최근'), limits}: {groups: {id: string; name: string; rows: Found[]}[]; /** These stand first, under their head. */ recent: Found[]; head?: string; limits: Limits}) {
   const [query, setQuery] = useState('')
   const now = useNow()
   const needle = query.trim().toLowerCase()
   const groups = companies.map(g => ({...g, rows: g.rows.filter(r => (g.name + '\n' + r.name + '\n' + r.id).toLowerCase().includes(needle))}))
   const rows = [
-    ...(needle ? [] : recent).map((r, i) => i ? r : {...r, head: <div className="pick-group">{say('최근')}</div>}),
+    ...(needle ? [] : recent).map((r, i) => i ? r : {...r, head: <div className="pick-group">{head}</div>}),
     // The one in use is marked where it comes first.
     ...groups.flatMap(g => g.rows.map((r, i) => ({...r, on: r.on && !!needle, head: !i && <><div className="pick-group">{g.name}</div>{limits.has(g.id) && <CompanyLimits company={limits.get(g.id)!} now={now}/>}</>}))),
   ]

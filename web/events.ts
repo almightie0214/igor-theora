@@ -35,9 +35,13 @@ export interface ChatHooks {
   agents(taskIds: Set<string>, background: boolean): void
   /** Its shell tabs or background commands changed. */
   terminals(): void
+  /** What a model or the person made of its changes is another. run: a review of them started or ended. */
+  review(run: boolean): void
   reread(): void
   /** The stream broke off, and words may have been missed. */
   broken(): void
+  /** The stream is back. What it tells of only once may have been missed. */
+  back(): void
 }
 
 /** The conversations on the screen, each once. */
@@ -192,6 +196,11 @@ export function connectEvents(hooks: Hooks) {
         }
         return
       }
+      if (event.type === 'review') {
+        const {conversation, run} = JSON.parse(event.data)
+        shown.get(conversation)?.review(run)
+        return
+      }
       if (event.type === 'command_output') {
         const {conversation, line} = JSON.parse(event.data)
         shown.get(conversation)?.commandOutput(line)
@@ -215,6 +224,8 @@ export function connectEvents(hooks: Hooks) {
         if (first) resetPending = true
         else if (reconnecting) {
           hooks.settings()
+          tellProject()
+          shown.forEach(chat => chat.back())
           dirtyTask = hooks.currentTasks()[0] ?? ''
         }
         reconnecting = false
@@ -234,7 +245,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()
