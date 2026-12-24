@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -274,7 +275,7 @@ func diskState(path string) (state, error) {
 		info, err = os.Lstat(path)
 	}
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case absent(err):
 		return state{missing: true}, nil
 	case err != nil:
 		return state{}, err
@@ -288,11 +289,15 @@ func diskState(path string) (state, error) {
 		return state{mode: gitMode(info.Mode().Perm()), id: fmt.Sprintf("size %d %s", info.Size(), info.ModTime()), size: info.Size(), disk: path}, nil
 	}
 	b, err := readCapped(path, readLimit)
-	if errors.Is(err, os.ErrNotExist) {
+	if absent(err) {
 		return state{missing: true}, nil
 	}
 	return heldState(gitMode(info.Mode().Perm()), b.Data), err
 }
+
+// absent tells that no file is there, also because one stands now where a folder on the way was. Only Linux has its own
+// error for that.
+func absent(err error) bool { return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
 
 // readCapped reads a regular file whole when it is within the limit, otherwise only
 // reports its size.

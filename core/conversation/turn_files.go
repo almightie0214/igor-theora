@@ -45,7 +45,7 @@ func turnFilePath(project, path string) (string, error) {
 
 func captureTurnFile(path string) (turnFile, error) {
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if absent(err) {
 		return turnFile{Missing: true}, nil
 	}
 	if err != nil {
