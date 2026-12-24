@@ -1,26 +1,19 @@
 import { useRef, useState } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request, type Project } from './api'
-import { ruleActions as actions, type Rule } from './conversation'
+import { ruleActions as actions, ruleEffects, ruleGroups as groups, ruleMaker, type Rule } from './conversation'
 import { Icon, IconButton } from './icons'
-import { SettingsDialog } from './SettingsControls'
+import { Choices, SettingsDialog } from './SettingsControls'
+import { RuleTest, type Standing } from './RuleTest'
 import { useRead } from './useRead'
 import './permissions.css'
 import { Loading } from './Loading'
 import { say } from './text'
 
-const effects: Record<string, [string, string]> = {allow: [say('허용'), 'ok'], ask: [say('묻기'), 'warn'], deny: [say('거부'), 'err']}
-const groups = {user: say('사용자'), default: say('기본#규칙'), locked: say('잠금')}
-const groupOf = (r: Rule) => r.locked ? 'locked' : r.default ? 'default' : 'user'
 type Settings = {rules: Rule[]; invalid?: {entry:number;raw:unknown;reason:string}[]}
 
 function allowedEffects(action: string) {
-  return Object.entries(effects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
-}
-
-function Choices({label, values, value, set}: {label: string; values: [string, string][]; value: string; set: (v: string) => void}) {
-  return <div className="s-seg" role="group" aria-label={label}>{values.map(([key, name]) =>
-    <button type="button" key={key} aria-pressed={value === key} onClick={() => set(key)}>{name}</button>)}</div>
+  return Object.entries(ruleEffects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
 }
 
 function AddRule({projects, close, saved}: {projects: Project[]; close: () => void; saved: () => void}) {
@@ -56,11 +49,11 @@ function AddRule({projects, close, saved}: {projects: Project[]; close: () => vo
   </SettingsDialog>
 }
 
-export function PermissionSettings({projects}: {projects: Project[]}) {
+export function PermissionSettings({projects, at}: {projects: Project[]; at: Standing}) {
   const [revision, setRevision] = useState(0)
   const result = useRead<Settings>('/api/permissions', revision)
   const data = result?.data
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(false), [testing, setTesting] = useState(false)
   const [remove, setRemove] = useState<{rule: Rule; index: number} | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -75,16 +68,18 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
   const entries = data?.rules.map((rule,index) => ({rule,index})) || []
   return <>
     <div className="s-head" data-setting="rules"><div className="s-end">
+      <button className="s-text" data-setting="ruletest" onClick={() => setTesting(true)}><Icon name="check"/>{say('규칙 시험')}</button>
       <button className="s-text" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>{say('규칙 추가')}</button></div></div>
+    {testing && <RuleTest projects={projects} at={at} close={() => setTesting(false)}/>}
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}
     {!data ? !result?.error && <Loading label={say('권한을 읽는 중…')}/> : <>
       {Object.entries(groups).map(([key, group]) => {
-        const rows = entries.filter(({rule}) => groupOf(rule) === key)
+        const rows = entries.filter(({rule}) => ruleMaker(rule) === key)
         if (!rows.length) return null
         return <section className="s-group" key={key} aria-label={say('{group} 규칙', {group})}><div className="s-head"><h2>{key === 'locked' && <Icon name="lock"/>}{group}</h2><small>{rows.length}</small></div>
           <table className="rules-table"><tbody>{rows.map(({rule,index}) => <tr key={index}>
-            <td className="rule-effect"><span className="rule-mark"><i className={'dot '+effects[rule.effect][1]}/>{effects[rule.effect][0]}</span></td>
+            <td className="rule-effect"><span className="rule-mark"><i className={'dot '+ruleEffects[rule.effect][1]}/>{ruleEffects[rule.effect][0]}</span></td>
             <td className="rule-action">{actions[rule.action][0]}</td>
             <td className="rule-target" title={rule.target}><code><bdi dir="ltr">{rule.target}</bdi></code></td>
             <td className="rule-scope" title={rule.project}>{rule.project && (projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop())}</td>
@@ -96,7 +91,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
       )}</ul></section>}
       {adding && <AddRule projects={projects} close={() => setAdding(false)} saved={() => {setAdding(false); setRevision(v => v+1)}}/>}
       <AlertDialog width={420} isOpen={!!remove} onOpenChange={open => {if (!open) setRemove(null)}}
-        title={say('이 규칙을 지울까요?')} description={remove ? [actions[remove.rule.action][0],remove.rule.target,effects[remove.rule.effect][0]].join(' ') : ''}
+        title={say('이 규칙을 지울까요?')} description={remove ? [actions[remove.rule.action][0],remove.rule.target,ruleEffects[remove.rule.effect][0]].join(' ') : ''}
         cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={drop}/>
     </>}
   </>

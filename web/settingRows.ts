@@ -21,6 +21,7 @@ const table = {
   roles: {section: 'models', name: say('역할마다 쓸 모델'), words: say('구현 검토 판정 대화 대체')},
   used: {section: 'models', name: say('사용 모델'), words: say('목록 끄기 고르기')},
   rules: {section: 'permissions', name: say('권한 규칙'), words: say('허용 거부 묻기 차단')},
+  ruletest: {section: 'permissions', name: say('규칙 시험'), words: say('왜 막혔 확인 테스트')},
   memuser: {section: 'memory', name: say('사용자 기억'), words: say('말투 존댓말 전역 지침 선호')},
   memproj: {section: 'memory', name: say('프로젝트 기억'), words: say('배운 것')},
   agents: {section: 'memory', name: say('지침 파일'), words: say('AGENTS.md CLAUDE.md 규칙')},

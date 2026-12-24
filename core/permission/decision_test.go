@@ -28,6 +28,7 @@ func TestPermissionDecisions(t *testing.T) {
 		{Action: "write", Target: protected, Effect: "deny", Project: project},
 		{Action: "theora", Target: "task_stop", Effect: "allow"},
 		{Action: "web", Target: "docs.test", Effect: "allow"},
+		{Action: "mcp", Target: "github/delete_repo", Effect: "deny"},
 		{Action: "web", Target: "ask.docs.test", Effect: "ask"},
 		{Action: "web", Target: "github.com", Effect: "ask"},
 		{Action: "write", Target: filepath.Join(home, "plugins", "kept", "**"), Effect: "deny"},
@@ -68,6 +69,9 @@ func TestPermissionDecisions(t *testing.T) {
 		{"default", "web", "github.com", "ask"},
 		{"default", "web", "pypi.org", "allow"},
 		{"full", "web", "other.test", "ask"},
+		{"default", "mcp", "github/search", "ask"},
+		{"full", "mcp", "github/search", "judge"},
+		{"full", "mcp", "github/delete_repo", "deny"},
 	}
 	link := filepath.Join(project, "alias")
 	if runtime.GOOS == "windows" {

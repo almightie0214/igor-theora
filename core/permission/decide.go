@@ -77,10 +77,12 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 	}
 	d := r.decide(mode, q)
 	d.Path = q.actual
-	if action == "write" && d.Effect != "deny" && r.outsideProject(q) {
-		d.Effect, d.Outside = "ask", true
-		if d.Rule == nil && q.reason == nil && (mode == "auto" || mode == "full") {
-			d.Effect = "judge"
+	d.Outside = (action == "read" || action == "write") && r.outsideProject(q)
+	if action == "write" && d.Effect != "deny" && d.Outside {
+		if d.Rule == nil && q.reason == nil {
+			d.Effect = Unruled(mode)
+		} else {
+			d.Effect = "ask"
 		}
 		if d.Reason == nil {
 			d.Reason = lang.Textf("저장소 밖 쓰기")
@@ -131,7 +133,19 @@ func (r *Rules) decide(mode string, q request) Decision {
 	return modeDecision(mode, q)
 }
 
+// Unruled is who looks at what no rule settles and the mode does not just let through: the person, or the judge in the
+// modes that leave it to one.
+func Unruled(mode string) string {
+	if mode == "auto" || mode == "full" {
+		return "judge"
+	}
+	return "ask"
+}
+
 func modeDecision(mode string, q request) Decision {
+	if q.action == "mcp" { // No rule lets a call of a server's tool through.
+		return Decision{Effect: Unruled(mode)}
+	}
 	if mode == "auto" || mode == "full" || q.action == "read" {
 		return Decision{Effect: "allow"}
 	}

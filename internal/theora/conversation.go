@@ -18,7 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -147,13 +146,11 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
 			return okResult(a.conversations.TakeBack(r.PathValue("id"), r.PathValue("ask")))
 		},
-		"GET /api/permissions":                  func(*http.Request) (any, error) { return a.conversations.Permissions() },
-		"POST /api/permissions":                 a.addRule,
-		"DELETE /api/permissions/{n}":           a.deleteRule,
 		"DELETE /api/tasks/{id}/messages/{mid}": a.withdraw,
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
+	a.permissionRoutes(mux)
 	a.draftRoutes(mux)
 	a.findRoutes(mux)
 	a.placeRoutes(mux)
@@ -381,24 +378,6 @@ func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {
 		return nil, &apiError{400, lang.Errorf("items 배열이 필요함")}
 	}
 	return okResult(a.db.SetTodos(r.PathValue("id"), b.Items, true))
-}
-func (a *consoleAPI) addRule(r *http.Request) (any, error) {
-	var b permission.Rule
-	if err := decode(r, &b, 1<<20); err != nil {
-		return nil, err
-	}
-	return okResult(a.conversations.AddRule(b))
-}
-func (a *consoleAPI) deleteRule(r *http.Request) (any, error) {
-	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil {
-		return nil, &apiError{400, lang.Errorf("잘못된 규칙 번호")}
-	}
-	var expected permission.Rule
-	if err := decode(r, &expected, 1<<20); err != nil {
-		return nil, err
-	}
-	return okResult(a.conversations.DeleteRule(n, expected))
 }
 func (a *consoleAPI) withdraw(r *http.Request) (any, error) {
 	n, err := cursor(r.PathValue("mid"))

@@ -53,6 +53,10 @@ export const ruleActions: Record<string, [string, string]> = {
   mcp: ['MCP', say('서버/도구 예 · github/search')],
   theora: ['Theora', say('Theora 도구 이름 예 · task_status')],
 }
+export const ruleEffects: Record<string, [string, string]> = {allow: [say('허용'), 'ok'], ask: [say('묻기'), 'warn'], deny: [say('거부'), 'err']}
+/** Who made a rule. */
+export const ruleGroups = {user: say('사용자'), default: say('기본#규칙'), locked: say('잠금')}
+export const ruleMaker = (r: Rule) => r.locked ? 'locked' : r.default ? 'default' : 'user'
 type AskKind = 'permission' | 'question' | 'plan'
 export interface Question {
   header: string; question: string; multiSelect?: boolean

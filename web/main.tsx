@@ -502,7 +502,7 @@ function App({desktop}: {desktop: boolean}) {
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
-          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
+          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}}/> :
           settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
             talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
           settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :

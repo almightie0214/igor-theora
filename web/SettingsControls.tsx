@@ -10,6 +10,11 @@ export function SettingsDialog({title, close, children, footer}: {title:string; 
   </Dialog>
 }
 
+export function Choices({label, values, value, set}: {label: string; values: [string, string][]; value: string; set: (v: string) => void}) {
+  return <div className="s-seg" role="group" aria-label={label}>{values.map(([key, name]) =>
+    <button type="button" key={key} aria-pressed={value === key} onClick={() => set(key)}>{name}</button>)}</div>
+}
+
 /** One row and whatever the list shows under it before the next row (a note, an error), which move together. */
 interface Block {parts:HTMLElement[]; top:number; bottom:number}
 
