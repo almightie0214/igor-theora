@@ -170,9 +170,13 @@ func (d *gitChanges) entries(ctx context.Context, paths ...string) ([]gitEntry, 
 	if err != nil {
 		return nil, err
 	}
-	known := map[string]bool{}
+	var names []string
+	if d.now {
+		if list, names, err = d.unlisted(ctx, list, paths); err != nil {
+			return nil, err
+		}
+	}
 	for i := range list {
-		known[list[i].Path] = true
 		if err := list[i].read(d.dir); err != nil {
 			return nil, err
 		}
@@ -180,23 +184,47 @@ func (d *gitChanges) entries(ctx context.Context, paths ...string) ([]gitEntry, 
 	if !d.now {
 		return list, nil
 	}
-	loose, err := readProjectGit(ctx, d.dir, nil, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...)...)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	d.apart = nil
-	for _, path := range strings.Split(string(loose), "\x00") {
-		if strings.HasSuffix(path, "/") {
-			d.apart = append(d.apart, path)
-		} else if path != "" && !known[path] {
-			names = append(names, path)
-		}
-	}
 	added, err := d.looseEntries(ctx, names, len(paths) == 0)
 	list = append(list, added...)
 	slices.SortStableFunc(list, func(a, b gitEntry) int { return strings.Compare(a.Path, b.Path) })
 	return list, err
+}
+
+// unlisted adds what git diff leaves out: files in conflict that are as the last commit has them, for which a commit waits all
+// the same. It names the files that Git does not know.
+func (d *gitChanges) unlisted(ctx context.Context, list []gitEntry, paths []string) (_ []gitEntry, names []string, err error) {
+	at := map[string]int{}
+	for i, e := range list {
+		at[e.Path] = i
+	}
+	args := []string{"--literal-pathspecs", "ls-files", "-z", "-t", "--others", "--unmerged", "--exclude-standard", "--"}
+	out, err := readProjectGit(ctx, d.dir, nil, append(args, paths...)...)
+	d.apart = nil
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if path, ok := strings.CutPrefix(line, "? "); ok {
+			if _, known := at[path]; strings.HasSuffix(path, "/") {
+				d.apart = append(d.apart, path)
+			} else if !known {
+				names = append(names, path)
+			}
+			continue
+		}
+		head, path, ok := strings.Cut(line, "\t") // once for each side
+		if !ok || !d.uncommitted {
+			continue
+		}
+		i, known := at[path]
+		if !known {
+			i, at[path] = len(list), len(list)
+			list = append(list, gitEntry{ChangedFile: ChangedFile{FileCount: snapshot.FileCount{Path: path, Added: new(0), Deleted: new(0)}, Kind: "gone"}})
+		}
+		list[i].Conflict = true
+		// The mode, the blob and which side it is: 2 is the last commit's.
+		if side := strings.Split(head, " "); list[i].status == "" && len(side) == 4 && side[3] == "2" {
+			list[i].Kind, list[i].mode, list[i].blob = "", [2]string{side[1], side[1]}, [2]string{side[2]}
+		}
+	}
+	return list, names, err
 }
 
 // looseEntries reads the files that Git does not know. When these are all of them and nobody asks what they hold, it reads
@@ -248,7 +276,7 @@ func parseEntries(out string) ([]gitEntry, error) {
 			}
 			e := gitEntry{mode: [2]string(parts[:2]), blob: [2]string(parts[2:4]), status: parts[4]}
 			e.Path, e.Picture = fields[1], isPicture(fields[1])
-			e.Kind = map[string]string{"A": "new", "D": "gone"}[e.status]
+			e.Kind, e.Conflict = map[string]string{"A": "new", "D": "gone"}[e.status], e.status == "U"
 			// A file in conflict is told twice.
 			if i, twice := at[e.Path]; !twice {
 				at[e.Path] = len(list)

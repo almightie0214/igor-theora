@@ -82,6 +82,8 @@ type ChangedFile struct {
 	Kind    string `json:"kind,omitempty"`   // "new" or "gone"
 	Picture bool   `json:"picture,omitzero"` // the screen can show both sides
 	Made    bool   `json:"made,omitzero"`    // it says that a program wrote it
+	// Conflict says that Git takes no commit before the file is staged as it shall be.
+	Conflict bool `json:"conflict,omitzero"`
 	// Sum names what both sides hold. It is another one as soon as either changes.
 	Sum string `json:"sum"`
 	// Staged is what of it the next commit holds, among those that are not committed.

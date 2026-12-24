@@ -48,7 +48,7 @@ export function FileRow({file, known, open, flat, hit, toggle, seen, mark, ...sh
   seen?: boolean; /** Marks what changed in it as seen, or lets go of that. */ mark?: () => void
 }) {
   const {path, kind} = file, name = path.split('/').pop()!, {conversation, range, address, add, openFile, here, tool, review} = shown, picture = !!file.picture && !inPatch(file)
-  const said = kind && (range.startsWith('since:') ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
+  const said = file.conflict ? say('충돌') : kind && (range.startsWith('since:') ? {new: say('되살아남'), gone: say('지워짐')} : {new: say('새 파일'), gone: say('지움')})[kind], back = discardWords(range)
   const menu = add && openFile && ((pressed: Element) => openUnder(pressed, path, [
     [{name: say('이 파일에 대해 묻기'), icon: 'comment', run: () => add({path, line: 0, range, quote: '', text: ''})},
       ...inPatch(file) ? [{name: say('패치 복사'), icon: 'copy' as const, run: () => copyPatch(address, 1, path)}] : [],

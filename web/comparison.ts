@@ -8,6 +8,8 @@ export interface ChangedFile {
   kind?: 'new' | 'gone'; picture?: boolean
   /** It says that a program wrote it. */
   made?: boolean
+  /** Git takes no commit before it is staged as it shall be. */
+  conflict?: boolean
   /** Names what both sides hold: another one as soon as either changes. */
   sum: string
   /** That the next commit holds something of it: all there is now, or less. Another blob as soon as it holds more or less. */
