@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { AccountDialog, type AddStep } from './AccountDialog'
 import { accountTitle, conversationEndpoint, errorText, request, subscriptionName, type Account, type AccountList } from './api'
 import type { Failure, View } from './conversation'
-import { dayLabel, timeOf } from './detail'
+import { dayLabel, soon, timeOf } from './detail'
 import { bringBack } from './discard'
+import { Icon } from './icons'
 import { ErrorBand } from './Panel'
 import { hidden, useLook } from './look'
 import { useNow } from './Quota'
@@ -41,7 +42,8 @@ function signIn(list: AccountList, provider: string, account?: Account): AddStep
 }
 
 interface Stopped { view: View; accounts?: AccountList; version: number; refresh: () => void }
-/** Why the conversation stopped, with what to do next: sign in while no account can answer for want of it, or try again. */
+/** Why the conversation stopped, with what to do next: sign in while no account can answer for want of it, try again, or have
+ * it go on by itself when the first account opens again. */
 export function useChatError({view, accounts, version, refresh}: Stopped) {
   const [step,setStep] = useState<AddStep>()
   const [busy,setBusy] = useState(false)
@@ -55,18 +57,24 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
   const blocked = (a: Account) => stuck.some(s => s.kind !== 'auth' && s.provider === a.provider && s.account === a.account && !(Date.parse(s.opens_at ?? '') <= now))
   const ready = accounts?.accounts.some(a => a.logged_in && !a.auth_error && !a.rejection && groups.includes(group(a.provider)) && !blocked(a))
   const login = !!accounts && (failure?.kind === 'auth' || !!refused) && !ready
-  async function retry(how = '/retry') {
+  const opens = stuck.flatMap(s => s.opens_at ? [s.opens_at] : []).toSorted((a,b) => Date.parse(a) - Date.parse(b))[0]
+  async function retry(how = '/retry', method = 'POST') {
     setBusy(true); setError('')
-    try {await request(conversationEndpoint(view.id)+how,{}); refresh()}
+    try {await request(conversationEndpoint(view.id)+how,{},undefined,method); refresh()}
     catch (e) {setError(errorText(e))}
     finally {setBusy(false)}
   }
   const raw = view.error || say('대화 오류')
+  if (view.resumes) return {
+    raw, resumes: true, stage: '', text: error || say('{time}에 이어 합니다', {time: soon(view.resumes)}),
+    button: <button type="button" className="btn" disabled={busy} onClick={() => void retry('/retry','DELETE')}>{say('취소')}</button>,
+  }
   return {
     raw, text: error || (stuck.length ? told(stuck,accounts) + (failure?.held ? ' ' + say('읽기만 하는 동안에는 명령을 스스로 실행하는 연결로 넘어가지 않습니다.') : '') : raw),
     stage: login && !stuck.some(s => s.kind !== 'auth') ? say('로그인') : failure?.kind && !['console','rewind','folder'].includes(failure.kind) ? say('모델 요청') : say('대화#하나'),
     button: failure?.kind === 'rewind' ? failure.undo && <button type="button" className="btn" onClick={() => void bringBack(view.id,{n: failure.undo!}).then(refresh,toastFailure)}>{say('파일 되살리기')}</button>
       : <>{failure?.kind === 'folder' && !view.origin && <button type="button" className="btn" disabled={busy} onClick={() => void retry('/in-project')}>{say('프로젝트 폴더에서 하기')}</button>}
+      {!view.side && opens && Date.parse(opens) > now && <button type="button" className="btn" disabled={busy} onClick={() => void retry('/retry','PUT')}>{say('{time}에 이어 하기', {time: soon(opens)})}</button>}
       <button type="button" className="btn" disabled={busy} onClick={() => login ? setStep(signIn(accounts,refused?.provider ?? view.model.provider,accounts.accounts.find(a => a.account === refused?.account))) : void retry()}>
       {login ? say('다시 로그인') : say('다시 시도')}</button></>,
     dialog: step && <AccountDialog initial={step} login={accounts?.login} version={version} refresh={refresh} providers={accounts!.providers} close={() => setStep(undefined)}
@@ -75,6 +83,6 @@ export function useChatError({view, accounts, version, refresh}: Stopped) {
 }
 
 export function ChatError(props: Stopped) {
-  const {raw, text, stage, button, dialog} = useChatError(props)
-  return <><ErrorBand stage={stage} text={text} source={raw}>{button}</ErrorBand>{dialog}</>
+  const {raw, resumes, text, stage, button, dialog} = useChatError(props)
+  return resumes ? <div className="quiet-row"><Icon name="record"/><span>{text}</span>{button}</div> : <><ErrorBand stage={stage} text={text} source={raw}>{button}</ErrorBand>{dialog}</>
 }

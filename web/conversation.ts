@@ -154,6 +154,8 @@ export interface View extends LiveConversation {
   logins?: string[]
   can_reveal?: boolean
   failure?: Failure | null
+  /** When the turn that stopped goes on by itself, as the person chose. */
+  resumes?: string
   /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */
   context?: {tokens: number; window: number; limit: number; /** When the provider forgets it, left out when that is not known. */ cached_until?: string}
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
@@ -161,6 +163,8 @@ export interface View extends LiveConversation {
   rewind?: number
   /** The conversation this one forked off, with the message there to go to, and those that forked off answers of this one. */
   origin?: Origin; forks: Fork[]
+  /** It is a question on the side of its origin. */
+  side?: boolean
   /** Its questions on the side. */
   sides: SideQuestion[]
   /** How many things the person let this conversation do. */

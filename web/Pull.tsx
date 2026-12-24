@@ -116,9 +116,9 @@ export function PullRow({view}: {view: View}) {
   }, [id, path, waiting])
   const stop = () => request(path + '/stop', {})
   if (!view.pulling) return null
-  if (waiting) return <div className="pull-row"><i className="dot work s6 pulse"/><span>{say('합치는 중 · 끝나면 가져옵니다')}</span>
+  if (waiting) return <div className="quiet-row"><i className="dot work s6 pulse"/><span>{say('합치는 중 · 끝나면 가져옵니다')}</span>
     <button type="button" className="btn" onClick={() => void stop().then(() => toast(say('가져오기를 그만두었습니다. 모델은 계속 일합니다')), toastFailure)}>{say('취소')}</button></div>
-  return <div className="pull-row" role="alert"><i className="dot err s6"/><span><b>{say('가져오지 못했습니다')}</b> · {view.pulling.failed}</span>
+  return <div className="quiet-row" role="alert"><i className="dot err s6"/><span><b>{say('가져오지 못했습니다')}</b> · {view.pulling.failed}</span>
     <button type="button" className="btn" onClick={() => { void stop().catch(toastFailure); act('pull') }}>{say('다시 보기')}</button>
     <IconButton name="close" label={say('닫기')} onClick={() => void stop().catch(toastFailure)}/></div>
 }

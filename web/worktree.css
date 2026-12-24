@@ -24,9 +24,6 @@ button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
 .worktree .btn.full:disabled { opacity: .5; }
 .pulled { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .pulled span { flex: 1; }
-.pull-row { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 6px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--recess); font-size: 13px; }
-.pull-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pull-row b { font-weight: 600; }
 .pull-win .sides { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); margin: 4px 0 12px; }
 .pull-win .sides > section { min-height: 92px; padding: 10px 12px; border-radius: 8px; background: var(--recess); }
 .pull-win .sides > svg { align-self: center; justify-self: center; color: var(--muted); }
@@ -56,5 +53,5 @@ button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
   .pull-win .sides > section { min-height: 0; }
   .pull-win .files { max-height: none; }
   .pull-win .files button { flex-wrap: wrap; gap: 2px 8px; min-height: 44px; padding: 4px 0; }
-  .pull-row, .worktree .btn.full, .pulled .btn, .pull-row .btn { min-height: 44px; }
+  .worktree .btn.full, .pulled .btn { min-height: 44px; }
 }

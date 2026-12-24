@@ -50,17 +50,28 @@ func untime(tx *sql.Tx, id string, seq int, goes bool) (int, error) {
 	return last + 1, nil
 }
 
-// SendDue has the words go whose time came, now or at the end of the turn. Those from before tooLate stay, and the
-// conversation tells that they missed their time. It gives how many go.
+// SetResume has a turn that stopped go on by itself at a time, or without one no more. In timed it is the word 0.
+func (s *Store) SetResume(id, at string) error {
+	return s.write(func(tx *sql.Tx) error {
+		if at != "" {
+			return setTime(tx, id, 0, at)
+		}
+		_, err := tx.Exec("DELETE FROM timed WHERE conversation_id=? AND seq=0", id)
+		return err
+	})
+}
+
+// SendDue has the words go whose time came, now or at the end of the turn, and gives how many. Those from before tooLate
+// stay, and the conversation tells that they missed their time.
 func (s *Store) SendDue(id, delivery string, now, tooLate time.Time) (going int, err error) {
 	if delivery != "now" && delivery != "later" {
 		return 0, lang.Errorf("알 수 없는 전달 시점")
 	}
 	err = s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("UPDATE timed SET missed=1 WHERE conversation_id=? AND at<? AND NOT missed", id, Timed(tooLate)); err != nil {
+		if _, err := tx.Exec("UPDATE timed SET missed=1 WHERE conversation_id=? AND at<? AND seq<>0 AND NOT missed", id, Timed(tooLate)); err != nil {
 			return err
 		}
-		due, err := readRows(tx, "SELECT seq FROM timed WHERE conversation_id=? AND at<=? AND NOT missed ORDER BY at,seq", func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id, Timed(now))
+		due, err := readRows(tx, "SELECT seq FROM timed WHERE conversation_id=? AND at<=? AND seq<>0 AND NOT missed ORDER BY at,seq", func(r *sql.Rows, seq *int) error { return r.Scan(seq) }, id, Timed(now))
 		if err != nil {
 			return err
 		}
@@ -76,4 +87,19 @@ func (s *Store) SendDue(id, delivery string, now, tooLate time.Time) (going int,
 		return nil
 	})
 	return going, err
+}
+
+// GoOnDue ends the wait of a turn that was to go on at a time. It goes on with what was said since it stopped, or, when it
+// missed its time, waits for the person again.
+func (s *Store) GoOnDue(id string, missed bool) error {
+	return s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM timed WHERE conversation_id=? AND seq=0", id); err != nil {
+			return err
+		}
+		if missed {
+			return unsee(tx, []string{id})
+		}
+		_, err := tx.Exec("UPDATE human_words SET delivery='now' WHERE conversation_id=?1 AND delivery='later' AND recorded_at>(SELECT max(recorded_at) FROM events WHERE conversation_id=?1 AND kind='status') AND "+untimed, id)
+		return err
+	})
 }

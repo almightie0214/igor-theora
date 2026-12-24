@@ -30,7 +30,7 @@ type Attention struct {
 type AttentionChange struct {
 	Before, Now *Attention
 	// News says that the item waits for something the person was not told of, or that the time came which the person put it
-	// off to. What waits again by the person's own act is no news.
+	// off to, or at which it was to go on and did not. What waits again by the person's own act is no news.
 	News bool
 }
 
@@ -39,9 +39,14 @@ func (c AttentionChange) Stirred() bool {
 	return c.Before == nil || c.Now == nil || c.Before.State != c.Now.State || c.Before.Kind != c.Now.Kind || c.Before.Ask != c.Now.Ask
 }
 
-// newer reports that it tells something the person was not told of before.
-func (a Attention) newer(before Attention) bool {
+// tells reports that it waits for something the person was not told of before, or that it came back or stayed stopped at
+// the time that the person chose.
+func (a Attention) tells(before Attention) bool {
 	switch {
+	case a.State != "wait" || a.side:
+		return false
+	case came(before.Until) || a.Kind == "error" && came(before.Goes):
+		return true
 	case a.Ask != "":
 		return a.Ask != before.Ask
 	case a.Kind == "late":
@@ -83,13 +88,13 @@ func (e *Engine) attend(ids []string, restored bool) error {
 	}
 	for id, a := range now {
 		before, had := e.attention[id]
-		fresh := a.newer(before)
+		news := !restored && a.tells(before)
 		a.news = max(a.news, before.news) // At work it tells nothing, and what it told stays told.
 		if before == a {
 			continue
 		}
 		e.attention[id] = a
-		change := AttentionChange{Now: &a, News: a.State == "wait" && !a.side && !restored && (fresh || came(before.Until))}
+		change := AttentionChange{Now: &a, News: news}
 		if had {
 			change.Before = &before
 		}

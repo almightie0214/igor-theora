@@ -145,17 +145,9 @@ func (e *Engine) ClearWorktree(ctx context.Context, id string) (err error) {
 func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(archived bool) error, files int, err error) {
 	ctx = context.WithoutCancel(ctx)
 	nothing := func(bool) error { return nil }
-	all, err := e.Store.Worktrees()
-	if err != nil || !slices.ContainsFunc(all, func(w store.HeldWorktree) bool { return w.ID == id }) {
+	c, in, err := e.withWorktree(id)
+	if err != nil || len(in) == 0 {
 		return nothing, 0, err
-	}
-	c, err := e.Store.Conversation(id)
-	if err != nil {
-		return nil, 0, err
-	}
-	in, err := e.worksIn(c.Worktree.Folder)
-	if err != nil {
-		return nil, 0, err
 	}
 	if _, err := os.Stat(c.Project); errors.Is(err, os.ErrNotExist) {
 		e.Report(lang.Textf("프로젝트 폴더가 없어 작업 사본을 치우지 않고 두었습니다 (%s)", c.Worktree.Folder), nil)
@@ -184,6 +176,20 @@ func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(arch
 		}
 	}
 	return e.putAway(ctx, c, in)
+}
+
+// withWorktree reads a conversation that has a worktree, and all that work in there.
+func (e *Engine) withWorktree(id string) (c store.Conversation, in []store.HeldWorktree, err error) {
+	all, err := e.Store.Worktrees()
+	i := slices.IndexFunc(all, func(w store.HeldWorktree) bool { return w.ID == id })
+	if err != nil || i < 0 {
+		return c, nil, err
+	}
+	folder := all[i].Folder
+	if in, err = e.worksIn(folder); err == nil {
+		c, err = e.Store.Conversation(id)
+	}
+	return c, in, err
 }
 
 // putAway keeps what is in a worktree and takes its folder out of the way, which fails when another program is in there and

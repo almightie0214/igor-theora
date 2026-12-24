@@ -61,6 +61,8 @@ type Conversation struct {
 	PutOffAt int64  `json:"-"`
 	// Goes is the next time at which something of it goes by itself, and Missed the last that passed without that.
 	Goes, Missed string `json:"-"`
+	// Resumes is when the turn that stopped goes on by itself, if the person chose so.
+	Resumes string `json:"resumes,omitempty"`
 	// Draft marks words left in the message box.
 	Draft bool        `json:"draft,omitzero"`
 	Usage UsageTotals `json:"usage"`
@@ -207,6 +209,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
  coalesce((SELECT min(at) FROM timed WHERE conversation_id=c.id AND NOT missed),''),coalesce((SELECT max(at) FROM timed WHERE conversation_id=c.id AND missed),''),
+ coalesce((SELECT at FROM timed WHERE conversation_id=c.id AND seq=0),''),
  coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
@@ -215,7 +218,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model, changed, label, worktree []byte
-		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &worktree); err != nil {
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &c.Resumes, &worktree); err != nil {
 			return err
 		}
 		var w *Worktree
@@ -515,6 +518,11 @@ func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any)
  SELECT ?1,max(coalesce((SELECT max(sequence) FROM events WHERE conversation_id=?1),0),coalesce((SELECT max(sequence) FROM rewound WHERE conversation_id=?1),0))+1,?2,?3,?4,?5,?6`, id, role, kind, Line(summary, 320), value, at)
 	if err != nil {
 		return err
+	}
+	if kind == "status" { // It goes on already, or stopped again.
+		if _, err := tx.Exec("DELETE FROM timed WHERE conversation_id=? AND seq=0", id); err != nil {
+			return err
+		}
 	}
 	return changedOne(tx.Exec("UPDATE conversations SET active_at=? WHERE id=?", at, id))
 }

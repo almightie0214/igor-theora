@@ -87,6 +87,13 @@ func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (i
 // SetModel changes the conversation's model from its next model call. Another provider
 // cannot read the previous provider's reasoning, so the conversation says so.
 func (e *Engine) SetModel(id string, t config.ChatTarget) error {
+	if err := e.setModel(id, t); err != nil {
+		return err
+	}
+	return e.Attend(id)
+}
+
+func (e *Engine) setModel(id string, t config.ChatTarget) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	c, err := e.Store.Conversation(id)
@@ -100,6 +107,11 @@ func (e *Engine) SetModel(id string, t config.ChatTarget) error {
 	}
 	if err = e.Store.SetConversationModel(id, t); err != nil {
 		return err
+	}
+	if c.Resumes != "" && (c.Model.Provider != t.Provider || c.Model.Model != t.Model) { // It waited for the accounts of the other one.
+		if err = e.Store.SetResume(id, ""); err != nil {
+			return err
+		}
 	}
 	if l := e.active[id]; l != nil {
 		l.model, l.answered = t, codex.Destination{}

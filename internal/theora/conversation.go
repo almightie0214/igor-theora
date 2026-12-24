@@ -131,9 +131,9 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			return map[string]string{"text": text}, err
 		}),
 		"POST /api/conversations/{id}/compact": a.look(a.compact),
-		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
-			return okResult(a.conversations.Retry(r.PathValue("id")))
-		}),
+		"POST /api/conversations/{id}/retry":   a.open(onID(a.conversations.Retry)),
+		"PUT /api/conversations/{id}/retry":    a.open(onID(a.conversations.Resume)),
+		"DELETE /api/conversations/{id}/retry": a.look(onID(a.conversations.StayStopped)),
 		"POST /api/conversations/{id}/interrupt": a.look(func(r *http.Request) (any, error) {
 			returned, err := a.conversations.Interrupt(r.Context(), r.PathValue("id"))
 			return map[string]bool{"returned": returned}, clientError(err)
@@ -175,6 +175,11 @@ func decode(r *http.Request, v any, maxBytes int64) error {
 		return &apiError{400, lang.Errorf("JSON 객체 하나가 필요함")}
 	}
 	return nil
+}
+
+// onID serves what is done to one conversation or Task and gives nothing back.
+func onID(do func(id string) error) endpoint {
+	return func(r *http.Request) (any, error) { return okResult(do(r.PathValue("id"))) }
 }
 func okResult(err error) (any, error) { return map[string]bool{"ok": true}, clientError(err) }
 func clientError(err error) error {

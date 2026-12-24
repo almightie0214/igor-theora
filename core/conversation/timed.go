@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -48,6 +49,54 @@ func (e *Engine) SetTime(id string, seq int, at string) error {
 		return err
 	}
 	if err := e.Store.SetWordTime(id, seq, w.At); err != nil {
+		return err
+	}
+	return e.waits(id)
+}
+
+// Resume has a turn that no account could answer go on once, when the first of them opens again.
+func (e *Engine) Resume(id string) error {
+	if err := e.resume(id); err != nil {
+		return err
+	}
+	return e.waits(id)
+}
+
+func (e *Engine) resume(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return err
+	}
+	var why failure
+	if c.Status == "error" {
+		data, err := e.Store.ConversationFailure(id)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, &why); err != nil {
+			return err
+		}
+	}
+	var opens time.Time
+	for _, a := range why.Accounts {
+		if !a.OpensAt.IsZero() && (opens.IsZero() || a.OpensAt.Before(opens)) {
+			opens = a.OpensAt
+		}
+	}
+	if !time.Now().Before(opens) {
+		return lang.Errorf("한도가 풀리는 때가 이미 지났거나 알 수 없습니다. 다시 시도하세요")
+	}
+	if err := e.Store.SetResume(id, store.Timed(opens.Add(time.Second))); err != nil { // Not in the second before it opens.
+		return err
+	}
+	return e.Store.See([]string{id})
+}
+
+// StayStopped takes that back.
+func (e *Engine) StayStopped(id string) error {
+	if err := e.Store.SetResume(id, ""); err != nil {
 		return err
 	}
 	return e.waits(id)
@@ -169,8 +218,26 @@ func (e *Engine) sendDue(id string) error {
 	}
 	now := time.Now()
 	going, err := e.Store.SendDue(id, delivery, now, now.Add(-tooLate))
-	if err == nil && going > 0 && (l == nil || l.pending == nil) {
+	if err != nil {
+		return err
+	}
+	if came(c.Resumes) {
+		return e.goOnDue(c, c.Resumes < store.Timed(now.Add(-tooLate)))
+	}
+	if going > 0 && (l == nil || l.pending == nil) {
 		e.wakeLocked(c)
 	}
-	return err
+	return nil
+}
+
+// goOnDue has the turn go on that stopped until now, or tells that its time passed without it. Callers hold the lock.
+func (e *Engine) goOnDue(c store.Conversation, missed bool) error {
+	if err := e.Store.GoOnDue(c.ID, missed); err != nil {
+		return err
+	}
+	if missed {
+		return e.notice(c.ID, lang.Textf("정한 때가 지나 이어 하지 않았습니다. 그때 콘솔이 꺼져 있었거나 PC가 잠들어 있었습니다"), nil)
+	}
+	e.wakeLocked(c)
+	return nil
 }

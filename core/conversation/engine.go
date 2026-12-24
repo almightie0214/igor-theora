@@ -285,6 +285,9 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 			return err
 		}
 	}
+	if c.Resumes != "" {
+		w.Delivery = "later"
+	}
 	drafts := filepath.Join(c.Dir, draftFolder)
 	made, err := saveWord(c.Dir, w, drafts)
 	if err != nil {
@@ -295,7 +298,7 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 		return errors.Join(err, discardWord(c.Dir, made))
 	}
 	e.dropDraftFiles(drafts, w)
-	if w.At != "" {
+	if w.At != "" || c.Resumes != "" {
 		return nil
 	}
 	if w.Delivery != "later" {
@@ -320,7 +323,7 @@ func (e *Engine) Wake(id string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err == nil {
+	if err == nil && c.Resumes == "" { // No account would answer before then, and it reads the notice when it goes on.
 		e.wakeLocked(c)
 	}
 	return err

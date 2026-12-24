@@ -49,9 +49,7 @@ func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
 			end, err := a.conversations.Commit(r.Context(), r.PathValue("id"), b)
 			return end, movedError(err)
 		}),
-		"POST /api/conversations/{id}/commit/stop": a.look(func(r *http.Request) (any, error) {
-			return okResult(a.conversations.StopCommit(r.PathValue("id")))
-		}),
+		"POST /api/conversations/{id}/commit/stop": a.look(onID(a.conversations.StopCommit)),
 		"POST /api/conversations/{id}/commit/message": a.look(func(r *http.Request) (any, error) {
 			var b struct {
 				Amend bool `json:"amend"`
