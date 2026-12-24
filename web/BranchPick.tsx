@@ -28,7 +28,8 @@ export function branchRows({branches, remotes}: ProjectGit, words: string, of: (
 }
 
 export function Branches({repo, label, close}: {repo: string; label: string; close: () => void}) {
-  const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), 0), git = read?.data
+  const [gone, setGone] = useState(0)
+  const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), gone), git = read?.data
   const [query, setQuery] = useState(''), [met, setMet] = useState<AtWork[]>(), [failed, setError] = useState(''), [going, setGoing] = useState(false), error = failed || read?.error
   const {go} = useContext(Leads)
   const busy = met ?? git?.busy ?? [], words = query.trim()
@@ -44,6 +45,14 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
     } catch (e) { setError(errorText(e)) }
     finally { setGoing(false) }
   }
+  async function drop(name: string) {
+    setError('')
+    try {
+      const {commit} = await request<{commit: string}>('/api/projects/branch/delete', {repo, name})
+      toast(say('브랜치를 지웠습니다 · {name} ({id})', {name, id: commit.slice(0, 7)}))
+      setGone(gone + 1)
+    } catch (e) { setError(errorText(e)) }
+  }
   if (busy.length) return <div className="at-work" role="status"><b>{say('지금은 브랜치를 바꾸지 않습니다')}</b><p>{say('같은 폴더에서 일하는 중입니다. 바꾸면 그 파일이 통째로 달라집니다.')}</p>
     <ul>{busy.map(({id, title}) => <li key={id}>{oneLine(title)}</li>)}</ul></div>
   const rows = git ? branchRows(git, words, name => {
@@ -51,7 +60,9 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
     const held = git.elsewhere?.find(e => e.branch === name)
     if (held?.id) return {tall: true, detail: say('{name}의 작업 사본에서 쓰는 중 · 그 대화로 가기', {name: hidden(oneLine(held.title))}), run: () => { close(); go(conversationPath(held.id), false) }}
     if (held) return {tall: true, detail: say('다른 작업 폴더에서 쓰는 중'), title: held.folder, side: hidden(base(held.folder)), off: say('다른 작업 폴더에서 쓰는 중') + ' · ' + held.folder, run: () => {}}
-    return {on: name === git.branch, run: () => name === git.branch ? close() : void change(name)}
+    const cleared = git.cleared?.some(c => c.branch === name), here = git.branches.includes(name)
+    return {on: name === git.branch, detail: cleared && say('치운 작업 사본'), run: () => name === git.branch ? close() : void change(name),
+      also: here && name !== git.branch && name !== git.base ? {icon: 'trash', name: say('브랜치 지우기') + ': ' + name, run: () => void drop(name)} : undefined}
   }) : []
   if (words && git && !git.branches.includes(words)) rows.push({id: 'new ', name: say('새 브랜치 {name}', {name: words}), icon: 'plus', run: () => void change(words, true)})
   return <>

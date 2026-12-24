@@ -12,8 +12,10 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // bigItem is a conversation or Task that takes much room.
@@ -22,6 +24,15 @@ type bigItem struct {
 	Title string `json:"title"`
 	Repo  string `json:"repo"` // empty for a conversation without a project
 	Size  int64  `json:"size"`
+	// Worktree tells of the folder that a conversation has for itself.
+	Worktree *spaceWorktree `json:"worktree,omitempty"`
+}
+
+type spaceWorktree struct {
+	conversation.Unsaved
+	At string `json:"at"` // when the conversation last went on
+	// Stays says why it cannot be cleared now.
+	Stays string `json:"stays,omitempty"`
 }
 
 // room adds up what folders take. It ends when the person looks elsewhere.
@@ -56,6 +67,8 @@ func (a *consoleAPI) space(r *http.Request) (any, error) {
 		if err := m.tasks(a, projects, sizes); err != nil {
 			return nil, err
 		}
+	case "worktrees":
+		return m, m.worktrees(a)
 	case "turns":
 		for _, project := range m.folders(projects) {
 			for _, dir := range m.folders(filepath.Join(project, "conversations")) {
@@ -92,6 +105,39 @@ func (m *room) playgrounds(a *consoleAPI, sizes map[string]int64) error {
 		sizes[owner[fileio.NormalizedPath(dir)]] += m.add(dir)
 	}
 	return nil
+}
+
+// worktrees are the folders that conversations have for themselves, outside of what Theora keeps.
+func (m *room) worktrees(a *consoleAPI) error {
+	list, err := a.db.Conversations()
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		if w := c.Worktree; w != nil && !c.Archived && w.State == store.WorktreeMade && !seen[c.Folder] {
+			seen[c.Folder] = true
+			m.Items = append(m.Items, bigItem{ID: c.ID, Title: c.Title, Repo: c.Project, Size: m.add(w.Folder), Worktree: &spaceWorktree{At: c.ActiveAt}})
+		}
+	}
+	cleared, err := a.db.ClearedWorktrees()
+	for _, w := range cleared {
+		m.add(w.Trash)
+	}
+	m.largest()
+	for i := range m.Items {
+		w := m.Items[i].Worktree
+		for _, c := range list {
+			if c.ID == m.Items[i].ID && m.ctx.Err() == nil {
+				var stays error
+				w.Unsaved, stays = a.conversations.Unsaved(m.ctx, c.Worktree.Folder)
+				if stays = cmp.Or(a.conversations.MayClear(c.Worktree.Folder), stays); stays != nil {
+					w.Stays = a.language().Error(stays)
+				}
+			}
+		}
+	}
+	return cmp.Or(err, m.ctx.Err())
 }
 
 func (m *room) tasks(a *consoleAPI, projects string, sizes map[string]int64) error {
@@ -172,10 +218,14 @@ func (m *room) name(a *consoleAPI, sizes map[string]int64) error {
 			if config.IsPlayground(a.profile, item.Repo) {
 				item.Repo = ""
 			}
-			m.Items = append(m.Items, bigItem{item.ID, item.Title, item.Repo, size})
+			m.Items = append(m.Items, bigItem{ID: item.ID, Title: item.Title, Repo: item.Repo, Size: size})
 		}
 	}
+	m.largest()
+	return nil
+}
+
+func (m *room) largest() {
 	slices.SortFunc(m.Items, func(a, b bigItem) int { return cmp.Compare(b.Size, a.Size) })
 	m.Items = m.Items[:min(20, len(m.Items))]
-	return nil
 }

@@ -15,6 +15,11 @@ button.branch-now:is(:hover, [aria-expanded=true]) { background: var(--hover); c
 .worktree p { margin: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
 .worktree hr { margin: 10px -12px 6px; border: 0; border-top: 1px solid var(--line); }
 .worktree .menu { position: static; display: block; min-width: 0; margin: 0 -6px; padding: 0; animation: none; }
+.worktree p + .btn { margin-top: 10px; }
+button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
+.cleared-worktree { padding: 40px 20px; color: var(--muted); font-size: 13px; text-align: center; }
+.cleared-worktree .btn { margin-top: 10px; }
+.mdlg .worktrees li > span:first-child small { white-space: normal; }
 @media (max-width: 759.98px) {
   .works-here { font-size: 13px; line-height: 32px; }
   .ctx.where, .ctx.carry, .worktree .menu button { min-height: 44px; }

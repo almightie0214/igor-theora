@@ -108,10 +108,10 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	}
 }
 
-// PrepareArchive reserves this conversation through publication and cleanup.
+// Reserve ends the session of a conversation at rest, which starts none before finish. It gives nil for one at work.
 // Task notices bypass the HTTP item lock. Defer their wake, not the watcher
 // which also delivers events for unrelated conversations.
-func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error) {
+func (e *Engine) Reserve(id string, automatic bool) (finish func() error) {
 	e.mu.Lock()
 	if _, busy := e.halted[id]; busy {
 		e.mu.Unlock()

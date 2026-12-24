@@ -13,6 +13,7 @@ type ArchiveItem struct {
 	ID, Repo, Title, Status, CreatedAt, OpenedAt, ArchivedAt string
 	Folder                                                   string // where it works, the project's but for one with a worktree
 	PackHash, Dir                                            string
+	Changes                                                  int // the files that only its archive has
 }
 
 func nextItem(tx *sql.Tx, prefix, at string) (string, error) {
@@ -28,11 +29,11 @@ func nextItem(tx *sql.Tx, prefix, at string) (string, error) {
 const retentionSQL = `SELECT i.landing_pending,i.id,coalesce(i.repo,t.repo,c.repo),coalesce(i.title,t.spec->>'title',c.title,''),
  coalesce(i.status,t.status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'idle'),
  i.created_at,i.opened_at,coalesce(i.archived_at,''),coalesce(i.pack_hash,''),coalesce(t.run_dir,c.dir,''),
- coalesce((SELECT folder FROM worktrees WHERE conversation_id=c.id),'')
+ coalesce((SELECT folder FROM worktrees WHERE conversation_id=c.id),''),coalesce((SELECT files FROM archived_changes WHERE conversation_id=i.id),0)
  FROM item_lifetimes i LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id`
 
 func scanItem(row interface{ Scan(...any) error }, item *ArchiveItem) error {
-	err := row.Scan(&item.LandingPending, &item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir, &item.Folder)
+	err := row.Scan(&item.LandingPending, &item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir, &item.Folder, &item.Changes)
 	item.Folder = fileio.NormalizedPath(cmp.Or(item.Folder, item.Repo))
 	return err
 }

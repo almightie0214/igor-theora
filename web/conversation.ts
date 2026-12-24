@@ -34,7 +34,7 @@ export interface LiveConversation extends Named {
   sandbox_pending?: boolean
   /** Where the files are that it works on: the folder of its project, or a checkout of its own. */
   folder: string
-  worktree?: {folder: string; branch: string; /** The branch it started from, empty for a commit of none. */ origin: string; made: boolean}
+  worktree?: {folder: string; branch: string; /** The branch it started from, empty for a commit of none. */ origin: string; /** cleared: the folder was removed, and is made again when the work goes on. */ state: 'new' | 'made' | 'cleared'}
   // playground: started without a project, in an empty folder of its own.
   playground?: boolean
   error?: string

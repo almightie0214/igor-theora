@@ -198,6 +198,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .find-win > div > .input-error { margin: 0; padding: 8px 14px }
 .pick-row .names { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 6px 0; line-height: 17px }
 .pick-row .ib { opacity: 0 }
+.pick-row .ell + .ib, .pick-row .ell + small + .ib { margin-left: auto }
 .pick-row:is(:hover, [aria-selected=true], :focus-within) .ib, .pick-row .ib[aria-pressed=true] { opacity: 1 }
 .pick-row .ib[aria-pressed=true] svg.i { color: var(--accent-fg); fill: currentColor }
 .pick-row .plain { font: 12px var(--sans) }

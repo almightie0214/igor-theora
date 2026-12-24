@@ -105,7 +105,7 @@ func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err 
 	if err != nil {
 		return false, err
 	}
-	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, slices.Values(tracked), true)
+	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, slices.Values(tracked), (*snapshot.Repo).CaptureTurn)
 }
 
 // wholeCheckout tells whether a project is all of what a repository checks out, so that its backup takes the Git too.
@@ -122,9 +122,11 @@ func (l *live) loseTurn(cause error) error {
 	return l.notice(l.c.ID, lang.Textf("이 턴은 되돌릴 수 없음 · 턴 백업 실패: %w", cause), map[string]any{"lost_turn": l.backedUp})
 }
 
-// capture saves a project under a name, with its Git when it is a whole checkout. It removes the refs of a capture that did
-// not finish, so that no partial backup is kept. The record is written last.
-func capture(ctx context.Context, c store.Conversation, name string, excludes []string, files iter.Seq[string], whole bool) (err error) {
+// capturing saves the files of a project under a name, and more or less of its Git.
+type capturing func(r *snapshot.Repo, ctx context.Context, name string) (snapshot.Turn, error)
+
+// capture removes the refs of a capture that did not finish, so that no partial backup is kept. The record is written last.
+func capture(ctx context.Context, c store.Conversation, name string, excludes []string, files iter.Seq[string], take capturing) (err error) {
 	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
 	if err != nil {
 		return err
@@ -138,11 +140,7 @@ func capture(ctx context.Context, c store.Conversation, name string, excludes []
 		}
 	}()
 	r.Project(files)
-	take := r.CaptureFiles
-	if whole {
-		take = func(ctx context.Context) (snapshot.Turn, error) { return r.CaptureTurn(ctx, name) }
-	}
-	turn, err := take(ctx)
+	turn, err := take(r, ctx, name)
 	if err != nil {
 		return err
 	}

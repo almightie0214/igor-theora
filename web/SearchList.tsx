@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Icon, type Shape } from './icons'
+import { Icon, IconButton, type Shape } from './icons'
 import { oneLine, firstWords } from './Secret'
 import { say } from './text'
 import { toast } from './Toast'
@@ -12,6 +12,8 @@ export interface Found {
   on?: boolean
   /** Why it cannot be picked now. */
   off?: string
+  /** What can be done with it besides. */
+  also?: {icon: Shape; name: string; run: () => void}
   /** Its name and detail are painted over while others look at the screen. */
   priv?: boolean
   /** What picking it means, for the pointer that rests on it. */
@@ -49,7 +51,8 @@ function useRows(rows: Found[], fresh: boolean, onMark?: (id?: string) => void) 
   const options = rows.map((r, i) => <Fragment key={r.id}>{r.head}
     <div role="option" className={r.on ? 'pick-row on' : 'pick-row'} id={id + '-' + i} aria-selected={i === at} aria-current={r.on || undefined} aria-disabled={!!r.off || undefined} title={r.off ?? (r.title && firstWords(r.title))} data-place={r.place} onClick={() => take(r)} onMouseMove={() => {if (i !== at) {pointed.current = r.id; setMarked(r.id)}}}>
       {r.icon && <Icon name={r.icon}/>}{r.tall ? <span className="names"><span className={'ell' + priv(r)}>{oneLine(r.name)}</span><small className={priv(r)}>{r.detail}</small></span> :
-        <><span className={'ell' + priv(r)}>{oneLine(r.name)}</span>{r.detail && <small className={priv(r)}>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}</div></Fragment>)
+        <><span className={'ell' + priv(r)}>{oneLine(r.name)}</span>{r.detail && <small className={priv(r)}>{r.detail}</small>}</>}{r.side && <span className="sub">{r.side}</span>}
+      {r.also && <IconButton name={r.also.icon} label={r.also.name} onClick={e => { e.stopPropagation(); r.also!.run() }}/>}</div></Fragment>)
   return {id, active, onKeyDown, options, restart: () => setMarked('')}
 }
 

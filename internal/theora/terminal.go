@@ -66,7 +66,7 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			if err := decode(r, &b, 1024); err != nil {
 				return nil, err
 			}
-			tab, err := a.conversations.OpenTerminal(r.PathValue("id"), b.Shell, b.Cols, b.Rows)
+			tab, err := a.conversations.OpenTerminal(r.Context(), r.PathValue("id"), b.Shell, b.Cols, b.Rows)
 			if errors.Is(err, conversation.ErrNoShell) {
 				return nil, &apiError{404, err}
 			}

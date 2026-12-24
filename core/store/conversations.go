@@ -182,7 +182,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
- coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'made',json(iif(made_at IS NULL,'false','true'))) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
+ coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state) FROM worktrees WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')
  LEFT JOIN events a ON a.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND role='assistant' AND kind='turn')`

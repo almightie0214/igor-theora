@@ -128,7 +128,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 
 func (f Fork) workIn(tx *sql.Tx, from, id string) error {
 	if f.Worktree == nil {
-		_, err := tx.Exec("INSERT INTO worktrees(conversation_id,folder,branch,base,origin,made_at) SELECT ?,folder,branch,base,origin,made_at FROM worktrees WHERE conversation_id=?", id, from)
+		_, err := tx.Exec("INSERT INTO worktrees(conversation_id,folder,branch,base,origin,state) SELECT ?,folder,branch,base,origin,state FROM worktrees WHERE conversation_id=?", id, from)
 		return err
 	}
 	w, err := f.Worktree(id)

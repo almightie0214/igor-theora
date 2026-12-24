@@ -58,7 +58,7 @@ func (e *Engine) planWorktree(ctx context.Context, project, branch, conversation
 	if n.keep, err = os.MkdirTemp(conversations, forkFolder); err != nil {
 		return nil, err
 	}
-	if err := e.keepFiles(ctx, store.Conversation{Folder: project, Dir: n.keep}); err != nil {
+	if err := e.keepFiles(ctx, store.Conversation{Folder: project, Dir: n.keep}, (*snapshot.Repo).CaptureFiles); err != nil {
 		return nil, errors.Join(err, fileio.RemoveAll(n.keep))
 	}
 	return n, nil
@@ -113,14 +113,14 @@ func (e *Engine) planFork(ctx context.Context, c store.Conversation, answer int6
 		return n, err
 	}
 	turn, err := readTurn(c.Dir, *later)
+	if err == nil && turn.Head == "" {
+		err = errFilesUnknown
+	}
 	if err != nil {
 		return nil, err
 	}
-	if turn.Head == "" {
-		return nil, errFilesUnknown
-	}
 	n.Base, n.Origin = turn.Head, strings.TrimPrefix(turn.Branch, "refs/heads/")
-	return n, copyKept(ctx, c, later.name, turn, dir)
+	return n, copyKept(ctx, c, later.name, filesAlone(turn), dir)
 }
 
 // backupAfter finds the backup that holds all files as they were after a turn. None says that they have not changed since.
@@ -135,19 +135,18 @@ func (e *Engine) backupAfter(c store.Conversation, seq int) (*backup, error) {
 	return &later[0], nil
 }
 
-// keepLatest keeps the files that are in the folder of a conversation, or are to be when it has not been made yet.
+// keepLatest keeps the files that are in the folder of a conversation, or are to be when it is made.
 func (e *Engine) keepLatest(ctx context.Context, c store.Conversation, n *newWorktree, dir string) (err error) {
-	if w := c.Worktree; w != nil && !w.Made {
+	if w := c.Worktree; w != nil && w.State != store.WorktreeMade {
 		n.Base, n.Origin = w.Base, w.Origin
-		of, kept, err := e.keptFor(c)
-		if err != nil || len(kept) == 0 {
+		turn, err := keptTurn(c.Dir)
+		if err != nil || turn == nil {
 			return err
 		}
-		turn, err := readTurn(of.Dir, kept[0])
-		if err != nil {
-			return err
+		if turn.Head != "" {
+			n.Base = turn.Head
 		}
-		return copyKept(ctx, of, keepName, turn, dir)
+		return copyKept(ctx, c, keepName, filesAlone(*turn), dir)
 	}
 	folder, err := gitops.PhysicalPath(c.Folder)
 	if err != nil {
@@ -157,19 +156,33 @@ func (e *Engine) keepLatest(ctx context.Context, c store.Conversation, n *newWor
 		return err
 	}
 	c.Dir = dir
-	return e.keepFiles(ctx, c)
+	return e.keepFiles(ctx, c, (*snapshot.Repo).CaptureFiles)
 }
 
-// copyKept takes the files of a backup over as what a worktree begins with.
+// keptTurn reads what the folder of a conversation is to begin with, nil for the files of a commit alone.
+func keptTurn(dir string) (*snapshot.Turn, error) {
+	kept, err := backupsNamed(dir, keepName)
+	if err != nil || len(kept) == 0 {
+		return nil, err
+	}
+	turn, err := readTurn(dir, kept[0])
+	return &turn, err
+}
+
+func filesAlone(turn snapshot.Turn) snapshot.Turn {
+	return snapshot.Turn{Tree: turn.Tree, Work: turn.Work, Excludes: turn.Excludes}
+}
+
+// copyKept takes a backup over as what a worktree begins with.
 func copyKept(ctx context.Context, c store.Conversation, name string, turn snapshot.Turn, dir string) error {
-	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(dir, "turns.git"), "refs/snapshots/"+keepName, turn.Excludes)
+	r, err := snapshot.Open(ctx, c.Project, filepath.Join(dir, "turns.git"), "refs/snapshots/"+keepName, turn.Excludes)
 	if err != nil {
 		return err
 	}
-	if err := r.CopyFiles(ctx, filepath.Join(c.Dir, "turns.git"), name); err != nil {
+	if err := r.CopyTurn(ctx, filepath.Join(c.Dir, "turns.git"), name, turn); err != nil {
 		return err
 	}
-	return writeTurn(dir, keepName, snapshot.Turn{Tree: turn.Tree, Work: turn.Work, Excludes: turn.Excludes})
+	return writeTurn(dir, keepName, turn)
 }
 
 // startOf finds the commit of a branch, or without a name the one in use and the branch that leads there.
@@ -193,7 +206,7 @@ func startOf(ctx context.Context, project, name string) (commit, branch string, 
 }
 
 // keepFiles copies the files of a folder for a worktree to begin with.
-func (e *Engine) keepFiles(ctx context.Context, c store.Conversation) error {
+func (e *Engine) keepFiles(ctx context.Context, c store.Conversation, take capturing) error {
 	protect, err := e.protectedPaths(c.Folder)
 	if err != nil {
 		return err
@@ -206,7 +219,7 @@ func (e *Engine) keepFiles(ctx context.Context, c store.Conversation) error {
 	if err != nil {
 		return err
 	}
-	return capture(ctx, c, keepName, excludes, slices.Values(tracked), false)
+	return capture(ctx, c, keepName, excludes, slices.Values(tracked), take)
 }
 
 // take claims the first free name for the conversation. The empty folder keeps another console from taking it too.
@@ -266,37 +279,56 @@ type noFolder struct{ error }
 
 func (e noFolder) Unwrap() error { return e.error }
 
-// ensureFolder has the folder of the conversation there before anything reads or runs in it. Of one that is there it asks
+// EnsureFolder makes the folder that a conversation has for itself, if it is not there.
+func (e *Engine) EnsureFolder(ctx context.Context, id string) error {
+	_, err := e.ensureFolder(ctx, id)
+	return err
+}
+
+// ensureFolder has the folder of a conversation there before anything reads or runs in it. Of one that is there it asks
 // nothing of Git.
-func (l *live) ensureFolder(ctx context.Context) error {
-	if l.c.Worktree == nil {
-		return nil
+func (e *Engine) ensureFolder(ctx context.Context, id string) (c store.Conversation, err error) {
+	if c, err = e.Store.Conversation(id); err != nil || c.Worktree == nil {
+		return c, err
 	}
-	release, err := l.holdFolder(ctx, l.c.Folder)
+	release, err := e.holdFolder(ctx, c.Folder)
 	if err != nil {
-		return err
+		return c, err
 	}
 	defer release()
-	c, err := l.Store.Conversation(l.c.ID) // An earlier session, or a conversation in the same folder, may have made it.
+	c, err = e.Store.Conversation(id) // Another session, or a conversation in the same folder, may have made it.
+	if err == nil {
+		err = e.makeFolder(ctx, c)
+	}
+	if err != nil {
+		return c, err
+	}
+	return e.Store.Conversation(id)
+}
+
+func (e *Engine) makeFolder(ctx context.Context, c store.Conversation) error {
+	kept, err := keptTurn(c.Dir)
 	if err != nil {
 		return err
 	}
-	if !c.Worktree.Made {
-		if err := l.makeWorktree(ctx, c); err != nil {
+	_, err = os.Stat(c.Worktree.Folder)
+	switch gone := errors.Is(err, os.ErrNotExist); {
+	case err != nil && !gone:
+		return err
+	case c.Worktree.State == store.WorktreeNew:
+		if err := e.makeWorktree(ctx, c, kept); err != nil {
 			return noFolder{lang.Errorf("작업 사본을 만들지 못함 (%s): %w", c.Worktree.Folder, err)}
 		}
-		return nil
+	case c.Worktree.State == store.WorktreeCleared || gone && kept != nil:
+		if err := e.restoreWorktree(ctx, c, kept); err != nil {
+			return lang.Errorf("작업 사본을 다시 만들지 못함: %w", err)
+		}
+	case gone:
+		return e.remakeWorktree(ctx, c)
+	case kept != nil: // The files have changed since.
+		return dropBackup(ctx, c.Dir, keepName)
 	}
-	if _, err := os.Stat(c.Worktree.Folder); errors.Is(err, os.ErrNotExist) {
-		return l.remakeWorktree(ctx, c)
-	} else if err != nil {
-		return err
-	}
-	kept, err := backupsNamed(c.Dir, keepName)
-	if err == nil && len(kept) > 0 { // The files have changed since.
-		err = dropBackup(ctx, c.Dir, keepName)
-	}
-	return err
+	return nil
 }
 
 // holdFolder has one at a time make or remove a worktree. Conversations that work in the same one may all ask for it.
@@ -324,32 +356,9 @@ func (e *Engine) holdFolder(ctx context.Context, folder string) (release func(),
 	}
 }
 
-// keptFor finds what the folder of a conversation is to begin with, which only the one has that it was meant for.
-func (e *Engine) keptFor(c store.Conversation) (of store.Conversation, kept []backup, err error) {
-	all, err := e.Store.Worktrees()
-	if err != nil {
-		return c, nil, err
-	}
-	for _, w := range all {
-		if w.Folder != c.Worktree.Folder {
-			continue
-		}
-		of = c
-		of.ID, of.Dir = w.ID, filepath.Join(filepath.Dir(c.Dir), w.ID)
-		if kept, err = backupsNamed(of.Dir, keepName); err != nil || len(kept) > 0 {
-			return of, kept, err
-		}
-	}
-	return c, nil, nil
-}
-
 // makeWorktree begins anew each time, for nobody has written in the folder before it is made.
-func (l *live) makeWorktree(ctx context.Context, c store.Conversation) error {
+func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, kept *snapshot.Turn) error {
 	w := c.Worktree
-	of, kept, err := l.keptFor(c)
-	if err != nil {
-		return err
-	}
 	project, err := gitops.PhysicalPath(c.Project)
 	if err != nil {
 		return err
@@ -360,40 +369,47 @@ func (l *live) makeWorktree(ctx context.Context, c store.Conversation) error {
 	if _, err := projectGit(ctx, project, nil, "worktree", "add", "--no-checkout", "-B", w.Branch, w.Folder, w.Base); err != nil {
 		return err
 	}
-	if err := l.fillWorktree(ctx, project, c); err != nil {
+	if err := e.fillWorktree(ctx, project, c); err != nil {
 		return err
 	}
-	for _, b := range kept {
-		files, turn, err := openTurn(ctx, of, b)
-		if err != nil {
-			return err
-		}
-		if err := files.RestoreFiles(ctx, turn); err != nil {
+	if kept != nil {
+		if err := restoreKept(ctx, c); err != nil {
 			return err
 		}
 	}
-	if err := l.Store.SetWorktreeMade(w.Folder, true); err != nil {
+	if err := e.Store.SetWorktreeState(w.Folder, store.WorktreeMade); err != nil {
 		return err
 	}
-	l.FilesChanged(c.Folder)
+	e.FilesChanged(c.Folder)
+	if err := e.tellFolder(c, lang.Textf("작업 사본을 만들었습니다 · %s", w.Branch), ""); err != nil {
+		return err
+	}
+	return dropBackup(ctx, c.Dir, keepName)
+}
+
+// restoreKept puts the files that a conversation keeps into its folder.
+func restoreKept(ctx context.Context, c store.Conversation) error {
+	files, turn, err := openTurn(ctx, c, backup{name: keepName})
+	if err != nil {
+		return err
+	}
+	return files.RestoreFiles(ctx, turn)
+}
+
+// tellFolder writes down that a folder was made. The assistant hears where it works now when what it has read tells of
+// another, or of one that had more in it.
+func (e *Engine) tellFolder(c store.Conversation, line *lang.Text, first string) error {
 	told := map[string]any{}
-	line := lang.Textf("작업 사본을 만들었습니다 · %s", w.Branch)
-	if _, err := os.Stat(filepath.Join(c.Dir, "transcript.jsonl")); err == nil { // What it has read tells of another folder.
-		told["shown"], told["text"] = line.In(l.language()), l.worktreeInput()+"요약할 때도 이 폴더에서 일한다는 것을 남긴다.\n"
+	if _, err := os.Stat(filepath.Join(c.Dir, "transcript.jsonl")); err == nil {
+		told["shown"], told["text"] = line.In(e.language()), first+worktreeInput(c)+"요약할 때도 이 폴더에서 일한다는 것을 남긴다.\n"
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := l.notice(c.ID, line, told); err != nil {
-		return err
-	}
-	if len(kept) > 0 {
-		return dropBackup(ctx, of.Dir, keepName)
-	}
-	return nil
+	return e.notice(c.ID, line, told)
 }
 
 // remakeWorktree brings back the last commit after someone removed the folder. What Git still knows of it tells which one.
-func (l *live) remakeWorktree(ctx context.Context, c store.Conversation) error {
+func (e *Engine) remakeWorktree(ctx context.Context, c store.Conversation) error {
 	w := c.Worktree
 	project, err := gitops.PhysicalPath(c.Project)
 	if err != nil {
@@ -423,12 +439,12 @@ func (l *live) remakeWorktree(ctx context.Context, c store.Conversation) error {
 		_, err = projectGit(ctx, project, nil, add...)
 	}
 	if err == nil {
-		err = l.fillWorktree(ctx, project, c)
+		err = e.fillWorktree(ctx, project, c)
 	}
 	if err != nil { // The next try finds no folder again.
 		return lang.Errorf("작업 사본을 다시 만들지 못함 (%s): %w", w.Folder, errors.Join(err, fileio.RemoveAll(w.Folder)))
 	}
-	l.FilesChanged(c.Folder)
+	e.FilesChanged(c.Folder)
 	line := lang.Textf("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다")
 	turns, err := backups(c.Dir)
 	if err != nil {
@@ -437,17 +453,17 @@ func (l *live) remakeWorktree(ctx context.Context, c store.Conversation) error {
 	if len(turns) > 0 {
 		line = lang.Textf("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다. 그 전의 파일은 되감기로 볼 수 있습니다")
 	}
-	return l.notice(c.ID, line, nil)
+	return e.notice(c.ID, line, nil)
 }
 
 // fillWorktree puts the files of its commit into a new checkout, and those of the project that Git ignores.
-func (l *live) fillWorktree(ctx context.Context, project string, c store.Conversation) error {
+func (e *Engine) fillWorktree(ctx context.Context, project string, c store.Conversation) error {
 	folder := c.Worktree.Folder
-	l.closeToModels(folder)
+	e.closeToModels(folder)
 	if _, err := projectGit(ctx, folder, nil, "read-tree", "--reset", "-u", "HEAD"); err != nil {
 		return err
 	}
-	protect, err := l.protectedPaths(project)
+	protect, err := e.protectedPaths(project)
 	if err != nil {
 		return err
 	}
@@ -499,14 +515,15 @@ func (e *Engine) WorkInProject(ctx context.Context, id string) error {
 	}
 	if w := c.Worktree; w != nil {
 		_, err := os.Stat(filepath.Join(c.Dir, "transcript.jsonl"))
-		if w.Made || c.Status != "error" || !errors.Is(err, os.ErrNotExist) { // A fork has read of the files that it was to have.
+		if w.State != store.WorktreeNew || c.Status != "error" || !errors.Is(err, os.ErrNotExist) { // A fork has read of the files that it was to have.
 			return lang.Errorf("이미 시작한 대화의 폴더는 바꿀 수 없습니다")
 		}
 		if err := e.Store.DropWorktree(w.Folder); err != nil {
 			return err
 		}
 		// Words are waiting for an answer that needs none of it.
-		if err := dropNewWorktree(context.WithoutCancel(ctx), c); err != nil {
+		ctx := context.WithoutCancel(ctx)
+		if err := errors.Join(dropNewWorktree(ctx, c), dropBackup(ctx, c.Dir, keepName)); err != nil {
 			if err := e.notice(id, lang.Textf("만들다 만 작업 사본을 지우지 못함 (%s): %w", w.Folder, err), nil); err != nil {
 				return err
 			}
@@ -515,7 +532,7 @@ func (e *Engine) WorkInProject(ctx context.Context, id string) error {
 	return e.Retry(id)
 }
 
-// dropNewWorktree removes all of a worktree that was never made. Its branch goes unless it has commits of its own.
+// dropNewWorktree removes the folder of a worktree that was never made. Its branch goes unless it has commits of its own.
 func dropNewWorktree(ctx context.Context, c store.Conversation) error {
 	w := c.Worktree
 	project, err := gitops.PhysicalPath(c.Project)
@@ -530,20 +547,16 @@ func dropNewWorktree(ctx context.Context, c store.Conversation) error {
 	if there == nil && tip == w.Base {
 		_, there = projectGit(ctx, project, nil, "update-ref", "-d", "refs/heads/"+w.Branch, w.Base)
 	}
-	kept, left := backupsNamed(c.Dir, keepName)
-	if len(kept) > 0 {
-		left = dropBackup(ctx, c.Dir, keepName)
-	}
-	return errors.Join(err, there, left)
+	return errors.Join(err, there)
 }
 
 // worktreeInput tells the assistant where it works.
-func (l *live) worktreeInput() string {
-	w := l.c.Worktree
+func worktreeInput(c store.Conversation) string {
+	w := c.Worktree
 	if w == nil {
 		return ""
 	}
-	text := "일하는 폴더는 " + w.Folder + "이다. " + l.c.Project + "의 작업 사본이고 브랜치는 " + w.Branch + "이다. 원래 폴더의 파일은 고치지 않는다. " +
+	text := "일하는 폴더는 " + w.Folder + "이다. " + c.Project + "의 작업 사본이고 브랜치는 " + w.Branch + "이다. 원래 폴더의 파일은 고치지 않는다. " +
 		"Git이 무시하는 폴더(예: node_modules)는 없으니 필요하면 설치한다. .env처럼 Git이 무시하는 파일을 고친 것은 원래 폴더로 옮겨지지 않으니 고쳤으면 사람에게 말한다. " +
 		"셸에서 브랜치·태그 지우기, git config, git gc는 되지 않는다. 커밋 뒤에 packed-refs.lock을 만들지 못했다고 나와도 커밋은 된 것이다.\n"
 	if _, err := os.Stat(filepath.Join(w.Folder, ".gitmodules")); err == nil {

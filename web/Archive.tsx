@@ -9,7 +9,7 @@ import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
 
-interface Archived extends Named { project: string; kind: 'task' | 'conversation'; archived_at: string }
+interface Archived extends Named { project: string; kind: 'task' | 'conversation'; archived_at: string; /** Files that were not committed in its worktree. */ changes?: number }
 
 /** Archives these conversations and Tasks, or brings them back. One at work or waiting for an answer stays where it is. */
 export const moveArchive = (to: 'in' | 'out', ids: string[]) => request<{done: string[]; sides: number; error?: string}>(to === 'in' ? '/api/archives' : '/api/archives/restore', {ids})
@@ -55,7 +55,7 @@ export function Archive({project, projects, version, navigate, refresh}: {projec
       <IconButton name="trash" label={say('지우기')} onClick={() => setErasing([i])}/>
     </div>)}
     {read?.data && !items.length && <p className="dim">{say('조건에 맞는 대화가 없습니다')}</p>}
-    {erasing && <Erase items={erasing} close={() => setErasing(undefined)} erase={async () => {
+    {erasing && <Erase items={erasing} changes={erasing.reduce((n, i) => n + (i.changes ?? 0), 0)} close={() => setErasing(undefined)} erase={async () => {
       try { await eraseArchived(erasing.map(i => i.id)) }
       finally { refresh() }
     }}/>}

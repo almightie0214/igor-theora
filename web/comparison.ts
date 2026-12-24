@@ -42,6 +42,8 @@ export interface ProjectGit {
   busy?: AtWork[]
   /** The branches that other folders are on, with the conversation whose worktree the folder is, if any. */
   elsewhere?: (AtWork & {branch: string; folder: string})[]
+  /** The branches of the worktrees that were cleared. */
+  cleared?: (AtWork & {branch: string; folder: string})[]
   /** How many commits there are since the worktree of a conversation began. */
   ahead?: number
 }

@@ -104,7 +104,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const command = !!view && text.startsWith('!')
   const menu = useComposerMenu({text, setText: draft.type, repo: view?.folder ?? repo, conversations, view, command})
   // Every reading is a git call: when the page opens, and after a turn or what a person did here, which may have switched it.
-  const on = view ? !view.playground && view.worktree?.made !== false && view.folder : repo
+  const on = view ? !view.playground && (!view.worktree || view.worktree.state === 'made') && view.folder : repo
   const changed = useFilesChanged(on || '')
   const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',(view?.items.findLast(it => it.kind === 'done')?.id || 0) + '/' + changed)?.data?.branch
   const [modeBusy,setModeBusy] = useState(false)

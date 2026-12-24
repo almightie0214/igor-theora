@@ -281,6 +281,10 @@ func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, 
 	if err := dropBackup(ctx, c.Dir, name); err != nil {
 		return undo, err
 	}
+	take := (*snapshot.Repo).CaptureFiles
+	if whole {
+		take = (*snapshot.Repo).CaptureTurn
+	}
 	for _, b := range to.list {
 		kept.Left = append(kept.Left, filepath.Base(b.path(c.Dir)))
 		if b.files || err != nil {
@@ -292,7 +296,7 @@ func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, 
 		}
 		var saved map[string]snapshot.File
 		if saved, err = snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), turn.Tree); err == nil {
-			err = capture(ctx, c, name, turn.Excludes, maps.Keys(saved), whole)
+			err = capture(ctx, c, name, turn.Excludes, maps.Keys(saved), take)
 		}
 	}
 	if err == nil && len(files) > 0 {

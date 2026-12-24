@@ -21,29 +21,15 @@ import (
 type Turn struct {
 	Tree, Head, Branch, Work, GitDir, CommonDir, Format string
 	Excludes                                            []string
+	// Staged is a commit after Head with what was staged, kept only of a checkout that was to be removed.
+	Staged string `json:",omitempty"`
 }
 
 // CaptureTurn saves all refs under a name, including refs outside heads and tags. A detached
 // HEAD can be unreachable from those refs, so fetch it explicitly too.
 func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
-	t := Turn{Work: r.work}
-	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
-	// With an unborn branch Git still prints all three repository fields.
-	if err != nil && !isMissingRef(err) {
-		return t, err
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if err == nil && len(lines) == 4 {
-		t.Head = lines[3]
-	} else if err == nil || len(lines) != 3 {
-		return t, lang.Errorf("Git 작업 폴더 형식 오류")
-	}
-	t.GitDir, t.CommonDir, t.Format = lines[0], lines[1], lines[2]
-	branch, readErr := headBranch(t.GitDir)
-	if readErr != nil {
-		return t, readErr
-	}
-	if t.Branch = branch; branch == "" && err != nil {
+	t, err := r.identify(ctx)
+	if err != nil {
 		return t, err
 	}
 	store, err := r.refStore(ctx, t.Format)
@@ -62,18 +48,37 @@ func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
 	return t, err
 }
 
+// identify tells where the Git of the checkout lies and what it is on.
+func (r *Repo) identify(ctx context.Context) (Turn, error) {
+	t := Turn{Work: r.work}
+	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
+	// With an unborn branch Git still prints all three repository fields.
+	if err != nil && !isMissingRef(err) {
+		return t, err
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err == nil && len(lines) == 4 {
+		t.Head = lines[3]
+	} else if err == nil || len(lines) != 3 {
+		return t, lang.Errorf("Git 작업 폴더 형식 오류")
+	}
+	t.GitDir, t.CommonDir, t.Format = lines[0], lines[1], lines[2]
+	branch, readErr := headBranch(t.GitDir)
+	if readErr != nil {
+		return t, readErr
+	}
+	if t.Branch = branch; branch != "" {
+		err = nil
+	}
+	return t, err
+}
+
 // CaptureFiles saves the files alone, of a folder that has no repository now.
-func (r *Repo) CaptureFiles(ctx context.Context) (t Turn, err error) {
+func (r *Repo) CaptureFiles(ctx context.Context, _ string) (t Turn, err error) {
 	t.Work = r.work
 	t.Tree, err = r.Snapshot(ctx)
 	t.Excludes = r.Excludes()
 	return t, err
-}
-
-// CopyFiles takes over the files that another store keeps under a name.
-func (r *Repo) CopyFiles(ctx context.Context, from, name string) error {
-	_, err := r.output(ctx, "fetch", "--quiet", r.uploadPack(), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", from, "+refs/snapshots/"+name+":"+r.ref)
-	return err
 }
 
 // headBranch names the branch a checkout is on, none when its HEAD is detached.
@@ -88,8 +93,8 @@ func headBranch(gitDir string) (string, error) {
 
 // uploadPack also shows refs that the source's configuration hides from
 // fetches: a backup without them would let a restore prune them.
-func (r *Repo) uploadPack() string {
-	return gitops.UploadPack(r.git, "uploadpack.hideRefs=!refs", "transfer.hideRefs=!refs")
+func (r *Repo) uploadPack(settings ...string) string {
+	return gitops.UploadPack(r.git, append(settings, "uploadpack.hideRefs=!refs", "transfer.hideRefs=!refs")...)
 }
 
 func isMissingRef(err error) bool {

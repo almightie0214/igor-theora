@@ -131,9 +131,6 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations/{id}/retry": a.open(func(r *http.Request) (any, error) {
 			return okResult(a.conversations.Retry(r.PathValue("id")))
 		}),
-		"POST /api/conversations/{id}/in-project": a.open(func(r *http.Request) (any, error) {
-			return okResult(clientError(a.conversations.WorkInProject(r.Context(), r.PathValue("id"))))
-		}),
 		"POST /api/conversations/{id}/interrupt": a.look(func(r *http.Request) (any, error) {
 			returned, err := a.conversations.Interrupt(r.Context(), r.PathValue("id"))
 			return map[string]bool{"returned": returned}, clientError(err)

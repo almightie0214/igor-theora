@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -193,8 +194,8 @@ func (e *Engine) TerminalRun() string { return e.terms.run }
 
 // OpenTerminal starts a shell tab in the conversation's project folder, outside any sandbox.
 // Without a shell named it is the first this computer has.
-func (e *Engine) OpenTerminal(id, shell string, cols, rows int) (*TerminalTab, error) {
-	c, err := e.Store.Conversation(id)
+func (e *Engine) OpenTerminal(ctx context.Context, id, shell string, cols, rows int) (*TerminalTab, error) {
+	c, err := e.ensureFolder(ctx, id)
 	if err != nil {
 		return nil, err
 	}

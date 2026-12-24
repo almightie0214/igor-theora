@@ -122,8 +122,14 @@ func unchangedItem(tx *sql.Tx, item ArchiveItem) error {
 	return nil
 }
 
-// ArchiveRows moves the rows of an item into its archive, which save writes. What was said in a conversation stays to be found.
-func (s *Store) ArchiveRows(item ArchiveItem, said []Said, save func(io.WriterTo) (string, error)) error {
+// Left is what of an archived conversation can still be told without its archive.
+type Left struct {
+	Said    []Said // is found
+	Changes int    // files that were not committed, which only the archive has now
+}
+
+// ArchiveRows moves the rows of an item into its archive, which save writes.
+func (s *Store) ArchiveRows(item ArchiveItem, left Left, save func(io.WriterTo) (string, error)) error {
 	snapshot := archiveSnapshot{db: s.db, item: item}
 	packHash, err := save(&snapshot)
 	if err != nil {
@@ -148,8 +154,13 @@ func (s *Store) ArchiveRows(item ArchiveItem, said []Said, save func(io.WriterTo
  (SELECT task_id FROM conversations WHERE id=?1)) WHERE id=?1`, item.ID); err != nil {
 			return err
 		}
-		if err := keepSaid(tx, item.ID, said); err != nil {
+		if err := keepSaid(tx, item.ID, left.Said); err != nil {
 			return err
+		}
+		if left.Changes > 0 {
+			if _, err := tx.Exec("INSERT INTO archived_changes(conversation_id,files) VALUES(?,?)", item.ID, left.Changes); err != nil {
+				return err
+			}
 		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
 			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
@@ -165,8 +176,10 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL,linked_item=NULL WHERE id=?", stamp(), id)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("DELETE FROM archived_texts WHERE conversation_id=?", id); err != nil {
-			return err
+		for _, table := range []string{"archived_texts", "archived_changes"} {
+			if _, err := tx.Exec("DELETE FROM "+table+" WHERE conversation_id=?", id); err != nil {
+				return err
+			}
 		}
 		dec := json.NewDecoder(in)
 		dec.UseNumber()

@@ -5,16 +5,17 @@ import { byteSize } from './detail'
 import { Icon } from './icons'
 import { say } from './text'
 import { toastFailure } from './Toast'
+import { Worktrees } from './WorktreeSpace'
 
-interface Big { id: string; title: string; repo: string; size: number }
+export interface Big { id: string; title: string; repo: string; size: number; worktree?: {files: number; commits: number; at: string; /** Why it cannot be cleared now. */ stays?: string} }
 /** shared: what belongs to no one Task. unread: the folders and files that could not be looked at. */
 interface Room { size: number; shared?: number; items?: Big[]; unread?: number }
-const parts = {chats: say('대화 기록과 첨부'), tasks: say('Task 기록과 작업 사본'), turns: say('되돌리기용 파일 사본'), archive: say('보관본'), rest: say('그 밖에')}
+const parts = {chats: say('대화 기록과 첨부'), tasks: say('Task 기록과 작업 사본'), worktrees: say('대화의 작업 사본'), turns: say('되돌리기용 파일 사본'), archive: say('보관본'), rest: say('그 밖에')}
 type Part = keyof typeof parts
 
 /** What Theora keeps on the disk, measured while the section is open. The Tasks take the longest, so the others do not wait for them. */
 export function Space({version, projects, archive, go}: {version: number; projects: Project[]; archive: (kind: 'task' | 'conversation', id: string) => Promise<void>; go: (address: string) => void}) {
-  const [rooms, setRooms] = useState<Partial<Record<Part, Room & {error?: string}>>>({}), [again, setAgain] = useState(0), [open, setOpen] = useState<'chats' | 'tasks'>()
+  const [rooms, setRooms] = useState<Partial<Record<Part, Room & {error?: string}>>>({}), [again, setAgain] = useState(0), [open, setOpen] = useState<'chats' | 'tasks' | 'worktrees'>()
   useEffect(() => {
     const controller = new AbortController()
     async function measure(list: Part[]) {
@@ -27,19 +28,21 @@ export function Space({version, projects, archive, go}: {version: number; projec
     setRooms({})
     void measure(['chats', 'turns', 'archive', 'rest'])
     void measure(['tasks'])
+    void measure(['worktrees'])
     return () => controller.abort()
   }, [version, again])
   const line = (part: Part) => {
     const room = rooms[part], unread = room?.unread ? say('{n}곳은 읽지 못해 빠졌습니다', {n: room.unread}) : undefined
     const number = <small className="s-end" title={unread}>{room?.error ? <span role="alert">{room.error}</span> : room && (unread ? '≥ ' : '') + byteSize(room.size)}</small>
     if (part === 'turns' || part === 'rest') return <div className="s-row" key={part} title={part === 'rest' ? say('DB, 설정, 기억, 스킬처럼 Theora 폴더에 있는 나머지') : undefined}><span>{parts[part]}</span>{number}</div>
-    return <div className="s-open" key={part} data-setting={part === 'chats' ? 'space' : undefined}><button type="button" className="s-row" disabled={part !== 'archive' && !room?.items} onClick={() => part === 'archive' ? go('/archive') : setOpen(part)}>
+    return <div className="s-open" key={part} data-setting={part === 'chats' ? 'space' : undefined}><button type="button" className="s-row" disabled={part !== 'archive' && !room?.items?.length} onClick={() => part === 'archive' ? go('/archive') : setOpen(part)}>
       <span>{parts[part]}</span>{number}<Icon name="chev"/></button></div>
   }
   const room = open && rooms[open]
   return <section className="s-group s-space"><div className="s-head"><h2>{say('저장 공간')}</h2></div>
     {(Object.keys(parts) as Part[]).map(line)}
-    {open && room && <Largest tasks={open === 'tasks'} room={room} projects={projects} archive={archive} go={go} close={changed => { setOpen(undefined); if (changed) setAgain(n => n + 1) }}/>}
+    {open === 'worktrees' && room && <Worktrees items={room.items!} projects={projects} go={go} close={changed => { setOpen(undefined); if (changed) setAgain(n => n + 1) }}/>}
+    {(open === 'chats' || open === 'tasks') && room && <Largest tasks={open === 'tasks'} room={room} projects={projects} archive={archive} go={go} close={changed => { setOpen(undefined); if (changed) setAgain(n => n + 1) }}/>}
   </section>
 }
 

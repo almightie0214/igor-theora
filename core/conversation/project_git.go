@@ -29,6 +29,8 @@ type ProjectGit struct {
 	Busy []AtWork `json:"busy,omitempty"`
 	// Elsewhere are the branches that other checkouts of the repository are on. Git lets no other folder have those.
 	Elsewhere []BranchElsewhere `json:"elsewhere,omitempty"`
+	// Cleared are the branches of the worktrees that were cleared.
+	Cleared []BranchElsewhere `json:"cleared,omitempty"`
 	// Ahead counts the commits since the worktree of a conversation began.
 	Ahead int `json:"ahead,omitzero"`
 }
@@ -101,6 +103,11 @@ func (e *Engine) otherCheckouts(ctx context.Context, top string, out *ProjectGit
 	made, err := e.Store.Worktrees()
 	if err != nil {
 		return err
+	}
+	for _, w := range made {
+		if w.State == store.WorktreeCleared && !w.Side {
+			out.Cleared = append(out.Cleared, BranchElsewhere{w.Branch, w.Folder, AtWork{w.ID, w.Title}})
+		}
 	}
 	for _, c := range list {
 		i := slices.IndexFunc(made, func(w store.HeldWorktree) bool {

@@ -275,7 +275,14 @@ CREATE TABLE IF NOT EXISTS worktrees (
     branch TEXT NOT NULL,
     base TEXT NOT NULL, -- the commit it began at
     origin TEXT NOT NULL, -- the branch that led there then
-    made_at TEXT -- without it the folder may lack files, and nobody has written in it
+    state TEXT NOT NULL CHECK(state IN ('new','made','cleared')) -- new: nobody has written in the folder yet; cleared: it was removed, and turns.git keeps what was in there
+);
+-- The folders of cleared worktrees that are still to be removed, under the names they got then.
+CREATE TABLE IF NOT EXISTS cleared_worktrees (
+    trash TEXT PRIMARY KEY NOT NULL,
+    folder TEXT NOT NULL,
+    project TEXT NOT NULL,
+    branch TEXT NOT NULL
 );
 -- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
 -- list of conversations has them. One that was closed goes after a while.
@@ -293,6 +300,11 @@ CREATE TABLE IF NOT EXISTS archived_texts (
     starred INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS archived_conversation_texts ON archived_texts(conversation_id);
+-- How many files the worktree of an archived conversation held that were not committed. Only its archive has them.
+CREATE TABLE IF NOT EXISTS archived_changes (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    files INTEGER NOT NULL
+);
 
 CREATE INDEX IF NOT EXISTS conversation_events ON events(conversation_id,kind,id);
 CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,role,id) WHERE conversation_id IS NOT NULL;

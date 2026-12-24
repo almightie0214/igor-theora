@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -58,7 +59,7 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, said []store.Said, deferPrune bool) (err error) {
+func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, left store.Left, deferPrune bool) (err error) {
 	dirs, err := p.sources()
 	if err != nil {
 		return err
@@ -81,7 +82,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 			return err
 		}
 	}
-	err = db.ArchiveRows(item, said, func(rows io.WriterTo) (string, error) {
+	err = db.ArchiveRows(item, left, func(rows io.WriterTo) (string, error) {
 		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
 		if err != nil {
 			return "", err
@@ -299,31 +300,11 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	if p.isTask() {
-		release, ok, e := a.db.TryLockTask(p.id)
-		if e != nil {
-			return 0, e
-		}
-		if !ok {
-			return 0, errActive
-		}
-		defer func() { err = errors.Join(err, release()) }()
-	} else {
-		finish := a.conversations.PrepareArchive(p.id, automatic)
-		if finish == nil {
-			return 0, errActive
-		}
-		defer func() {
-			// A failed wake cannot undo an already published archive.
-			if wakeErr := finish(); wakeErr != nil {
-				if err != nil {
-					err = errors.Join(err, wakeErr)
-				} else {
-					a.output.report(lang.Textf("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
-				}
-			}
-		}()
+	finish, err := a.reserve(p, automatic)
+	if err != nil {
+		return 0, err
 	}
+	defer func() { err = finish(err) }()
 	if err = checkPending(a.db, p.id); err != nil {
 		return 0, err
 	}
@@ -344,7 +325,13 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	err = p.save(ctx, a.db, item, said, automatic)
+	done, files, err := a.clearFolder(ctx, p, automatic)
+	if err != nil {
+		return 0, err
+	}
+	err = p.save(ctx, a.db, item, store.Left{Said: said, Changes: files}, automatic)
+	now, readErr := a.db.ArchiveItem(p.id)
+	err = errors.Join(err, done(readErr != nil || now.ArchivedAt != ""))
 	a.attend(p.id)
 	if err != nil || p.isTask() {
 		return 0, err
@@ -355,6 +342,41 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	// One that cannot be removed now goes when the console starts next.
 	a.wg.Go(a.conversations.RemoveSides)
 	return len(asked), nil
+}
+
+// reserve keeps an item at rest until finish, which is given what came of it.
+func (a *consoleAPI) reserve(p archivePaths, automatic bool) (finish func(error) error, err error) {
+	if p.isTask() {
+		release, ok, err := a.db.TryLockTask(p.id)
+		if err == nil && !ok {
+			err = errActive
+		}
+		return func(err error) error { return errors.Join(err, release()) }, err
+	}
+	wake := a.conversations.Reserve(p.id, automatic)
+	if wake == nil {
+		return nil, errActive
+	}
+	return func(err error) error {
+		wakeErr := wake()
+		if wakeErr != nil && err == nil { // A failed wake cannot undo an already published archive.
+			a.output.report(lang.Textf("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
+			return nil
+		}
+		return errors.Join(err, wakeErr)
+	}, nil
+}
+
+// clearFolder takes the worktree of a conversation out of the way. The caller tells whether it was archived.
+func (a *consoleAPI) clearFolder(ctx context.Context, p archivePaths, automatic bool) (done func(archived bool) error, files int, err error) {
+	if p.isTask() {
+		return func(bool) error { return nil }, 0, nil
+	}
+	done, files, err = a.conversations.ArchiveWorktree(ctx, p.id)
+	if automatic && errors.Is(err, conversation.ErrMerging) {
+		err = errActive
+	}
+	return done, files, err
 }
 
 func archiveKind(id string) string {

@@ -78,6 +78,8 @@ type Engine struct {
 	mu                      sync.Mutex
 	active                  map[string]*live
 	making                  map[string]chan struct{} // under mu; folders of worktrees that are being made or removed
+	undecided               map[string]bool          // under mu; folders of cleared worktrees that may come back
+	removing                sync.Mutex               // held while the folders of cleared worktrees are removed
 	halted                  map[string]bool          // under mu; conversations that start no session for now, true when one was to start
 	packing                 map[string]packing       // under mu; conversations to compact once a session runs again
 	wg                      sync.WaitGroup
@@ -225,6 +227,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.retained = make(map[string]*repoGrants)
 	e.halted = make(map[string]bool)
 	e.making = make(map[string]chan struct{})
+	e.undecided = make(map[string]bool)
 	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
 	e.reviews.runs = make(map[string]*reviewRun)
@@ -529,9 +532,11 @@ func (l *live) run(ctx context.Context, branch string) error {
 	l.mu.Lock()
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
-	if err := l.ensureFolder(ctx); err != nil {
+	c, err := l.ensureFolder(ctx, l.c.ID)
+	if err != nil {
 		return err
 	}
+	l.c.Folder, l.c.Worktree = c.Folder, c.Worktree // It may be in another place than before.
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
@@ -612,7 +617,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 			first.add("skills", "", skillInput(l.Home))
 			l.pluginInput(ctx, worker, settings.Stall, &first)
 		}
-		first.add("worktree", "", l.worktreeInput())
+		first.add("worktree", "", worktreeInput(l.c))
 		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact

@@ -26,6 +26,7 @@ type archivedEntry struct {
 	Project    string `json:"project"` // empty without one
 	Kind       string `json:"kind"`
 	ArchivedAt string `json:"archived_at"`
+	Changes    int    `json:"changes,omitempty"` // files that were not committed, which go with it
 }
 
 // itemLock orders the operations on one conversation or Task: reads that only look
@@ -140,7 +141,7 @@ func (a *consoleAPI) archives(r *http.Request) (any, error) {
 		if config.IsPlayground(a.profile, row.Repo) {
 			row.Repo = ""
 		}
-		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), row.ArchivedAt})
+		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), row.ArchivedAt, row.Changes})
 	}
 	return items, nil
 }
@@ -416,7 +417,7 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		}
 	}
 	if sweep {
-		errs = append(errs, a.sweepDeleted(), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
+		errs = append(errs, a.sweepDeleted(), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
 	}
 	return errors.Join(errs...)
 }
