@@ -10,7 +10,7 @@ import { Given, Judged, Patch } from './Steps'
 import { locale, say } from './text'
 
 /** What the card first offers to allow: the same thing again, or everything in the folder that is searched. */
-const ownTarget = (p: Pending) => p.tool === 'search' && p.action === 'read' ? p.target.replace(/[\\/]+$/,'') + '/**' : p.target
+const ownTarget = (p: Pending) => (p.tool === 'search' || p.tool === 'past') && p.action === 'read' ? p.target.replace(/[\\/]+$/,'') + '/**' : p.target
 
 /** Why a Task registration asks, and where it was asked. */
 function Why({p}: {p: Pending}) {
@@ -24,7 +24,7 @@ function Why({p}: {p: Pending}) {
 /** What a tool call would do: the lines it changes, the command, or what it was given. */
 function Asked({p}: {p: Pending}) {
   const {change} = p
-  const words = p.action === 'shell' || p.action === 'read' || p.action === 'write' && !p.summary ? p.target : p.summary || p.target
+  const words = p.action === 'shell' || p.action === 'read' && p.tool !== 'past' || p.action === 'write' && !p.summary ? p.target : p.summary || p.target
   return <>
     {p.reason ? <div>{p.reason}</div> : p.rule && !p.rule.default && <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code>{' '}{say('묻기 규칙')}</div>}
     {change ? <><div className="diffhead"><Link className="" to={{kind: 'file', path: p.target}}>{p.target}</Link>
@@ -117,7 +117,7 @@ export function Permission({p, conversation, repo, refresh, setCard, openCard, f
     e.preventDefault()
   }
   return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.spec ? p.spec.outcome : p.target}
-    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
+    title={p.spec ? p.spec.title : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.tool === 'past' ? p.name || '' : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
     {p.spec ? p.spec.outcome && <div className="registration-outcome" title={p.spec.outcome}>{p.spec.outcome}</div> : <Asked p={p}/>}
     {controls && <ControlFields value={controls} update={setControls} policies/>}
     <fieldset className="card-acts" disabled={busy}>

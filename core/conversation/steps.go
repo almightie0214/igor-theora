@@ -80,7 +80,7 @@ var (
 		"edit":   fileKeys,
 		"search": append([]string{"pattern", "query", "regex", "searchpath", "searchdirectory"}, fileKeys...),
 		"web":    {"query", "url"},
-		"other":  append([]string{"id", "title", "name"}, fileKeys...),
+		"other":  append([]string{"id", "title", "name", "query"}, fileKeys...),
 	}
 )
 

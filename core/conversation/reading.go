@@ -21,7 +21,7 @@ type onlyReading struct {
 	mark    string // goes with the person's words meanwhile
 }
 
-var readers = []string{"read", "search", "recall", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}
+var readers = []string{"read", "search", "recall", "past", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}
 
 var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "canvas_put", "canvas_remove", "plan"), true,
 	"error: 계획 모드라 실행하지 않았다. 필요하면 계획에 적어라.", planMark}

@@ -23,7 +23,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
-func target(call codex.Item, p *Pending) (string, string, error) {
+func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	if name, ok := strings.CutPrefix(call.Name, "mcp__"); ok {
 		server, tool, _ := strings.Cut(name, "__")
 		return "mcp", server + "/" + tool, nil
@@ -31,6 +31,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	var a struct {
 		Path, Command, URL, Dir, Stdin string
 		Env                            json.RawMessage
+		Others                         bool `json:"other_projects"`
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
 		return "", "", err
@@ -55,23 +56,33 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 			return "", "", nil
 		}
 		return "read", a.Path, nil
+	case "past":
+		if !a.Others {
+			return "", "", nil
+		}
+		return "read", e.recordsDir(), nil
 	case "web_search":
 		return "web", call.Name, nil
 	case "web_read":
-		u, err := url.Parse(a.URL)
-		if err != nil || u.Hostname() == "" {
-			return "", "", lang.Errorf("올바른 웹 주소가 필요함")
-		}
-		host, err := permission.NormalizeHost(u.Hostname())
+		host, err := hostOf(a.URL)
 		return "web", host, err
 	}
 	return "theora", call.Name, nil
 }
+
+func hostOf(address string) (string, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return "", lang.Errorf("올바른 웹 주소가 필요함")
+	}
+	return permission.NormalizeHost(u.Hostname())
+}
+
 func (l *live) permit(ctx context.Context, call codex.Item, aid session.Aid) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change, agent: aid.Agent}
 	l.exec.callCtx = ctx
 	l.permitting(call.CallID)
-	action, t, err := target(call, &p)
+	action, t, err := l.target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
@@ -122,7 +133,7 @@ var askTools = map[string]*lang.Text{
 	"network": lang.Textf("네트워크"), "web_read": lang.Textf("웹 읽기"), "web_search": lang.Textf("웹 검색"), "mcp": lang.Textf("MCP"),
 	"task_add": lang.Textf("Task 등록"), "task_run": lang.Textf("Task 다시 실행"), "task_stop": lang.Textf("Task 멈춤"), "task_status": lang.Textf("Task 상태 보기"),
 	"task_record": lang.Textf("Task 기록 읽기"), "tell": lang.Textf("Task에 말 전하기"), "todo": lang.Textf("할 일 목록 바꾸기"),
-	"canvas_put": lang.Textf("캔버스에 넣을 파일 읽기"),
+	"canvas_put": lang.Textf("캔버스에 넣을 파일 읽기"), "past": lang.Textf("다른 프로젝트의 지난 대화 찾기"),
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
@@ -135,6 +146,7 @@ var askLabels = []struct {
 	{"pattern", lang.Textf("찾을 정규식")}, {"glob", lang.Textf("파일 범위")}, {"text", lang.Textf("전할 말")},
 	{"read_id", lang.Textf("원본 읽기 번호")}, {"patch", lang.Textf("줄별 변경")}, {"edits", lang.Textf("교체 목록")}, {"old", lang.Textf("바꿀 부분")}, {"new", lang.Textf("바꿀 내용")}, {"content", lang.Textf("내용")}, {"items", lang.Textf("할 일")},
 	{"name", lang.Textf("캔버스 화면 이름")}, {"timeout_seconds", lang.Textf("시간 제한(초)")}, {"background", lang.Textf("뒤에서 실행")},
+	{"from", lang.Textf("이 날부터")}, {"to", lang.Textf("이 날까지")}, {"other_projects", lang.Textf("다른 프로젝트까지")},
 }
 
 func (p *Pending) toolName(l lang.Language) string {
@@ -167,7 +179,7 @@ func (l *live) describe(p *Pending) {
 			p.Name += " · " + l.taskName(id)
 			delete(args, "id")
 		}
-	case p.Target == p.Tool:
+	case p.Target == p.Tool || p.Tool == "past": // where the records are says nothing of what is looked for
 		p.Name = name
 	default:
 		p.Name = p.title(language)

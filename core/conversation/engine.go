@@ -58,6 +58,8 @@ type Options struct {
 	TaskStatus     func(context.Context, string) (string, error)
 	RunTask        func(context.Context, string) error
 	StopTask       func(id string) error
+	// Hold keeps the records of a conversation where they are until release, waiting while they are moved but no longer than ctx.
+	Hold func(ctx context.Context, id string) (release func(), err error)
 	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
 	AttentionChanged func(map[string]AttentionChange)
 }

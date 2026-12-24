@@ -62,6 +62,20 @@ func (a *consoleAPI) holdItem(id string, shared bool) func() {
 	}
 }
 
+// holdInTurn shares an item with a turn that reads it. It does not outwait the turn, for what holds the item may be waiting
+// for that very turn to end.
+func (a *consoleAPI) holdInTurn(ctx context.Context, id string) (func(), error) {
+	held := make(chan func(), 1)
+	a.wg.Go(func() { held <- a.holdItem(id, true) })
+	select {
+	case release := <-held:
+		return release, nil
+	case <-ctx.Done():
+		a.wg.Go(func() { (<-held)() })
+		return nil, ctx.Err()
+	}
+}
+
 func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"POST /api/tasks/{id}/archive":         a.whenReady(a.archiveRequest),

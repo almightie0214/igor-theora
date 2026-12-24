@@ -66,7 +66,7 @@ function rowsOf(calls: ToolCall[]) {
 
 const toolNames: Record<string, string> = {
   read: say('읽기'), write: say('쓰기'), edit: say('편집'), search: say('찾기'), shell: say('셸 명령'), shell_output: say('출력 확인'), shell_stop: say('명령 끝냄'),
-  web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), ask_human: say('질문'),
+  web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), past: say('지난 대화 찾기'), ask_human: say('질문'),
   show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'),
 }
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}

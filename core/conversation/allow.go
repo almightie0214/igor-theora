@@ -270,7 +270,7 @@ func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error)
 			return p, err
 		}
 	}
-	if _, _, err := target(codex.Item{Name: "shell", Arguments: p.arguments}, &p); err != nil {
+	if _, _, err := e.target(codex.Item{Name: "shell", Arguments: p.arguments}, &p); err != nil {
 		return p, err
 	}
 	p.Dir = shellDirectory(repo, p.Dir)

@@ -47,13 +47,32 @@ func (e *Engine) readSaid(ctx context.Context, m *store.Said) error {
 	return err
 }
 
+// finding is what to find in a conversation, in messages from one time until another when they are given and up to how many,
+// and how many letters to cut out before and after the words, or from the start of a message when none are asked for.
+type finding struct {
+	words, from, to            string
+	most, before, after, start int
+}
+
 // Find looks for the words in what was said, the latest first, up to limit messages.
 func (e *Engine) Find(ctx context.Context, id, query string, limit int) ([]Excerpt, error) {
+	return e.find(ctx, id, onScreen(query, limit))
+}
+
+// onScreen cuts messages for a line of a list and the look beside it.
+func onScreen(words string, most int) finding {
+	return finding{words: words, most: most, before: 24, after: 110, start: 400}
+}
+
+func (e *Engine) find(ctx context.Context, id string, s finding) ([]Excerpt, error) {
 	list, err := e.Store.Said(id)
 	var found []Excerpt
-	for i := 0; err == nil && i < len(list) && len(found) < limit; i++ {
+	for i := 0; err == nil && i < len(list) && len(found) < s.most; i++ {
+		if list[i].At < s.from || s.to != "" && list[i].At >= s.to {
+			continue
+		}
 		if err = e.readSaid(ctx, &list[i]); err == nil {
-			if x := excerpt(id, list[i], query); x.Hit != "" {
+			if x := excerpt(id, list[i], s); x.Hit != "" || s.words == "" {
 				found = append(found, x)
 			}
 		}
@@ -66,7 +85,7 @@ func (e *Engine) Stars(ctx context.Context, id, query string) ([]Excerpt, error)
 	list, err := e.Said(ctx, id, func(m store.Said) bool { return m.Star })
 	stars := make([]Excerpt, len(list))
 	for i, m := range list {
-		stars[i] = excerpt(id, m, query)
+		stars[i] = excerpt(id, m, onScreen(query, 0))
 	}
 	return stars, err
 }
@@ -102,7 +121,7 @@ func (e *Engine) Around(ctx context.Context, id string, event int64, query strin
 		if i == at {
 			words = query
 		}
-		near = append(near, excerpt(id, list[i], words))
+		near = append(near, excerpt(id, list[i], onScreen(words, 0)))
 	}
 	return near, nil
 }
@@ -116,9 +135,9 @@ func oneLine(s string) string { return strings.Join(strings.Fields(unmarked.Repl
 func lower(s string) string { return strings.Map(unicode.ToLower, s) }
 
 // excerpt cuts the first place with the words out of a message, or its beginning when they are not there.
-func excerpt(id string, m store.Said, query string) Excerpt {
+func excerpt(id string, m store.Said, s finding) Excerpt {
 	text := oneLine(m.Text)
-	runes, query := []rune(text), lower(oneLine(query))
+	runes, query := []rune(text), lower(oneLine(s.words))
 	x := Excerpt{Conversation: id, Event: m.Event, Role: m.Role, At: m.At}
 	first := func(text string, most int) string {
 		r := []rune(store.HideKeys(text))
@@ -126,7 +145,7 @@ func excerpt(id string, m store.Said, query string) Excerpt {
 	}
 	before, _, ok := strings.Cut(lower(text), query)
 	if query == "" || !ok {
-		x.Before = first(text, 400)
+		x.Before = first(text, s.start)
 		return x
 	}
 	start := utf8.RuneCountInString(before)
@@ -136,10 +155,10 @@ func excerpt(id string, m store.Said, query string) Excerpt {
 			at, end = min(at, key[0]), max(end, key[1])
 		}
 	}
-	x.Hit, x.After = store.HideKeys(text[at:end]), first(text[end:], 110)
+	x.Hit, x.After = store.HideKeys(text[at:end]), first(text[end:], s.after)
 	around := []rune(store.HideKeys(text[:at]))
-	x.Before = string(around[max(0, len(around)-24):])
-	if len(around) > 24 {
+	x.Before = string(around[max(0, len(around)-s.before):])
+	if len(around) > s.before {
 		x.Before = "…" + x.Before
 	}
 	return x
