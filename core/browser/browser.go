@@ -92,6 +92,8 @@ var flags = []string{
 	// The pictures of a page have this many pixels for one of the page at most, whatever the page is told.
 	"--force-device-scale-factor=2",
 	"--proxy-bypass-list=<-loopback>",
+	// Servers of this computer are not given the login of Windows, which goes to them unasked. There is no such name.
+	"--auth-server-allowlist=none.invalid",
 	// What does not go through the relay does not go.
 	"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 	"--disable-background-networking", "--disable-component-update", "--disable-domain-reliability", "--disable-sync",
