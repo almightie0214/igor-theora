@@ -91,7 +91,7 @@ type Engine struct {
 	removing                sync.Mutex               // held while the folders of cleared worktrees are removed
 	halted                  map[string]bool          // under mu; conversations that start no session for now, true when one was to start
 	packing                 map[string]packing       // under mu; conversations to compact once a session runs again
-	resting                 map[string]bool          // under mu; not nil while the console ends, with the conversations that have news: see Rest
+	resting                 map[string]bool          // under mu; not nil while the console ends, with the conversations that have a Task to report: see Rest
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -343,16 +343,27 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 	return nil
 }
 
-// Wake lets the conversation's session report a Task notice it has not answered.
+// ReportTask lets the conversation's session report a Task notice that it has not answered, but not while the console ends.
+func (e *Engine) ReportTask(id string) error {
+	e.mu.Lock()
+	rests := e.resting != nil
+	if rests {
+		e.resting[id] = true
+	}
+	e.mu.Unlock()
+	if rests {
+		return nil
+	}
+	return e.Wake(id)
+}
+
+// Wake lets the conversation's session go on with what it has not answered. A person may have asked for it, who gets it
+// also while the console ends.
 func (e *Engine) Wake(id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ctx.Err(); err != nil {
 		return err
-	}
-	if e.resting != nil {
-		e.resting[id] = true
-		return nil
 	}
 	c, err := e.Store.Conversation(id)
 	// The watcher may have selected this notice before the conversation
@@ -367,19 +378,20 @@ func (e *Engine) Wake(id string) error {
 }
 
 // Rest has the engine begin nothing by itself while the console ends, for the end would cut it: no report of a Task, no
-// turn of a schedule and no word whose time came. The next console begins them. Once the end is called off, goOn does.
+// turn of a schedule, no word whose time came and no turn that stopped until then. The next console takes them up, and goOn
+// does once the end is called off. What a person does meanwhile begins as ever.
 func (e *Engine) Rest() (goOn func()) {
 	e.mu.Lock()
 	e.resting = make(map[string]bool)
 	e.mu.Unlock()
 	return func() {
 		e.mu.Lock()
-		news := e.resting
+		tasks := e.resting
 		e.resting = nil
 		e.mu.Unlock()
 		e.wind()
-		for id := range news {
-			if err := e.Wake(id); err != nil && e.ctx.Err() == nil {
+		for id := range tasks {
+			if err := e.ReportTask(id); err != nil && e.ctx.Err() == nil {
 				e.Report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
 			}
 		}

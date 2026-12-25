@@ -410,7 +410,7 @@ func (a *consoleAPI) reportTasks(after int64) int64 {
 		return after
 	}
 	for _, id := range ids {
-		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
+		if err := a.conversations.ReportTask(id); err != nil && a.ctx.Err() == nil {
 			a.output.report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
 		}
 	}

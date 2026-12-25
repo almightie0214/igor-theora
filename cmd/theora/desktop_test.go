@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -133,9 +134,12 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	id := registerTask(t, home, profile, projectRepo(t), "Finish", "Done")
-	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	repo := projectRepo(t)
+	id := registerTask(t, home, profile, repo, "Finish", "Done")
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": testdir.Turns(testdir.Text("First."), testdir.Text("Again."))})))
 	c.waitCleanup()
+	events, chat := c.events(t.Context(), ""), c.createConversation(repo, "Hello")
+	c.waitReply(events, chat, "First.")
 	release, ok, err := fileio.TrySharedLockFile(filepath.Join(home, "data", "runs.lock"))
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -159,6 +163,10 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "끝내는 중") {
 		t.Fatalf("terminal run: %s, %v", out, err)
 	}
+	// What a person asks for meanwhile begins as ever.
+	word := c.view(chat).Words[0].Seq
+	c.call("POST", chat+"/rewind", conversation.RewindWish{Seq: word, What: "talk", Last: word, Again: true}, 200)
+	c.waitReply(events, chat, "Again.")
 	cancel()
 	first.Body.Close()
 	// No watcher left on the disconnected request. The gate reopens.
