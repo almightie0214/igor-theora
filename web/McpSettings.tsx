@@ -3,7 +3,7 @@ import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
-import { logIn, tokenPath } from './McpLogins'
+import { gitHubPath, logIn, tokenPath } from './McpLogins'
 import { OtherTools, takeServers, type Tool } from './McpTools'
 import { arrived } from './page'
 import { useRead } from './useRead'
@@ -209,7 +209,7 @@ function ServerStatus({r, failure, close, connect, login, cancelLogin, enter}: {
   </Dialog>
 }
 
-export function McpSettings({version, open}: {version: number; /** The server to put a token in, as in its address. */ open: string}) {
+export function McpSettings({version, open}: {version: number; /** The server to put a token in, or the GitHub to add, as in its address. */ open: string}) {
   const [local, setLocal] = useState(0)
   const list = useRead<{servers: Row[]; error?: string}>('/api/mcp', version + local)
   const [form, setForm] = useState<Form>()
@@ -231,9 +231,12 @@ export function McpSettings({version, open}: {version: number; /** The server to
   }
   const servers = list?.data?.servers.map(r => testing.has(r.name) ? {...r, state: 'test', detail: undefined} : r), shown = servers?.find(r => r.name === seen)
   useEffect(() => {
-    const r = servers?.find(r => tokenPath(r.name) === location.pathname + open)
-    if (!open || !r) return
-    setForm({...fromRow(r), asked: true})
+    if (!open || !servers) return
+    const is = (path: string) => path === location.pathname + open, r = servers.find(r => is(tokenPath(r.name))), host = decodeURIComponent(open.replace('#github-', ''))
+    if (r) setForm({...fromRow(r), asked: true})
+    else if (!is(gitHubPath(host))) return
+    // One that is there already may only have to be turned on.
+    else if (!servers.some(r => githubOf(r.url ?? '') === 'https://' + host)) setForm({...blank(), kind: 'url', name: 'github', target: host === 'github.com' ? 'https://api.githubcopilot.com/mcp/' : 'https://copilot-api.' + host + '/mcp', asked: true})
     arrived()
   })
   const error = list?.error || list?.data?.error || !shown && failure

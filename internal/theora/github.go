@@ -62,21 +62,29 @@ func (a *consoleAPI) gitHubNamed(host string) (string, config.MCPServer, bool) {
 	return "", config.MCPServer{}, false
 }
 
-// repository gives the one at a place such as github.com/almond-lab/demo-kit, with what tells the server that is on for that
-// GitHub from any other. That is empty without one.
-func (a *consoleAPI) repository(place string) (github.Repository, string) {
+// hosted is a repository at a GitHub, such as github.com.
+type hosted struct {
+	github.Repository
+	host   string
+	server string // tells the server that is on for that GitHub from any other, empty without one
+}
+
+// hostedAt gives the one at a place such as github.com/almond-lab/demo-kit, nil where no GitHub is.
+func (a *consoleAPI) hostedAt(place string) *hosted {
 	parts := strings.Split(place, "/")
 	if len(parts) != 3 {
-		return github.Repository{}, ""
+		return nil
 	}
-	host := strings.ToLower(parts[0])
-	_, server, ok := a.gitHubNamed(host)
-	if !ok {
-		return github.Repository{}, ""
+	h := hosted{Repository: github.Repository{Owner: parts[1], Name: parts[2]}, host: strings.ToLower(parts[0])}
+	if _, server, ok := a.gitHubNamed(h.host); ok {
+		h.server = server.Key()
+	} else if h.host != "github.com" && !strings.HasSuffix(h.host, ".ghe.com") {
+		return nil
 	}
-	return github.Repository{Owner: parts[1], Name: parts[2], Ask: func(ctx context.Context, tool string, args map[string]any) (string, error) {
-		return a.askGitHub(ctx, host, tool, args)
-	}}, server.Key()
+	h.Ask = func(ctx context.Context, tool string, args map[string]any) (string, error) {
+		return a.askGitHub(ctx, h.host, tool, args)
+	}
+	return &h
 }
 
 // askGitHub calls a tool and gives its words, or a *github.Failure. A connection that worked may have ended meanwhile: what

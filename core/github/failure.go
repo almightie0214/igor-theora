@@ -22,6 +22,7 @@ const (
 	NoAccess = "access"  // the token does not reach the repository or what is asked of it
 	Limited  = "limit"   // too many calls
 	Offline  = "offline" // no answer came
+	Moved    = "moved"   // the pull request has other commits than the person saw
 	Refused  = "refused" // GitHub does not do it; only its words tell why
 )
 
@@ -54,6 +55,8 @@ func Refusal(said string, now time.Time) *Failure {
 			f.Why = NoToken
 		case 403, 404:
 			f.Why = NoAccess
+		case 409:
+			f.Why = Moved
 		case 500, 502, 503, 504:
 			f.Why = Offline
 		}

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/github"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -64,6 +66,15 @@ func (l *live) connected(status session.MCPStatus) {
 	if l.MCPConnected != nil && !errors.Is(status.Err, config.ErrMCPWithdrawn) {
 		l.MCPConnected(server, status)
 	}
+}
+
+// merges tells whether an MCP tool merges a pull request at GitHub. What was let once would cover any other one too, and
+// nothing takes a merge back.
+func (l *live) merges(target string) bool {
+	name, tool, _ := strings.Cut(target, "/")
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return tool == github.MergePull && l.mcp.servers[name].GitHub() != ""
 }
 
 // outdated tells that since the session opened the MCP servers the person turned on, changed, logged in to or reached one

@@ -156,7 +156,7 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 		return l.permitFetch(ctx, p)
 	}
 	if p.Action == "mcp" {
-		p.fixed = only != nil
+		p.fixed, p.once = only != nil, l.merges(p.Target)
 		args := json.RawMessage(call.Arguments)
 		return l.step.blocked(l.permitAsked(ctx, p, fingerprint(p.Target, sameArguments(args)), args))
 	}

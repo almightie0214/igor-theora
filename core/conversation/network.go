@@ -122,10 +122,8 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 	if d.Effect == "deny" {
 		return denied(), nil
 	}
-	if !p.fixed {
-		if kept, err := l.kept(p); err != nil || kept != nil {
-			return "", err
-		}
+	if kept, err := l.kept(p); err != nil || kept != nil {
+		return "", err
 	}
 	if p.fixed || d.Effect == "ask" {
 		p.Kind, p.Rule = "permission", d.Rule

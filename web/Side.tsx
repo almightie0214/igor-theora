@@ -148,8 +148,9 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   }, [asked])
   const [card, setCard] = useState<CardContent>()
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
+  const pr = useKnownPull(view?.folder ?? '')
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: useKnownPull(view?.folder ?? '')?.number, shells, sides: view?.sides ?? [], barred}
+    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: pr?.pull?.number ?? (pr?.new && 0), shells, sides: view?.sides ?? [], barred}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))
@@ -265,7 +266,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
     detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
-    archive={() => around.archive('task', at!.id)} refresh={refresh} asking={asking} models={models}/>
+    archive={() => around.archive('task', at!.id)} archiveChat={() => around.archive('conversation', conv)} refresh={refresh} asking={asking} models={models}/>
   return <Leads value={leads}><PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}

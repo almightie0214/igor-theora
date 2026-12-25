@@ -14,11 +14,14 @@ export interface PullRequest {
   threads: {path: string; /** Unset for a line that is gone. */ line?: number; url?: string; said: {by: string; text: string}[]}[]
   /** What GitHub does not show, or not all of, with the token there is. */ unseen?: ('checks' | 'reviews')[]
 }
+export interface Failed {why: 'token' | 'access' | 'limit' | 'offline' | 'moved' | 'refused'; until?: string; said?: string; server?: string}
 export interface PullState {
-  /** Where it is, such as almond-lab/demo-kit, unset without a server for that GitHub. */ repository?: string
+  /** Where it is, such as almond-lab/demo-kit, unset for one that is at no GitHub. */ repository?: string
+  /** That GitHub, such as github.com, while no server for it is on. */ off?: string
   pull?: PullRequest; /** When it was read. */ at?: string
   /** The one it is of, and what the one it goes into is called here. */ branch?: string; against?: string
-  /** Why the last try to read it went wrong. */ failed?: {why: 'token' | 'access' | 'limit' | 'offline' | 'refused'; until?: string; said?: string; server?: string}
+  /** Why the last try to read it went wrong. */ failed?: Failed
+  /** What one can be made of, where there is none and the branch has something for it. */ new?: {bases: string[]; base?: string; title?: string}
   /** In how many seconds something new is to be expected there. */ again?: number
 }
 
@@ -36,12 +39,22 @@ class Folder {
   async read(age: number) {
     clearTimeout(this.timer)
     try { this.state = await request<PullState>('/api/projects/pull-request?' + new URLSearchParams({repo: this.repo, age: String(age)})) }
-    catch (e) { this.state = this.state?.repository ? {...this.state, failed: {why: 'offline', said: errorText(e)}, again: undefined} : {} }
+    catch (e) { this.state = this.state?.repository && !this.state.off ? {...this.state, failed: {why: 'offline', said: errorText(e)}, again: undefined} : {} }
+    this.tell()
+    return !this.state.failed
+  }
+  /** Has the console change something at GitHub, as the person asked for, and tells how it is there now, or why it was refused. */
+  async write(what: '' | '/merge' | '/finish', wish: object) {
+    const {refused, ...state} = await request<PullState & {refused?: Failed}>('/api/projects/pull-request' + what, {repo: this.repo, ...wish})
+    this.state = state
+    this.tell()
+    return {refused, pull: state.pull}
+  }
+  private tell() {
     for (const tell of [...this.readers, ...this.others]) tell()
     clearTimeout(this.timer)
-    const {again, failed} = this.state
+    const {again} = this.state!
     if (again && this.watched()) this.timer = setTimeout(() => void this.read(again - 1), again * 1000)
-    return !failed
   }
   /** Nobody is told of what goes on at GitHub, so it is asked now and then, but only while somebody looks. */
   watched = () => this.readers.size > 0 && !document.hidden
@@ -72,16 +85,16 @@ export function usePullRequest(repo: string) {
     const timer = setTimeout(() => draw(n => n + 1), left)
     return () => clearTimeout(timer)
   }, [state])
-  return {...state, read: !!state, /** It may be otherwise by now. */ old: !!state?.at && left <= 0, refresh: () => folder.read(0)}
+  return {...state, read: !!state, /** It may be otherwise by now. */ old: !!state?.at && left <= 0, refresh: () => folder.read(0), write: folder.write.bind(folder)}
 }
-/** The one of a folder as far as something on the screen has read it. */
+/** What is known of a folder as far as something on the screen has read it. */
 export function useKnownPull(repo: string) {
   const folder = folderOf(repo)
-  return useSyncExternalStore(useCallback(tell => { folder.others.add(tell); return () => { folder.others.delete(tell) } }, [folder]), () => folder.state?.pull)
+  return useSyncExternalStore(useCallback(tell => { folder.others.add(tell); return () => { folder.others.delete(tell) } }, [folder]), () => folder.state)
 }
 
 /** What keeps GitHub from merging it, as short words, empty when nothing does or that is not known. */
-const holds = ({state, merging, base}: PullRequest) => state !== 'open' ? '' : merging === 'dirty' ? say('겹치는 줄이 있음') : merging === 'behind' ? say('{name}보다 뒤처짐', {name: base}) : merging === 'blocked' ? say('병합 조건이 남음') : ''
+export const holds = ({state, merging, base}: PullRequest) => state !== 'open' ? '' : merging === 'dirty' ? say('겹치는 줄이 있음') : merging === 'behind' ? say('{name}보다 뒤처짐', {name: base}) : merging === 'blocked' ? say('병합 조건이 남음') : ''
 
 /** A pull request in one dot and a few words. */
 export function lookOf(pull: PullRequest): {dot: string; words: string[]} {

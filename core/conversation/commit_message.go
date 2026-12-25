@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -43,11 +44,55 @@ func (e *Engine) CommitMessage(ctx context.Context, id string, amend bool) (stri
 	if err != nil {
 		return "", err
 	}
+	return e.writer(id).CommitMessage(ctx, work)
+}
+
+// writer is the judge model that writes for a person, at the cost of the conversation.
+func (e *Engine) writer(id string) judge.Checker {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	checker := e.checker
-	e.mu.Unlock()
 	checker.Usage = func(response codex.Response) error { return e.Store.ConversationUsage(id, "judge", response) }
-	return checker.CommitMessage(ctx, work)
+	return checker
+}
+
+// PullWords has the judge model write the title and the rest of a pull request of the branch that a conversation works on. The
+// branch that it goes into is the one at origin.
+func (e *Engine) PullWords(ctx context.Context, id, base string) (title, body string, err error) {
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return "", "", err
+	}
+	d, err := gitDifference(ctx, c.Folder, "base", "origin/"+base)
+	if err != nil {
+		return "", "", err
+	}
+	// What is not committed does not go into it.
+	d.between, d.now = append(d.between, "HEAD"), false
+	files, err := d.files(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if len(files) == 0 {
+		return "", "", lang.Errorf("견줄 커밋이 없습니다")
+	}
+	log, err := readProjectGit(ctx, d.dir, nil, "log", "-z", "--max-count=50", "--no-show-signature", "--format=%B", strings.Join(d.between, ".."))
+	if err != nil {
+		return "", "", err
+	}
+	work := judge.PullWork{Changes: countLines(files)}
+	for message := range strings.SplitSeq(strings.Trim(string(log), "\x00\n"), "\x00") {
+		work.Commits = append(work.Commits, store.Cut(strings.TrimSpace(message), 2000))
+	}
+	if work.Rules, err = e.projectRules(c); err != nil {
+		return "", "", err
+	}
+	if work.Patch, err = e.patchFor(ctx, c, d, files, messagePatch); err != nil {
+		return "", "", err
+	}
+	words, err := e.writer(id).PullWords(ctx, work)
+	title, body, _ = strings.Cut(words, "\n")
+	return strings.TrimSpace(strings.TrimPrefix(title, "# ")), strings.TrimSpace(body), err
 }
 
 func (e *Engine) commitWork(ctx context.Context, c store.Conversation, between string, files []ChangedFile, amend bool) (judge.CommitWork, error) {

@@ -25,7 +25,7 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
 }
 
 export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,confirm}: {
-  title:string; description:ReactNode; action:'stop'|'delete'; label?:string; close:()=>void; confirm:()=>void
+  title:string; description:ReactNode; action:'stop'|'delete'|'pr'; label?:string; close:()=>void; confirm:()=>void
 }) {
   return <Dialog isOpen className="s-dialog stop-dialog" width={420} role="alertdialog" aria-label={title}
     onOpenChange={open => {if (!open) close()}}
@@ -36,7 +36,7 @@ export function ConfirmAction({title,description,action,label = action === 'stop
     <div className="s-dialog-body">{description}</div>
     <footer><small>{say('Enter = 취소 · Esc = 닫기')}</small>
       <button className="s-text" data-autofocus onClick={close}>{say('취소')}</button>
-      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'stop' ? 'stop' : 'trash'}/>{label}</button>
+      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'delete' ? 'trash' : action}/>{label}</button>
     </footer>
   </Dialog>
 }

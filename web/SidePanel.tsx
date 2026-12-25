@@ -44,12 +44,12 @@ interface SidePanelProps {
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; visual: VisualActions
-  archive: () => Promise<void>; refresh: () => void; asking: Asking; models: ChatModels
+  archive: () => Promise<void>; archiveChat: () => Promise<void>; refresh: () => void; asking: Asking; models: ChatModels
 }
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion, reviewVersion,
-  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, visual, archive, refresh, asking, models}: SidePanelProps) {
+  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, visual, archive, archiveChat, refresh, asking, models}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
@@ -68,7 +68,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
-      case 'pr': return view && <PullRequest view={view}/>
+      case 'pr': return view && <PullRequest view={view} archive={archiveChat}/>
       case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>

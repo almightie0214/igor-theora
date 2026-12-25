@@ -6,6 +6,8 @@ import { Icon, IconButton } from './icons'
 import { Link } from './Link'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
+import { MergePull } from './MergePull'
+import { NewPull } from './NewPull'
 import { Leads, openOutside } from './open'
 import { PullFailure, readAt, reread } from './PullLine'
 import { lookOf, usePullRequest, type PullRequest as Pull } from './pulls'
@@ -17,10 +19,10 @@ const states = {open: say('열림'), draft: say('초안'), merged: say('병합�
 const found = {failed: ['err', say('실패')], running: ['run pulse', say('도는 중')], ok: ['ok', say('통과')]} as const
 
 /** The pull request of the branch that a conversation works on, as GitHub has it. */
-export function PullRequest({view}: {view: View}) {
+export function PullRequest({view, archive}: {view: View; archive: () => Promise<void>}) {
   const known = usePullRequest(view.folder), {pull, branch, against, failed, read, refresh} = known, {go, write} = useContext(Leads)
   if (!read) return <Loading/>
-  if (!pull) return failed ? <PullFailure of={known}/> : <div className="instead"><Icon name="pr"/><b>{say('이 브랜치의 PR이 없습니다')}</b></div>
+  if (!pull) return failed ? <PullFailure of={known}/> : <NewPull view={view} known={known}/>
   const to = (path = '', line = 0) => go(changesPath(view.id, 'base:' + against, path ? {path, line} : {}), false)
   const {checks, threads, reviews} = pull, broken = checks.filter(c => c.state === 'failed'), unseen = (what: 'checks' | 'reviews') => pull.unseen?.includes(what)
   return <><PullFailure of={known}/><div className="pbody"><div className="prv">
@@ -38,7 +40,7 @@ export function PullRequest({view}: {view: View}) {
       {said.map(({by, text}, i) => <div key={i}><b>{by}</b><div className="priv"><Markdown text={shown(text)}/></div></div>)}</div>)}
     {unseen('reviews') && <p className="ck dim">{say('이 토큰으로는 리뷰를 모두 볼 수 없습니다')}</p>}
     <Body text={shown(pull.body ?? '')} keep={'body of ' + view.id}/>
-  </div></div></>
+  </div></div>{(pull.state === 'open' || pull.state === 'draft') && <MergePull key={pull.number} pull={pull} known={known} archive={archive}/>}</>
 }
 
 /** What GitHub shows of a text: a note to those who write one is none of it. */

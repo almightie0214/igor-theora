@@ -25,7 +25,7 @@ interface Look { name: string; title: string; mark: ReactNode; count?: number }
 /** How something in the panel is told from the rest. */
 function lookOf(item: string, items: string[], {side, stances, conversations, tasks, attention}: Known): Look {
   if (isShared(item)) {
-    const view = item.split('?')[0] as ActionId, {icon} = actions[view], pull = view === 'pr' && stances[side]?.pull, name = actions[view].name + (pull ? ' #' + pull : '')
+    const view = item.split('?')[0] as ActionId, {icon} = actions[view], pull = view === 'pr' ? stances[side]?.pull : undefined, name = pull ? actions[view].name + ' #' + pull : pull === 0 ? say('PR 만들기') : actions[view].name
     return {name, title: tip(name, view), mark: <Icon name={icon!}/>,
       count: view === 'changes' ? living(conversations.find(c => conversationPath(c.id) === side))?.changed?.files : view === 'todos' ? stances[side]?.todo : undefined}
   }

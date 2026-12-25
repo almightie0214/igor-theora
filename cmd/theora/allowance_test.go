@@ -262,6 +262,35 @@ func (c *sandboxChat) lapsed(want int) {
 	})
 }
 
+// The model asks about each pull request that it merges, whatever the person allowed for the conversation.
+func TestSRTConversationMergeAsksEachTime(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	c := sandboxConsole(t)
+	g := newGitHub(t, c.home, c.profile)
+	c.sandboxOpen()
+	card := func(word, tool, keep string) conversation.Pending {
+		t.Helper()
+		c.sandboxSend(word, testdir.CallReply("mcp__github__"+tool, "subject", word))
+		p := c.sandboxPending()
+		if p.Target != "github/"+tool || p.Keep != keep {
+			t.Fatalf("card: %+v", p)
+		}
+		return p
+	}
+	c.sandboxAnswer(card("Open one", "create_pull_request", "conversation"), "conversation")
+	c.sandboxResult("Open one")
+	merge := card("Merge it", "merge_pull_request", "")
+	c.call("POST", c.path+"/asks/"+merge.ID, map[string]string{"decision": "conversation"}, 400)
+	c.sandboxAnswer(merge, "allow_once")
+	c.sandboxResult("Merge it")
+	c.sandboxAnswer(card("Merge another", "merge_pull_request", ""), "deny")
+	c.sandboxResult("Merge another")
+	if want := []string{"create_pull_request", "merge_pull_request"}; !slices.Equal(g.called(), want) {
+		t.Fatalf("called %q, want %q", g.called(), want)
+	}
+}
+
 // A command and a host allowed for the conversation run there without asking. The command is the same one only in the same
 // folder, with the same input and no more to write to, and a host that was taken back asks again.
 func TestSRTConversationAllowedRequest(t *testing.T) {

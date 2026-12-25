@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"sync"
@@ -17,6 +18,7 @@ type fakeGitHub struct {
 	sync.Mutex
 	command []string // starts it
 	calls   []string
+	wrote   map[string]any // by the last call that changes something
 	// says is what each tool, or method of the tool that reads a pull request, answers with. A string is why it refuses.
 	says map[string]any
 }
@@ -24,10 +26,13 @@ type fakeGitHub struct {
 func newGitHub(t *testing.T, home, profile string) *fakeGitHub {
 	t.Helper()
 	g := &fakeGitHub{says: map[string]any{}}
-	g.command = mcpCommand(t, "github-mcp-server.mjs", mcpRPC(t, nil, func(tool string, args map[string]any) (string, bool) {
+	g.command = mcpCommand(t, "github-mcp-server.mjs", mcpRPC(t, []string{"create_pull_request", "merge_pull_request"}, func(tool string, args map[string]any) (string, bool) {
 		g.Lock()
 		defer g.Unlock()
 		g.calls = append(g.calls, tool)
+		if !github.Reads(tool) {
+			g.wrote = args
+		}
 		if method, ok := args["method"].(string); ok {
 			tool = method
 		}
@@ -37,7 +42,7 @@ func newGitHub(t *testing.T, home, profile string) *fakeGitHub {
 		data, _ := json.Marshal(g.says[tool])
 		return string(data), false
 	}))
-	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"github": {Command: g.command}})
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"github": {Command: g.command, External: new(false)}})
 	return g
 }
 
@@ -59,7 +64,8 @@ func (g *fakeGitHub) called() []string {
 	return slices.Clone(g.calls)
 }
 
-// A screen that shows a pull request only reads at GitHub, and a server that the person turned off hears nothing more.
+// A screen that shows a pull request only reads at GitHub. What the person merges is what they saw of it, and a server that
+// they turned off hears nothing more.
 func TestConsolePullRequest(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
@@ -80,6 +86,13 @@ func TestConsolePullRequest(t *testing.T) {
 	}
 	if i := slices.IndexFunc(g.called(), func(tool string) bool { return !github.Reads(tool) }); i >= 0 {
 		t.Fatalf("a screen that shows a pull request called %s", g.called()[i])
+	}
+	g.Lock()
+	g.says["merge_pull_request"] = map[string]any{"merged": true}
+	g.Unlock()
+	c.call("POST", "/api/projects/pull-request/merge", map[string]any{"repo": repo, "number": 128, "commit": commit, "how": "squash"}, 200)
+	if want := map[string]any{"owner": "almond-lab", "repo": "demo-kit", "pullNumber": 128.0, "merge_method": "squash", "expectedHeadSha": commit}; !maps.Equal(g.wrote, want) {
+		t.Fatalf("merged %v, want %v", g.wrote, want)
 	}
 	heard := len(g.called())
 	c.call("PUT", "/api/mcp/github/on", map[string]bool{"on": false}, 200)

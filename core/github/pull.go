@@ -21,10 +21,12 @@ type Repository struct {
 	Ask func(ctx context.Context, tool string, args map[string]any) (string, error)
 }
 
-// The tools that the console calls. No others.
+// The tools that the console calls, with MergePull. No others.
 const (
-	listPulls = "list_pull_requests"
-	readPull  = "pull_request_read"
+	listPulls  = "list_pull_requests"
+	readPull   = "pull_request_read"
+	createPull = "create_pull_request"
+	updatePull = "update_pull_request"
 )
 
 // Pull is a pull request as the console shows it.

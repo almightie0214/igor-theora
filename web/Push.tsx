@@ -13,20 +13,23 @@ import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
 
-/** Sends the commits that the screen shows, and tells when they went. Why they did not is told where they are shown, and only
+const sentOff = (name: string) => toast(say('올렸습니다 · {name}', {name}))
+
+/** Sends the commits that the screen shows, and tells whether they went. Why they did not is told where they are shown, and only
  * that they did not once the person has left there. */
-export function useSend(repo: string) {
+export function useSend(repo: string, done = sentOff) {
   const [sending, setSending] = useState(false), here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   return {sending, send: async ({branch, commit}: Outgoing) => {
     setSending(true)
     try {
       const {sent, stopped} = await request<{sent?: boolean; stopped?: boolean}>('/api/projects/push', {repo, branch, commit}), name = hidden(branch)
-      if (sent) toast(say('올렸습니다 · {name}', {name}))
-      else if (stopped) toast(say('올리기를 멈췄습니다'))
+      if (sent) { done(name); return true }
+      if (stopped) toast(say('올리기를 멈췄습니다'))
       else if (!here.current) toastFailure(say('올리지 못했습니다 · {name}', {name}))
     } catch (e) { toastFailure(e) }
     finally { setSending(false) }
+    return false
   }}
 }
 /** Ends a push, or takes away why the last one did not go through. */

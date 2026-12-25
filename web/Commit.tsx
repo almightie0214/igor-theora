@@ -1,16 +1,18 @@
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { act } from './actions'
-import { conversationEndpoint, request } from './api'
+import { conversationEndpoint, panelPath, request } from './api'
 import { BranchPick } from './BranchPick'
 import type { NextCommit } from './comparison'
 import { Icon, IconButton } from './icons'
 import { dropPreference, readPreference, savePreference } from './layout'
+import { Leads } from './open'
 import { openUnder } from './PointMenu'
 import { useGitLine } from './projectEvents'
+import { usePullRequest } from './pulls'
 import { PushMore, pushName, pushPlace, Sending, Unsent, useSend } from './Push'
 import { hideSecrets, withSecrets } from './Secret'
 import { say } from './text'
-import { toast, toastFailure } from './Toast'
+import { toast, toastFailure, toastNext } from './Toast'
 
 /** GET /api/conversations/{id}/commit: the one before, without an id when there is none. */
 interface LastCommit { id: string; message: string; pushed: boolean }
@@ -22,7 +24,9 @@ interface Draft { message: string; amended?: LastCommit }
 export function Commit({conversation, repo, next, pull}: {conversation: string; repo: string; next: NextCommit; /** Whether what the worktree holds can be brought into the project's folder now, unset where there is none. */ pull?: boolean}) {
   const key = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
   const [{message, amended}, setDraft] = useState<Draft>(() => JSON.parse(readPreference(key) ?? '{"message":""}'))
-  const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), {sending, send} = useSend(repo), box = useRef<HTMLTextAreaElement>(null)
+  const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), pr = usePullRequest(repo), {go} = useContext(Leads), box = useRef<HTMLTextAreaElement>(null)
+  const makePull = () => go(panelPath(conversation, 'pr'), false)
+  const {sending, send} = useSend(repo, name => { const told = say('올렸습니다 · {name}', {name}); if (pr.new && !pr.off) toastNext(told, say('PR 만들기'), makePull); else toast(told) })
   const line = useGitLine(repo, next.running), pushing = sending || next.pushing, running = doing === 'commit' || line !== undefined, busy = running || !!doing || sending, {push} = next
   const count = next.staged || next.files, ready = !busy && (count > 0 || !!amended)
   // Without anything staged it takes all, and never without saying so. The last commit may get a new message only.
@@ -70,7 +74,8 @@ export function Commit({conversation, repo, next, pull}: {conversation: string; 
   const unsent = push?.unsent && <Unsent repo={repo} push={push}/>
   // Nothing is left to commit, and no words of the person wait for it.
   if (!next.files && !next.staged && !running && !next.failed && !message && !amended) return <section className="commit" aria-label={say('커밋')}>{unsent}<div className="crow wrap">{branch}<span className="gap"/>{bring}<div className="nbtn">
-    {push && <button type="button" className="btn" title={pushPlace(push)} disabled={busy} onClick={() => void send(push)}>{pushName(push)}</button>}{other}</div></div></section>
+    {push ? <button type="button" className="btn" title={pushPlace(push)} disabled={busy} onClick={() => void send(push)}>{pushName(push)}</button>
+      : pr.new && <button type="button" className="btn" onClick={makePull}>{say('PR 만들기')}</button>}{other}</div></div></section>
   return <section className="commit" aria-label={say('커밋')}>{unsent}
     <div className="crow">{branch}{push && !running && <PushMore repo={repo} push={push} send={() => { if (!busy) void send(push) }}/>}<span className="gap"/>
       {running ? <><span className="dim said" role="status">{hideSecrets(line || say('커밋하는 중…'))}</span><IconButton name="stop" label={say('커밋 멈추기')} onClick={() => void stop()}/></>

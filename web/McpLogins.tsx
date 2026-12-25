@@ -16,6 +16,8 @@ export async function logIn(name: string) {
 export interface McpLogin { name: string; token?: boolean }
 /** Opens the settings where the token of a server goes. */
 export const tokenPath = (name: string) => '/settings/mcp#token-' + encodeURIComponent(name)
+/** Opens the settings with what it takes to add the server of a GitHub, such as github.com. */
+export const gitHubPath = (host: string) => '/settings/mcp#github-' + encodeURIComponent(host)
 
 const none: McpLogin[] = []
 export function McpLogins({servers = none, go}: {servers?: McpLogin[]; go: (path: string) => void}) {

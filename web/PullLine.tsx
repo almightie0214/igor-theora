@@ -8,19 +8,22 @@ import { tokenPath } from './McpLogins'
 import { Leads, openOutside } from './open'
 import { openUnder, type Line } from './PointMenu'
 import './pull-request.css'
-import { lookOf, usePullRequest } from './pulls'
+import { lookOf, usePullRequest, type Failed } from './pulls'
 import { hideSecrets, oneLine } from './Secret'
 import { say } from './text'
 import { copyAndSay, toast } from './Toast'
 
-type Known = ReturnType<typeof usePullRequest>
+export type Known = ReturnType<typeof usePullRequest>
 export const reread = async (refresh: Known['refresh']) => { if (await refresh()) toast(say('다시 읽었습니다')) }
 
+/** Why GitHub does not answer, empty when only it knows. */
+export const refusal = ({why, until}: Failed, repository = '') => why === 'token' ? say('GitHub 토큰을 다시 넣어야 합니다') : why === 'access' ? say('이 토큰으로는 {name}를 볼 수 없습니다', {name: hidden(repository)})
+  : why === 'limit' ? until ? say('GitHub 호출 한도에 걸렸습니다 · {time}에 풀림', {time: timeOf(until)}) : say('GitHub 호출 한도에 걸렸습니다') : ''
+
 /** Why nothing can be read at GitHub, with what helps. Without words of its own, one that no answer came to only makes old what was read. */
-export function PullFailure({of: {failed, repository = '', pull, refresh}}: {of: Known}) {
+export function PullFailure({of: {failed, repository, pull, refresh}}: {of: Known}) {
   const {go} = useContext(Leads)
-  const why = failed && (failed.why === 'token' ? say('GitHub 토큰을 다시 넣어야 합니다') : failed.why === 'access' ? say('이 토큰으로는 {name}를 볼 수 없습니다', {name: hidden(repository)})
-    : failed.why === 'limit' ? failed.until ? say('GitHub 호출 한도에 걸렸습니다 · {time}에 풀림', {time: timeOf(failed.until)}) : say('GitHub 호출 한도에 걸렸습니다') : !pull && say('GitHub에서 읽지 못했습니다'))
+  const why = failed && (refusal(failed, repository) || !pull && say('GitHub에서 읽지 못했습니다'))
   return why && <div className="pr told" title={hideSecrets(failed.said ?? '')}><span>{why}</span>{failed.why === 'token' || failed.why === 'access' ? <button type="button" className="btn" onClick={() => go(tokenPath(failed.server!), false)}>{say('설정')}</button>
     : !failed.until && <IconButton name="refresh" label={say('새로 고침')} onClick={() => void reread(refresh)}/>}</div>
 }

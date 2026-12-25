@@ -27,7 +27,7 @@ export interface Stance {
   plan?: string
   /** The steps left to do. */
   todo: number
-  /** The number of the pull request of its branch. */
+  /** The number of the pull request of its branch, 0 while one can be made. */
   pull?: number
   shells?: Shells
   /** Its questions on the side, and why no other can be asked. */

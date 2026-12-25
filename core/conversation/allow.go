@@ -104,7 +104,7 @@ func (e *Engine) TakeBack(id, ask string) error {
 // keeping says how long the person may allow what the card asks.
 func (p *Pending) keeping() string {
 	switch {
-	case p.fixed:
+	case p.fixed, p.once:
 		return ""
 	case p.Request != "", p.Action == "mcp", p.Action == "write", p.Rule != nil && !p.Rule.Default:
 		// None is saved as a rule, and a saved one would not win over the person's own rule to ask.
@@ -158,6 +158,9 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 
 // kept finds what the person allowed for the rest of the conversation that covers this request.
 func (l *live) kept(p Pending) (*store.Allowance, error) {
+	if p.keeping() == "" {
+		return nil, nil
+	}
 	rows, err := l.Store.Allowances(l.c.ID)
 	if err != nil {
 		return nil, err
