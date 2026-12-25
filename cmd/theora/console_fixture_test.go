@@ -222,3 +222,13 @@ func turnOnPlugins(t *testing.T, home string, names ...string) {
 	t.Helper()
 	testdir.WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string][]string{"plugins": names})
 }
+
+// mustGit runs the person's Git in a folder and gives what it says.
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := testdir.Git(dir, args...)
+	if err != nil {
+		t.Fatal(args, err, out)
+	}
+	return strings.TrimSpace(out)
+}

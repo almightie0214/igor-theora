@@ -1,16 +1,17 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Popover } from '@astryxdesign/core/Popover'
 import { conversationPath, errorText, request } from './api'
 import './commit.css'
-import type { AtWork, ProjectGit } from './comparison'
+import type { AtWork, ProjectGit, Refusal } from './comparison'
 import { base } from './files'
 import { Icon } from './icons'
 import { hidden } from './look'
 import { Leads } from './open'
+import { Refused } from './Refused'
 import { SearchList, type Found } from './SearchList'
 import { oneLine } from './Secret'
 import { say } from './text'
-import { toast } from './Toast'
+import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
 
 /** The branch a project is on, or the commit when it is on none. Pressed, it offers the others and a new one. With a name of
@@ -54,6 +55,7 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
       setGone(gone + 1)
     } catch (e) { setError(errorText(e)) }
   }
+  const now = git?.branch ?? '', there = !!now && git!.remotes.includes('origin/' + now)
   if (busy.length) return <div className="at-work" role="status"><b>{say('지금은 브랜치를 바꾸지 않습니다')}</b><p>{say('같은 폴더에서 일하는 중입니다. 바꾸면 그 파일이 통째로 달라집니다.')}</p>
     <ul>{busy.map(({id, title}) => <li key={id}>{oneLine(title)}</li>)}</ul></div>
   const rows = git ? branchRows(git, words, name => {
@@ -69,5 +71,26 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
   return <>
     <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git ? undefined : error ? '' : say('불러오는 중…')}/>
     {error && <pre className="hook" role="alert">{error}</pre>}
+    {there && <Receive repo={repo} branch={now} busy={setMet} close={close}/>}
   </>
+}
+
+/** Moves the branch in use forward to where it is at the remote. Why it could not is told in the same window, or in the corner
+ * once that is closed. */
+function Receive({repo, branch, busy, close}: {repo: string; branch: string; busy: (by: AtWork[]) => void; close: () => void}) {
+  const [going, setGoing] = useState(false), [refused, setRefused] = useState<Refusal>(), here = useRef(true), otherwise = say('받지 못했습니다.')
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
+  async function receive() {
+    setGoing(true)
+    try {
+      const end = await request<{count: number; busy?: AtWork[]; refused?: Refusal}>('/api/projects/receive', {repo, branch})
+      if (end.busy?.length) return busy(end.busy)
+      if (end.refused) return here.current ? setRefused(end.refused) : toastFailure(say('원격에서 받지 못했습니다 · {name}', {name: hidden(branch)}))
+      if (here.current) close()
+      toast(end.count ? say('커밋 {n}개를 받았습니다', {n: end.count}) : say('받을 새 커밋이 없습니다'))
+    } catch (e) { toastFailure(e) }
+    finally { setGoing(false) }
+  }
+  if (refused) return <Refused of={refused} branch={branch} command="git fetch origin" otherwise={otherwise} close={close}/>
+  return <div className="pick-foot"><button type="button" className="pick-row" disabled={going} onClick={() => void receive()}><Icon name="down"/><span className="ell">{going ? say('원격에서 받는 중…') : say('원격에서 받기')}</span></button></div>
 }

@@ -1,6 +1,4 @@
 /* The same words to several models: which ones, and what each of them came to. */
-.pick-foot { padding: 4px; border-top: 1px solid var(--line) }
-.pick-foot .pick-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left }
 .compare-win .models > div { display: flex; align-items: center; gap: 8px; min-height: 36px; border-bottom: 1px solid var(--line) }
 .compare-win .models .off { opacity: .55 }
 .compare-win label { display: flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; cursor: pointer }

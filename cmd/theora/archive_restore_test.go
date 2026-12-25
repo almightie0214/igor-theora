@@ -218,14 +218,7 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 func checkWorktreeStays(t *testing.T, c *testConsole, events consoleEvents, path string) {
 	t.Helper()
 	folder := c.view(path).Folder
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := testdir.Git(folder, args...)
-		if err != nil {
-			t.Fatal(err, out)
-		}
-		return strings.TrimSpace(out)
-	}
+	git := func(args ...string) string { return mustGit(t, folder, args...) }
 	hook, end := git("rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"), filepath.Join(testdir.New(t), "end")
 	testdir.Write(t, hook, "#!/bin/sh\necho held\nuntil [ -e '"+filepath.ToSlash(end)+"' ]; do sleep 0.1; done\n")
 	if err := os.Chmod(hook, 0755); err != nil {

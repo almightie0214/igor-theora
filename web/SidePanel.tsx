@@ -39,7 +39,7 @@ interface SidePanelProps {
   detail?: Detail; detailError?: string
   card?: CardContent; shells?: Shells
   chatVersion: number; agentsVersion: number; filesVersion: string; reviewVersion: number
-  commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void; write: (text: string) => void
+  commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   toChat: (call?: number) => void; jumpToWord: (seq: number) => void; visual: VisualActions
@@ -48,7 +48,7 @@ interface SidePanelProps {
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, chatVersion, agentsVersion, filesVersion, reviewVersion,
-  commented, addComment, mention, write, navigate, openFile, shellLines, swap, toChat, jumpToWord, visual, archive, refresh, asking, models}: SidePanelProps) {
+  commented, addComment, mention, navigate, openFile, shellLines, swap, toChat, jumpToWord, visual, archive, refresh, asking, models}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
@@ -69,7 +69,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
       case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
-      case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord} write={write}/>
+      case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }
     if (detail) return <Panel accounts={around.accounts?.accounts || []} detail={detail} route={front} version={around.detailVersion}
       navigate={navigate} archive={archive} connectionError={around.connectionError} refresh={refresh}/>

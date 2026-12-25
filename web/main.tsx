@@ -351,7 +351,8 @@ function App({desktop}: {desktop: boolean}) {
       name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
   }
   const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, reopenItem: panel.reopen, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
-  const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) }})
+  const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) },
+    write: (words, project) => void openNew(project).then(box => box.add(words))})
   // One tab tells the name of a side that has no room.
   const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
   function projectOf(side: string) {

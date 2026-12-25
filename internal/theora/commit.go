@@ -4,12 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -94,6 +92,17 @@ func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
 			}
 			return map[string]bool{"ok": true}, clientError(a.conversations.StopPush(b.Repo))
 		},
+		"POST /api/projects/receive": func(r *http.Request) (any, error) {
+			var b struct {
+				Repo   string `json:"repo"`
+				Branch string `json:"branch"`
+			}
+			if err := decode(r, &b, 64<<10); err != nil {
+				return nil, err
+			}
+			end, err := a.conversations.Receive(r.Context(), b.Repo, b.Branch)
+			return end, movedError(err)
+		},
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
@@ -107,9 +116,6 @@ func (a *consoleAPI) switchBranch(r *http.Request) (any, error) {
 	}
 	if err := decode(r, &b, 64<<10); err != nil {
 		return nil, err
-	}
-	if !filepath.IsAbs(b.Repo) {
-		return nil, &apiError{400, lang.Errorf("프로젝트 절대 경로가 필요함")}
 	}
 	busy, err := a.conversations.SwitchBranch(r.Context(), b.Repo, b.Name, b.Create)
 	return map[string]any{"busy": busy}, clientError(err)

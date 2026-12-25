@@ -38,14 +38,16 @@ export interface Editor { id: string; name: string }
 export interface Files { conversation: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; shells: Shells }
 /** What can be done with the shells of the conversation: a new one of a kind opens, a command is put in one, one gets a name, or a new one takes the place of one that ended. */
 export interface Shells { open: (kind: string) => void; put: (command: string) => void; rename: (item: string) => void; restart: (item: string) => void }
-/** Where links lead from a part of the screen. Without files a path there is only words. */
-interface Lead { go: (address: string, apart: boolean) => void; files?: Files }
-export const Leads = createContext<Lead>({go() {}})
+/** Where links lead from a part of the screen, and into which message box what it says for the person goes: write puts words
+ * after the ones there, or into the empty box of a new conversation in a project. The person sends them. Without files a path
+ * there is only words. */
+interface Lead { go: (address: string, apart: boolean) => void; write: (words: string, project?: string) => void; files?: Files }
+export const Leads = createContext<Lead>({go() {}, write() {}})
 /** Gives the links of a part of the screen the latest of these without drawing them again. */
 export function useLeads(now: Lead): Lead {
   const latest = useRef(now), {conversation, here} = now.files ?? {}
   latest.current = now
-  return useMemo(() => ({go: (...to) => latest.current.go(...to),
+  return useMemo(() => ({go: (...to) => latest.current.go(...to), write: (...words) => latest.current.write(...words),
     files: conversation === undefined ? undefined : {conversation, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path),
       shells: {open: kind => latest.current.files?.shells.open(kind), put: command => latest.current.files?.shells.put(command), rename: item => latest.current.files?.shells.rename(item), restart: item => latest.current.files?.shells.restart(item)}}}), [conversation, here])
 }

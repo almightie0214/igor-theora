@@ -113,7 +113,7 @@ func (e *Engine) Uncommitted(ctx context.Context, id, between string) ([]Changed
 	next.GitState = e.git.state(index)
 	if err == nil {
 		if next.Push, err = index.outgoing(ctx, s); next.Push != nil {
-			next.Push.Unsent = e.git.unsent(index, next.Push.Branch)
+			next.Push.Unsent = e.git.unsent(index, next.Push)
 		}
 	}
 	return files, next, err

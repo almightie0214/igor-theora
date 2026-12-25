@@ -39,8 +39,14 @@ export interface Outgoing {
   count: number; /** The last one. */ commit: string
   /** The latest of them, only from GET /api/projects/push. */
   commits?: {id: string; title: string; at: string}[]
-  /** Why the last push of the branch did not go through. */
-  unsent?: {why?: 'taken' | 'login' | 'hook' | 'refused'; said: string}
+  /** Why the last push of them did not go through. */
+  unsent?: Refusal
+}
+/** Why a push or a receive did not go through. Without why only the words of Git tell. */
+export interface Refusal {
+  why?: 'taken' | 'login' | 'hook' | 'refused' | 'split' | 'covered'; said?: string; /** That wants a login. */ place?: string
+  /** Of a split: how many commits only this computer has and only the remote, the last one there and the latest titles. */
+  others?: {here: number; count: number; commit: string; commits: {id: string; title: string}[]}
 }
 /** A conversation or a Task that a model works on. */
 export interface AtWork { id: string; title: string }

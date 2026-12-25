@@ -75,7 +75,7 @@ const Word = ({from, at, text}: {from: string; at: string; text: string}) => <di
 
 /** Holds words of a Task. The files they name are in its copy of the project, which no panel opens. */
 export function WordsOnly({children}: {children: ReactNode}) {
-  const {go} = useContext(Leads), leads = useMemo(() => ({go}), [go])
+  const {go, write} = useContext(Leads), leads = useMemo(() => ({go, write}), [go, write])
   return <Leads value={leads}>{children}</Leads>
 }
 

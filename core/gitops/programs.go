@@ -21,7 +21,7 @@ var (
 	inert = []string{"branch", "check-ignore", "check-ref-format", "clone", "config", "for-each-ref", "init", "log", "ls-files", "ls-tree", "merge-base", "remote", "rev-parse", "show-ref", "var", "worktree"}
 	// pressed commands run for a person who asked for just that, with every hook the repository has, as in their own
 	// terminal.
-	pressed = []string{"commit", "switch"}
+	pressed = []string{"commit", "merge", "switch"}
 	// hooked commands run by themselves with the repository's hooks, unless a model could have written these. All others
 	// run without hooks.
 	hooked = []string{"apply", "fetch", "hook", "push", "read-tree", "symbolic-ref", "update-ref"}

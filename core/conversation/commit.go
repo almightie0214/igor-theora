@@ -181,8 +181,7 @@ func (c *commitRun) unstage(ctx context.Context, index projectIndex, wish Commit
 }
 
 func (c *commitRun) git(ctx context.Context, dir string, wish CommitWish) error {
-	// Its tidying would be cut short with the hooks' programs.
-	args := []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "--file=-"}
+	args := slices.Concat(quietly, []string{"commit", "--file=-"})
 	if wish.Amend != "" {
 		args = append(args, "--amend")
 	}

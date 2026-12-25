@@ -4,20 +4,18 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-const (
-	pushStall = 5 * time.Minute // without a byte read or written by Git or the hooks
-	// theirs is where Git keeps what it knows of the branches of origin.
-	theirs = "refs/remotes/origin/"
-)
+// theirs is where Git keeps what it knows of the branches of origin.
+const theirs = "refs/remotes/origin/"
 
 // Outgoing is what a push of the branch in use would send, as far as this computer knows what origin has.
 type Outgoing struct {
@@ -28,9 +26,9 @@ type Outgoing struct {
 	Commit string `json:"commit"`        // the last one
 	// Commits are the latest of them, only where the push itself is shown.
 	Commits []Commit `json:"commits,omitempty"`
-	// Unsent is why the last push of the branch did not go through. Once the person sent it in another way there is no more
-	// to tell.
-	Unsent *Unsent `json:"unsent,omitempty"`
+	// Unsent is why the last push of them did not go through. Once the person sent them in another way there is no more to
+	// tell.
+	Unsent *Refusal `json:"unsent,omitempty"`
 }
 
 // span names the commits that only this computer has.
@@ -84,7 +82,7 @@ func (e *Engine) Outgoing(ctx context.Context, folder string) (*Outgoing, GitSta
 		return nil, e.git.state(index), err
 	}
 	log, err := readProjectGit(ctx, index.top, nil, append([]string{"log", "-z", "--max-count=20", "--no-show-signature", commitLines}, out.span()...)...)
-	out.Commits, out.Unsent = readCommits(log), e.git.unsent(index, out.Branch)
+	out.Commits, out.Unsent = readCommits(log), e.git.unsent(index, out)
 	return out, e.git.state(index), err
 }
 
@@ -98,6 +96,9 @@ func (x projectIndex) now(ctx context.Context) (*Outgoing, error) {
 
 // indexOf finds the repository of a folder that a screen names.
 func indexOf(folder string) (projectIndex, error) {
+	if !filepath.IsAbs(folder) {
+		return projectIndex{}, lang.Errorf("프로젝트 절대 경로가 필요함")
+	}
 	dir, err := fileio.ResolveLinks(folder)
 	if err != nil {
 		return projectIndex{}, err
@@ -118,13 +119,21 @@ type PushEnd struct {
 	Stopped bool `json:"stopped,omitempty"`
 }
 
-// Unsent is why the last push of a branch did not go through.
-type Unsent struct {
-	branch string
-	// Why is one of: taken, as another commit has the name of the new branch at origin; login; hook; refused, by origin.
+// Refusal is why a push or a receive did not go through.
+type Refusal struct {
+	// Why is one of: taken, as another commit has the name of the new branch at origin; login; hook; refused, by origin;
+	// split, as both have commits that the other has not; covered, as files here would be written over, which Said names.
 	// It is empty when only Said tells.
-	Why  string `json:"why,omitempty"`
-	Said string `json:"said"` // by Git, its hooks or origin
+	Why    string  `json:"why,omitempty"`
+	Said   string  `json:"said,omitempty"`   // by Git, its hooks or origin
+	Place  string  `json:"place,omitempty"`  // that lets nobody in without a login
+	Others *Others `json:"others,omitempty"` // of a split
+}
+
+// unsentPush is a push that did not go through.
+type unsentPush struct {
+	branch, commit string
+	why            *Refusal
 }
 
 // Push sends the branch of a folder to origin, as the person's own Git would: with their login and hooks. What is committed
@@ -138,26 +147,21 @@ func (e *Engine) Push(ctx context.Context, wish PushWish) (PushEnd, error) {
 	err = e.carryOut(ctx, index, wish.Repo, pushing, func(life context.Context, w *gitWork) (gitFailure, error) {
 		out, err := index.now(life)
 		if err == nil && (out == nil || out.Branch != wish.Branch || out.Commit != wish.Commit) {
-			err = ErrStale
+			return gitFailure{}, ErrStale
 		}
-		if errors.Is(err, ErrStale) {
-			return gitFailure{}, err
-		}
-		var failed gitFailure
+		var why *Refusal
 		if err != nil {
-			failed.push = &Unsent{Said: e.language().Error(err)}
+			why = &Refusal{Said: e.language().Error(err)}
 		} else {
-			failed.push = e.pushOut(life, index, w, *out)
+			why = e.pushOut(life, index, w, *out)
 		}
-		if life.Err() != nil {
+		switch end = (PushEnd{Sent: why == nil}); {
+		case life.Err() != nil:
 			end = PushEnd{Stopped: true}
-			return gitFailure{}, nil
+		case why != nil:
+			return gitFailure{push: &unsentPush{wish.Branch, wish.Commit, why}}, nil
 		}
-		if failed.push != nil {
-			failed.push.branch = wish.Branch
-		}
-		end = PushEnd{Sent: failed.push == nil}
-		return failed, nil
+		return gitFailure{}, nil
 	})
 	if err != nil {
 		return PushEnd{}, err
@@ -165,10 +169,10 @@ func (e *Engine) Push(ctx context.Context, wish PushWish) (PushEnd, error) {
 	return end, nil
 }
 
-func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Outgoing) *Unsent {
+func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Outgoing) *Refusal {
 	address, err := gitops.PushAddress(ctx, x.top)
 	if err != nil {
-		return &Unsent{Said: e.language().Error(err)}
+		return &Refusal{Said: e.language().Error(err)}
 	}
 	p := gitops.Push{Address: address, Commit: out.Commit, Branch: out.Branch, Asked: true}
 	if out.New {
@@ -176,34 +180,48 @@ func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Ou
 	}
 	cmd, err := p.Command(ctx, x.top)
 	if err != nil {
-		return &Unsent{Said: e.language().Error(err)}
+		return &Refusal{Said: e.language().Error(err)}
 	}
-	cmd.Stdout, cmd.Stderr = w, w
-	done, err := sandbox.StartManaged(ctx, cmd, pushStall, nil, hookTidy)
-	if err != nil {
-		return &Unsent{Said: e.language().Error(err)}
-	}
-	exit := <-done
-	if err = errors.Join(exit.Err, exit.Cleanup); err == nil {
+	if err = w.run(ctx, cmd); err == nil {
 		return nil
 	}
-	return e.unsent(p, w.said(), err)
+	why := e.unsent(p, w.said(), err)
+	if why.Why == "refused" && (strings.HasSuffix(why.Said, "(fetch first)") || strings.HasSuffix(why.Said, "(non-fast-forward)")) {
+		if others := x.meet(ctx, w, out.Branch, address); others != nil {
+			return &Refusal{Why: "split", Others: others}
+		}
+	}
+	return why
+}
+
+// meet reads what origin has on a branch that a push was refused for, if that is where the push went.
+func (x projectIndex) meet(ctx context.Context, w *gitWork, branch, address string) *Others {
+	if from, err := readProjectGit(ctx, x.top, nil, "remote", "get-url", "origin"); err != nil || strings.TrimSpace(string(from)) != address {
+		return nil
+	}
+	if x.fetch(ctx, w, branch) != nil {
+		return nil
+	}
+	if others, err := x.others(ctx, branch); err == nil && others.Count > 0 {
+		return others
+	}
+	return nil
 }
 
 // unsent reads why Git did not send a branch.
-func (e *Engine) unsent(p gitops.Push, said string, err error) *Unsent {
+func (e *Engine) unsent(p gitops.Push, said string, err error) *Refusal {
 	refused, _, _ := p.Answer(said)
 	if strings.Contains(refused, "(stale info)") {
-		return &Unsent{Why: "taken", Said: p.Branch + ": " + refused}
+		return &Refusal{Why: "taken", Said: p.Branch + ": " + refused}
 	}
-	u := &Unsent{}
+	u := &Refusal{}
 	var told, remote []string
 	failed, broken := false, false
 	for line := range strings.SplitSeq(p.Plain(said), "\n") {
 		line = strings.TrimRight(line[strings.LastIndex(line, "\r")+1:], " ") // Before that it told how far it was.
 		switch words, theirs := strings.CutPrefix(line, "remote: "); {
 		case needsLogin(line):
-			return &Unsent{Why: "login", Said: line}
+			return &Refusal{Why: "login", Said: line, Place: gitops.Place(p.Address)}
 		case strings.HasPrefix(line, "error: failed to push some refs to "):
 			failed = true
 		case strings.HasPrefix(line, "fatal: "), strings.HasPrefix(line, "send-pack: "):

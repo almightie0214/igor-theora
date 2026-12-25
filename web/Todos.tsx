@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered } from './SettingsControls'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Todo } from './conversation'
+import { Leads } from './open'
 import { oneLine, withSecrets } from './Secret'
 import { say } from './text'
 import { toast } from './Toast'
 
-export function Todos({id,items,refresh,jump,write}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void; /** Puts words in the message box. */ write:(text:string)=>void}) {
+export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void;}) {
+  const {write} = useContext(Leads)
   const [draft,setDraft] = useState(items)
   const writing = useRef(false)
   const queued = useRef<Todo[] | null>(null)

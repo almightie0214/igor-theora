@@ -169,10 +169,10 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
-  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, files})
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, write, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.folder ? undefined : files
-  const frontLeads = useLeads({go, files: filesFor(openTask)}), lowLeads = useLeads({go, files: filesFor(lowTask)})
+  const frontLeads = useLeads({go, write, files: filesFor(openTask)}), lowLeads = useLeads({go, write, files: filesFor(lowTask)})
   function openComment(c: PanelComment) {
     if (c.canvas) return navigate(panelPath(conv, 'canvas', {frame: c.canvas}))
     if (c.plan) return navigate(panelPath(conv, 'plan', {id: c.plan}))
@@ -207,12 +207,14 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()
   }
-  const take = async ({text, apart}: NextWord) => {
-    if (apart) return (await around.openNew(view!.playground ? '' : view!.project)).add(text)
+  async function write(words: string, project?: string) {
+    if (project !== undefined) return (await around.openNew(project)).add(words)
     if (!pane.on) pane.use()
-    draft.add(text)
+    draft.add(words)
     toBox()
+    if (phone && panel.open) navigate(route.side, {open: false})
   }
+  const take = ({text, apart}: NextWord) => void write(text, apart ? view!.playground ? '' : view!.project : undefined)
   const asking = {barred, ask: (quote = '') => {
     if (barred) return toast(barred)
     if (quote) askAbout(conv, quote)
@@ -225,8 +227,6 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone) navigate(route.side, {open: false})
     else toBox()
   }
-  // The box is under the panel on a phone.
-  const write = (text: string) => { void take({text}); if (phone) navigate(route.side, {open: false}) }
   useSeen(around.visible && used ? [!(phone && (panel.open || around.drawer)) && !around.big && view?.id, openTask && !panel.card && !around.zen && openTask, lowTask && !around.zen && lowTask, !panel.card && !around.zen && front?.chat, !around.zen && low?.chat] : [], attention, around.seenError)
   const refresh = () => { around.refresh(); refreshChat() }
   // A file or the changes are read again only when the conversation may have changed files:
@@ -262,17 +262,17 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const failed = error || detail.error, compared = comparedWith(around.conversations, view).length
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
-    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention} write={write}
+    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
     archive={() => around.archive('task', at!.id)} refresh={refresh} asking={asking} models={models}/>
-  return <PictureComments value={onPicture}><Pane {...pane} ref={root}>
+  return <Leads value={leads}><PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}
     {failed && <div className="banner err" role="alert">{unknown ? say('이 콘솔에 없는 주소입니다') : failed}</div>}
     {conv && !view && !error && <LoadingChat/>}
     {compared > 0 && <button type="button" className="forked-off" onClick={() => navigate(comparePath(view!.worktree!.compared!))}><Icon name="cols"/><span>{say('같은 말을 모델 {n}개에 보냄', {n: compared + 1})} · {say('비교 보기')}</span></button>}
-    {view && <Leads value={leads}><Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
+    {view && <Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
       filesVersion={filesVersion} navigate={navigate} jumpTo={jumpTo}
-      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={word => void take(word)}/></Leads>}
+      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={take}/>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} live={attention} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}
@@ -282,5 +282,5 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
       <Part slot={slot} open={panel.open} shown={!!front || choosing || panel.card} leads={frontLeads} of={[front?.path, panel.card].join()}>{part(front, detail, panel.card ? card : undefined)}</Part>
       <Part slot={lowSlot} open={panel.open} shown={!!low} leads={lowLeads} of={low?.path}>{part(low, lowDetail)}</Part>
     </Under>
-  </Pane></PictureComments>
+  </Pane></PictureComments></Leads>
 }
