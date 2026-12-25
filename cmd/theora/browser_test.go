@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -123,6 +124,7 @@ func checkBrowser(t *testing.T) {
 	c.staysOut(named, came)
 	c.stop() // It dies.
 	startConsole(t, c.home, c.profile, "").waitCleanup()
+	time.Sleep(3 * time.Second) // temporary: what ends late may bring the folder back
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
 		t.Fatalf("logins are left of the browser: %v %v", left, err)
 	}
