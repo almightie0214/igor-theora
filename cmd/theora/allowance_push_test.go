@@ -2,11 +2,13 @@ package main_test
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -71,6 +73,10 @@ func TestModelPush(t *testing.T) {
 		has("other", want)
 	}
 	refused("Push what is shown", func() { commit("Slipped in") }, "")
+	elsewhere := filepath.Join(testdir.New(t), "elsewhere.git")
+	mustGit(t, c.repo, "init", "-q", "--bare", elsewhere)
+	refused("Push there", func() { mustGit(t, c.repo, "remote", "set-url", "origin", elsewhere) }, "")
+	mustGit(t, c.repo, "remote", "set-url", "origin", origin)
 	refused("Push the other", func() { mustGit(t, origin, "update-ref", "refs/heads/other", first) }, first)
 
 	mustGit(t, c.repo, "switch", "-q", "-c", "planned")
@@ -84,4 +90,17 @@ func TestModelPush(t *testing.T) {
 	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a hook of the folder ran: %v", err)
 	}
+
+	// What a person presses goes where the screen said too.
+	var shown struct{ Push conversation.Outgoing }
+	c.get("/api/projects/push?repo="+url.QueryEscape(c.repo), &shown)
+	wish := conversation.PushWish{Repo: c.repo, Place: shown.Push.Place, Branch: shown.Push.Branch, Commit: shown.Push.Commit}
+	mustGit(t, c.repo, "remote", "set-url", "origin", elsewhere)
+	c.call("POST", "/api/projects/push", wish, 409)
+	if got := mustGit(t, elsewhere, "for-each-ref"); got != "" {
+		t.Errorf("a push went where nobody let it: %s", got)
+	}
+	mustGit(t, c.repo, "remote", "set-url", "origin", origin)
+	c.call("POST", "/api/projects/push", wish, 200)
+	has("planned", wish.Commit)
 }

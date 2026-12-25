@@ -7,6 +7,7 @@ import { base } from './files'
 import { Icon } from './icons'
 import { hidden } from './look'
 import { Leads } from './open'
+import { useFilesChanged } from './projectEvents'
 import { Refused } from './Refused'
 import { SearchList, type Found } from './SearchList'
 import { oneLine } from './Secret'
@@ -31,7 +32,7 @@ export function branchRows({branches, remotes}: ProjectGit, words: string, of: (
 
 export function Branches({repo, label, close}: {repo: string; label: string; close: () => void}) {
   const [gone, setGone] = useState(0)
-  const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), gone), git = read?.data
+  const read = useRead<ProjectGit>('/api/projects/git?' + new URLSearchParams({repo}), gone + useFilesChanged(repo)), git = read?.data
   const [query, setQuery] = useState(''), [met, setMet] = useState<AtWork[]>(), [failed, setError] = useState(''), [going, setGoing] = useState(false), error = failed || read?.error
   const {go} = useContext(Leads)
   const busy = met ?? git?.busy ?? [], words = query.trim()
@@ -55,7 +56,7 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
       setGone(gone + 1)
     } catch (e) { setError(errorText(e)) }
   }
-  const now = git?.branch ?? '', there = !!now && git!.remotes.includes('origin/' + now)
+  const now = git?.branch ?? '', there = !!now && git!.remotes.includes('origin/' + now) && git!.origin
   if (busy.length) return <div className="at-work" role="status"><b>{say('지금은 브랜치를 바꾸지 않습니다')}</b><p>{say('같은 폴더에서 일하는 중입니다. 바꾸면 그 파일이 통째로 달라집니다.')}</p>
     <ul>{busy.map(({id, title}) => <li key={id}>{oneLine(title)}</li>)}</ul></div>
   const rows = git ? branchRows(git, words, name => {
@@ -71,19 +72,19 @@ export function Branches({repo, label, close}: {repo: string; label: string; clo
   return <>
     <SearchList label={label} placeholder={say('브랜치 찾기나 새 이름')} query={query} setQuery={value => { setError(''); setQuery(value) }} rows={rows} none={git ? undefined : error ? '' : say('불러오는 중…')}/>
     {error && <pre className="hook" role="alert">{error}</pre>}
-    {there && <Receive repo={repo} branch={now} busy={setMet} close={close}/>}
+    {there && <Receive repo={repo} place={there} branch={now} busy={setMet} close={close}/>}
   </>
 }
 
 /** Moves the branch in use forward to where it is at the remote. Why it could not is told in the same window, or in the corner
  * once that is closed. */
-function Receive({repo, branch, busy, close}: {repo: string; branch: string; busy: (by: AtWork[]) => void; close: () => void}) {
+function Receive({repo, place, branch, busy, close}: {repo: string; place: string; branch: string; busy: (by: AtWork[]) => void; close: () => void}) {
   const [going, setGoing] = useState(false), [refused, setRefused] = useState<Refusal>(), here = useRef(true), otherwise = say('받지 못했습니다.')
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   async function receive() {
     setGoing(true)
     try {
-      const end = await request<{count: number; busy?: AtWork[]; refused?: Refusal}>('/api/projects/receive', {repo, branch})
+      const end = await request<{count: number; busy?: AtWork[]; refused?: Refusal}>('/api/projects/receive', {repo, place, branch})
       if (end.busy?.length) return busy(end.busy)
       if (end.refused) return here.current ? setRefused(end.refused) : toastFailure(say('원격에서 받지 못했습니다 · {name}', {name: hidden(branch)}))
       if (here.current) close()
@@ -92,5 +93,5 @@ function Receive({repo, branch, busy, close}: {repo: string; branch: string; bus
     finally { setGoing(false) }
   }
   if (refused) return <Refused of={refused} branch={branch} command="git fetch origin" otherwise={otherwise} close={close}/>
-  return <div className="pick-foot"><button type="button" className="pick-row" disabled={going} onClick={() => void receive()}><Icon name="down"/><span className="ell">{going ? say('원격에서 받는 중…') : say('원격에서 받기')}</span></button></div>
+  return <div className="pick-foot"><button type="button" className="pick-row" disabled={going} onClick={() => void receive()}><Icon name="down"/><span className="ell">{going ? say('원격에서 받는 중…') : say('원격에서 받기')}</span><small className="priv">{hidden(place)}</small></button></div>
 }

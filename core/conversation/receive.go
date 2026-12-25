@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,9 +44,17 @@ func (x projectIndex) others(ctx context.Context, branch string) (*Others, error
 // quietly keeps Git from tidying up behind it, which would be cut short with all that it leaves behind.
 var quietly = []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}
 
-// fetch reads what origin has on a branch, or on all of them for *. It changes no files. What this computer knows of other branches stays, also of
-// those that origin has no more: it may be the last that names the commits of a worktree that was cleared.
-func (x projectIndex) fetch(ctx context.Context, w *gitWork, branch string) error {
+// fetch reads what origin has on a branch, or on all of them for *, when it is still at the place that was let. It changes no
+// files. What this computer knows of other branches stays, also of those that origin has no more: it may be the last that
+// names the commits of a worktree that was cleared.
+func (x projectIndex) fetch(ctx context.Context, w *gitWork, place, branch string) error {
+	now, err := x.place(ctx)
+	if err == nil {
+		err = SamePlace(place, now)
+	}
+	if err != nil {
+		return err
+	}
 	cmd, err := gitops.ProjectCommand(ctx, x.top, slices.Concat(quietly, []string{"fetch", "--no-prune", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/" + branch + ":" + theirs + branch})...)
 	if err != nil {
 		return err
@@ -60,16 +69,23 @@ type Received struct {
 	Refused *Refusal `json:"refused,omitempty"`
 }
 
+// ReceiveWish asks to take what the place that the screen shows has on the branch of a folder.
+type ReceiveWish struct {
+	Repo   string `json:"repo"`
+	Place  string `json:"place"`
+	Branch string `json:"branch"`
+}
+
 // Receive moves the branch of a folder forward to where it is at origin. It never merges, and writes over no file that is
 // not committed.
-func (e *Engine) Receive(ctx context.Context, folder, branch string) (Received, error) {
-	index, err := indexOf(folder)
+func (e *Engine) Receive(ctx context.Context, wish ReceiveWish) (Received, error) {
+	index, err := indexOf(wish.Repo)
 	if err != nil {
 		return Received{}, err
 	}
 	var end Received
-	err = e.carryOut(ctx, index, folder, receiving, func(life context.Context, w *gitWork) (_ gitFailure, err error) {
-		end, err = e.receive(life, index, w, branch)
+	err = e.carryOut(ctx, index, wish.Repo, receiving, func(life context.Context, w *gitWork) (_ gitFailure, err error) {
+		end, err = e.receive(life, index, w, wish)
 		return gitFailure{}, err
 	})
 	if err != nil {
@@ -78,7 +94,8 @@ func (e *Engine) Receive(ctx context.Context, folder, branch string) (Received, 
 	return end, nil
 }
 
-func (e *Engine) receive(ctx context.Context, x projectIndex, w *gitWork, branch string) (Received, error) {
+func (e *Engine) receive(ctx context.Context, x projectIndex, w *gitWork, wish ReceiveWish) (Received, error) {
+	branch := wish.Branch
 	// ready tells who works in the folder, and refuses when the branch is not the one that the person saw.
 	ready := func() (here []string, busy []AtWork, err error) {
 		s, err := x.stage(ctx)
@@ -93,8 +110,10 @@ func (e *Engine) receive(ctx context.Context, x projectIndex, w *gitWork, branch
 	if _, busy, err := ready(); err != nil || len(busy) > 0 {
 		return Received{Busy: busy}, err
 	}
-	if err := x.fetch(ctx, w, branch); err != nil {
-		return Received{Refused: e.unfetched(ctx, x, w.said(), err)}, ctx.Err()
+	if err := x.fetch(ctx, w, wish.Place, branch); errors.Is(err, ErrMoved) {
+		return Received{}, err
+	} else if err != nil {
+		return Received{Refused: e.unfetched(wish.Place, w.said(), err)}, ctx.Err()
 	}
 	e.projects.Lock() // Only now, for it holds the Git of all projects.
 	defer e.projects.Unlock()
@@ -145,11 +164,10 @@ func (e *Engine) forward(ctx context.Context, x projectIndex, w *gitWork, branch
 }
 
 // unfetched reads why Git could not read origin.
-func (e *Engine) unfetched(ctx context.Context, x projectIndex, said string, err error) *Refusal {
+func (e *Engine) unfetched(place, said string, err error) *Refusal {
 	for line := range strings.SplitSeq(said, "\n") {
 		if needsLogin(line) {
-			address, _ := readProjectGit(ctx, x.top, nil, "remote", "get-url", "origin")
-			return &Refusal{Why: "login", Said: line, Place: gitops.Place(strings.TrimSpace(string(address)))}
+			return &Refusal{Why: "login", Said: line, Place: place}
 		}
 	}
 	if said == "" {

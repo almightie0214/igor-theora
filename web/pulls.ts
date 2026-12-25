@@ -16,7 +16,7 @@ export interface PullRequest {
 }
 export interface Failed {why: 'token' | 'access' | 'limit' | 'offline' | 'moved' | 'refused'; until?: string; said?: string; server?: string}
 export interface PullState {
-  /** Where it is, such as almond-lab/demo-kit, unset for one that is at no GitHub. */ repository?: string
+  /** Where it is, such as almond-lab/demo-kit, unset for one that is at no GitHub. */ repository?: string; /** With the GitHub before it. */ place?: string
   /** That GitHub, such as github.com, while no server for it is on. */ off?: string
   pull?: PullRequest; /** When it was read. */ at?: string
   /** The one it is of, and what the one it goes into is called here. */ branch?: string; against?: string
@@ -48,7 +48,8 @@ class Folder {
   }
   /** Has the console change something at GitHub, as the person asked for, and tells how it is there now, or why it was refused. */
   async write(what: '' | '/merge' | '/finish', wish: object) {
-    const {refused, ...state} = await request<PullState & {refused?: Failed}>('/api/projects/pull-request' + what, {repo: this.repo, ...wish})
+    const {refused, ...state} = await request<PullState & {refused?: Failed}>('/api/projects/pull-request' + what, {repo: this.repo, place: this.state?.place, ...wish})
+      .catch(e => { this.ask(); throw e }) // The branch or its place may be another by now.
     this.state = state
     this.tell()
     return {refused, pull: state.pull}

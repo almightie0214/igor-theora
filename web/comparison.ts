@@ -53,6 +53,7 @@ export interface AtWork { id: string; title: string }
 /** GET /api/projects/git: nothing of a project that is in no repository. */
 export interface ProjectGit {
   branch: string; commit: string; branches: string[]; remotes: string[]; base?: string
+  /** Where the branches of origin are, such as github.com/almond-lab/demo-kit. */ origin?: string
   commits: {id: string; title: string; at: string}[]
   /** How many files are not committed, and of how many something is staged. */
   work: number; staged: number

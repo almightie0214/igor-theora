@@ -63,7 +63,7 @@ func (l *live) permitPush(ctx context.Context, p Pending) (string, error) {
 	}
 	refused, err := l.permitAsked(ctx, p, fingerprint(p.Request, out.Commit), args)
 	if refused == "" && err == nil {
-		l.letGo = letGo{out.Branch, out.Commit, address}
+		l.letGo = letGo{out.Place, out.Branch, out.Commit, address}
 	}
 	return l.step.blocked(refused, err)
 }
@@ -80,7 +80,7 @@ func (l *live) gitPush(ctx context.Context, _ json.RawMessage) (string, error) {
 	}
 	end, why, err := l.push(ctx, x, l.c.Folder, let)
 	switch {
-	case errors.Is(err, ErrStale):
+	case errors.Is(err, ErrStale) || errors.Is(err, ErrMoved):
 		return "error: 허락받은 뒤에 브랜치나 커밋, origin의 주소가 바뀌어 올리지 않았다. 다시 부르면 지금 것으로 다시 정한다.", nil
 	case err != nil:
 		return "", err
@@ -117,6 +117,7 @@ func (r *Refusal) forModel(branch string) string {
 // permitFetch lets it read origin without asking, but not from an address that a model may have written: what it says there
 // would reach whoever it names. The shell asks of each host that it goes to.
 func (l *live) permitFetch(ctx context.Context, p Pending) (string, error) {
+	l.letGo = letGo{}
 	own, err := gitops.OwnOrigin(ctx, l.c.Folder, l.c.Project)
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -124,10 +125,24 @@ func (l *live) permitFetch(ctx context.Context, p Pending) (string, error) {
 	if !own {
 		return l.step.blocked("error: origin의 주소가 모델이 쓸 수 있던 설정 파일에 적혀 있어 사람의 로그인으로 읽지 않았다. 셸에서 git fetch를 쓴다.", nil)
 	}
-	return l.permitCall(ctx, p)
+	x, err := indexOf(l.c.Folder)
+	if err != nil {
+		return "error: " + err.Error(), nil
+	}
+	place, err := x.place(ctx)
+	if err != nil {
+		return "error: " + err.Error(), nil
+	}
+	refused, err := l.permitCall(ctx, p)
+	if refused == "" && err == nil {
+		l.letGo = letGo{place: place}
+	}
+	return refused, err
 }
 
 func (l *live) gitFetch(ctx context.Context, _ json.RawMessage) (string, error) {
+	let := l.letGo
+	l.letGo = letGo{}
 	if err := l.stillLet(); err != nil {
 		return "", err
 	}
@@ -138,10 +153,10 @@ func (l *live) gitFetch(ctx context.Context, _ json.RawMessage) (string, error) 
 	var said string
 	err = l.carryOut(ctx, x, l.c.Folder, receiving, func(life context.Context, w *gitWork) (gitFailure, error) {
 		defer context.AfterFunc(ctx, w.stop)()
-		err := x.fetch(life, w, "*")
+		err := x.fetch(life, w, let.place, "*")
 		said = w.said()
 		if err != nil {
-			said = "error: " + l.unfetched(life, x, said, err).forModel("")
+			said = "error: " + l.unfetched(let.place, said, err).forModel("")
 		}
 		return gitFailure{}, nil
 	})

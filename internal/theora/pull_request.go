@@ -27,6 +27,7 @@ func (a *consoleAPI) pullRequestRoutes(mux *http.ServeMux) {
 type pullState struct {
 	// Repository is where it is, such as almond-lab/demo-kit, empty for one that is at no GitHub.
 	Repository string `json:"repository,omitempty"`
+	Place      string `json:"place,omitempty"` // that origin leads to, with the GitHub that it is at
 	// Off is that GitHub, such as github.com, while no server for it is on.
 	Off  string       `json:"off,omitempty"`
 	Pull *github.Pull `json:"pull,omitempty"`
@@ -76,9 +77,9 @@ func (a *consoleAPI) pullAt(ctx context.Context, dir string, age time.Duration, 
 			state.New, err = a.conversations.PullStart(ctx, dir, o)
 		}
 	}()
-	p.Repository, p.Branch = h.Owner+"/"+h.Name, o.Branch
+	p.Repository, p.Place, p.Branch = h.Owner+"/"+h.Name, o.Place, o.Branch
 	if h.server == "" {
-		return pullState{Repository: p.Repository, Branch: p.Branch, Off: h.host}, nil
+		return pullState{Repository: p.Repository, Place: p.Place, Branch: p.Branch, Off: h.host}, nil
 	}
 	if p.commit != o.Commit {
 		if p.commit != "" {
@@ -148,7 +149,8 @@ func (a *consoleAPI) pullRequest(r *http.Request) (any, error) {
 
 // pullWish is what a person pressed: all that changes something at GitHub goes through here.
 type pullWish struct {
-	Repo string `json:"repo"`
+	Repo  string `json:"repo"`
+	Place string `json:"place"`
 	github.Wish
 	Number int    `json:"number"`
 	Commit string `json:"commit"` // the last one that the person saw of it
@@ -163,7 +165,12 @@ func (a *consoleAPI) writePull(write func(context.Context, pullWish, conversatio
 			return nil, err
 		}
 		ctx := context.WithoutCancel(r.Context())
-		return a.pullAt(ctx, w.Repo, 0, func(o conversation.Origin, repo github.Repository) (int, error) { return write(ctx, w, o, repo) })
+		return a.pullAt(ctx, w.Repo, 0, func(o conversation.Origin, repo github.Repository) (int, error) {
+			if err := conversation.SamePlace(w.Place, o.Place); err != nil {
+				return 0, movedError(err)
+			}
+			return write(ctx, w, o, repo)
+		})
 	}
 }
 

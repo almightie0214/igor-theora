@@ -63,11 +63,10 @@ func (x projectIndex) outgoing(ctx context.Context, s stage) (*Outgoing, error) 
 	if out.Count, err = strconv.Atoi(strings.TrimSpace(string(count))); err != nil || out.Count == 0 {
 		return nil, err
 	}
-	address, err := readProjectGit(ctx, x.top, nil, "remote", "get-url", "--push", "origin")
+	out.Place, err = x.place(ctx, "--push")
 	if _, none := errors.AsType[*exec.ExitError](err); none {
 		return nil, ctx.Err()
 	}
-	out.Place = gitops.Place(strings.TrimSpace(string(address)))
 	return &out, err
 }
 
@@ -109,6 +108,7 @@ func indexOf(folder string) (projectIndex, error) {
 // PushWish asks to send the branch of a folder with what the screen shows of it.
 type PushWish struct {
 	Repo   string `json:"repo"`
+	Place  string `json:"place"`
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
 }
@@ -142,13 +142,13 @@ func (e *Engine) Push(ctx context.Context, wish PushWish) (PushEnd, error) {
 	if err != nil {
 		return PushEnd{}, err
 	}
-	end, _, err := e.push(ctx, index, wish.Repo, letGo{branch: wish.Branch, commit: wish.Commit})
+	end, _, err := e.push(ctx, index, wish.Repo, letGo{place: wish.Place, branch: wish.Branch, commit: wish.Commit})
 	return end, err
 }
 
-// letGo is the push that a person asked for, or that a model was let do, which goes to that address and runs none of the
-// hooks that a model could have written.
-type letGo struct{ branch, commit, address string }
+// letGo is what a person asked to have done at a place, or a model was let do there: a push, or with no branch a fetch. The
+// push of a model goes to that address and runs none of the hooks that a model could have written.
+type letGo struct{ place, branch, commit, address string }
 
 func (l letGo) asked() bool { return l.address == "" }
 
@@ -162,8 +162,16 @@ func (e *Engine) push(ctx context.Context, x projectIndex, folder string, let le
 			defer context.AfterFunc(ctx, w.stop)()
 		}
 		out, address, err := x.sends(life)
-		if err == nil && (out == nil || out.Branch != let.branch || out.Commit != let.commit || !let.asked() && let.address != address) {
+		if err == nil && (out == nil || out.Branch != let.branch || out.Commit != let.commit) {
 			return gitFailure{}, ErrStale
+		}
+		if err == nil {
+			if err := SamePlace(let.place, out.Place); err != nil {
+				return gitFailure{}, err
+			}
+			if !let.asked() && let.address != address { // The same place by another way.
+				return gitFailure{}, ErrMoved
+			}
 		}
 		if err != nil {
 			why = &Refusal{Said: e.language().Error(err)}
@@ -190,7 +198,8 @@ func (x projectIndex) sends(ctx context.Context) (*Outgoing, string, error) {
 	if err != nil || out == nil {
 		return nil, "", err
 	}
-	address, err := gitops.PushAddress(ctx, x.top)
+	address, place, err := gitops.PushAddress(ctx, x.top)
+	out.Place = place // Of the address that the push goes to, read once.
 	return out, address, err
 }
 
@@ -208,7 +217,7 @@ func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Ou
 	}
 	why := e.unsent(p, w.said(), err)
 	if why.Why == "refused" && (strings.HasSuffix(why.Said, "(fetch first)") || strings.HasSuffix(why.Said, "(non-fast-forward)")) {
-		if others := x.meet(ctx, w, out.Branch, address); others != nil {
+		if others := x.meet(ctx, w, out); others != nil {
 			return &Refusal{Why: "split", Others: others}
 		}
 	}
@@ -216,14 +225,11 @@ func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Ou
 }
 
 // meet reads what origin has on a branch that a push was refused for, if that is where the push went.
-func (x projectIndex) meet(ctx context.Context, w *gitWork, branch, address string) *Others {
-	if from, err := readProjectGit(ctx, x.top, nil, "remote", "get-url", "origin"); err != nil || strings.TrimSpace(string(from)) != address {
+func (x projectIndex) meet(ctx context.Context, w *gitWork, out Outgoing) *Others {
+	if x.fetch(ctx, w, out.Place, out.Branch) != nil {
 		return nil
 	}
-	if x.fetch(ctx, w, branch) != nil {
-		return nil
-	}
-	if others, err := x.others(ctx, branch); err == nil && others.Count > 0 {
+	if others, err := x.others(ctx, out.Branch); err == nil && others.Count > 0 {
 		return others
 	}
 	return nil

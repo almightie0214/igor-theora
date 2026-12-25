@@ -20,10 +20,10 @@ const sentOff = (name: string) => toast(say('올렸습니다 · {name}', {name})
 export function useSend(repo: string, done = sentOff) {
   const [sending, setSending] = useState(false), here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
-  return {sending, send: async ({branch, commit}: Outgoing) => {
+  return {sending, send: async ({place, branch, commit}: Outgoing) => {
     setSending(true)
     try {
-      const {sent, stopped} = await request<{sent?: boolean; stopped?: boolean}>('/api/projects/push', {repo, branch, commit}), name = hidden(branch)
+      const {sent, stopped} = await request<{sent?: boolean; stopped?: boolean}>('/api/projects/push', {repo, place, branch, commit}), name = hidden(branch)
       if (sent) { done(name); return true }
       if (stopped) toast(say('올리기를 멈췄습니다'))
       else if (!here.current) toastFailure(say('올리지 못했습니다 · {name}', {name}))

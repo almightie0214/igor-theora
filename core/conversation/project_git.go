@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ type ProjectGit struct {
 	Commit   string   `json:"commit"`
 	Branches []string `json:"branches"`
 	Remotes  []string `json:"remotes"` // such as origin/main
+	// Origin is the place that they are received from, such as github.com/almond-lab/demo-kit. Only with branches of it.
+	Origin string `json:"origin,omitempty"`
 	// Base is the branch that work usually starts from, empty when that is not known.
 	Base    string   `json:"base,omitempty"`
 	Commits []Commit `json:"commits"`
@@ -78,6 +81,12 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	}
 	for line := range strings.Lines(string(refs)) {
 		out.name(strings.TrimSuffix(line, "\n"))
+	}
+	if slices.ContainsFunc(out.Remotes, func(name string) bool { return strings.HasPrefix(name, "origin/") }) {
+		out.Origin, err = index.place(ctx)
+		if _, none := errors.AsType[*exec.ExitError](err); err != nil && !none {
+			return out, err
+		}
 	}
 	if err := e.otherCheckouts(ctx, index.top, &out); err != nil {
 		return out, err

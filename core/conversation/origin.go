@@ -10,8 +10,27 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// place names where origin leads, or with "--push" where a push to it goes.
+func (x projectIndex) place(ctx context.Context, how ...string) (string, error) {
+	address, err := readProjectGit(ctx, x.top, nil, append(append([]string{"remote", "get-url"}, how...), "origin")...)
+	return gitops.Place(strings.TrimSpace(string(address))), err
+}
+
+// ErrMoved says that origin leads elsewhere than the screen shows.
+var ErrMoved = lang.Errorf("그사이 origin의 주소가 바뀌었습니다. 새로 읽은 것을 보고 다시 누르세요")
+
+// SamePlace refuses what goes to origin once that leads elsewhere. A person presses for the place that the screen names, and
+// a model is let do it for the one that it was decided on.
+func SamePlace(shown, now string) error {
+	if shown != now {
+		return ErrMoved
+	}
+	return nil
+}
 
 // Origin tells how the branch of a folder stands at origin, as far as this computer knows.
 type Origin struct {
@@ -41,14 +60,14 @@ func AtOrigin(ctx context.Context, folder string) (Origin, error) {
 	if err != nil {
 		return Origin{}, err
 	}
-	address, err := readProjectGit(ctx, index.top, nil, "remote", "get-url", "origin")
+	place, err := index.place(ctx)
 	if _, none := errors.AsType[*exec.ExitError](err); none {
 		return Origin{}, ctx.Err()
 	}
 	if err != nil {
 		return Origin{}, err
 	}
-	o := Origin{Place: gitops.Place(strings.TrimSpace(string(address))), known: map[string]string{}}
+	o := Origin{Place: place, known: map[string]string{}}
 	refs, err := readProjectGit(ctx, index.top, nil, "for-each-ref", "--format=%(HEAD)%(refname) %(objectname) %(symref)", "refs/heads", theirs)
 	if err != nil {
 		return o, err

@@ -93,14 +93,11 @@ func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
 			return map[string]bool{"ok": true}, clientError(a.conversations.StopPush(b.Repo))
 		},
 		"POST /api/projects/receive": func(r *http.Request) (any, error) {
-			var b struct {
-				Repo   string `json:"repo"`
-				Branch string `json:"branch"`
-			}
+			var b conversation.ReceiveWish
 			if err := decode(r, &b, 64<<10); err != nil {
 				return nil, err
 			}
-			end, err := a.conversations.Receive(r.Context(), b.Repo, b.Branch)
+			end, err := a.conversations.Receive(r.Context(), b)
 			return end, movedError(err)
 		},
 	} {
@@ -145,7 +142,7 @@ func (a *consoleAPI) undoDiscard(r *http.Request) (any, error) {
 
 // movedError tells a screen that what it shows changed meanwhile apart from what cannot be done.
 func movedError(err error) error {
-	if _, loose := errors.AsType[conversation.NotHeldError](err); loose || slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord, conversation.ErrWordsChanging, store.ErrWordGone}, func(moved error) bool { return errors.Is(err, moved) }) {
+	if _, loose := errors.AsType[conversation.NotHeldError](err); loose || slices.ContainsFunc([]error{conversation.ErrStale, conversation.ErrMoved, conversation.ErrChangedAgain, conversation.ErrChangedSinceUndo, conversation.ErrNewWord, conversation.ErrWordsChanging, store.ErrWordGone}, func(moved error) bool { return errors.Is(err, moved) }) {
 		return &apiError{409, err}
 	}
 	return clientError(err)

@@ -79,7 +79,10 @@ func TestConsolePullRequest(t *testing.T) {
 	g.pull(128, "fix/session", commit)
 	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("Ready."))))
 	line := "/api/projects/pull-request?age=0&repo=" + url.QueryEscape(repo)
-	var state struct{ Pull *github.Pull }
+	var state struct {
+		Pull  *github.Pull
+		Place string
+	}
 	c.get(line, &state)
 	if state.Pull == nil || state.Pull.Number != 128 || state.Pull.Commits != 3 {
 		t.Fatalf("pull request: %+v", state.Pull)
@@ -90,7 +93,11 @@ func TestConsolePullRequest(t *testing.T) {
 	g.Lock()
 	g.says["merge_pull_request"] = map[string]any{"merged": true}
 	g.Unlock()
-	c.call("POST", "/api/projects/pull-request/merge", map[string]any{"repo": repo, "number": 128, "commit": commit, "how": "squash"}, 200)
+	merge := map[string]any{"repo": repo, "place": state.Place, "number": 128, "commit": commit, "how": "squash"}
+	git("remote", "set-url", "origin", "git@github.com:almond-lab/another.git")
+	c.call("POST", "/api/projects/pull-request/merge", merge, 409)
+	git("remote", "set-url", "origin", "git@github.com:almond-lab/demo-kit.git")
+	c.call("POST", "/api/projects/pull-request/merge", merge, 200)
 	if want := map[string]any{"owner": "almond-lab", "repo": "demo-kit", "pullNumber": 128.0, "merge_method": "squash", "expectedHeadSha": commit}; !maps.Equal(g.wrote, want) {
 		t.Fatalf("merged %v, want %v", g.wrote, want)
 	}

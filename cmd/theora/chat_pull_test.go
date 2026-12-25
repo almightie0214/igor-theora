@@ -3,6 +3,7 @@ package main_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,6 +131,11 @@ func receiveKeeps(t *testing.T, c *testConsole, repo string) {
 	mustGit(t, repo, "push", "--quiet", "origin", "main")
 	mustGit(t, repo, "clone", "--quiet", "--branch", "main", remote, other)
 	mine := map[string]string{".env": "KEY=mine\n", "note.txt": "mine\n"}
+	place := func(repo string) string {
+		var git conversation.ProjectGit
+		c.get("/api/projects/git?repo="+url.QueryEscape(repo), &git)
+		return git.Origin
+	}
 	receive := func(theirs, want string) (end conversation.Received) {
 		t.Helper()
 		mustGit(t, other, "reset", "--quiet", "--hard", "HEAD~1")
@@ -137,7 +143,7 @@ func receiveKeeps(t *testing.T, c *testConsole, repo string) {
 		mustGit(t, other, "add", "--force", theirs)
 		mustGit(t, other, "commit", "--quiet", "-m", theirs)
 		mustGit(t, other, "push", "--quiet", "--force", "origin", "main")
-		if err := json.Unmarshal(c.call("POST", "/api/projects/receive", map[string]string{"repo": repo, "branch": "main"}, 200), &end); err != nil {
+		if err := json.Unmarshal(c.call("POST", "/api/projects/receive", conversation.ReceiveWish{Repo: repo, Place: place(repo), Branch: "main"}, 200), &end); err != nil {
 			t.Fatal(err)
 		}
 		if end.Refused == nil && want != "" || end.Refused != nil && end.Refused.Said != want {
@@ -156,6 +162,15 @@ func receiveKeeps(t *testing.T, c *testConsole, repo string) {
 	if end := receive("shelf.txt", ""); end.Count != 1 {
 		t.Errorf("nothing came: %+v", end)
 	}
+	// Nor does it come from another place than the screen said.
+	seen, was := place(repo), mustGit(t, repo, "rev-parse", "HEAD")
+	mustGit(t, other, "commit", "--quiet", "--allow-empty", "-m", "of somebody else")
+	mustGit(t, repo, "remote", "set-url", "origin", other)
+	c.call("POST", "/api/projects/receive", conversation.ReceiveWish{Repo: repo, Place: seen, Branch: "main"}, 409)
+	if now := mustGit(t, repo, "rev-parse", "HEAD"); now != was {
+		t.Errorf("received %s from elsewhere", now)
+	}
+	mustGit(t, repo, "remote", "set-url", "origin", remote)
 }
 
 // plantedFolder has a person look at a folder, and press on it, in which the model made repositories that name a program, a
@@ -183,7 +198,7 @@ func plantedFolder(t *testing.T, c *testConsole, path, folder string) {
 	c.get(path+"/diff?range=work", &list)
 	c.call("POST", path+"/commit", map[string]any{"message": "nothing", "sum": list.Next.Sum}, 200) // It says why there is none.
 	var end conversation.Received
-	if err := json.Unmarshal(c.call("POST", "/api/projects/receive", map[string]string{"repo": folder, "branch": branch}, 200), &end); err != nil || end.Refused == nil {
+	if err := json.Unmarshal(c.call("POST", "/api/projects/receive", conversation.ReceiveWish{Repo: folder, Place: mustGit(t, folder, "remote", "get-url", "origin"), Branch: branch}, 200), &end); err != nil || end.Refused == nil {
 		t.Errorf("a merge that looks into the submodule: %+v %v", end, err)
 	}
 	if _, err := os.Stat(ran); !os.IsNotExist(err) {

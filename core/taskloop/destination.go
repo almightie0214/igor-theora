@@ -20,7 +20,7 @@ func (t targetBase) binding(branch string) store.Target {
 }
 
 func (r *run) destination(ctx context.Context, expected string) (string, error) {
-	address, err := gitops.PushAddress(ctx, r.task.Repo)
+	address, _, err := gitops.PushAddress(ctx, r.task.Repo)
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func (r *run) recoveryTarget(ctx context.Context) (targetBase, error) {
 		return t, nil
 	}
 	t.origin = true
-	address, err := gitops.PushAddress(ctx, r.task.Repo)
+	address, _, err := gitops.PushAddress(ctx, r.task.Repo)
 	if err != nil {
 		return t, err
 	}

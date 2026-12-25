@@ -80,28 +80,29 @@ func (p Push) Plain(printed string) string {
 	return strings.TrimSpace(strings.NewReplacer(p.Address, ShownAddress(p.Address), p.Commit+":"+p.ref(), p.Branch, "\t", " ").Replace(printed))
 }
 
-// PushAddress gives the one place that a push to origin goes to.
-func PushAddress(ctx context.Context, repo string) (string, error) {
+// PushAddress gives the one address that a push to origin goes to, and how a person names that place.
+func PushAddress(ctx context.Context, repo string) (address, place string, err error) {
 	raw, err := output(ctx, repo, "remote", "get-url", "--push", "--all", "origin")
-	address := strings.TrimSuffix(raw, "\n")
+	address = strings.TrimSuffix(raw, "\n")
 	if err != nil || address == "" || strings.ContainsAny(address, "\r\n") || strings.TrimSpace(address) != address {
-		return "", lang.Errorf("origin 전송 주소가 정확히 하나여야 합니다")
+		return "", "", lang.Errorf("origin 전송 주소가 정확히 하나여야 합니다")
 	}
+	place = Place(address)
 	// A string accepted as a URL can still name another configured remote.
 	names, err := output(ctx, repo, "remote")
 	if err != nil {
-		return "", lang.Errorf("원격 이름을 확인할 수 없습니다")
+		return "", "", lang.Errorf("원격 이름을 확인할 수 없습니다")
 	}
 	if slices.Contains(strings.Split(strings.TrimSpace(names), "\n"), address) {
-		return "", lang.Errorf("전송 주소가 다른 원격 이름과 같습니다. 실제 주소를 지정하세요")
+		return "", "", lang.Errorf("전송 주소가 다른 원격 이름과 같습니다. 실제 주소를 지정하세요")
 	}
 	if !filepath.IsAbs(address) && !strings.Contains(address, ":") {
 		address = filepath.Join(repo, address)
 	}
 	if address, _, err = PushTo(ctx, repo, address); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return address, final(ctx, repo, address)
+	return address, place, final(ctx, repo, address)
 }
 
 // OwnOrigin tells whether no model could have written the address that a checkout of a project reads origin from. A linked
