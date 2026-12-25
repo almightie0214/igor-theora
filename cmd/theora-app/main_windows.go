@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/almightie0214/igor-theora/core/browser"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -141,8 +142,9 @@ func (d *desktop) start(interval time.Duration) error {
 	}
 	d.secrets = secrets
 	d.app = application.New(application.Options{
-		Name:              d.id,
-		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
+		Name: d.id,
+		// The console asks a server of this computer too, for a picture whose address the model wrote.
+		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id), AdditionalBrowserArgs: []string{browser.NoWindowsLogin}},
 		SingleInstance:    &application.SingleInstanceOptions{UniqueID: d.id, OnSecondInstanceLaunch: func(s application.SecondInstanceData) { d.post(func() { d.again(s.Args[min(1, len(s.Args)):]) }) }},
 		RawMessageHandler: d.receive,
 		ShouldQuit: func() bool {

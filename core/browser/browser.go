@@ -91,13 +91,16 @@ type run struct {
 
 func New(o Options) *Browser { return &Browser{Options: o, rooms: map[string]*room{}} }
 
+// NoWindowsLogin keeps a browser from giving servers of this computer the login of Windows, which goes to them
+// unasked. There is no such name.
+const NoWindowsLogin = "--auth-server-allowlist=none.invalid"
+
 var flags = []string{
 	"--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--window-size=1280,800",
 	// The pictures of a page have this many pixels for one of the page at most, whatever the page is told.
 	"--force-device-scale-factor=2",
 	"--proxy-bypass-list=<-loopback>",
-	// Servers of this computer are not given the login of Windows, which goes to them unasked. There is no such name.
-	"--auth-server-allowlist=none.invalid",
+	NoWindowsLogin,
 	// What does not go through the relay does not go.
 	"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 	"--disable-background-networking", "--disable-component-update", "--disable-domain-reliability", "--disable-sync",
