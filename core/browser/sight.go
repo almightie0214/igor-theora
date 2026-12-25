@@ -338,6 +338,18 @@ func (p *Page) picture(ctx context.Context) ([]byte, error) {
 	var taken struct {
 		Data []byte `json:"data"`
 	}
+	// The browser gives the page another size for it, and then the one from before.
+	p.mu.Lock()
+	p.still = true
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.still = false; p.unsized {
+			p.unsized = false
+			p.fit()
+		}
+	}()
 	err := p.call(ctx, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 80,
 		"clip": map[string]any{"x": at.X, "y": at.Y, "width": at.Width, "height": at.Height, "scale": scale}}, &taken)
 	return taken.Data, err

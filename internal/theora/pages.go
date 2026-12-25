@@ -126,7 +126,25 @@ func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{http.StatusNotFound, err}
 	}
-	p.Taken()
+	switch b.Do {
+	case "take":
+		a.conversations.Browser.Take(r.PathValue("id"))
+		return a.pageView(p.State()), nil
+	case "give":
+		err := a.conversations.GiveBrowser(r.PathValue("id"), p)
+		return a.pageView(p.State()), err
+	case "noted":
+		p.Forget()
+		return a.pageView(p.State()), nil
+	case "allow":
+		a.conversations.Browser.Let(r.PathValue("id"), b.Port)
+		p.Reload()
+		return a.pageView(p.State()), nil
+	}
+	if p.State().By == browser.Model {
+		return nil, &apiError{http.StatusConflict, browser.ErrBusy}
+	}
+	p.Begun()
 	switch b.Do {
 	case "go":
 		return a.showPage(r, p, b.Address)
@@ -142,11 +160,6 @@ func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 		p.Resize(b.Width)
 	case "answer":
 		p.Answer(b.Yes, b.Words)
-	case "noted":
-		p.Forget()
-	case "allow":
-		a.conversations.Browser.Let(r.PathValue("id"), b.Port)
-		p.Reload()
 	default:
 		return nil, &apiError{http.StatusBadRequest, lang.Errorf("알 수 없는 동작")}
 	}

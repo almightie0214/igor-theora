@@ -50,7 +50,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
   }
   if (at.view === 'web') {
     const page = pages?.find(p => p.id === at.page), address = shortOf(page?.address || at.url), name = oneLine(page?.title ?? '') || address || actions.browser.name
-    return look(hidden(name), hidden(address ? name + '\n' + address : tip(name, 'browser')), <Icon name="globe"/>)
+    return look(hidden(name), hidden(address ? name + '\n' + address : tip(name, 'browser')), page?.wants ? <Dot at={{state: 'wait'}}/> : <Icon name="globe"/>)
   }
   if (at.view === 'plan') return look(say('계획'), say('계획'), <Icon name="plan"/>)
   if (at.view === 'visual') return look(at.name || say('시각화'), at.name || say('시각화'), <Icon name="expand"/>)

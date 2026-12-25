@@ -25,7 +25,8 @@ type Step struct {
 	Name   string `json:"name"`
 	Target string `json:"target"`
 	// Status is empty for a call that did its work, blocked for one that was not allowed, stopped for one that never
-	// ended, running for one of a Task that has not ended yet and failed for the rest. A command that ran has its exit code instead.
+	// ended, taken for one that a person ended by taking the browser over, running for one of a Task that has not ended yet and
+	// failed for the rest. A command that ran has its exit code instead.
 	Status  string        `json:"status,omitempty"`
 	Start   time.Time     `json:"start,omitzero"`
 	End     time.Time     `json:"end,omitzero"`

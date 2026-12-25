@@ -52,7 +52,7 @@ export function NewTab({view, changed, tasks, shells, pages: open, live, asking,
   const running = [
     ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
-    ...(open?.pages ?? []).map(p => <Row key={'page' + p.id} mark={<Icon name="globe"/>} priv name={oneLine(p.title) || shortOf(p.address)} about={p.title && <span className="priv">{shortOf(p.address)}</span>} run={() => navigate(pagePath(view.id, p))}/>),
+    ...(open?.pages ?? []).map(p => <Row key={'page' + p.id} mark={p.wants ? <Dot at={{state: 'wait'}}/> : <Icon name="globe"/>} priv name={oneLine(p.title) || shortOf(p.address)} about={p.title && <span className="priv">{shortOf(p.address)}</span>} run={() => navigate(pagePath(view.id, p))}/>),
     ...view.reviewing ? [<Row key="review" mark={pulse} name={say('변경 검토')} about={<WorkTime since={view.reviewing.at}/>} run={() => navigate(changesPath(view.id, view.reviewing!.range))}/>] : [],
     ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} priv name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
   ]

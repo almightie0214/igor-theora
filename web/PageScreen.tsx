@@ -14,6 +14,8 @@ interface Told {
   /** Where what the person types goes, with no height when nothing takes it. */
   field?: {x: number; y: number; height: number}
   /** What a select offers, which the browser cannot show here itself. */
+  /** Where the model did something. */
+  pressed?: {x: number; y: number}
   list?: {x: number; y: number; options: {text: string; off?: boolean; chosen?: boolean}[]}
 }
 
@@ -27,7 +29,7 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
   url: string; name: string; /** What the page was given, 0 for all of the room. */ width?: number; phone: boolean
   show: (page: PageState) => void; lost: (lost: boolean) => void; ended: () => void; menu: (at: Point) => void
 }) {
-  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), keys = useRef<HTMLTextAreaElement>(null)
+  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), keys = useRef<HTMLTextAreaElement>(null), spot = useRef<HTMLElement>(null)
   const latest = useRef({name, show, lost, ended, menu})
   latest.current = {name, show, lost, ended, menu}
   useEffect(() => {
@@ -73,6 +75,11 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
         Object.assign(field.style, {left: left + 'px', top: top + 'px', height: Math.max(16, told.field.height * by) + 'px'})
         // The keys of a phone come and go with it, but only when the person touched something.
         if (phone && performance.now() - tapped < 1500) { if (told.field.height) field.focus({preventScroll: true}); else field.blur() }
+      }
+      if (told.pressed) {
+        const {left, top} = placed(told.pressed.x, told.pressed.y), still = matchMedia('(prefers-reduced-motion: reduce)').matches
+        Object.assign(spot.current!.style, {left: left + 'px', top: top + 'px'})
+        spot.current!.animate([{opacity: 1, scale: still ? 1 : 1.8}, {opacity: 1, scale: 1, offset: .3}, {opacity: 1, scale: 1, offset: .7}, {opacity: 0, scale: 1}], 1200)
       }
       if (told.list) {
         const {x, y} = placed(told.list.x, told.list.y)
@@ -178,5 +185,6 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
   return <div className={width ? 'page-screen given' : 'page-screen'} ref={box}>
     <canvas ref={canvas} role="img" aria-label={name} style={width ? {width} : undefined}/>
     <textarea ref={keys} aria-label={say('페이지에 글 넣기')} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} tabIndex={0}/>
+    <i className="pressed" ref={spot}/>
   </div>
 }

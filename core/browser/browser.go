@@ -59,6 +59,8 @@ type room struct {
 	pages []*Page
 	at    *Page           // where the model is
 	parts map[bool]*space // by whether they are for pages of this computer, while the browser is on
+	doing Deed            // what the model does now or did last
+	stop  context.CancelCauseFunc
 }
 
 // space is where pages of one kind share cookies.

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"github.com/coder/websocket"
 )
@@ -68,8 +69,13 @@ func TestConsoleBrowser(t *testing.T) {
 	if _, none := c.pages(); none {
 		t.Skip("이 PC에는 Edge도 Chrome도 없다")
 	}
-	var reached atomic.Int32
-	other := testdir.Server(t, func(http.ResponseWriter, *http.Request) { reached.Add(1) })
+	var reached, keys atomic.Int32
+	other := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if reached.Add(1); r.URL.Path == "/key" {
+			keys.Add(1)
+		}
+		io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
+	})
 	site := testdir.Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprintf(w, `<script type=module>
@@ -100,6 +106,7 @@ document.title = 'done'</script>`, other)
 		t.Fatalf("no profile of a browser that is on: %v", err)
 	}
 	c.actsInBrowser(other, port)
+	c.takesOver(other, &keys)
 	c.stop() // It dies.
 	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
@@ -168,6 +175,46 @@ func (c *sandboxChat) actsInBrowser(other string, port int) {
 	}
 	act("allow_once", "browser", site, "", key...)
 	act("deny", "browser", site, "", key...)
+}
+
+// takesOver has the person take a page over from the model in the middle of its turn, and give it back. In between no key of the model
+// gets there.
+func (c *sandboxChat) takesOver(address string, keys *atomic.Int32) {
+	c.t.Helper()
+	key := testdir.CallReply("browser", "action", "key", "key", "Tab")
+	arrived := func(n int32) {
+		c.t.Helper()
+		waitConsole(c.t, c.eventsCh, "the keys at the page", func() bool { return keys.Load() >= n })
+		if got := keys.Load(); got != n {
+			c.t.Fatalf("%d keys came to the page, want %d", got, n)
+		}
+	}
+	c.sandboxSend("Take over", testdir.CallReply("browser", "action", "open", "url", address))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	receive(c.t, c.provider, c.eventsCh, "the page").reply <- key
+	req := receive(c.t, c.provider, c.eventsCh, "the first key")
+	arrived(1)
+	pages, _ := c.pages()
+	turn := c.path + "/pages/" + pages[len(pages)-1].ID
+	c.call("POST", turn, map[string]any{"do": "back"}, 409)
+	c.call("POST", turn, map[string]any{"do": "take"}, 200)
+	req.reply <- key
+	req = receive(c.t, c.provider, c.eventsCh, "the key that the person kept out")
+	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error: 사람이 넘겨받았다") {
+		c.t.Fatal(out)
+	}
+	req.reply <- testdir.Text("Yours.")
+	c.sandboxWait("the end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
+	c.call("POST", turn, map[string]any{"do": "give"}, 200)
+	req = receive(c.t, c.provider, c.eventsCh, "the turn after the person gave it back")
+	if last := req.input.Items[len(req.input.Items)-1]; !strings.Contains(last.Text, "사람이 브라우저를 돌려주었다") {
+		c.t.Fatalf("notice: %+v", last)
+	}
+	req.reply <- key
+	req = receive(c.t, c.provider, c.eventsCh, "the second key")
+	arrived(2)
+	req.reply <- testdir.Text("Done.")
+	c.sandboxWait("the end of the last turn", func(v conversation.View) bool { return v.Status == "idle" })
 }
 
 // throughRelay asks every program that a console has listening to fetch an address, and counts those that wanted a password for it.

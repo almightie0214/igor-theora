@@ -6,12 +6,12 @@ import { Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import type { Point } from './menu'
 import { openOutside } from './open'
-import { openPage, pagePath, pageScreen, shortOf, turnPage, type Pages, type PageState } from './pages'
+import { deed, openPage, pagePath, pageScreen, shortOf, turnPage, type Pages, type PageState } from './pages'
 import { PageScreen } from './PageScreen'
 import { openMenu, openUnder, type Line } from './PointMenu'
 import { hideSecrets } from './Secret'
 import { say } from './text'
-import { copyAndSay, toastFailure } from './Toast'
+import { copyAndSay, toast, toastFailure } from './Toast'
 import { useMade } from './useMade'
 import './pageview.css'
 
@@ -50,25 +50,31 @@ export function PageView({view, id, address, item, pages, phone, visible, put, n
   }
   const act = (what: string, how?: object) => void run(() => turnPage(conversation, id, what, how)).then(e => { if (e) toastFailure(new Error(e)) })
   const go = (address: string) => void run(() => id && !off ? turnPage(conversation, id, 'go', {address}) : openPage(conversation, address)).then(e => { if (e) { setTyped(address); setWrong(e) } })
+  // While the model has the page nothing else gets there.
+  const live = !!id && !off, by = live ? page?.by : undefined, theirs = by === 'model', did = page?.did
+  const loading = busy || live && !!page?.loading, note = live && !page?.failed ? page?.note : undefined
   const lines = (): Line[][] => [[
-    ...phone ? [{name: say('앞으로'), icon: 'arrow', off: !page?.forward, run: () => act('forward')}, {name: say('화면 크기'), icon: 'panel', side: sizes.find(([w]) => w === (page?.width ?? 0))![1] + ' ›', run: (at: Point) => openMenu(say('화면 크기'), at, widths())}] satisfies Line[] : []],
+    ...phone ? [{name: say('앞으로'), icon: 'arrow', off: theirs || !page?.forward, run: () => act('forward')}, {name: say('화면 크기'), icon: 'panel', side: sizes.find(([w]) => w === (page?.width ?? 0))![1] + ' ›', off: theirs, run: (at: Point) => openMenu(say('화면 크기'), at, widths())}] satisfies Line[] : []],
     [{name: say('바깥에서 열기'), icon: 'ext', run: () => openOutside(at)}, {name: say('주소 복사'), icon: 'copy', run: () => copyAndSay(at, undefined, say('주소를 복사했습니다') + ' · ' + hideSecrets(at))}]]
   const widths = (): Line[][] => [sizes.map(([width, name]) => ({name: name + (width ? ' · ' + width : ''), chosen: (page?.width ?? 0) === width, run: () => act('size', {width})}))]
-  const live = !!id && !off, loading = busy || live && !!page?.loading, note = live && !page?.failed ? page?.note : undefined
   if (pages?.none) return <div className="pageview"><Blank words={say('이 PC에서 Edge나 Chrome을 찾지 못했습니다')}/></div>
   return <div className="pageview">
-    <form className="pagebar" onSubmit={e => { e.preventDefault(); go(field.current!.value) }}>
-      <IconButton name="back" label={say('뒤로')} disabled={!live || !page?.back} onClick={() => act('back')}/>
-      {!phone && <IconButton name="arrow" label={say('앞으로')} disabled={!live || !page?.forward} onClick={() => act('forward')}/>}
-      <IconButton name={loading ? 'close' : 'refresh'} label={loading ? say('멈춤') : say('새로 고침')} disabled={!live} onClick={() => act(loading ? 'stop' : 'reload')}/>
-      <input ref={field} className="priv" value={typed ?? hideSecrets(at)} placeholder={say('주소')} aria-label={say('주소')} aria-invalid={!!wrong || undefined} spellCheck={false} autoCapitalize="off" inputMode="url" enterKeyHint="go"
+    <form className="pagebar" onSubmit={e => { e.preventDefault(); if (!theirs) go(field.current!.value) }}>
+      <IconButton name="back" label={say('뒤로')} disabled={!live || theirs || !page?.back} onClick={() => act('back')}/>
+      {!phone && <IconButton name="arrow" label={say('앞으로')} disabled={!live || theirs || !page?.forward} onClick={() => act('forward')}/>}
+      <IconButton name={loading ? 'close' : 'refresh'} label={loading ? say('멈춤') : say('새로 고침')} disabled={!live || theirs} onClick={() => act(loading ? 'stop' : 'reload')}/>
+      <input ref={field} className="priv" value={typed ?? hideSecrets(at)} placeholder={say('주소')} aria-label={say('주소')} readOnly={theirs} aria-invalid={!!wrong || undefined} spellCheck={false} autoCapitalize="off" inputMode="url" enterKeyHint="go"
         onFocus={e => { setTyped(typed ?? at); requestAnimationFrame(() => field.current?.select()); e.stopPropagation() }} onBlur={() => { if (typed === at) setTyped(undefined) }}
         onChange={e => { setTyped(e.target.value); setWrong('') }} onKeyDown={e => { if (e.key === 'Escape' && typed !== undefined && typed !== at) { e.preventDefault(); setTyped(at); setWrong('') } }}/>
-      {!phone && live && <button type="button" className="given-size" aria-haspopup="menu" title={say('화면 크기')} onClick={e => openUnder(e.currentTarget, say('화면 크기'), widths())}>{sizes.find(([w]) => w === (page?.width ?? 0))![1]}</button>}
+      {!phone && live && <button type="button" className="given-size" disabled={theirs} aria-haspopup="menu" title={say('화면 크기')} onClick={e => openUnder(e.currentTarget, say('화면 크기'), widths())}>{sizes.find(([w]) => w === (page?.width ?? 0))![1]}</button>}
       <IconButton name="more" label={say('페이지 메뉴')} aria-haspopup="menu" disabled={!at} onClick={e => openUnder(e.currentTarget, page?.title || shortOf(at), lines())}/>
     </form>
     {loading && <div className="pageload" role="progressbar" aria-label={say('여는 중')}/>}
     {wrong && <div className="pagesay bad" role="alert"><span>{wrong}</span></div>}
+    {by && <div className="pagesay who" role="status">{theirs && <i className="dot s6 run pulse"/>}
+      <span className="ell">{theirs ? say('모델이 쓰는 중') : say('내가 쓰는 중')}{theirs && did && <span className="priv"> · {hideSecrets(deed[did.action](did.target ?? ''))}</span>}</span>
+      {theirs ? <button type="button" className="btn" onClick={() => void run(() => turnPage(conversation, id, 'take')).then(e => e ? toastFailure(new Error(e)) : toast(say('이제 직접 누를 수 있습니다')))}>{say('내가 하기')}</button>
+        : <button type="button" className="btn" onClick={() => act('give')}>{say('모델에게 돌려주기')}</button>}</div>}
     {live && cut && <div className="pagesay" role="status"><span>{say('연결 끊김') + ' · ' + say('다시 연결하는 중')}</span></div>}
     {note && <div className="pagesay" role="status"><Icon name="shield"/><span>{note.text}</span>
       {note.port && <button type="button" className="btn" onClick={() => act('allow', {port: note.port})}>{say('허용')}</button>}

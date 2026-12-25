@@ -9,14 +9,26 @@ import (
 // Keys are those that the model can press.
 var Keys = map[string]int{"Enter": 13, "Tab": 9, "Escape": 27, "ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39}
 
+// reach is where a thing shows, or why it cannot be pressed.
+type reach struct {
+	X, Y       float64
+	Gone, List bool
+	Over       *string // what covers it
+}
+
+// point shows on all screens where the model does something.
+func (p *Page) point(at reach) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, v := range p.views {
+		v.say(Said{Pressed: &Spot{at.X * p.shrunk(), at.Y * p.shrunk()}})
+	}
+}
+
 // Press has the model press a thing that it saw.
 func (p *Page) Press(ctx context.Context, t Thing) (Done, error) {
 	return p.act(ctx, func() error {
-		var at struct {
-			X, Y       float64
-			Gone, List bool
-			Over       *string
-		}
+		var at reach
 		if err := p.at(ctx, t, spot, &at); err != nil {
 			return err
 		}
@@ -30,6 +42,11 @@ func (p *Page) Press(ctx context.Context, t Thing) (Done, error) {
 		case at.List:
 			return lang.Errorf("고르는 목록이다. type으로 고를 것의 이름을 준다")
 		}
+		p.point(at)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		ctx = context.WithoutCancel(ctx) // What is pressed is let go of too.
 		for _, kind := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
 			mouse := map[string]any{"type": kind, "x": at.X, "y": at.Y}
 			if kind != "mouseMoved" {
@@ -46,6 +63,13 @@ func (p *Page) Press(ctx context.Context, t Thing) (Done, error) {
 // Write has the model write in a thing that it saw, in place of what is there.
 func (p *Page) Write(ctx context.Context, t Thing, text string, enter bool) (Done, error) {
 	return p.act(ctx, func() error {
+		var at reach
+		if err := p.at(ctx, t, spot, &at); err != nil {
+			return err
+		}
+		if at.Over == nil && !at.Gone {
+			p.point(at)
+		}
 		var is string
 		if err := p.at(ctx, t, ready, &is, text); err != nil {
 			return err

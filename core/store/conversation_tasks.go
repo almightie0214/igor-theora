@@ -193,10 +193,10 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
 
 // NewsAfter reports whether something that starts a turn by itself came after the last notice the assistant received:
-// a Task notice, or the person's leave for a call the judge blocked.
+// a Task notice, the person's leave for a call the judge blocked, or the browser that they give back.
 func (s *Store) NewsAfter(id string, after int64) (bool, error) {
 	var found bool
-	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR "+leave+"))", id, after).Scan(&found)
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR role='notice' AND kind='turn' AND data->>'browser' OR "+leave+"))", id, after).Scan(&found)
 	return found, err
 }
 

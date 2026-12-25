@@ -50,7 +50,9 @@ type Page struct {
 	ended    error
 	views    []*View // the first is the one that the page fits
 	used     *View   // the one that a person used last
-	size     string
+	size     string  // that it was given last
+	still    bool    // a picture for the model is taken, and the size stays until then
+	unsized  bool    // it was to get another size meanwhile
 	frames   frames
 	hand
 }
@@ -66,6 +68,12 @@ type State struct {
 	Forward bool   `json:"forward,omitempty"`
 	// From is the page that opened it, if one did, or Model.
 	From string `json:"from,omitempty"`
+	// By is who has the page: Model from what it does there until its turn ends, Person after one took it over, or nobody.
+	By string `json:"by,omitempty"`
+	// Did is what the model did last.
+	Did Deed `json:"did,omitzero"`
+	// Wants tells that the model waits for the person to do something here, and that they have not begun.
+	Wants bool `json:"wants,omitempty"`
 	// Width is one of the Widths.
 	Width int `json:"width,omitempty"`
 	// Asks is what the page waits for an answer to.
@@ -230,8 +238,8 @@ func (b *Browser) adopt(r *run, session, target, opener, context string) {
 			p.state = State{ID: p.ID, Local: p.Local}
 			if by != nil {
 				by.mu.Lock()
-				p.state.From, p.opener, p.by, p.sites, p.typed = by.ID, by, by.by, maps.Clone(by.sites), by.typed
-				if p.by == Model {
+				p.state.From, p.state.By, p.state.Did, p.opener, p.sites, p.typed = by.ID, by.state.By, by.state.Did, by, maps.Clone(by.sites), by.typed
+				if p.state.By == Model {
 					by.since.opened, room.at = p, p
 				}
 				by.mu.Unlock()
@@ -365,7 +373,7 @@ func (p *Page) change(act func()) {
 		default:
 		}
 	}
-	if now.Address != was.Address || now.Title != was.Title || now.Failed != was.Failed {
+	if now.Address != was.Address || now.Title != was.Title || now.Failed != was.Failed || now.Wants != was.Wants {
 		go p.on.Changed(p.conversation)
 	}
 }

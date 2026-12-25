@@ -1,13 +1,23 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { conversationEndpoint, panelPath, request } from './api'
 import { hideSecrets } from './Secret'
+import { say } from './text'
 import { useRead } from './useRead'
+
+/** What the model did with the browser. */
+export type Deed = 'open' | 'look' | 'click' | 'type' | 'key' | 'scroll' | 'size' | 'errors' | 'handover'
+export const deed: Record<Deed, (target: string) => string> = {
+  open: at => say('{at} 열기', {at}), click: name => say('‘{name}’ 누름', {name}), type: name => say('‘{name}’에 씀', {name}), key: key => say('{key} 누름', {key}),
+  look: () => say('화면 봄'), scroll: () => say('굴림'), size: () => say('화면 크기 바꿈'), errors: () => say('오류 봄'), handover: () => say('사람에게 넘김'),
+}
 
 /** A page of the browser that a conversation has open. */
 export interface PageState {
   id: string; /** It is of this computer. */ local: boolean; address: string; title: string
   loading?: boolean; back?: boolean; forward?: boolean; /** The page that opened it, or `model`. */ from?: string
   /** The width that somebody gave it, none for that of the screen. */ width?: number
+  /** Who has it: the model from what it does there until its turn ends, the person after they took it over, or nobody. */
+  by?: 'model' | 'person'; did?: {action: Deed; target?: string}; /** The model waits for the person to do something here. */ wants?: boolean
   asks?: {kind: string; text: string; answer?: string}
   /** Why the address could not be shown, and the port that would have to be allowed for it. */ failed?: string; port?: number
   note?: {text: string; address?: string; port?: number}

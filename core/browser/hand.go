@@ -12,10 +12,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/permission"
 )
 
-// Model is who did something at a page last, if it was not a person.
-const Model = "model"
+// Model and Person are who a page is with. While the model uses it nothing that a person does gets there, and the other way round.
+const (
+	Model  = "model"
+	Person = "person"
+)
 
 var (
+	// ErrTaken is that a person took the browser over from the model.
+	ErrTaken = lang.Errorf("사람이 넘겨받았다. 그렇다고 답에 적고 턴을 끝낸다. 사람이 돌려주면 알린다")
+	// ErrBusy is that the model uses the page.
+	ErrBusy = lang.Errorf("모델이 쓰는 중입니다")
 	// ErrMoved is that the page is not what the model saw any more.
 	ErrMoved = lang.Errorf("페이지가 바뀌었다. look으로 다시 본다")
 	errAsks  = lang.Errorf("페이지가 묻는 것에 사람이 아직 답하지 않았다")
@@ -24,7 +31,6 @@ var (
 
 // hand is what a page has of the model that uses it.
 type hand struct {
-	by     string          // Model from what it does until a person does something or its turn ends
 	sites  map[string]bool // outside this computer, where the model was let be
 	typed  bool            // a person wrote something here
 	opener *Page
@@ -45,6 +51,12 @@ type since struct {
 	asked     []Question
 	opened    *Page
 	kept      error
+}
+
+// Deed is something that the model does with the browser, for a person to see.
+type Deed struct {
+	Action string `json:"action"`
+	Target string `json:"target,omitempty"`
 }
 
 // Done is what came of something that the model did.
@@ -131,20 +143,98 @@ func (b *Browser) Rest(conversation string) {
 	defer b.mu.Unlock()
 	if r := b.rooms[conversation]; r != nil {
 		for _, p := range r.pages {
-			p.mu.Lock()
-			if p.by == Model {
-				p.by = ""
-			}
-			p.mu.Unlock()
+			p.from(Model, "")
 		}
 	}
 }
 
-// Taken tells that a person does something with the page.
-func (p *Page) Taken() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.by = ""
+// from has a page that is with one be with another.
+func (p *Page) from(who, to string) {
+	p.change(func() {
+		if p.state.By == who {
+			p.state.By, p.state.Wants = to, false
+		}
+	})
+}
+
+// Use begins something that the model does. The context ends with ErrTaken when a person takes the browser over, or at once if
+// one has it.
+func (b *Browser) Use(ctx context.Context, conversation string, what Deed) (context.Context, context.CancelFunc) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := b.room(conversation)
+	ctx, cancel := context.WithCancelCause(ctx)
+	r.stop, r.doing = cancel, what
+	if r.taken() {
+		cancel(ErrTaken)
+	} else if r.at != nil {
+		r.at.change(func() {
+			if r.at.state.By == Model {
+				r.at.state.Did = what
+			}
+		})
+	}
+	return ctx, func() { cancel(nil) }
+}
+
+// Taken tells whether a person has the browser of a conversation, and the model waits for it.
+func (b *Browser) Taken(conversation string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := b.rooms[conversation]
+	return r != nil && r.taken()
+}
+
+func (r *room) taken() bool {
+	return slices.ContainsFunc(r.pages, func(p *Page) bool { return p.State().By == Person })
+}
+
+// Take gives a person what the model uses. If it uses nothing any more they have it already.
+func (b *Browser) Take(conversation string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := b.room(conversation)
+	for _, p := range r.pages {
+		if p.State().By == Model {
+			p.hold()
+		}
+	}
+	if r.taken() && r.stop != nil {
+		r.stop(ErrTaken)
+	}
+}
+
+// hold gives a page to a person, with those that led to it, where they may end up.
+func (p *Page) hold() {
+	for ; p != nil; p = p.opener {
+		p.change(func() { p.state.By = Person })
+	}
+}
+
+// Want has the person do something at a page that the model cannot.
+func (b *Browser) Want(p *Page) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	p.hold()
+	p.change(func() { p.state.Wants = true })
+}
+
+// Begun tells that a person does something at the page.
+func (p *Page) Begun() { p.change(func() { p.state.Wants = false }) }
+
+// Give has the model go on at a page of those that a person took. It tells whether they had any.
+func (b *Browser) Give(p *Page) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := b.room(p.conversation)
+	if !r.taken() {
+		return false
+	}
+	r.at = p
+	for _, o := range r.pages {
+		o.from(Person, "")
+	}
+	return true
 }
 
 // Show has the model open an address, which the caller let it. It takes a page that is open if that is of the same kind and no
@@ -232,17 +322,8 @@ func (p *Page) mark() {
 
 // act has the model do something at the page and waits until the page is done with it.
 func (p *Page) act(ctx context.Context, do func() error) (Done, error) {
-	p.on.mu.Lock()
-	p.on.room(p.conversation).at = p
-	p.on.mu.Unlock()
-	p.mu.Lock()
-	asks := p.state.Asks
-	if asks == nil {
-		p.by, p.since = Model, since{}
-	}
-	p.mu.Unlock()
-	if asks != nil {
-		return Done{Page: p}, errAsks
+	if err := p.begin(ctx); err != nil {
+		return Done{Page: p}, err
 	}
 	err := do()
 	if err == nil {
@@ -269,6 +350,25 @@ func (p *Page) act(ctx context.Context, do func() error) (Done, error) {
 		}
 	}
 	return done, err
+}
+
+// begin has the page be with the model, unless a person came before it.
+func (p *Page) begin(ctx context.Context) (err error) {
+	p.on.mu.Lock()
+	defer p.on.mu.Unlock()
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	r := p.on.room(p.conversation)
+	r.at = p
+	p.change(func() {
+		if p.state.Asks != nil {
+			err = errAsks
+			return
+		}
+		p.state.By, p.state.Did, p.since = Model, r.doing, since{}
+	})
+	return err
 }
 
 // settle waits for what an act set off. That begins at once, or nobody can tell that it belongs to it.
@@ -302,12 +402,12 @@ func (p *Page) settle(ctx context.Context) error {
 // strays tells whether a page that the model uses is on its way to a site where nobody let it be.
 func (p *Page) strays(address string) bool {
 	site := Site(address)
-	return p.by == Model && site != "" && !p.sites[site]
+	return p.state.By == Model && site != "" && !p.sites[site]
 }
 
 // answered gives what the page asks while the model uses it an answer, for nobody else would.
 func (p *Page) answered(q Question) bool {
-	if p.by != Model {
+	if p.state.By != Model {
 		return false
 	}
 	// What only the model wrote may go.

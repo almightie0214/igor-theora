@@ -47,6 +47,13 @@ type Said struct {
 	Copied *string `json:"copied,omitempty"`
 	Field  *Field  `json:"field,omitempty"`
 	List   *List   `json:"list,omitempty"`
+	// Pressed is where on the picture the model did something.
+	Pressed *Spot `json:"pressed,omitempty"`
+}
+
+type Spot struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 // Field is where what a person types goes.
@@ -149,6 +156,9 @@ func (p *Page) Resize(width int) {
 }
 
 func (p *Page) fit() {
+	if p.unsized = p.still; p.still {
+		return
+	}
 	box, wide := Widths[p.state.Width], 1.0
 	if i := slices.IndexFunc(p.views, func(v *View) bool { return v == p.used }); i > 0 {
 		p.views[0], p.views[i] = p.views[i], p.views[0]
@@ -200,23 +210,29 @@ func (v *View) took(in Input) float64 {
 	if in.Text != "" {
 		p.wrote()
 	}
+	p.Begun()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.used != v {
 		p.used = v
 		p.fit()
 	}
-	if in.Do != "move" {
-		p.by = ""
-	}
+	return p.shrunk()
+}
+
+// shrunk is how much the page has shrunk itself.
+func (p *Page) shrunk() float64 {
 	if p.frames.scale <= 0 {
 		return 1
 	}
 	return p.frames.scale
 }
 
-// Input hands on what a person did.
+// Input hands on what a person did. While the model uses the page it does not get there.
 func (v *View) Input(in Input) {
+	if v.page.State().By == Model {
+		return
+	}
 	p, shrunk := v.page, v.took(in)
 	mouse := func(kind string) map[string]any { // The browser takes the measure of the page.
 		return map[string]any{"type": kind, "x": in.X / shrunk, "y": in.Y / shrunk, "modifiers": in.Held, "button": in.Button, "buttons": in.Buttons, "clickCount": in.Clicks}

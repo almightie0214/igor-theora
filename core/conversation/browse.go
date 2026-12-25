@@ -34,7 +34,7 @@ type browsing struct {
 var browseNeeds = map[string]struct{ takes, needs []string }{
 	"open": {[]string{"url"}, []string{"url"}}, "look": {[]string{"question", "offset"}, nil}, "click": {[]string{"ref"}, []string{"ref"}},
 	"type": {[]string{"ref", "text", "enter"}, []string{"ref", "text"}}, "key": {[]string{"key"}, []string{"key"}},
-	"scroll": {[]string{"to"}, []string{"to"}}, "size": {[]string{"width"}, []string{"width"}}, "errors": {},
+	"scroll": {[]string{"to"}, []string{"to"}}, "size": {[]string{"width"}, []string{"width"}}, "errors": {}, "handover": {},
 }
 
 var browseWidths = map[string]int{"phone": 390, "tablet": 768, "pc": 1280}
@@ -77,9 +77,9 @@ func (l *live) browseTools() []session.HarnessTool {
 	keys := []string{"Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"}
 	var picture []byte
 	h := harness(browserTool, `사람도 패널에서 보는 브라우저의 페이지를 쓴다. 한 번에 action 하나만 한다.
-open(url): 연다. look(question, offset): 페이지의 글과, 누르거나 쓸 수 있는 것의 [번호]를 읽는다. 이 PC의 페이지면 그림도 온다. 바깥 페이지면 question을 주고, 읽는 모델의 답을 받는다. click(ref): 그 번호를 누른다. type(ref, text, enter): 그 칸의 글을 text로 바꾼다. 고르는 목록이면 고를 것의 이름을 준다. enter가 true면 Enter도 누른다. key(key), scroll(to), size(width). errors: 이 PC의 페이지에서 난 오류와 실패한 요청.
-번호는 마지막 look의 것이다. 다른 사이트로 가려면 open을 쓴다. 암호나 로그인이 필요하면 사람이 패널에서 직접 하도록 답에 적고 턴을 끝낸다.`,
-		map[string]any{"action": word("open", "look", "click", "type", "key", "scroll", "size", "errors"), "url": word(), "question": word(), "offset": number, "ref": number,
+open(url): 연다. look(question, offset): 페이지의 글과, 누르거나 쓸 수 있는 것의 [번호]를 읽는다. 이 PC의 페이지면 그림도 온다. 바깥 페이지면 question을 주고, 읽는 모델의 답을 받는다. click(ref): 그 번호를 누른다. type(ref, text, enter): 그 칸의 글을 text로 바꾼다. 고르는 목록이면 고를 것의 이름을 준다. enter가 true면 Enter도 누른다. key(key), scroll(to), size(width). errors: 이 PC의 페이지에서 난 오류와 실패한 요청. handover: 로그인이나 사람인지 묻는 문제처럼 사람이 할 일이 나온 페이지를 사람에게 넘긴다.
+번호는 마지막 look의 것이다. 다른 사이트로 가려면 open을 쓴다.`,
+		map[string]any{"action": word("open", "look", "click", "type", "key", "scroll", "size", "errors", "handover"), "url": word(), "question": word(), "offset": number, "ref": number,
 			"text": word(), "enter": map[string]any{"type": "boolean"}, "key": word(keys...), "to": word("up", "down"), "width": word("phone", "tablet", "pc")},
 		[]string{"action"}, func(ctx context.Context, _ json.RawMessage) (text string, err error) {
 			text, picture, err = l.browse(ctx)
@@ -103,6 +103,9 @@ func (l *live) permitBrowse(ctx context.Context, p Pending) (string, error) {
 		return "error: " + err.Error(), nil
 	}
 	l.step.Did = a.Action
+	if l.Browser.Taken(l.c.ID) {
+		return l.step.taken()
+	}
 	refused := ""
 	if a.Action == "open" {
 		refused, err = l.permitOpen(ctx, p, a)
@@ -157,6 +160,9 @@ func (l *live) permitAct(ctx context.Context, p Pending, a *browsing) (string, e
 		return "error: 페이지에 주소가 없다. open으로 연다.", nil
 	}
 	a.at, l.step.Target = u.Host, shownAddress(u)
+	if a.Action == "handover" {
+		return "", nil
+	}
 	if a.thing, err = a.on(ctx); err != nil {
 		return "error: " + err.Error(), nil
 	}
@@ -201,7 +207,7 @@ func (a *browsing) on(ctx context.Context) (browser.Thing, error) {
 // permitOutside decides on a press or on words for a site elsewhere.
 func (l *live) permitOutside(ctx context.Context, p Pending, a browsing) (string, error) {
 	if a.Action == "type" && a.thing.Secret {
-		return l.step.blocked("error: 암호는 사람이 넣는다. 패널에서 직접 로그인하도록 답에 적고 턴을 끝낸다.", nil)
+		return l.step.blocked("error: 암호는 사람이 넣는다. handover로 넘긴다.", nil)
 	}
 	l.step.Site, p.Target, p.arguments = a.at, a.at, ""
 	args := map[string]any{"site": a.at, "action": a.Action, "on": a.thing.Name}
@@ -242,6 +248,50 @@ func (l *live) browse(ctx context.Context) (string, []byte, error) {
 	if err := l.stillLet(); err != nil {
 		return "", nil, err
 	}
+	using, done := l.Browser.Use(ctx, l.c.ID, browser.Deed{Action: a.Action, Target: l.step.Target})
+	defer done()
+	text, picture, err := l.browseAs(using, a)
+	if err != nil && errors.Is(context.Cause(using), browser.ErrTaken) {
+		_, _ = l.step.taken()
+		err = browser.ErrTaken
+	}
+	return text, picture, err
+}
+
+// taken marks the step as one that a person ended when they took the browser over.
+func (s *Step) taken() (string, error) {
+	s.Status = "taken"
+	return "error: " + browser.ErrTaken.Error(), nil
+}
+
+// GiveBrowser has the model go on where a person did something at a page.
+func (e *Engine) GiveBrowser(id string, p *browser.Page) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return err
+	}
+	at, err := url.Parse(p.State().Address)
+	if err != nil {
+		return err
+	}
+	if !e.Browser.Give(p) { // On another screen it was given back before.
+		return nil
+	}
+	line := lang.Textf("브라우저를 모델에게 돌려줌 · %s", shownAddress(at))
+	if err := e.notice(id, line, map[string]any{"browser": true, "shown": line.In(e.language()),
+		"text": "사람이 브라우저를 돌려주었다. look으로 지금 페이지를 보고 하던 일을 이어서 한다."}); err != nil {
+		return err
+	}
+	e.wakeLocked(c)
+	return nil
+}
+
+func (l *live) browseAs(ctx context.Context, a browsing) (string, []byte, error) {
 	if a.Action == "open" {
 		done, err := l.Browser.Show(ctx, l.c.ID, a.URL)
 		return l.browsed(a, done, "열었다", err)
@@ -263,6 +313,9 @@ func (l *live) browse(ctx context.Context) (string, []byte, error) {
 	switch a.Action {
 	case "look":
 		return l.lookAt(ctx, a)
+	case "handover":
+		l.Browser.Want(a.page)
+		return "사람에게 넘겼다. 무엇을 해야 하는지 답에 적고 턴을 끝낸다. 사람이 돌려주면 알린다.", nil, nil
 	case "errors":
 		return l.faults(a.page), nil, nil
 	case "click":

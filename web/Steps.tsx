@@ -10,6 +10,7 @@ import { Markdown } from './Markdown'
 import { modelLabel } from './ModelPicker'
 import { Leads, targetOf } from './open'
 import { Output } from './Output'
+import { deed } from './pages'
 import { usePreferences } from './preferences'
 import { hideSecrets, withSecrets } from './Secret'
 import { say } from './text'
@@ -78,11 +79,7 @@ const toolNames: Record<string, string> = {
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 /** What the model did in the browser. The name of what it pressed is the page's own. */
-const acts: Record<NonNullable<ToolCall['did']>, (target: string) => string> = {
-  open: at => say('{at} 열기', {at}), click: name => say('‘{name}’ 누름', {name}), type: name => say('‘{name}’에 씀', {name}), key: key => say('{key} 누름', {key}),
-  look: () => say('화면 봄'), scroll: () => say('굴림'), size: () => say('화면 크기 바꿈'), errors: () => say('오류 봄'),
-}
-const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
+const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), taken: say('사람이 넘겨받음'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
@@ -129,7 +126,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
       const cut = c.target.indexOf('/')
       return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
     }
-    case 'browser': return line(shape, nameOf(c), c.did ? acts[c.did](c.target) : '', lasted(ms))
+    case 'browser': return line(shape, nameOf(c), c.did ? deed[c.did](c.target) : '', lasted(ms))
     case 'think': return line(shape, thought([c]), '')
     default: return pushed(c) ? line('up', done ? say('올림') : say('올리지 못함'), c.target, done && !!c.commits && say('커밋 {n}개', {n: c.commits}), lasted(ms))
       : line(shape, nameOf(c), c.target, lasted(ms))

@@ -6,6 +6,7 @@ import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
 import type { Shape } from './icons'
 import type { McpLogin } from './McpLogins'
+import type { Deed } from './pages'
 import type { Schedule } from './schedule'
 import { say } from './text'
 import type { Reviewing } from './useReview'
@@ -102,8 +103,8 @@ export const decisions: Record<string,string> = {allow_once:say('이번만 허�
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
   id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'mcp' | 'other' | 'think'; name: string; target: string
-  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. running: one of a Task that still goes on. */
-  status?: 'running' | 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
+  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. taken: a person took the browser over. running: one of a Task that still goes on. */
+  status?: 'running' | 'blocked' | 'stopped' | 'taken' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
   exit_code?: number; job?: number; first_line?: number; last_line?: number
   /** more: there were more matches than the output holds. */
@@ -115,7 +116,7 @@ export interface ToolCall {
   /** Of a push. */
   commits?: number
   /** What was done in the browser, and the page. */
-  did?: 'open' | 'look' | 'click' | 'type' | 'key' | 'scroll' | 'size' | 'errors'; page?: string
+  did?: Deed; page?: string
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
   /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */

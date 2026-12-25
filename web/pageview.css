@@ -13,6 +13,9 @@
 .pagesay.bad { color: var(--err) }
 .pagesay > svg { flex: none; width: 14px; height: 14px }
 .pagesay > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 1.45; overflow-wrap: anywhere }
+.pagesay.who { background: color-mix(in oklab, var(--accent) 9%, transparent); color: var(--ink) }
+.pagesay.who > .ell { overflow-wrap: normal }
+.pagesay.who .priv { color: var(--soft) }
 .pagesay > .asks { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden }
 .pagesay:has(> input) { flex-wrap: wrap; padding-bottom: 6px }
 .pagesay:has(> input) > span { flex-basis: 100%; padding-bottom: 0 }
@@ -31,6 +34,8 @@
 .page-screen.given canvas { max-width: 100%; margin: 0 auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong) }
 /* It takes what the person types and shows none of it. */
 .page-screen textarea { position: absolute; top: 0; left: 0; width: 1px; height: 16px; padding: 0; border: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; opacity: 0; resize: none; outline: 0; pointer-events: none }
+/* Where the model did something. */
+.page-screen .pressed { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #2c5fd6; border-radius: 50%; background: rgb(44 95 214 / .18); box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; opacity: 0; pointer-events: none }
 [data-hide] .page-screen canvas { filter: blur(14px) }
 .sheet .pagebar { height: 52px }
 .sheet .pagebar input { height: 36px; font-size: 16px }
