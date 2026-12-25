@@ -273,8 +273,8 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 	}
 	e.FilesChanged(c.Folder)
 	return func(gone bool) error {
-		defer e.decide(w.Trash, true)
 		if !gone {
+			defer e.decide(w.Trash, true)
 			release, err := e.holdFolder(ctx, c.Folder)
 			if err != nil {
 				return err
@@ -285,6 +285,7 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 			}
 			return e.giveBack(w)
 		}
+		e.decide(w.Trash, true) // Before the removal looks, which passes over what is not decided.
 		e.wg.Go(func() {
 			if err := e.RemoveCleared(e.ctx); err != nil && e.ctx.Err() == nil {
 				e.Report(lang.Textf("치운 작업 사본을 다 지우지 못함 · 하루 안에 다시 지웁니다"), err)
