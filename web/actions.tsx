@@ -228,6 +228,9 @@ const symbols: Record<string, string> = {Backquote: '`', Comma: ',', Period: '.'
 // The plus stands over the equals sign, and Ctrl with either means the same.
 export const pressed = (e: KeyboardEvent) => [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && e.code !== 'Equal' && 'Shift',
   symbols[e.code] ?? e.code.replace(/^(Key|Digit|Arrow)/, '')].filter(Boolean).join('+')
+const places = Object.fromEntries(Object.entries(symbols).filter(([code]) => !code.startsWith('Numpad')).map(([code, symbol]) => [symbol, code]))
+/** A key by its place on the keyboard instead: Alt+Backquote. */
+export const placeOfKey = (key: string) => key.replace(/[^+]+$/, last => places[last] ?? (/^[A-Z]$/.test(last) ? 'Key' : /^\d$/.test(last) ? 'Digit' : /^(Up|Down|Left|Right)$/.test(last) ? 'Arrow' : '') + last)
 const covered = () => !!document.querySelector('dialog[open]')
 
 let holder: ((e: KeyboardEvent) => unknown) | undefined

@@ -82,8 +82,8 @@ export function open(to: Target, {go, files}: Lead, out = false) {
   else if (to.kind === 'folder') files?.openFolder(to.path)
   else files?.open(to.path, to.line, to.to)
 }
-/** Whether a page opens in the panel: one of this computer, which another device cannot even reach. */
-export const staysHere = (to: Target, files?: Files) => to.kind === 'web' && !!files && isLocal(to.address)
+/** Whether a page opens in the panel: in the app any does, and elsewhere one of this computer, which another device cannot even reach. */
+export const staysHere = (to: Target, files?: Files) => to.kind === 'web' && !!files && (inApp() || isLocal(to.address))
 /** Whether a press asks for the other way. */
 export const asksOut = (e: {ctrlKey: boolean; metaKey: boolean; button: number}) => e.ctrlKey || e.metaKey || e.button === 1
 

@@ -54,6 +54,7 @@ const table = {
   quit: {section: 'general', name: say('창을 닫으면 끝내기'), words: say('트레이 종료'), here: inApp},
   startup: {section: 'general', name: say('로그인할 때 켜기'), words: say('자동 시작 부팅'), here: inApp},
   hotkey: {section: 'keys', name: say('어디서나 새 대화 부르기'), words: say('전역 핫키 단축키 hotkey'), here: inApp},
+  pages: {section: 'general', name: say('패널 브라우저의 로그인과 저장된 자료'), words: say('쿠키 캐시 로그아웃 지우기'), here: inApp},
   browser: {section: 'general', name: say('브라우저로 열기'), words: say('크롬 엣지'), here: inApp},
   phone: {section: 'general', name: say('폰에서 접속'), words: say('휴대폰 모바일 주소'), here: inApp},
   archiveAfter: {section: 'general', name: say('열지 않은 대화 보관'), words: say('정리')},

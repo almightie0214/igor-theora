@@ -22,7 +22,9 @@ import { copyLink } from './address'
 import { Icon } from './icons'
 import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
-import { openPage, pagePath, readPages, usePages, type PageState } from './pages'
+import { inApp } from './Desktop'
+import { ownAt, ownPath } from './ownPages'
+import { isLocal, openPage, pagePath, readPages, usePages } from './pages'
 import { ErrorBand } from './Panel'
 import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
@@ -102,7 +104,7 @@ interface SideProps {
   /** Goes to an address from this side. */
   navigate: (path: string, how?: Partial<Look>, replace?: boolean) => void
   /** Puts something else in the place of what is open in the panel, and puts in a page that another there opened. */
-  put: (item: string, to: string) => void; follow: (conversation: string, page: PageState) => void
+  put: (item: string, to: string) => void; follow: (to: string, from?: string) => void
   /** Takes out of the panel what is gone. */
   lost: (gone: (item: string) => boolean) => void
   tell: (side: string, stance?: Stance) => void
@@ -142,7 +144,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const defaultTask = useRef('')
   if (!tasks.some(t => t.id === defaultTask.current && !t.archived)) defaultTask.current = (tasks.find(isRunning) || tasks.findLast(t => !t.archived))?.id ?? ''
   const shells = useShells(conv, panel.open && (choosing || panel.shells.length > 0), version + '/' + terminalsVersion, panel.shells, lost)
-  const pages = usePages(conv, panel.open && (choosing || panel.pages), pagesVersion, closed => lost(item => closed.includes(readScreen(item).page)), page => follow(conv, page))
+  const pages = usePages(conv, panel.open && (choosing || panel.pages), pagesVersion, closed => lost(item => closed.includes(readScreen(item).page)), page => follow(pagePath(conv, page), page.from))
   const models = useChatModels(around.version), barred = noQuestion(models, view)
   // One closed on another screen leaves this one too. One that was just asked can be missing from a list that was read before.
   const asked = view?.sides.map(({id}) => id).join(), last = useRef<string[]>(undefined)
@@ -177,7 +179,10 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
-  const showPage = (address: string) => void openPage(conv, address, true).then(page => navigate(pagePath(conv, page)), toastFailure)
+  const showPage = (address: string) => {
+    if (inApp() && !isLocal(address)) navigate(ownAt(conv, address) ?? ownPath(conv, address))
+    else void openPage(conv, address, true).then(page => navigate(pagePath(conv, page)), toastFailure)
+  }
   const turnTo = (id: string) => { if (panel.open) readPages(conv).then(({pages}) => { const page = pages.find(p => p.id === id); if (page) navigate(pagePath(conv, page)) }, toastFailure) }
   const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, page: showPage, turnTo, shells: panel.opens}, leads = useLeads({go, write, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.

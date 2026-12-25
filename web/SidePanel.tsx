@@ -12,6 +12,7 @@ import type { Detail } from './detail'
 import { FileView } from './FileView'
 import { Loading } from './Loading'
 import { NewTab } from './NewTab'
+import { OwnPage } from './OwnPage'
 import type { Pages } from './pages'
 import { PageView } from './PageView'
 import { Panel } from './Panel'
@@ -71,7 +72,8 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
-      case 'web': return view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} put={put} navigate={navigate} add={addComment} attach={attach}/>
+      case 'web': return front.own ? <OwnPage conversation={front.conversation} id={front.own} address={front.url} phone={phone} shown={around.visible && !around.now && !around.zen && !card} low={low} navigate={navigate} attach={attach}/>
+        : view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} low={low} put={put} navigate={navigate} add={addComment} attach={attach}/>
       case 'pr': return view && <PullRequest view={view} archive={archiveChat}/>
       case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>

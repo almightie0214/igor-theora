@@ -16,7 +16,7 @@ import { CopyButton, Icon, IconButton } from './icons'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Link } from './Link'
-import { fileNamed } from './looking'
+import { seenAs } from './looking'
 import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
 import { toHtml } from './marks'
 import { useOwnWords } from './OwnWords'
@@ -349,7 +349,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       case 'human': return <div className="msg me" data-at={'word-'+it.seq} {...ownWords}>{sent && <i className="dot neu s6 ring" title={say('전달 전')}/>}{messageMeta(it)}<div>{it.text && <Folded><Markdown text={it.text}/></Folded>}
         {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:say('붙인 이미지 {n}', {n: i+1}),about:say('“{words}”에 붙인 이미지 {n}', {words: oneLine(it.text ?? '').slice(0,40), n: i+1})}))}/>}
         {!!it.files?.length && <FileChips files={it.files}/>}
-        {it.looking && <div className="looked" title={say('보내면서 보고 있던 것')}><Icon name="eye"/><Link to={fileNamed(it.looking)} className="flink">{it.looking}</Link></div>}
+        {it.looking && <div className="looked" title={say('보내면서 보고 있던 것')}><Icon name="eye"/><Link to={seenAs(it.looking)} className="flink">{it.looking}</Link></div>}
 </div></div>
       case 'assistant': return within.has(it) ? <div className="msg within"><Markdown text={it.text || ''}/></div>
         : <div className="msg"><Markdown text={it.text || ''}/>{!!ends.get(it)?.pages.length && <Sources pages={ends.get(it)!.pages}/>}{messageMeta(it)}

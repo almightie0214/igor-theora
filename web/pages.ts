@@ -42,17 +42,27 @@ export const pageScreen = (conversation: string, id: string) => endpoint(convers
 
 /** Whether an address is of this computer by its name. */
 export const isLocal = (address: string) => /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(new URL(address).hostname)
+/** Reads what a person wrote for an address. They leave out how it starts. */
+export function readTyped(words: string) {
+  const text = words.trim(), whole = text.includes('://'), at = !/\s/.test(text) && URL.parse(whole ? text : 'https://' + text)
+  if (whole && !/^https?:/i.test(text)) throw new Error(say('http나 https로 시작하는 주소만 열 수 있습니다'))
+  if (!at || at.username || at.password || !whole && !at.hostname.includes('.') && !isLocal(at.href)) throw new Error(say('주소가 아닙니다'))
+  if (!whole && isLocal(at.href)) at.protocol = 'http:'
+  return at.href
+}
+/** What of an address can be told: what follows the path on the web can be a login. */
+export function plainOf(address: string) {
+  const at = URL.parse(address)
+  return !at ? '' : isLocal(at.href) ? at.href : at.origin + at.pathname
+}
 /** An address in few words. */
 export function shortOf(address: string) {
   if (!URL.canParse(address)) return ''
   const {host, pathname} = new URL(address)
   return hideSecrets(host + (pathname === '/' ? '' : pathname))
 }
-/** What the panel keeps of a page: where it was, to open it again. What follows the path on the web can be a login. */
-export function pagePath(conversation: string, {id, address, local}: Pick<PageState, 'id' | 'address' | 'local'>) {
-  const at = URL.canParse(address) ? new URL(address) : undefined
-  return panelPath(conversation, 'web', {page: id, url: at ? local ? at.href : at.origin + at.pathname : ''})
-}
+/** What the panel keeps of a page: where it was, to open it again. */
+export const pagePath = (conversation: string, {id, address}: Pick<PageState, 'id' | 'address'>) => panelPath(conversation, 'web', {page: id, url: plainOf(address)})
 
 /** Reads the pages of a conversation while the panel shows or lists them, and after one opened or closed. `lost` takes out those that were
  * closed, and `came` puts in one that a page opened. Those that ended with the browser stay, and can be opened again. */

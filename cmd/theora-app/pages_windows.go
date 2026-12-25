@@ -153,6 +153,7 @@ func (p *webPages) arrange(s *webState) {
 		at := p.open[one.ID]
 		if at == nil {
 			if !p.goes(one.URL) {
+				p.tell(map[string]any{"id": one.ID, "gone": p.d.language().Error(browser.ErrConsole)})
 				continue
 			}
 			at = &webPage{id: one.ID, known: true, address: one.URL}
@@ -209,6 +210,7 @@ func (p *webPages) thin() {
 			return
 		}
 		p.close(oldest)
+		p.tell(map[string]any{"id": oldest.id, "away": true})
 	}
 }
 
@@ -395,6 +397,10 @@ func (p *webPages) act(at *webPage, a webAsk) {
 	switch a.Do {
 	case "go":
 		if kind := p.barred(a.URL); kind != "" {
+			// The console shows the address that it asked for by now.
+			if at.told != nil {
+				p.tell(at.told)
+			}
 			p.tell(map[string]any{"id": at.id, "note": map[string]string{"kind": kind, "what": a.URL}})
 			return
 		}

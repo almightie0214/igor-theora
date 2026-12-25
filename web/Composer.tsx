@@ -7,6 +7,7 @@ import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
 import { Attachments, takesFiles } from './Attachments'
+import { hidden } from './look'
 import { TextWindow } from './FileChips'
 import { LeaveOut } from './LeaveOut'
 import type { SkillList } from './SkillSettings'
@@ -37,6 +38,7 @@ import { ChoiceList } from './SearchList'
 import { putLines, selectedWords } from './selection'
 import { Start } from './Start'
 import { renamed } from './page'
+import { shortOf } from './pages'
 import { say } from './text'
 import type { Run } from './typing'
 import { PullRow, PullWindow, canPull } from './Pull'
@@ -75,7 +77,7 @@ function Looking({conversation}: {conversation: string}) {
   return name && <div className={'looking'+(looking ? '' : ' off')}>
     <IconButton name={looking ? 'eye' : 'eyeOff'} label={say('보고 있는 것 붙이기')} aria-pressed={looking} onClick={() => void save({looking: !looking})}
       title={looking ? say('보내면 이 한 줄이 말에 붙습니다. 누르면 끕니다') : say('보고 있는 것을 말에 붙이지 않습니다. 누르면 켭니다')}/>
-    {looking && <code title={name}>{name.split(/[\\/]/).pop()}</code>}</div>
+    {looking && <code className="priv" title={hidden(name)}>{/^https?:/.test(name) ? shortOf(name) : name.split(/[\\/]/).pop()}</code>}</div>
 }
 // A paste over either goes beside the words as a file: it would bury what the person says about it.
 const longLines = 20, longLetters = 2000

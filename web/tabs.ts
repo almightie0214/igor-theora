@@ -145,11 +145,10 @@ export function moveItem({tabs, at}: Layout, item: string, to?: string): Layout 
   return !panel ? {tabs, at} : {tabs: tabs.with(at, {...tabs[at], panel: {...panel, items: put(panel.items, panel.items.indexOf(item), to === undefined ? panel.items.length : panel.items.indexOf(to))}}), at}
 }
 
-/** Puts something else in the place of what is open in the panel. */
+/** Puts something else in the place of what is open in a panel. */
 export function swapItem({tabs, at}: Layout, item: string, to: string): Layout {
-  const {panel} = tabs[at]
   const now = (one: string) => one === item ? to : one
-  return !panel ? {tabs, at} : {tabs: tabs.with(at, {...tabs[at], panel: {...panel, items: panel.items.map(now), at: now(panel.at), under: panel.under && now(panel.under)}}), at}
+  return {tabs: tabs.map(tab => tab.panel?.items.includes(item) ? {...tab, panel: {...tab.panel, items: tab.panel.items.map(now), at: now(tab.panel.at), under: tab.panel.under && now(tab.panel.under)}} : tab), at}
 }
 
 /** Puts something in the panel under what is in front, or back in front. What stood there goes back to the row. */

@@ -85,7 +85,7 @@ func (a *consoleAPI) openPage(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if _, pages := a.conversations.Browser.Pages(r.PathValue("id")); b.Again {
-		if u, err := browser.Typed(b.Address); err == nil {
+		if u, err := browser.Address(b.Address); err == nil {
 			for _, s := range pages {
 				if strings.TrimSuffix(s.Address, "/") == strings.TrimSuffix(u.String(), "/") {
 					return a.pageView(s), nil
@@ -96,9 +96,9 @@ func (a *consoleAPI) openPage(r *http.Request) (any, error) {
 	return a.showPage(r, nil, b.Address)
 }
 
-// showPage shows what the person wrote for an address in a page, or in a new one if that is of the other kind.
-func (a *consoleAPI) showPage(r *http.Request, p *browser.Page, words string) (any, error) {
-	u, err := browser.Typed(words)
+// showPage shows an address in a page, or in a new one if that is of the other kind.
+func (a *consoleAPI) showPage(r *http.Request, p *browser.Page, address string) (any, error) {
+	u, err := browser.Address(address)
 	if err != nil {
 		return nil, clientError(err)
 	}

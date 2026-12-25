@@ -43,6 +43,7 @@ import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { showWaiting } from './badge'
 import { DesktopStatus, inApp, useDesktop } from './Desktop'
+import { useOwnPages } from './ownPages'
 import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
 import { PreferencesContext, useSavedPreferences } from './preferences'
@@ -89,7 +90,7 @@ function moveArea(by: number) {
   const areas = [...document.querySelectorAll<HTMLElement>('.side, .chat, .cbox textarea, .panel')].filter(a => !a.closest('[inert]'))
   const at = areas.findIndex(a => a.contains(document.activeElement))
   const area = areas[((at < 0 && by < 0 ? 0 : at) + by + areas.length) % areas.length]
-  const first = area?.matches('.panel') ? area.querySelector<HTMLElement>('.panel-view:not([hidden]) .term textarea') || area.querySelector<HTMLElement>('.panel-view:not([hidden])')
+  const first = area?.matches('.panel') ? area.querySelector<HTMLElement>('.panel-view:not([hidden]) :is(.term textarea, .page-hole)') || area.querySelector<HTMLElement>('.panel-view:not([hidden])')
     : area?.matches('.side') && (area.querySelector<HTMLElement>('[aria-current=page]') || area.querySelector<HTMLElement>('button, input, textarea, select'))
   ;(first || area)?.focus({preventScroll: true})
 }
@@ -123,6 +124,7 @@ function App({desktop}: {desktop: boolean}) {
   useKeys(preferences.keys)
   const mode = preferences.theme
   const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
+  useOwnPages(layout, panel, desktop)
   const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))
   useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
   const big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
@@ -461,7 +463,7 @@ function App({desktop}: {desktop: boolean}) {
     const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
     return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
       : r.compare ? <Pane {...pane}><Compare first={r.compare} around={around} shown={visible && !now && !drawer && !pane.hidden} navigate={to} pair={tabs.pair}/></Pane>
-      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), pages: own.some(item => readScreen(item).view === 'web'), toFiles: panel.toFiles, opens: panel.shells, shellLines: panel.shellLines, runCommand: panel.runCommand}}
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), pages: own.some(item => { const {view, own} = readScreen(item); return view === 'web' && !own }), toFiles: panel.toFiles, opens: panel.shells, shellLines: panel.shellLines, runCommand: panel.runCommand}}
         around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} swap={panel.swap} put={panel.put} follow={panel.follow} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>

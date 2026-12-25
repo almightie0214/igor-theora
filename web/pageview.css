@@ -1,6 +1,8 @@
 /* A page of the browser in the panel: its address, what it says of itself, and its picture. */
 .pageview { display: flex; flex: 1; flex-direction: column; min-height: 0 }
 .pagebar { display: flex; align-items: center; gap: 2px; flex: none; height: 40px; padding: 0 6px; border-bottom: 1px solid var(--line) }
+.pagebar > form { display: contents }
+.pagebar .with { flex: none; padding: 0 6px; color: var(--soft); font-size: 12px; white-space: nowrap }
 .pagebar input { flex: 1; min-width: 0; height: 28px; margin: 0 4px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--recess); color: var(--ink); font: 12px var(--mono); outline: 0 }
 .pagebar input:focus { box-shadow: inset 0 0 0 1px var(--accent-fg) }
 .pagebar input[aria-invalid] { box-shadow: inset 0 0 0 1px var(--err) }
@@ -20,8 +22,9 @@
 .pagesay.bad { color: var(--err) }
 .pagesay > svg { flex: none; width: 14px; height: 14px }
 .pagesay > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 1.45; overflow-wrap: anywhere }
+.pagesay > .ell { overflow-wrap: normal }
+.pagesay > small { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
 .pagesay.who { background: color-mix(in oklab, var(--accent) 9%, transparent); color: var(--ink) }
-.pagesay.who > .ell { overflow-wrap: normal }
 .pagesay.who .priv { color: var(--soft) }
 .pagesay > .asks { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden }
 .pagesay:has(> input) { flex-wrap: wrap; padding-bottom: 6px }
@@ -45,6 +48,19 @@
 .page-screen .pressed { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #2c5fd6; border-radius: 50%; background: rgb(44 95 214 / .18); box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; opacity: 0; pointer-events: none }
 .page-screen.picking canvas { cursor: crosshair }
 .page-screen .under { position: absolute; outline: 2px dashed #2c5fd6; outline-offset: -2px; box-shadow: inset 0 0 0 2px #fff; pointer-events: none }
+/* A page that the app draws behind the console, which leaves its place empty. All around it paints itself then, also the lines between. */
+.page-hole { position: relative; flex: 1; min-height: 0; background: var(--bg); outline: 0 }
+.page-hole > i { position: absolute; inset: 6px; pointer-events: none }
+.page-hole.open, :is(html, body, .frame, .panel):has(.page-hole.open) { background: none }
+.panel:has(.page-hole.open) { --line: color-mix(in oklab, var(--ink) var(--line-mix), var(--bg)) }
+.frame:has(.page-hole.open) > .mid, .panel:has(.page-hole.open) :is(.openrow, .underhead, .own > :not(.page-hole), .half:not(:has(.page-hole.open))) { background-color: var(--bg) }
+/* A narrow window has the panel over the conversation: its handle paints around itself, and of what is under it only the strip above is to be seen. */
+.sheet:has(.page-hole.open) { background: linear-gradient(var(--bg), var(--bg)) top / 100% 16px no-repeat }
+.frame:has(> .sheet .page-hole.open) > .mid { clip-path: inset(0 0 calc(100% - 60px)) }
+.own > .pageload { margin: -2px 0 0 }
+/* The app gives the mouse over the page to the page, so the grip of the panel stands before it. */
+.panel:not(.sheet):has(.page-hole) > .grip { width: 4px }
+.panel:not(.sheet) .page-hole { margin-left: 3px; box-shadow: -3px 0 var(--bg) }
 [data-hide] .page-screen canvas { filter: blur(14px) }
 .sheet .pagebar { height: 52px }
 .sheet .pagebar input { height: 36px; font-size: 16px }

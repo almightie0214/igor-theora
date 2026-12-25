@@ -11,6 +11,7 @@ import { SureButton } from './Modal'
 import { NameBox } from './NameBox'
 import { hidden } from './look'
 import { linesForFile } from './open'
+import { ownPage, useOwnTitles } from './ownPages'
 import { shortOf } from './pages'
 import { openMenu, type Line } from './PointMenu'
 import { isShared, readScreen } from './route'
@@ -49,7 +50,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
     return look(name, say('곁질문') + (at.chat ? ' · ' + name : ''), shows && shows.state !== 'seen' ? <Dot at={shows}/> : <Icon name="ask"/>)
   }
   if (at.view === 'web') {
-    const page = pages?.find(p => p.id === at.page), address = shortOf(page?.address || at.url), name = oneLine(page?.title ?? '') || address || actions.browser.name
+    const page = pages?.find(p => p.id === at.page), own = at.own ? ownPage(at.own) : undefined, address = shortOf(own?.url || page?.address || at.url), name = oneLine((own ?? page)?.title ?? '') || address || actions.browser.name
     return look(hidden(name), hidden(address ? name + '\n' + address : tip(name, 'browser')), page?.wants ? <Dot at={{state: 'wait'}}/> : <Icon name="globe"/>)
   }
   if (at.view === 'plan') return look(say('계획'), say('계획'), <Icon name="plan"/>)
@@ -70,6 +71,7 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
 }) {
   const {items, at, card, offers} = panel, here = useHere(true), box = useRef<HTMLDivElement>(null)
   const [held, setHeld] = useState<string>()
+  useOwnTitles()
   // The number of the one that what is dragged would stand before, which can be one past the last.
   const [spot, setSpot] = useState<number>()
   const looks = items.map(item => lookOf(item, items, known))
@@ -152,6 +154,7 @@ const TabName = ({panel: {naming, name: save, shells}, name}: {panel: Panel; nam
 
 /** The head of what stands under the one in front. */
 export function UnderHead({panel, known}: {panel: Panel; known: Known}) {
+  useOwnTitles()
   const {low} = panel, {name, title, mark, count} = lookOf(low, [low, ...panel.items], known)
   return <header className="underhead">{mark}{panel.naming === low ? <TabName panel={panel} name={name}/> : <b title={title}>{name}</b>}{!!count && <span className="badge">{count}</span>}<span className="gap"/>
     <IconButton name="up" label={say('위로')} onClick={() => panel.lower(low, false)}/>

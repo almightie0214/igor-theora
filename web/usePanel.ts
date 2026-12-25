@@ -4,6 +4,7 @@ import { conversationEndpoint, panelPath, request } from './api'
 import type { SideQuestion } from './conversation'
 import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
+import { ownPath } from './ownPages'
 import { closePage, openPage, pagePath, type PageState } from './pages'
 import { addressFor, itemOf, keyOf, readScreen } from './route'
 import { addItem, addTab, change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
@@ -42,7 +43,7 @@ export function focusPanel(item?: string) {
   if (matchMedia('(pointer: coarse)').matches) return
   requestAnimationFrame(() => {
     const shown = [...document.querySelectorAll<HTMLElement>('.panel:not([inert]) .panel-view:not([hidden])')], box = shown.find(view => view.dataset.item === (item && keyOf(item))) ?? shown[0]
-    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .side-box textarea, .nrow') ?? box).focus({preventScroll: true})
+    if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>('.term textarea, .side-box textarea, .page-hole, .nrow') ?? box).focus({preventScroll: true})
   })
 }
 
@@ -202,10 +203,10 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   const endSide = (chat: string, closed: boolean) => request(conversationEndpoint(chat) + '/side', {closed}, undefined, 'PUT')
   /** Opens again what was closed, where it was. */
   async function reopen({address, before}: ShutItem) {
-    const {chat, view, url, conversation} = readScreen(address)
+    const {chat, view, own, url, conversation} = readScreen(address)
     try {
       if (chat) await endSide(chat, false)
-      if (view === 'web' && url) address = pagePath(conversation, await openPage(conversation, url))
+      if (view === 'web' && url) address = own ? ownPath(conversation, url) : pagePath(conversation, await openPage(conversation, url))
     } catch (e) { return toastFailure(e) }
     const next = addTab(held(), address)
     move(before && shownTab(next).panel!.items.includes(before) ? moveItem(next, itemOf(address), before) : next)
@@ -282,10 +283,10 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     },
     /** Puts something else in the place of what is open. */
     put: (item: string, to: string) => settle(swapItem(held(), item, to)),
-    /** Puts in a page that one which is open here opened: in front if that one is. One of the model stays behind. */
-    follow(conversation: string, page: PageState) {
-      const {layout} = readPage(), {items = [], at: front = '', open} = layout ? shownTab(layout).panel ?? {} : {}, by = items.find(item => readScreen(item).page === page.from)
-      if (by || page.from === 'model' && items.length) settle(addItem(held(), pagePath(conversation, page), by ?? items.at(-1)!, !!by && !!open && front === by))
+    /** Puts in a page that one which is open here opened: in front if that one is in sight. One of the model stays behind. */
+    follow(to: string, from?: string) {
+      const {layout} = readPage(), {items = [], at: front, under, open} = layout ? shownTab(layout).panel ?? {} : {}, by = items.find(item => { const {page, own} = readScreen(item); return (page || own) === from })
+      if (by || from === 'model' && items.length) settle(addItem(held(), to, by ?? items.at(-1)!, !!by && !!open && (front === by || under === by)))
     },
     /** Puts one under what is in front, or back in front. */
     lower(item: string, down: boolean) {

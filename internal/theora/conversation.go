@@ -243,7 +243,7 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
 		conversation.When
-		Looking  string                 `json:"looking"` // a file and the lines in sight
+		Looking  string                 `json:"looking"` // a file and the lines in sight, or the address of a page
 		Comments []conversation.Comment `json:"comments"`
 	}
 	if err := decode(r, &b, 4<<20); err != nil {

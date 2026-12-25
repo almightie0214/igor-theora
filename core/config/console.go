@@ -41,7 +41,7 @@ type Console struct {
 
 	Editor  string `json:"editor"`  // the program that opens text outside the console: one of Editors, empty for the first there is
 	Shell   string `json:"shell"`   // what a new terminal starts, by its id; empty for the first there is
-	Looking bool   `json:"looking"` // words carry the name of the file in front in the panel, and the lines in sight
+	Looking bool   `json:"looking"` // words carry the name of the file in front in the panel and the lines in sight, or the address of the page there
 
 	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
 	ArchiveAfter int    `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never

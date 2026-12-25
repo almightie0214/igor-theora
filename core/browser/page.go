@@ -17,7 +17,6 @@ import (
 
 var (
 	ErrAddress = lang.Errorf("http나 https로 시작하는 주소만 열 수 있습니다")
-	errWords   = lang.Errorf("주소가 아닙니다")
 	// ErrKind is that an address is of the other kind than the page: one of this computer, or one that is not.
 	ErrKind     = lang.Errorf("이 주소는 다른 탭에서 엽니다")
 	ErrGone     = lang.Errorf("닫힌 페이지입니다")
@@ -115,24 +114,6 @@ func Address(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
 		return nil, ErrAddress
-	}
-	return u, nil
-}
-
-// Typed reads what a person wrote for an address. They leave out how it starts.
-func Typed(words string) (*url.URL, error) {
-	words = strings.TrimSpace(words)
-	if strings.Contains(words, "://") {
-		return Address(words)
-	}
-	u, err := Address("https://" + words)
-	if err != nil || strings.ContainsAny(words, " \t") {
-		return nil, errWords
-	}
-	if Local(u.Hostname()) {
-		u.Scheme = "http"
-	} else if !strings.Contains(u.Hostname(), ".") {
-		return nil, errWords
 	}
 	return u, nil
 }

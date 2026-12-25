@@ -88,6 +88,9 @@ export function arrived() {
 // The window finds these tabs again after a reload, and the address is one it can go back to.
 if (page.layout) settle(page.layout)
 
+/** What was open in the panels that this window found, and not asked for by an address. */
+export let found: string[] = []
+
 /** What the window goes back to, with the panel closed when what it showed is gone. */
 export const barring = (look: Look, gone: (address: string) => boolean): Partial<Look> => gone(look.at) ? {open: false} : look
 
@@ -97,6 +100,7 @@ export function begin(exists: (address: string) => boolean, last?: unknown) {
   // A new conversation without words is an empty one, not one that is gone.
   const gone = (address: string) => !readScreen(address).start && !exists(address)
   let layout = fits ? shut(from, gone).layout : blank
+  found = layout.tabs.flatMap(tab => tab.panel?.items ?? [])
   if (!covered() && here() !== '/' && (!own() || !gone(readScreen(here()).side))) layout = go(layout, here(), own() ? panel && barring(panel, gone) : lookOf(here()))
   // Tabs that could not be read stay on the server until the person goes somewhere here.
   saved = JSON.stringify(fits ? from : layout)

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { send, useDesktop } from './Desktop'
+import { SureButton } from './Modal'
+import { wipeOwn } from './ownPages'
 import { CheckSetting, Setting } from './Setting'
 import { say } from './text'
+import { toast, toastFailure } from './Toast'
 
 function PhoneLogin() {
   const [reply, setReply] = useState<{image?:string;error?:string}>()
@@ -25,6 +28,7 @@ export function DesktopSettings() {
     <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다. 예약도 다시 켤 때까지 돌지 않습니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
     <CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
     {app.error && <p role="alert">{app.error}</p>}
+    <Setting of="pages"><SureButton className="s-text s-end" label={say('지우기')} sure={say('정말 지우기')} run={() => void wipeOwn().then(() => toast(say('패널 브라우저 자료를 지웠습니다')), toastFailure)}/></Setting>
     <Setting of="browser"><button className="s-text s-end" onClick={() => send('browser')}>{say('열기')}</button></Setting>
     <Setting of="phone"><button className="s-text s-end" aria-expanded={phone} onClick={() => showPhone(!phone)}>{phone ? say('닫기') : say('QR 코드 보기')}</button></Setting>
     {phone && <PhoneLogin/>}
