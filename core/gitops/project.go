@@ -71,6 +71,8 @@ func FolderCommand(ctx context.Context, folder, work string, args ...string) (*e
 // English has Git answer in the words that Theora reads. What it starts still reads text as UTF-8.
 var English = []string{"LC_ALL=C.UTF-8", "LANGUAGE="}
 
+// projectCommand has Git, and the SSH that it starts, fail where they would ask on a terminal: nobody would see that and
+// answer. The window that the person has chosen to be asked in still asks.
 func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := Executable()
 	if err != nil {
@@ -83,7 +85,10 @@ func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd
 		key, _, _ := strings.Cut(strings.ToUpper(s), "=")
 		return slices.Contains([]string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}, key)
 	})
-	cmd.Env = append(append(cmd.Env, "GIT_TERMINAL_PROMPT=0"), English...)
+	cmd.Env = append(append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force"), English...)
+	if os.Getenv("SSH_ASKPASS") == "" {
+		cmd.Env = append(cmd.Env, "SSH_ASKPASS=theora-has-nobody-to-ask")
+	}
 	return cmd, nil
 }
 

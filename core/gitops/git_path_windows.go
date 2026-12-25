@@ -14,7 +14,10 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+// hideWindow has Git make no console. One that is only hidden is still a window that the desktop keeps, and each takes time.
+func hideWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+}
 
 func installedGitPaths() []string {
 	var paths []string
