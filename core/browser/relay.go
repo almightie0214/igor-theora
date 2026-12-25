@@ -1,0 +1,270 @@
+package browser
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+)
+
+// Why a page did not get to an address.
+var (
+	ErrConsole = lang.Errorf("이 콘솔의 주소라 막았습니다")
+	ErrPrivate = lang.Errorf("공개된 주소가 아니라 막았습니다")
+	ErrRule    = lang.Errorf("웹 권한 규칙으로 막은 주소입니다")
+	ErrNobody  = lang.Errorf("이 주소에서 도는 서버가 없습니다")
+	ErrNoName  = lang.Errorf("없는 주소입니다")
+)
+
+// PortError is a port of this computer that nobody let the pages of the conversation reach.
+type PortError struct {
+	Port int
+	error
+}
+
+func (e PortError) Unwrap() error { return e.error }
+
+// relay is the only way that requests of the browser go. It listens on this computer, where any program could use it to get
+// past the web rules, so it serves only who names a part and knows its password. The browser itself has none: what it asks for
+// on its own account goes nowhere.
+type relay struct {
+	listener net.Listener
+	server   http.Server
+	own      func(port int) bool // the console's
+
+	mu    sync.Mutex
+	parts map[string]*part // by password
+}
+
+// part is what the pages of one kind in one conversation reach. They share no cookies with any other.
+type part struct {
+	// local pages are of this computer. They reach the ports that were let and public addresses, all others only the latter.
+	local    bool
+	password string
+	denied   func(host string) bool
+	let      func(port int) bool
+	relay    *relay
+	forward  httputil.ReverseProxy
+
+	mu     sync.Mutex
+	failed map[string]error // by host and port, why the last try went wrong
+}
+
+func openRelay(own func(int) bool) (*relay, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	r := &relay{listener: listener, own: own, parts: map[string]*part{}}
+	r.server = http.Server{Handler: r, ReadHeaderTimeout: stall, ErrorLog: log.New(io.Discard, "", 0)}
+	go r.server.Serve(listener)
+	return r, nil
+}
+
+func (r *relay) port() int { return r.listener.Addr().(*net.TCPAddr).Port }
+
+func (r *relay) add(local bool, denied func(string) bool, let func(int) bool) *part {
+	p := &part{local: local, password: rand.Text(), denied: denied, let: let, relay: r, failed: map[string]error{}}
+	p.forward = httputil.ReverseProxy{
+		Rewrite: func(*httputil.ProxyRequest) {},
+		// Each part has its own connections, or one would go on over what another was let open.
+		Transport:    &http.Transport{DialContext: p.dial, IdleConnTimeout: time.Minute, DisableCompression: true},
+		ErrorLog:     r.server.ErrorLog,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { drop(w) },
+	}
+	r.mu.Lock()
+	r.parts[p.password] = p
+	r.mu.Unlock()
+	return p
+}
+
+func (r *relay) remove(p *part) {
+	r.mu.Lock()
+	delete(r.parts, p.password)
+	r.mu.Unlock()
+	p.forward.Transport.(*http.Transport).CloseIdleConnections()
+}
+
+func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	// Only a request's own Authorization can be read by its method.
+	_, password, _ := (&http.Request{Header: http.Header{"Authorization": req.Header["Proxy-Authorization"]}}).BasicAuth()
+	r.mu.Lock()
+	p := r.parts[password]
+	r.mu.Unlock()
+	switch {
+	case p == nil:
+		w.Header().Set("Proxy-Authenticate", `Basic realm="Theora"`)
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	case req.Method == http.MethodConnect:
+		p.tunnel(w, req)
+	case req.URL.Scheme == "http" && req.URL.Host != "":
+		p.forward.ServeHTTP(w, req)
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+// drop ends a request without an answer, which the browser shows as a failure and not as a page.
+func drop(w http.ResponseWriter) {
+	if c, _, err := http.NewResponseController(w).Hijack(); err == nil {
+		c.Close()
+	}
+}
+
+func (p *part) tunnel(w http.ResponseWriter, req *http.Request) {
+	there, err := p.dial(req.Context(), "tcp", req.URL.Host)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer there.Close()
+	here, buffered, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return
+	}
+	defer here.Close()
+	if _, err := io.WriteString(here, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		return
+	}
+	go func() {
+		_, _ = io.Copy(there, buffered)
+		there.Close()
+		here.Close()
+	}()
+	_, _ = io.Copy(here, there)
+}
+
+// dial looks the name up itself and goes to the address that it judged, so that a name cannot lead elsewhere afterwards.
+func (p *part) dial(ctx context.Context, _, address string) (net.Conn, error) {
+	c, err := p.connect(ctx, address)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.failed) > 200 { // A page can think up any number of them.
+		clear(p.failed)
+	}
+	delete(p.failed, address)
+	if err != nil {
+		p.failed[address] = err
+	}
+	return c, err
+}
+
+// why gives the reason that the last try to reach an address went wrong, nil if it did not.
+func (p *part) why(address string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.failed[address]
+}
+
+func (p *part) connect(ctx context.Context, address string) (net.Conn, error) {
+	host, number, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(number)
+	if err != nil {
+		return nil, err
+	}
+	if p.denied(host) {
+		return nil, ErrRule
+	}
+	found, err := lookUp(ctx, host)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, ErrNoName
+	}
+	dialer := net.Dialer{Timeout: stall}
+	for _, ip := range found {
+		refused := p.judge(ip, port)
+		if refused != nil {
+			err = cmp.Or(err, refused)
+			continue
+		}
+		c, failed := dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String())
+		if failed == nil {
+			return c, nil
+		}
+		err = failed
+		if errors.Is(failed, syscall.ECONNREFUSED) || errors.Is(failed, connectionRefused) {
+			err = ErrNobody
+		}
+	}
+	return nil, err
+}
+
+func (p *part) judge(ip netip.Addr, port int) error {
+	if !ip.IsLoopback() {
+		if public(ip) {
+			return nil
+		}
+		return ErrPrivate
+	}
+	switch {
+	case p.relay.own(port), port == p.relay.port():
+		return ErrConsole
+	case !p.local:
+		return ErrPrivate
+	case !p.let(port):
+		return PortError{port, lang.Errorf("localhost:%d은 허락하지 않은 포트라 막았습니다", port)}
+	}
+	return nil
+}
+
+// Local tells whether a host is this computer by its name alone, as browsers do.
+func Local(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().IsLoopback()
+	}
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
+}
+
+func lookUp(ctx context.Context, host string) ([]netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip.Unmap()}, nil
+	}
+	if Local(host) {
+		return []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}, nil
+	}
+	found, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	for i, ip := range found {
+		found[i] = ip.Unmap()
+	}
+	return found, err
+}
+
+var special = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+	// These lead to an IPv4 address that is written in them, or to a site of old.
+	netip.MustParsePrefix("::/96"), netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2002::/16"), netip.MustParsePrefix("fec0::/10"),
+}
+
+// public tells whether an address is out on the internet: not this computer, nor another device that it shares a network with.
+func public(ip netip.Addr) bool {
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || slices.ContainsFunc(special, func(p netip.Prefix) bool { return p.Contains(ip) }) {
+		return false
+	}
+	here, err := net.InterfaceAddrs()
+	return err == nil && !slices.ContainsFunc(here, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.Contains(ip.AsSlice())
+	})
+}

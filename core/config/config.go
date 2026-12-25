@@ -91,6 +91,12 @@ func SecretsDir(profile string) (string, error) {
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }
 
+// BrowserProfiles holds what the shared browser keeps while it runs, the cookies of logins among it.
+func BrowserProfiles(profile string) (string, error) {
+	secrets, err := SecretsDir(profile)
+	return filepath.Join(secrets, "browser"), err
+}
+
 // ProfileSecrets are credential paths under the user profile, slash-separated.
 // Permission rules deny them to tools and the sandbox keeps the worker out.
 var ProfileSecrets = []string{".ssh", ".aws", ".azure", ".gnupg", ".config/gh", ".git-credentials", ".netrc", ".claude.json"}

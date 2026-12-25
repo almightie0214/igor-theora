@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/browser"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -283,7 +284,11 @@ func (a *consoleAPI) startCleanup(ctx context.Context, output *consoleOutput) {
 
 func sweepSession(ctx context.Context, e *conversation.Engine, other error) {
 	home := e.Home
-	e.Sweep(ctx, errors.Join(other, fileio.SweepHomeWrites(home),
+	browsers, err := config.BrowserProfiles(e.Profile)
+	if err == nil {
+		err = browser.Sweep(browsers)
+	}
+	e.Sweep(ctx, errors.Join(other, err, fileio.SweepHomeWrites(home),
 		fileio.SweepWrites(filepath.Join(home, "data")), fileio.RemoveAll(filepath.Join(home, config.MCPTests)),
 		fileio.RemoveAll(filepath.Join(home, config.SkillInstalls)), config.SweepSecrets(ctx, e.Profile)))
 }
