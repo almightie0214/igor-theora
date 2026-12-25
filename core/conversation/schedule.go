@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -301,24 +302,41 @@ func (e *Engine) bound() bool {
 	return e.chatModels != nil
 }
 
-// runDue begins the turns whose time came.
-func (e *Engine) runDue() error {
+// runDue begins the turns whose time came. It has Git look at the projects, which may take long, so neither the alarm nor
+// one schedule waits for another.
+func (e *Engine) runDue() {
 	e.attentionMu.Lock()
-	at := e.turnAt
-	e.attentionMu.Unlock()
-	if at.IsZero() || time.Now().Before(at) || !e.bound() {
-		return nil
+	defer e.attentionMu.Unlock()
+	if e.turnAt.IsZero() || time.Now().Before(e.turnAt) || !e.bound() {
+		return
 	}
+	e.turnAt = time.Time{} // until they have begun
+	e.wg.Go(func() {
+		e.catching.Lock() // What was due the last time is written down then.
+		defer e.catching.Unlock()
+		if err := e.catchUpAll(); err != nil && e.ctx.Err() == nil {
+			e.Report(lang.Textf("예약을 돌리지 못함"), err)
+			e.attentionMu.Lock()
+			defer e.attentionMu.Unlock()
+			e.turnAt = time.Now().Add(lookAgain)
+			e.setAlarm(0)
+		}
+	})
+}
+
+func (e *Engine) catchUpAll() error {
 	list, err := e.Store.Schedules()
 	if err != nil {
 		return err
 	}
-	var failed []error
-	for _, s := range list {
+	failed := make([]error, len(list))
+	var begun sync.WaitGroup
+	for i, s := range list {
 		if !s.Paused {
-			failed = append(failed, e.catchUp(s, time.Now()))
+			begun.Go(func() { failed[i] = e.catchUp(s, time.Now()) })
 		}
 	}
+	begun.Wait()
 	return errors.Join(append(failed, e.reschedule())...)
 }
 
@@ -388,8 +406,10 @@ func (e *Engine) checkBefore(s store.Schedule) error {
 // takeTurn begins the turn of a schedule, in a conversation of its own or as a Task. One that cannot begin is told of and
 // written down.
 func (e *Engine) takeTurn(s store.Schedule, at time.Time) (string, error) {
-	e.turning.Lock()
-	defer e.turning.Unlock()
+	if _, begins := e.turning.LoadOrStore(s.ID, true); begins {
+		return "", notOverError{lang.Errorf("앞 차례가 아직 도는 중")}
+	}
+	defer e.turning.Delete(s.ID)
 	if err := e.checkBefore(s); err != nil {
 		return "", err
 	}

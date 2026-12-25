@@ -230,10 +230,7 @@ func (e *Engine) ring() {
 			e.Report(lang.Textf("%s: 정한 때에 할 일을 하지 못함", id), err)
 		}
 	}
-	if err := e.runDue(); err != nil && e.ctx.Err() == nil {
-		wait = lookAgain
-		e.Report(lang.Textf("예약을 돌리지 못함"), err)
-	}
+	e.runDue()
 	if e.dayOver() {
 		if err := e.Digest(); err != nil {
 			e.Report(lang.Textf("하루 정리를 알리지 못함"), err)

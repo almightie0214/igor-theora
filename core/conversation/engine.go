@@ -115,7 +115,8 @@ type Engine struct {
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // see setAlarm
 	turnAt      time.Time            // when the next turn of a schedule is
-	turning     sync.Mutex           // held while a turn of a schedule begins
+	catching    sync.Mutex           // held while the turns begin whose time came
+	turning     sync.Map             // the ids of the schedules of which one begins
 	daily       string               // the time of the clock at which Digest runs
 	dailyAt     time.Time            // when that is next
 	rewording   rewording

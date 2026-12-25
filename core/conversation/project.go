@@ -28,20 +28,18 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 	if err != nil {
 		return "", "", err
 	}
-	e.projects.Lock()
-	defer e.projects.Unlock()
 	key := fileio.NormalizedPath(path)
 	git, err := gitops.HasGit(path)
 	if err != nil {
 		return "", "", err
 	}
-	if head := e.heads[key]; head != "" && git {
-		branch, err := currentBranch(head)
+	if git {
+		branch, err := e.knownBranch(key)
 		if !errors.Is(err, os.ErrNotExist) {
 			return key, branch, err
 		}
 	}
-	delete(e.heads, key)
+	// Other projects do not wait for the disk of this one.
 	cmd, err := gitops.ProjectCommand(ctx, path, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "HEAD")
 	if err != nil {
 		return "", "", err
@@ -64,9 +62,22 @@ func (e *Engine) resolveProject(ctx context.Context, path string) (string, strin
 	if !git {
 		key = fileio.NormalizedPath(lines[0])
 	}
+	e.projects.Lock()
 	e.heads[key] = lines[1]
-	branch, err := currentBranch(e.heads[key])
+	e.projects.Unlock()
+	branch, err := e.knownBranch(key)
 	return key, branch, err
+}
+
+// knownBranch reads the branch of a project from where its HEAD was found before.
+func (e *Engine) knownBranch(project string) (string, error) {
+	e.projects.Lock()
+	defer e.projects.Unlock()
+	head := e.heads[project]
+	if head == "" {
+		return "", os.ErrNotExist
+	}
+	return currentBranch(head)
 }
 
 func existingFolder(path string) (string, error) {
