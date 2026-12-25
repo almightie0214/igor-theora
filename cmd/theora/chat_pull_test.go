@@ -116,4 +116,24 @@ func TestConsolePull(t *testing.T) {
 			t.Errorf("%s: %v %q", name, err, got)
 		}
 	}
+	plantedPull(t, folder, func() { c.call("GET", path+"/pull", nil, 200) })
+}
+
+// plantedPull looks at what a pull would bring from a folder in which the model made a submodule that names a program.
+func plantedPull(t *testing.T, folder string, look func()) {
+	t.Helper()
+	sub, ran := filepath.Join(folder, "sub"), filepath.Join(testdir.New(t), "ran")
+	testdir.Write(t, filepath.Join(sub, "a.txt"), "one\n")
+	testdir.Write(t, filepath.Join(sub, ".gitattributes"), "*.txt filter=planted\n")
+	for _, step := range [][]string{{sub, "init", "--quiet"}, {sub, "add", "."}, {sub, "commit", "--quiet", "-m", "one"}, {folder, "add", "sub"}, {folder, "commit", "--quiet", "-m", "sub"},
+		{sub, "config", "filter.planted.clean", "echo ran > '" + filepath.ToSlash(ran) + "'; cat"}} {
+		if out, err := testdir.Git(step[0], step[1:]...); err != nil {
+			t.Fatal(step, err, out)
+		}
+	}
+	testdir.Write(t, filepath.Join(sub, "a.txt"), "two\n")
+	look()
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Errorf("a program that the model planted ran outside the sandbox: %v", err)
+	}
 }

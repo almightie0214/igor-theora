@@ -235,7 +235,7 @@ func checkoutHead(ctx context.Context, dir string) (string, string, error) {
 }
 
 func (f localFolder) treeInCopy(ctx context.Context, copyDir, indexFile, seed string) (string, error) {
-	git := func(args ...string) ([]byte, error) { return f.copyGit(ctx, copyDir, indexFile, args...) }
+	git := func(args ...string) ([]byte, error) { return f.copyGit(ctx, copyDir, indexFile, nil, args...) }
 	if _, err := git("read-tree", seed); err != nil {
 		return "", err
 	}
@@ -330,6 +330,6 @@ func (f localFolder) copyEnv(index string) []string {
 // Theora's objects. The file system monitor stays off: its daemon is keyed to
 // the Git directory, so one started for the temporary tree would answer the
 // user's own Git about the wrong folder until the tree is deleted.
-func (f localFolder) copyGit(ctx context.Context, tree, index string, args ...string) ([]byte, error) {
-	return userGit(ctx, f.dir, f.copyEnv(index), nil, append([]string{"-c", "core.fsmonitor=false", "--work-tree=" + tree}, args...)...)
+func (f localFolder) copyGit(ctx context.Context, tree, index string, input []byte, args ...string) ([]byte, error) {
+	return userGit(ctx, f.dir, f.copyEnv(index), input, append([]string{"-c", "core.fsmonitor=false", "--work-tree=" + tree}, args...)...)
 }

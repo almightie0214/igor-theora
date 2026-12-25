@@ -22,7 +22,7 @@ type localUpdate struct {
 
 func (f localFolder) previewCheckout(ctx context.Context, tmp, shadow, from, to string) (string, error) {
 	git := func(args ...string) error {
-		_, err := f.copyGit(ctx, shadow, filepath.Join(tmp, "preview-index"), args...)
+		_, err := f.copyGit(ctx, shadow, filepath.Join(tmp, "preview-index"), nil, args...)
 		return err
 	}
 	if err := git("read-tree", from); err != nil {

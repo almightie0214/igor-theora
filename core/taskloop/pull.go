@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -175,6 +176,42 @@ func lastAlike(ctx context.Context, git localGit, heads string) (string, error) 
 	return git.value(ctx, heads, "for-each-ref", "--format=%(objectname)", sameRef)
 }
 
+// read gives the trees of what is staged in the folder and of its files, without those that Git ignores and without other
+// repositories that lie in there. It writes nothing there, for the user's Git gets an index and a store of its own. "git add"
+// would do in one call, but it has Git look into submodules, whose settings may name programs that a model wrote down.
+func (f localFolder) read(ctx context.Context) (index, files string, err error) {
+	place, err := userValue(ctx, f.dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", "", err
+	}
+	own := filepath.Join(f.scratch, "read-index")
+	if err := copyIndex(place, own); err != nil {
+		return "", "", err
+	}
+	tree := func() (string, error) {
+		out, err := f.copyGit(ctx, f.dir, own, nil, "write-tree")
+		return strings.TrimSpace(string(out)), err
+	}
+	if index, err = tree(); err != nil {
+		return "", "", err
+	}
+	changed, err := f.copyGit(ctx, f.dir, own, nil, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	if err != nil {
+		return "", "", err
+	}
+	var names bytes.Buffer
+	for row := range bytes.SplitSeq(changed, []byte{0}) {
+		if len(row) > 3 && row[1] != ' ' && !bytes.HasSuffix(row, []byte("/")) { // The slash ends the name of a repository.
+			names.Write(append(row[3:], 0))
+		}
+	}
+	if _, err := f.copyGit(ctx, f.dir, own, names.Bytes(), "update-index", "--add", "--remove", "--replace", "-z", "--stdin"); err != nil {
+		return "", "", err
+	}
+	files, err = tree()
+	return index, files, err
+}
+
 // copyIndex copies an index with its time. Git reads a file again when it is as new as the index, for its size and time
 // alone do not tell whether it changed since. A newer copy would have such a change pass for none.
 func copyIndex(from, to string) error {
@@ -197,55 +234,8 @@ func (x *pulling) read(ctx context.Context, dir string) (c checkedOut, err error
 	if c.commit, c.branch, err = checkoutHead(ctx, dir); err != nil {
 		return c, err
 	}
-	place, err := userGit(ctx, dir, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return c, err
-	}
-	index := filepath.Join(x.dir, "read-index")
-	if err := copyIndex(strings.TrimSuffix(string(place), "\n"), index); err != nil {
-		return c, err
-	}
-	f := localFolder{dir: dir, objects: x.repo}
-	git := func(args ...string) (string, error) {
-		out, err := f.copyGit(ctx, dir, index, args...)
-		return strings.TrimSuffix(string(out), "\n"), err
-	}
-	if c.index, err = git("write-tree"); err != nil {
-		return c, err
-	}
-	if _, err = git("-c", "advice.addEmbeddedRepo=false", "add", "-A", "--", "."); err != nil {
-		return c, err
-	}
-	if c.files, err = git("write-tree"); err != nil {
-		return c, err
-	}
-	// Git takes a repository that lies in the folder for a submodule.
-	added, err := x.git.run(ctx, x.repo, nil, "diff-tree", "-r", "-z", "--no-renames", "--diff-filter=A", c.index, c.files)
-	if err != nil {
-		return c, err
-	}
-	var apart []string
-	for fact, name := range pairs(added) {
-		if strings.HasPrefix(fact, ":000000 160000 ") {
-			apart = append(apart, name)
-		}
-	}
-	if len(apart) > 0 {
-		c.files, err = x.with(ctx, c.files, c.index, apart)
-	}
+	c.index, c.files, err = localFolder{dir: dir, objects: x.repo, scratch: x.dir}.read(ctx)
 	return c, err
-}
-
-// pairs goes through what a Git command prints with -z of each file: what it says, and the name.
-func pairs(out []byte) func(yield func(fact, name string) bool) {
-	return func(yield func(fact, name string) bool) {
-		rows := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
-		for i := 0; i+1 < len(rows); i += 2 {
-			if !yield(rows[i], rows[i+1]) {
-				return
-			}
-		}
-	}
 }
 
 // with gives a tree in which the named files are as another has them.
