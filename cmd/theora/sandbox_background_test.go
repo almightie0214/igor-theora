@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -153,8 +152,8 @@ func TestBackgroundExit(t *testing.T) {
 	t.Parallel()
 	c, _, finish := hostBackground(t)
 	close(finish)
-	nextEvent(t, c.eventsCh, "background", path.Base(c.path))
-	if j := previewGraphJob(c); j.EndedAt.IsZero() || j.Exit != 3 || j.Stopped != "" {
+	waitConsole(t, c.eventsCh, "the end of the preview", func() bool { return !previewGraphJob(c).EndedAt.IsZero() })
+	if j := previewGraphJob(c); j.Exit != 3 || j.Stopped != "" {
 		t.Fatalf("ended preview: %+v", j)
 	}
 }

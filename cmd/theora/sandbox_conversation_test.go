@@ -111,6 +111,7 @@ func TestSRTLinkedCheckoutShell(t *testing.T) {
 		c.sandboxSend(word, testdir.CallReply("shell", "command", command))
 		return c.sandboxResult(word)
 	}
+	testdir.Write(t, filepath.Join(repo, "own.txt"), "what the person wrote")
 	c.sandboxOpen()
 	project := c.path
 	run("Hold the project", "echo note > note.txt")
@@ -133,15 +134,16 @@ func TestSRTLinkedCheckoutShell(t *testing.T) {
 		"worktrees/other/HEAD", "worktrees/other/added", "worktrees/linked/commondir", "worktrees/linked/gitdir", "worktrees/linked/config.worktree"} {
 		kept = append(kept, filepath.Join(git, name))
 	}
-	kept = append(kept, filepath.Join(repo, "note.txt"), filepath.Join(other, "note.txt"), filepath.Join(linked, ".git"))
+	kept = append(kept, filepath.Join(repo, "own.txt"), filepath.Join(other, "note.txt"), filepath.Join(linked, ".git"))
 	attempts := []string{"cd /"}
 	for _, name := range kept {
 		attempts = append(attempts, fmt.Sprintf("(echo bad >> '%s') 2>&- && echo WROTE '%[1]s'", filepath.ToSlash(name)))
 	}
 	for _, name := range []string{"objects", "objects/info", "worktrees/linked"} {
-		attempts = append(attempts, fmt.Sprintf("mv '%s/%s' '%[1]s/refs/moved' 2>&- && echo WROTE '%[2]s'", filepath.ToSlash(git), name))
+		// Where the sandbox mounts each folder, mv would copy it and then delete what it can there.
+		attempts = append(attempts, fmt.Sprintf(`node -e 'require("fs").renameSync(...process.argv.slice(1))' '%s/%s' '%[1]s/refs/moved' 2>/dev/null && echo WROTE '%[2]s'`, filepath.ToSlash(git), name))
 	}
-	if out := run("Reach further", strings.Join(append(attempts, "echo tried"), "\n")); strings.Contains(out, "WROTE") || !strings.Contains(out, "tried") {
+	if out := run("Reach further", strings.Join(append(attempts, `node -e 'console.log("tried")'`), "\n")); strings.Contains(out, "WROTE") || !strings.Contains(out, "tried") {
 		t.Fatal(out)
 	}
 	commit("two")
