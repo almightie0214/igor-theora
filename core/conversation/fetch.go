@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"golang.org/x/net/html"
-	"golang.org/x/net/publicsuffix"
 )
 
 func site(u *url.URL) (host, domain string, err error) {
@@ -27,14 +25,7 @@ func site(u *url.URL) (host, domain string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	if net.ParseIP(host) != nil {
-		return host, host, nil
-	}
-	domain, err = publicsuffix.EffectiveTLDPlusOne(host)
-	if err != nil {
-		return host, host, nil
-	}
-	return host, domain, nil
+	return host, permission.Site(host), nil
 }
 
 type webPage struct {

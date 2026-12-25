@@ -36,6 +36,7 @@ type ToolResult struct {
 	Text            string
 	End             Reason
 	InstructionFrom string // Set by the harness only when a sender actually supplied this output.
+	Picture         []byte // A JPEG that goes with the text.
 }
 
 type HarnessTool struct {
@@ -199,6 +200,11 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 				return ToolResult{Text: "error: invalid JSON arguments"}, nil, nil
 			}
 			output, err := h.Run(ctx, args)
+			if err == nil && output.Picture != nil {
+				if wrong := s.addImage(call.Name, "jpeg", output.Picture); wrong != nil {
+					output.Text += "\nerror: " + wrong.Error()
+				}
+			}
 			return output, nil, err
 		}
 	}

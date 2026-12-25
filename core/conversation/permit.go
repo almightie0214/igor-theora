@@ -28,7 +28,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	var a struct {
 		Path, Command, URL, Dir, Stdin string
-		Env                            json.RawMessage
+		Env                            map[string]string
 		Others                         bool `json:"other_projects"`
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
@@ -40,12 +40,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	case "write", "edit":
 		return "write", a.Path, nil
 	case "shell":
-		p.Dir, p.Stdin = a.Dir, a.Stdin
-		if a.Env != nil {
-			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
-				return "", "", err
-			}
-		}
+		p.Dir, p.Stdin, p.Env = a.Dir, a.Stdin, a.Env
 		return "shell", a.Command, nil
 	case "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
 		return "", "", nil
@@ -61,6 +56,8 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 		return "read", e.recordsDir(), nil
 	case "web_search":
 		return "web", call.Name, nil
+	case browserTool: // What it is about, only the page tells.
+		return browserTool, "", nil
 	case "web_read":
 		host, err := hostOf(a.URL)
 		return "web", host, err
@@ -145,19 +142,24 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 		}
 		return l.permitShell(ctx, p)
 	}
-	switch call.Name {
+	return l.permitTool(ctx, p, json.RawMessage(p.arguments), only != nil)
+}
+
+func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, only bool) (string, error) {
+	switch p.Tool {
 	case "task_add":
-		return l.permitTasks(ctx, p, json.RawMessage(call.Arguments))
+		return l.permitTasks(ctx, p, args)
 	case "schedule_add":
-		return l.permitSchedule(ctx, p, json.RawMessage(call.Arguments))
+		return l.permitSchedule(ctx, p, args)
 	case pushTool:
 		return l.permitPush(ctx, p)
 	case fetchTool:
 		return l.permitFetch(ctx, p)
+	case browserTool:
+		return l.permitBrowse(ctx, p)
 	}
 	if p.Action == "mcp" {
-		p.fixed, p.once = only != nil, l.merges(p.Target)
-		args := json.RawMessage(call.Arguments)
+		p.fixed, p.once = only, l.merges(p.Target)
 		return l.step.blocked(l.permitAsked(ctx, p, fingerprint(p.Target, sameArguments(args)), args))
 	}
 	return l.permitCall(ctx, p)
@@ -166,7 +168,7 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 // askTools say what an asked tool call does. An MCP call is named by its action.
 var askTools = map[string]*lang.Text{
 	"read": lang.Textf("파일 읽기"), "search": lang.Textf("파일 찾기"), "write": lang.Textf("파일 쓰기"), "edit": lang.Textf("파일 편집"), "shell": lang.Textf("셸"),
-	"network": lang.Textf("네트워크"), "web_read": lang.Textf("웹 읽기"), "web_search": lang.Textf("웹 검색"), "mcp": lang.Textf("MCP"),
+	"network": lang.Textf("네트워크"), "web_read": lang.Textf("웹 읽기"), "web_search": lang.Textf("웹 검색"), "mcp": lang.Textf("MCP"), browserTool: lang.Textf("브라우저"),
 	"task_add": lang.Textf("Task 등록"), "task_run": lang.Textf("Task 다시 실행"), "task_stop": lang.Textf("Task 멈춤"), "task_status": lang.Textf("Task 상태 보기"),
 	"task_record": lang.Textf("Task 기록 읽기"), "tell": lang.Textf("Task에 말 전하기"), "todo": lang.Textf("할 일 목록 바꾸기"),
 	"schedule_add": lang.Textf("예약 만들기"), pushTool: lang.Textf("올리기"), fetchTool: lang.Textf("원격의 커밋 읽기"),
@@ -221,6 +223,8 @@ func (l *live) describe(p *Pending) {
 			}
 		}
 		return
+	case p.does != nil:
+		p.Name, p.Summary = name, strings.TrimSpace(p.does.In(language)+"\n\n"+p.Summary)
 	case p.Action == "theora":
 		p.Name = name
 		if json.Unmarshal(args["id"], &id) == nil {

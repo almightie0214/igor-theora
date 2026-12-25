@@ -22,7 +22,7 @@ import { copyLink } from './address'
 import { Icon } from './icons'
 import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
-import { openPage, pagePath, usePages, type PageState } from './pages'
+import { openPage, pagePath, readPages, usePages, type PageState } from './pages'
 import { ErrorBand } from './Panel'
 import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
@@ -178,7 +178,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
   const showPage = (address: string) => void openPage(conv, address, true).then(page => navigate(pagePath(conv, page)), toastFailure)
-  const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, page: showPage, shells: panel.opens}, leads = useLeads({go, write, files})
+  const turnTo = (id: string) => { if (panel.open) readPages(conv).then(({pages}) => { const page = pages.find(p => p.id === id); if (page) navigate(pagePath(conv, page)) }, toastFailure) }
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, page: showPage, turnTo, shells: panel.opens}, leads = useLeads({go, write, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.folder ? undefined : files
   const frontLeads = useLeads({go, write, files: filesFor(openTask)}), lowLeads = useLeads({go, write, files: filesFor(lowTask)})

@@ -79,6 +79,11 @@ func (e *Engine) TakeBack(id, ask string) error {
 	if err := e.Store.ConversationEvent(id, "answer", "permission", list[i].Name, map[string]string{"id": ask, "decision": "taken_back"}); err != nil {
 		return err
 	}
+	port := 0
+	if list[i].Action == browserTool {
+		_, _ = fmt.Sscanf(list[i].Target, "localhost:%d", &port)
+	}
+	e.Browser.Withdraw(id, port)
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -106,7 +111,7 @@ func (p *Pending) keeping() string {
 	switch {
 	case p.fixed, p.once:
 		return ""
-	case p.Request != "", p.Action == "mcp", p.Action == "write", p.Rule != nil && !p.Rule.Default:
+	case p.Request != "", p.Action == "mcp", p.Action == browserTool, p.Action == "write", p.Rule != nil && !p.Rule.Default:
 		// None is saved as a rule, and a saved one would not win over the person's own rule to ask.
 		return keepConversation
 	}
@@ -119,7 +124,7 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 	if p.Keep == "" || a.Decision == "rule" && p.Keep != keepAlways {
 		return needed
 	}
-	if p.Request != "" || p.Action == "mcp" { // The same command or push, or the same tool.
+	if p.Request != "" || p.Action == "mcp" || p.Action == browserTool { // The same command or push, the same tool, or the same place.
 		a.Rule = nil
 		return nil
 	}
@@ -179,7 +184,7 @@ func (l *live) kept(p Pending) (*store.Allowance, error) {
 		switch {
 		case p.Request != "", a.Request != "":
 			covers = a.Request == p.Request
-		case p.Action == "mcp":
+		case p.Action == "mcp", p.Action == browserTool:
 			covers = a.Target == p.Target
 		default:
 			var rule permission.Rule
@@ -259,6 +264,8 @@ func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error)
 		p.Action = step.Kind
 	} else if step.Name == pushTool {
 		p.Action = "theora"
+	} else if step.Name == browserTool {
+		p.Action, p.Target = browserTool, step.Site
 	}
 	p.Name = p.title(e.language())
 	if p.Action != "shell" {
@@ -306,8 +313,12 @@ func (e *Engine) AllowStep(id string, event int64) error {
 	if err != nil {
 		return err
 	}
+	what := step.Target
+	if step.Site != "" { // The page named what is on it.
+		what = step.Site
+	}
 	answer := map[string]any{"id": p.ID, "decision": "allow_once", "request": step.Request,
-		"text": fmt.Sprintf("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.title(lang.Korean), step.Target)}
+		"text": fmt.Sprintf("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.title(lang.Korean), what)}
 	if err := e.Store.LetThrough(id, event, p.Name, p, answer); err != nil {
 		return err
 	}

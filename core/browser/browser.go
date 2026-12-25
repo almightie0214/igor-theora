@@ -57,6 +57,7 @@ type Browser struct {
 type room struct {
 	ports map[int]bool // of this computer, that somebody let its pages reach
 	pages []*Page
+	at    *Page           // where the model is
 	parts map[bool]*space // by whether they are for pages of this computer, while the browser is on
 }
 
@@ -65,6 +66,7 @@ type space struct {
 	*part
 	context string
 	opening atomic.Int32 // the pages that somebody but a page opens now
+	typed   sync.Map     // the sites where a person may have logged in
 }
 
 // run is the browser from its start to its end.
@@ -290,7 +292,7 @@ func (b *Browser) spare(r *run) {
 func (b *Browser) leave() (left []*Page) {
 	for _, room := range b.rooms {
 		left = append(left, room.pages...)
-		room.pages, room.parts = nil, map[bool]*space{}
+		room.pages, room.at, room.parts = nil, nil, map[bool]*space{}
 	}
 	b.run = nil
 	return left

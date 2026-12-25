@@ -282,10 +282,10 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     },
     /** Puts something else in the place of what is open. */
     put: (item: string, to: string) => settle(swapItem(held(), item, to)),
-    /** Puts in a page that one which is open here opened: in front if that one is. */
+    /** Puts in a page that one which is open here opened: in front if that one is. One of the model stays behind. */
     follow(conversation: string, page: PageState) {
       const {layout} = readPage(), {items = [], at: front = '', open} = layout ? shownTab(layout).panel ?? {} : {}, by = items.find(item => readScreen(item).page === page.from)
-      if (by) settle(addItem(held(), pagePath(conversation, page), by, !!open && front === by))
+      if (by || page.from === 'model' && items.length) settle(addItem(held(), pagePath(conversation, page), by ?? items.at(-1)!, !!by && !!open && front === by))
     },
     /** Puts one under what is in front, or back in front. */
     lower(item: string, down: boolean) {

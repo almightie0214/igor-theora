@@ -44,8 +44,9 @@ type Pending struct {
 	arguments string
 	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
 	why       *lang.Text
-	fixed     bool // the person answers this one each time
-	once      bool // no leave for longer covers it
+	does      *lang.Text // what the call does, where its target alone does not say it
+	fixed     bool       // the person answers this one each time
+	once      bool       // no leave for longer covers it
 	change    func(context.Context) *linediff.Change
 	attached  []store.WordFile // files for the answer, which wait with the drafts until the question closes
 	under     *bounds          // of the call at work: what the person answers, they answer under the bounds of then

@@ -126,6 +126,7 @@ func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{http.StatusNotFound, err}
 	}
+	p.Taken()
 	switch b.Do {
 	case "go":
 		return a.showPage(r, p, b.Address)

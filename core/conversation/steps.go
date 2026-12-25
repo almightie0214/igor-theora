@@ -40,6 +40,9 @@ type Step struct {
 	Pages   []string      `json:"pages,omitempty"`
 	Visual  string        `json:"visual,omitempty"` // the title of a drawing in the conversation
 	Commits int           `json:"commits,omitzero"` // of a push
+	Did     string        `json:"did,omitempty"`    // the action of the browser tool
+	Page    string        `json:"page,omitempty"`   // that it was done at
+	Site    string        `json:"site,omitempty"`   // of another computer, where it was a press or words
 	Judge   *judge.Ruling `json:"judge,omitempty"`
 	// Request is what the judge blocked, which the person can let pass once, and Scope where a command would have written.
 	Request string   `json:"request,omitempty"`
@@ -62,7 +65,7 @@ type stepChange struct {
 // stepKinds says what a tool does, by Theora's names and by the kinds agent CLIs give their own tools
 // (agent_ is put before those). MCP tools and web tools go by their prefix; the rest are other.
 var stepKinds = map[string]string{
-	"read": "read", "search": "search", "write": "edit", "edit": "edit", "shell": "shell", "web_read": "web", "web_search": "web",
+	"read": "read", "search": "search", "write": "edit", "edit": "edit", "shell": "shell", "web_read": "web", "web_search": "web", browserTool: "browser",
 	"agent_read": "read", "agent_search": "search", "agent_edit": "edit", "agent_write": "edit", "agent_move": "edit", "agent_delete": "edit",
 	"agent_execute": "shell", "agent_shell": "shell", "agent_bash": "shell", "agent_fetch": "web", "agent_mcp": "mcp",
 }

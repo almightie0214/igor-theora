@@ -157,7 +157,7 @@ func Unruled(mode string) string {
 }
 
 func modeDecision(mode string, q request) Decision {
-	if q.action == "mcp" || q.action == "theora" && q.target == "git_push" { // No rule lets these through, see tooWide.
+	if q.action == "mcp" || q.action == "browser" || q.action == "theora" && q.target == "git_push" { // No rule lets these through, see tooWide.
 		return Decision{Effect: Unruled(mode)}
 	}
 	if mode == "auto" || mode == "full" || q.action == "read" || q.action == "theora" && q.target == "git_fetch" {

@@ -45,6 +45,7 @@ export function deeds(calls: ToolCall[]) {
     [say('파일 {n}개 읽음', {n: files('read')}), files('read')],
     [say('{n}번 찾음', {n: of('search').length}), of('search').length],
     [say('웹 {n}곳 읽음', {n: pagesOf(done).length}), pagesOf(done).length],
+    [say('브라우저 {n}번', {n: of('browser').length}), of('browser').length],
     [say('도구 {n}번', {n: tools}), tools],
     [say('올림'), pushes],
   ] as const
@@ -74,10 +75,15 @@ const toolNames: Record<string, string> = {
   decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
   git_push: say('올리기'), git_fetch: say('원격 읽기'), show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }
-const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}
+const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
+/** What the model did in the browser. The name of what it pressed is the page's own. */
+const acts: Record<NonNullable<ToolCall['did']>, (target: string) => string> = {
+  open: at => say('{at} 열기', {at}), click: name => say('‘{name}’ 누름', {name}), type: name => say('‘{name}’에 씀', {name}), key: key => say('{key} 누름', {key}),
+  look: () => say('화면 봄'), scroll: () => say('굴림'), size: () => say('화면 크기 바꿈'), errors: () => say('오류 봄'),
+}
 const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), failed: say('실패')}
-export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
+export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
 const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}
@@ -123,6 +129,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
       const cut = c.target.indexOf('/')
       return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
     }
+    case 'browser': return line(shape, nameOf(c), c.did ? acts[c.did](c.target) : '', lasted(ms))
     case 'think': return line(shape, thought([c]), '')
     default: return pushed(c) ? line('up', done ? say('올림') : say('올리지 못함'), c.target, done && !!c.commits && say('커밋 {n}개', {n: c.commits}), lasted(ms))
       : line(shape, nameOf(c), c.target, lasted(ms))
@@ -179,6 +186,8 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
     if (c.kind === 'edit' && d.patch) return <Patch path={c.target} patch={d.patch} truncated={d.truncated}/>
     if (c.kind === 'web' && !c.status && c.pages) return <><div className="asked">{String(d.input?.question ?? '')}</div>
       {!!c.pages.length && <div className="pages">{c.pages.map(url => <PageLink url={url} key={url}/>)}</div>}<Found text={d.output}/></>
+    // What the page of another site says came from the model that read it.
+    if (c.kind === 'browser') return <><Values input={d.input}/><Found text={d.output}/></>
     if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>
     return <>{copy}<Output text={d.output} numbers={c.kind === 'read' && !!c.first_line}/></>
   }
@@ -193,7 +202,7 @@ function StepRow({row, place}: {row: Row; place: Place}) {
   const [chosen, setOpen] = useState<boolean>()
   const {think} = usePreferences()
   const {files} = useContext(Leads), c = row.calls[0], opens = !!place.folder && files, open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
-  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Head row={row} open={open} folder={place.folder}/></button>
+  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => { setOpen(!open); if (!open && c.page) files?.turnTo(c.page) }}><Head row={row} open={open} folder={place.folder}/></button>
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && opens && <IconButton name="file" label={say('파일 열기')} onClick={() => opens.open(path, c.first_line)}/>}
     {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.folder))}/>}</div>

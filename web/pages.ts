@@ -6,7 +6,7 @@ import { useRead } from './useRead'
 /** A page of the browser that a conversation has open. */
 export interface PageState {
   id: string; /** It is of this computer. */ local: boolean; address: string; title: string
-  loading?: boolean; back?: boolean; forward?: boolean; /** The page that opened it. */ from?: string
+  loading?: boolean; back?: boolean; forward?: boolean; /** The page that opened it, or `model`. */ from?: string
   /** The width that somebody gave it, none for that of the screen. */ width?: number
   asks?: {kind: string; text: string; answer?: string}
   /** Why the address could not be shown, and the port that would have to be allowed for it. */ failed?: string; port?: number
@@ -16,6 +16,7 @@ export interface PageState {
 export interface Pages { run: string; pages: PageState[]; none: boolean }
 
 const endpoint = (conversation: string, id = '') => conversationEndpoint(conversation) + '/pages' + (id && '/' + id)
+export const readPages = (conversation: string) => request<Pages>(endpoint(conversation))
 /** Opens an address in a new page. With `again` one that shows it already will do. */
 export const openPage = (conversation: string, address: string, again = false) => request<PageState>(endpoint(conversation), {address, again})
 export const closePage = (conversation: string, id: string) => request(endpoint(conversation, id), undefined, undefined, 'DELETE')

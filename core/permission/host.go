@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -22,6 +23,18 @@ func NormalizeHost(name string) (string, error) {
 		return ip.String(), nil
 	}
 	return host, nil
+}
+
+// Site is the part of a host whose owner has all of it, such as example.com of www.example.com.
+func Site(host string) string {
+	host, err := NormalizeHost(host)
+	if err != nil || net.ParseIP(host) != nil {
+		return host
+	}
+	if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return domain
+	}
+	return host
 }
 
 func (r *Rule) normalizeHost() error {

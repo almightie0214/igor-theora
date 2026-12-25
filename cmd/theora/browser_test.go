@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
+	"github.com/coder/websocket"
 )
 
 type shownPage struct {
@@ -97,11 +99,75 @@ document.title = 'done'</script>`, other)
 	if used, err := os.ReadDir(profiles); err != nil || len(used) == 0 {
 		t.Fatalf("no profile of a browser that is on: %v", err)
 	}
+	c.actsInBrowser(other, port)
 	c.stop() // It dies.
 	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
 		t.Fatalf("logins are left of the browser: %v %v", left, err)
 	}
+}
+
+// actsInBrowser has the model use the browser while the person is asked of what it does. It opens no port and no site by itself, and
+// what the person let it do at a site for the conversation covers nothing more once they wrote something there, for then they may be
+// logged in. No site can be reached here, but the browser takes keys all the same.
+func (c *sandboxChat) actsInBrowser(other string, port int) {
+	c.t.Helper()
+	c.sandboxOpen()
+	n := 0
+	act := func(decision, action, target, keep string, fields ...any) {
+		c.t.Helper()
+		n++
+		word := fmt.Sprintf("Act %d", n)
+		c.sandboxSend(word, testdir.CallReply("browser", fields...))
+		if decision != "" {
+			p := c.sandboxPending()
+			if p.Action != action || p.Target != target || p.Keep != keep || (keep == "") != (p.Reason != "") {
+				c.t.Fatalf("%s: card: %+v", word, p)
+			}
+			if decision == "conversation" {
+				c.answerFor(p, decision, "", 200)
+			} else {
+				c.sandboxAnswer(p, decision)
+			}
+		}
+		c.sandboxResult(word)
+	}
+	act("deny", "browser", fmt.Sprintf("localhost:%d", port), "conversation", "action", "open", "url", other)
+	if pages, _ := c.pages(); len(pages) > 0 {
+		c.t.Fatalf("the model opened what the person did not let it: %+v", pages)
+	}
+	const site = "shop.invalid"
+	act("allow_once", "web", site, "always", "action", "open", "url", "http://"+site)
+	pages, _ := c.pages()
+	if len(pages) != 1 || pages[0].Address != "http://"+site+"/" {
+		c.t.Fatalf("pages: %+v", pages)
+	}
+	key := []any{"action", "key", "key", "Tab"}
+	act("deny", "browser", site, "conversation", key...)
+	act("conversation", "browser", site, "conversation", key...)
+	act("", "", "", "", key...)
+	conn, _, err := websocket.Dial(c.t.Context(), "ws"+strings.TrimPrefix(c.base, "http")+c.path+"/pages/"+pages[0].ID+"/ws", &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {c.base}}})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(1 << 20)
+	for _, did := range []string{`{"do": "text", "text": "a"}`, `{"do": "copy"}`} {
+		if err := conn.Write(c.t.Context(), websocket.MessageText, []byte(did)); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	for { // What was sent before is done when the copy comes.
+		_, data, err := conn.Read(c.t.Context())
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		if bytes.HasPrefix(data, []byte(`{"copied"`)) {
+			break
+		}
+	}
+	act("allow_once", "browser", site, "", key...)
+	act("deny", "browser", site, "", key...)
 }
 
 // throughRelay asks every program that a console has listening to fetch an address, and counts those that wanted a password for it.

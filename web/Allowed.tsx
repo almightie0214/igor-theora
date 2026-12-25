@@ -26,7 +26,7 @@ export default function Allowed({conversation, close, changed}: {conversation: s
     } catch (err) { setError(errorText(err)) }
   }
   const section = (name: string, list: Allowance[]) => !!list.length && <><h3 className="allowed-head">{name}</h3><table className="allowed"><tbody>{list.map(a => <tr key={a.id}>
-    <td>{a.tool === 'git_push' ? say('올리기') : ruleActions[a.action]?.[0] || say('셸 명령')}</td>
+    <td>{a.tool === 'git_push' ? say('올리기') : a.action === 'browser' ? say('브라우저') : ruleActions[a.action]?.[0] || say('셸 명령')}</td>
     <td><code>{a.target}</code><Given p={a}/>{a.rule?.project && <div className="where">{a.rule.project}</div>}</td>
     <td>{a.decision !== 'allow_once' ? <SureButton label={say('거두기')} sure={say('정말 거두기')} run={() => void takeBack(a)}/> : <time dateTime={a.recorded_at}>{dayLabel(a.recorded_at)} {timeOf(a.recorded_at)}</time>}</td></tr>)}</tbody></table></>
   return <Modal title={say('이 대화에서 허용한 것')} close={close}>

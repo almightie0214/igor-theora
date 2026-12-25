@@ -68,7 +68,7 @@ export function Permission({p, conversation, view, refresh, setCard, openCard, f
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   // The same command or the same tool is all that can be meant by the first two; the rest can be drawn wider.
-  const own = p.action === 'shell' || p.action === 'mcp' || p.action === 'theora', always = p.keep === 'always'
+  const own = p.action === 'shell' || p.action === 'mcp' || p.action === 'browser' || p.action === 'theora', always = p.keep === 'always'
   const options = [
     {name: p.schedule ? say('예약 만들기') : several ? say('{n}개 등록하고 시작', {n: left.length}) : task?.repo_init ? say('저장소 만들고 등록') : task ? say('등록') : say('이번만 허용'),
       off: none, run: () => {if (!none) void reply('allow_once')}},
@@ -93,7 +93,7 @@ export function Permission({p, conversation, view, refresh, setCard, openCard, f
     else return
     e.preventDefault()
   }
-  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.schedule ? p.schedule.name + ' · ' + briefly(p.schedule.every) : several ? tasks.map(t => t.spec.title).join(' · ') : task ? task.spec.outcome : p.target}
+  return <AskCard p={p} className="permit" folded={folded} fold={fold} line={p.schedule ? p.schedule.name + ' · ' + briefly(p.schedule.every) : several ? tasks.map(t => t.spec.title).join(' · ') : task ? task.spec.outcome : p.tool === 'browser' ? p.summary : p.target}
     title={p.schedule ? task ? say('Task 예약을 만들까요?') : say('예약을 만들까요?') : several ? say('Task {n}개를 등록할까요?', {n: tasks.length}) : task ? task.spec.title
       : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.tool === 'past' ? p.name || '' : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
     {p.schedule ? <Planned s={p.schedule} spec={task?.spec} review={controls?.landing_mode === 'review'}/>

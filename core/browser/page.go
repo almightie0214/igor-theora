@@ -4,8 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
-	"net"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -39,8 +38,8 @@ type Page struct {
 	run             *run
 	space           *space
 	target, session string
+	on              *Browser
 	conversation    string
-	changed         func(conversation string)
 	done            chan struct{} // closed when it is gone
 
 	mu       sync.Mutex
@@ -53,6 +52,7 @@ type Page struct {
 	used     *View   // the one that a person used last
 	size     string
 	frames   frames
+	hand
 }
 
 // State is what a page shows beside itself.
@@ -64,7 +64,7 @@ type State struct {
 	Loading bool   `json:"loading,omitempty"`
 	Back    bool   `json:"back,omitempty"`
 	Forward bool   `json:"forward,omitempty"`
-	// From is the page that opened it, if one did.
+	// From is the page that opened it, if one did, or Model.
 	From string `json:"from,omitempty"`
 	// Width is one of the Widths.
 	Width int `json:"width,omitempty"`
@@ -141,6 +141,15 @@ func (b *Browser) Open(ctx context.Context, conversation, address string) (*Page
 	if err != nil {
 		return nil, err
 	}
+	p, err := b.blank(ctx, conversation, Local(u.Hostname()))
+	if err != nil {
+		return nil, err
+	}
+	return p, p.Go(address)
+}
+
+// blank makes a page without an address.
+func (b *Browser) blank(ctx context.Context, conversation string, local bool) (*Page, error) {
 	b.mu.Lock()
 	b.opening++
 	b.mu.Unlock()
@@ -156,7 +165,7 @@ func (b *Browser) Open(ctx context.Context, conversation, address string) (*Page
 	if err != nil {
 		return nil, err
 	}
-	s, err := b.space(ctx, r, conversation, Local(u.Hostname()))
+	s, err := b.space(ctx, r, conversation, local)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +187,7 @@ func (b *Browser) Open(ctx context.Context, conversation, address string) (*Page
 	for {
 		p, next := r.byTarget(made.Target)
 		if p != nil {
-			return p, p.Go(address)
+			return p, nil
 		}
 		select {
 		case <-next:
@@ -205,7 +214,7 @@ func (r *run) byTarget(id string) (*Page, chan struct{}) {
 
 // adopt looks after a page from before it asks for anything. This package opened it, or another page did.
 func (b *Browser) adopt(r *run, session, target, opener, context string) {
-	p := &Page{ID: strings.ToLower(rand.Text()), run: r, target: target, session: session, changed: b.Changed, done: make(chan struct{})}
+	p := &Page{ID: strings.ToLower(rand.Text()), run: r, target: target, session: session, on: b, done: make(chan struct{}), hand: hand{sites: map[string]bool{}, beat: make(chan struct{}, 1), calls: map[string]string{}}}
 	by, _ := r.byTarget(opener)
 	b.mu.Lock()
 	for id, room := range b.rooms {
@@ -218,6 +227,15 @@ func (b *Browser) adopt(r *run, session, target, opener, context string) {
 				by = room.pages[i]
 			}
 			p.conversation, p.space, p.Local = id, s, s.local
+			p.state = State{ID: p.ID, Local: p.Local}
+			if by != nil {
+				by.mu.Lock()
+				p.state.From, p.opener, p.by, p.sites, p.typed = by.ID, by, by.by, maps.Clone(by.sites), by.typed
+				if p.by == Model {
+					by.since.opened, room.at = p, p
+				}
+				by.mu.Unlock()
+			}
 			room.pages = append(room.pages, p)
 		}
 	}
@@ -225,10 +243,6 @@ func (b *Browser) adopt(r *run, session, target, opener, context string) {
 	if p.space == nil {
 		r.send("", "Target.closeTarget", map[string]any{"targetId": target})
 		return
-	}
-	p.state = State{ID: p.ID, Local: p.Local}
-	if by != nil {
-		p.state.From = by.ID
 	}
 	p.send("Page.enable", nil)
 	p.send("Inspector.enable", nil)
@@ -246,7 +260,7 @@ func (b *Browser) adopt(r *run, session, target, opener, context string) {
 	close(r.arrived)
 	r.arrived = make(chan struct{})
 	r.mu.Unlock()
-	go p.changed(p.conversation)
+	go b.Changed(p.conversation)
 }
 
 // Pages gives what a conversation has open, and what tells the browser from the one before it.
@@ -326,6 +340,9 @@ func (p *Page) Stop() { p.send("Page.stopLoading", nil) }
 
 // Answer lets the page go on after its question.
 func (p *Page) Answer(yes bool, words string) {
+	if words != "" {
+		p.wrote()
+	}
 	p.send("Page.handleJavaScriptDialog", map[string]any{"accept": yes, "promptText": words})
 }
 
@@ -349,7 +366,7 @@ func (p *Page) change(act func()) {
 		}
 	}
 	if now.Address != was.Address || now.Title != was.Title || now.Failed != was.Failed {
-		go p.changed(p.conversation)
+		go p.on.Changed(p.conversation)
 	}
 }
 
@@ -383,6 +400,10 @@ func (b *Browser) told(r *run, session, method string, params json.RawMessage) {
 	if p != nil {
 		if act := pageEvents[method]; act != nil {
 			act(p, params)
+		}
+		select {
+		case p.beat <- struct{}{}:
+		default:
 		}
 		return
 	}
@@ -419,162 +440,14 @@ func (b *Browser) gone(r *run, p *Page) {
 	b.mu.Lock()
 	for _, room := range b.rooms {
 		room.pages = slices.DeleteFunc(room.pages, func(o *Page) bool { return o == p })
+		if room.at == p {
+			room.at = p.opener
+		}
 	}
 	b.mu.Unlock()
 	p.end(ErrGone)
-	go p.changed(p.conversation)
+	go b.Changed(p.conversation)
 	b.spare(r)
-}
-
-// pageEvents are what the browser tells of a page. None of them waits for the browser.
-var pageEvents = map[string]func(*Page, json.RawMessage){
-	"Fetch.requestPaused": event(func(p *Page, e struct {
-		Request string `json:"requestId"`
-	}) {
-		p.send("Fetch.continueRequest", map[string]any{"requestId": e.Request})
-	}),
-	"Fetch.authRequired": event(func(p *Page, e struct {
-		Request   string `json:"requestId"`
-		Challenge struct {
-			Source string `json:"source"`
-		} `json:"authChallenge"`
-	}) {
-		answer := map[string]any{"response": "CancelAuth"}
-		if e.Challenge.Source == "Proxy" {
-			answer = map[string]any{"response": "ProvideCredentials", "username": "theora", "password": p.space.password}
-		}
-		p.send("Fetch.continueWithAuth", map[string]any{"requestId": e.Request, "authChallengeResponse": answer})
-	}),
-	"Network.requestWillBeSent": event(func(p *Page, e struct {
-		Request string `json:"requestId"`
-		Frame   string `json:"frameId"`
-		Type    string `json:"type"`
-		What    struct {
-			URL string `json:"url"`
-		} `json:"request"`
-	}) {
-		if e.Type == "Document" && e.Frame == p.target {
-			p.document, p.wanted = e.Request, e.What.URL
-		}
-	}),
-	"Network.loadingFailed": event(func(p *Page, e struct {
-		Request string `json:"requestId"`
-		Why     string `json:"errorText"`
-		Ended   bool   `json:"canceled"` // a download, or the page went elsewhere
-	}) {
-		// That it shows an error instead of the page it does not always tell.
-		if e.Request == p.document && !e.Ended {
-			p.state.Address, p.state.Failed = p.wanted, p.reason(p.wanted, e.Why)
-		}
-	}),
-	"Page.frameStartedLoading": loading(true),
-	"Page.frameStoppedLoading": loading(false),
-	"Page.frameNavigated": event(func(p *Page, e struct {
-		Frame struct {
-			ID     string `json:"id"`
-			URL    string `json:"url"`
-			Failed string `json:"unreachableUrl"`
-		} `json:"frame"`
-	}) {
-		if e.Frame.ID != p.target {
-			return
-		}
-		if e.Frame.Failed == "" {
-			p.state.Address, p.state.Failed, p.state.Note = e.Frame.URL, nil, nil
-		}
-		go p.moved()
-	}),
-	"Page.navigatedWithinDocument": event(func(p *Page, e struct {
-		Frame string `json:"frameId"`
-		URL   string `json:"url"`
-	}) {
-		if e.Frame == p.target {
-			p.state.Address = e.URL
-			go p.moved()
-			time.AfterFunc(time.Second/2, p.moved) // A page names itself after it moved.
-		}
-	}),
-	"Page.domContentEventFired": event(func(p *Page, _ struct{}) { go p.moved() }),
-	"Runtime.bindingCalled": event(func(p *Page, e struct {
-		What string `json:"payload"`
-	}) {
-		if e.What == "title" {
-			go p.moved()
-		} else if p.used != nil {
-			go p.used.field()
-		}
-	}),
-	"Page.screencastFrame": event(func(p *Page, e struct {
-		Data []byte `json:"data"`
-		Page struct {
-			Width  float64 `json:"deviceWidth"`
-			Height float64 `json:"deviceHeight"`
-		} `json:"metadata"`
-		Number int `json:"sessionId"`
-	}) {
-		f := &p.frames
-		f.last, f.count, f.unmet = Frame{int(e.Page.Width), int(e.Page.Height), e.Data}, f.count+1, append(f.unmet, e.Number)
-		for _, v := range p.views {
-			v.next()
-		}
-	}),
-	"Page.javascriptDialogOpening": event(func(p *Page, e struct {
-		Message string `json:"message"`
-		Type    string `json:"type"`
-		Prompt  string `json:"defaultPrompt"`
-	}) {
-		p.state.Asks = &Question{e.Type, e.Message, e.Prompt}
-	}),
-	"Page.javascriptDialogClosed": event(func(p *Page, e struct {
-		Yes bool `json:"result"`
-	}) {
-		if p.state.Asks != nil && p.state.Asks.Kind == "beforeunload" && !e.Yes {
-			p.state.Loading = false // It stays where it was.
-			go p.moved()
-		}
-		p.state.Asks = nil
-	}),
-	"Page.fileChooserOpened": event(func(p *Page, _ struct{}) { p.state.Note = &Note{Why: errChooser} }),
-	"Page.downloadWillBegin": event(func(p *Page, e struct {
-		URL string `json:"url"`
-	}) {
-		p.state.Note = &Note{errDownload, e.URL}
-	}),
-	"Inspector.targetCrashed": event(func(p *Page, _ struct{}) { p.state.Loading, p.state.Asks, p.state.Failed = false, nil, errDead }),
-}
-
-// event reads what the browser tells into e, and gives it to what changes the page.
-func event[E any](act func(*Page, E)) func(*Page, json.RawMessage) {
-	return func(p *Page, params json.RawMessage) {
-		var e E
-		if json.Unmarshal(params, &e) != nil {
-			return
-		}
-		p.change(func() { act(p, e) })
-	}
-}
-
-func loading(on bool) func(*Page, json.RawMessage) {
-	return event(func(p *Page, e struct {
-		Frame string `json:"frameId"`
-	}) {
-		if e.Frame == p.target {
-			p.state.Loading = on
-			go p.moved()
-		}
-	})
-}
-
-// reason tells why the page at an address could not be shown.
-func (p *Page) reason(address, why string) error {
-	u, err := url.Parse(address)
-	if err != nil {
-		return ErrAddress
-	}
-	if err := p.space.why(net.JoinHostPort(u.Hostname(), strconv.Itoa(Port(u)))); err != nil {
-		return err
-	}
-	return lang.Errorf("페이지를 읽지 못했습니다: %w", errors.New(strings.TrimPrefix(why, "net::")))
 }
 
 // moved reads what the page is called, its address and where it is among those that were shown.

@@ -71,7 +71,8 @@ type List struct {
 type frames struct {
 	last  Frame
 	count int
-	unmet []int // the browser sends only a few before it is told that they were drawn
+	unmet []int   // the browser sends only a few before it is told that they were drawn
+	scale float64 // what the page has shrunk itself by to fit in a narrow screen, as one does that was not made for it
 }
 
 // Watch shows the page on one more screen.
@@ -193,17 +194,32 @@ type Input struct {
 	N       int     `json:"n"`
 }
 
-// Input hands on what a person did.
-func (v *View) Input(in Input) {
+// took notes that a person uses the page on this screen, and tells how much the page has shrunk itself.
+func (v *View) took(in Input) float64 {
 	p := v.page
+	if in.Text != "" {
+		p.wrote()
+	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.used != v {
 		p.used = v
 		p.fit()
 	}
-	p.mu.Unlock()
-	mouse := func(kind string) map[string]any {
-		return map[string]any{"type": kind, "x": in.X, "y": in.Y, "modifiers": in.Held, "button": in.Button, "buttons": in.Buttons, "clickCount": in.Clicks}
+	if in.Do != "move" {
+		p.by = ""
+	}
+	if p.frames.scale <= 0 {
+		return 1
+	}
+	return p.frames.scale
+}
+
+// Input hands on what a person did.
+func (v *View) Input(in Input) {
+	p, shrunk := v.page, v.took(in)
+	mouse := func(kind string) map[string]any { // The browser takes the measure of the page.
+		return map[string]any{"type": kind, "x": in.X / shrunk, "y": in.Y / shrunk, "modifiers": in.Held, "button": in.Button, "buttons": in.Buttons, "clickCount": in.Clicks}
 	}
 	switch in.Do {
 	case "move":
@@ -326,33 +342,5 @@ const (
 func (p *Page) ask(function string, result any, args ...any) error {
 	ctx, cancel := context.WithTimeoutCause(context.Background(), time.Second, lang.Errorf("페이지가 답하지 않습니다"))
 	defer cancel()
-	var world struct {
-		ID int `json:"executionContextId"`
-	}
-	if err := p.call(ctx, "Page.createIsolatedWorld", map[string]any{"frameId": p.target, "worldName": "theora"}, &world); err != nil {
-		return err
-	}
-	given := []map[string]any{}
-	for _, a := range args {
-		given = append(given, map[string]any{"value": a})
-	}
-	var answer struct {
-		Result struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"result"`
-		Failed *struct {
-			Text string `json:"text"`
-		} `json:"exceptionDetails"`
-	}
-	err := p.call(ctx, "Runtime.callFunctionOn", map[string]any{"functionDeclaration": function, "arguments": given, "executionContextId": world.ID, "returnByValue": true}, &answer)
-	if err != nil {
-		return err
-	}
-	if answer.Failed != nil {
-		return &failure{answer.Failed.Text}
-	}
-	if result == nil || answer.Result.Value == nil {
-		return nil
-	}
-	return json.Unmarshal(answer.Result.Value, result)
+	return p.do(ctx, p.target, "", function, result, args...)
 }

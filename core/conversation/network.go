@@ -117,7 +117,11 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 	if err != nil {
 		return "", err
 	}
-	blocked := "도구 호출 막힘: " + p.ruled() + " — "
+	tool := p.ruled()
+	if p.Action == browserTool { // Its target is where it does something.
+		tool = p.Tool
+	}
+	blocked := "도구 호출 막힘: " + tool + " — "
 	denied := func() string { return blocked + "거부 규칙 " + p.Action + " " + d.Rule.Target }
 	if d.Effect == "deny" {
 		return denied(), nil
@@ -139,7 +143,7 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 		if err != nil {
 			return "", err
 		}
-		r := l.review(request, func() judge.Ruling { return l.actionJudge(true).Asked(ctx, work, p.ruled(), args) })
+		r := l.review(request, func() judge.Ruling { return l.actionJudge(true).Asked(ctx, work, tool, args) })
 		if r.Effect == "deny" {
 			return blocked + r.Reason.Error(), nil
 		}

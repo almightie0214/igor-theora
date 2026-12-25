@@ -101,7 +101,7 @@ export const decisions: Record<string,string> = {allow_once:say('이번만 허�
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
-  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'mcp' | 'other' | 'think'; name: string; target: string
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'mcp' | 'other' | 'think'; name: string; target: string
   /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. running: one of a Task that still goes on. */
   status?: 'running' | 'blocked' | 'stopped' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
@@ -114,6 +114,8 @@ export interface ToolCall {
   visual?: string
   /** Of a push. */
   commits?: number
+  /** What was done in the browser, and the page. */
+  did?: 'open' | 'look' | 'click' | 'type' | 'key' | 'scroll' | 'size' | 'errors'; page?: string
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
   /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */

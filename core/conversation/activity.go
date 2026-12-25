@@ -110,7 +110,7 @@ func (l *live) lastPrinted(data []byte) {
 var toolActions = map[string]*lang.Text{
 	"read": lang.Textf("파일 읽는 중"), "edit": lang.Textf("파일 편집 중"), "write": lang.Textf("파일 쓰는 중"), "search": lang.Textf("검색 중"),
 	"shell_output": lang.Textf("명령 출력 확인 중"), "shell_stop": lang.Textf("명령 중지 중"),
-	"web_search": lang.Textf("웹 검색 중"), "web_read": lang.Textf("웹 페이지 읽는 중"), "recall": lang.Textf("대화 기록 찾는 중"), "past": lang.Textf("지난 대화 찾는 중"),
+	browserTool: lang.Textf("브라우저 쓰는 중"), "web_search": lang.Textf("웹 검색 중"), "web_read": lang.Textf("웹 페이지 읽는 중"), "recall": lang.Textf("대화 기록 찾는 중"), "past": lang.Textf("지난 대화 찾는 중"),
 	"task_add": lang.Textf("Task 등록 중"), "task_status": lang.Textf("Task 확인 중"), "task_record": lang.Textf("Task 기록 읽는 중"),
 	"schedule_add": lang.Textf("예약 만드는 중"),
 	"task_run":     lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
