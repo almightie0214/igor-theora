@@ -87,7 +87,7 @@ func connectionRefused(line string) bool {
 // An unchanged remote tip alone cannot rule out a successful push and rewind.
 // Require explicit confirmation of the server logs and bind it to both OIDs.
 func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, remote string) (err error) {
-	release, err := db.StartTask(ctx, id)
+	release, err := db.StartTask(id)
 	if err != nil {
 		return err
 	}

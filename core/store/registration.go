@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -43,7 +42,7 @@ func (s *Store) BlockRuns(ctx context.Context) (func() error, error) {
 	return fileio.LockFile(ctx, s.stopGate(), true)
 }
 
-func (s *Store) StartTask(ctx context.Context, id string) (func() error, error) {
+func (s *Store) StartTask(id string) (func() error, error) {
 	leave, err := s.TrackRun()
 	if err != nil {
 		return nil, err
@@ -57,7 +56,7 @@ func (s *Store) StartTask(ctx context.Context, id string) (func() error, error) 
 	if err != nil {
 		return nil, errors.Join(err, leave())
 	}
-	release, err := s.startTask(ctx, id)
+	release, err := s.startTask(id)
 	if err != nil {
 		return nil, errors.Join(err, leave())
 	}
@@ -68,8 +67,8 @@ func (s *Store) TaskIDs() ([]string, error) {
 	return readRows(s.db, "SELECT id FROM tasks ORDER BY id", func(r *sql.Rows, id *string) error { return r.Scan(id) })
 }
 
-func (s *Store) startTask(ctx context.Context, id string) (func() error, error) {
-	release, acquired, err := s.LockTask(ctx, id)
+func (s *Store) startTask(id string) (func() error, error) {
+	release, acquired, err := s.TryLockTask(id)
 	if err != nil {
 		return nil, err
 	}
@@ -77,24 +76,6 @@ func (s *Store) startTask(ctx context.Context, id string) (func() error, error) 
 		return nil, lang.Errorf("Task %s 잠금을 이미 사용 중입니다(실행, 보관 또는 정리)", id)
 	}
 	return release, nil
-}
-
-// LockTask keeps a Task at rest, unless it runs. The console holds the lock for a moment too, to look after a run that died,
-// and so does what ends by itself, such as a run on its way out. Those are waited for.
-func (s *Store) LockTask(ctx context.Context, id string) (release func() error, acquired bool, err error) {
-	for {
-		if release, acquired, err = s.TryLockTask(id); acquired || err != nil {
-			return release, acquired, err
-		}
-		if running, err := s.Running(id); running || err != nil {
-			return nil, false, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, false, context.Cause(ctx)
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
 }
 
 func (s *Store) TryLockTask(id string) (func() error, bool, error) {

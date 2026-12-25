@@ -103,7 +103,7 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 			return "", err
 		}
 	} else {
-		release, e := db.StartTask(ctx, g.ID)
+		release, e := db.StartTask(g.ID)
 		if e != nil {
 			if running, _ := db.Running(g.ID); running {
 				return "", lang.Errorf("Task %s 이미 도는 중", g.ID)

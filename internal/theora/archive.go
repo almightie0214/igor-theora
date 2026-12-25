@@ -308,7 +308,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	finish, err := a.reserve(ctx, p, automatic)
+	finish, err := a.reserve(p, automatic)
 	if err != nil {
 		return 0, err
 	}
@@ -356,9 +356,9 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 }
 
 // reserve keeps an item at rest until finish, which is given what came of it.
-func (a *consoleAPI) reserve(ctx context.Context, p archivePaths, automatic bool) (finish func(error) error, err error) {
+func (a *consoleAPI) reserve(p archivePaths, automatic bool) (finish func(error) error, err error) {
 	if p.isTask() {
-		release, ok, err := a.db.LockTask(ctx, p.id)
+		release, ok, err := a.db.TryLockTask(p.id)
 		if err == nil && !ok {
 			err = errActive
 		}
