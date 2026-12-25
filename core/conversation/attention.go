@@ -24,6 +24,7 @@ type Attention struct {
 	late  string // the last time that passed without that
 	side  bool   // a question on the side, which shows it where it was asked and tells the person nowhere else
 	news  int64  // what last told the person something: the event of the open question, the error or the last answer, or the end of the Task
+	asked string // the last question that waited, of which the person was told. One of a conversation that they put off shows before it brings that back
 }
 
 // AttentionChange is what an item showed before and shows now, nil when it was not there or is gone.
@@ -48,7 +49,7 @@ func (a Attention) tells(before Attention) bool {
 	case came(before.Until) || a.Kind == "error" && came(before.Goes):
 		return true
 	case a.Ask != "":
-		return a.Ask != before.Ask
+		return a.Ask != before.asked
 	case a.Kind == "late":
 		return a.late > before.late
 	}
@@ -89,7 +90,10 @@ func (e *Engine) attend(ids []string, restored bool) error {
 	for id, a := range now {
 		before, had := e.attention[id]
 		news := !restored && a.tells(before)
-		a.news = max(a.news, before.news) // At work it tells nothing, and what it told stays told.
+		a.news, a.asked = max(a.news, before.news), before.asked // At work it tells nothing, and what it told stays told.
+		if a.State == "wait" && a.Ask != "" {
+			a.asked = a.Ask
+		}
 		if before == a {
 			continue
 		}
