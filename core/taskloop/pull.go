@@ -1,7 +1,6 @@
 package taskloop
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -174,59 +173,6 @@ func lastAlike(ctx context.Context, git localGit, heads string) (string, error) 
 		return "", err
 	}
 	return git.value(ctx, heads, "for-each-ref", "--format=%(objectname)", sameRef)
-}
-
-// read gives the trees of what is staged in the folder and of its files, without those that Git ignores and without other
-// repositories that lie in there. It writes nothing there, for the user's Git gets an index and a store of its own. "git add"
-// would do in one call, but it has Git look into submodules, whose settings may name programs that a model wrote down.
-func (f localFolder) read(ctx context.Context) (index, files string, err error) {
-	place, err := userValue(ctx, f.dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return "", "", err
-	}
-	own := filepath.Join(f.scratch, "read-index")
-	if err := copyIndex(place, own); err != nil {
-		return "", "", err
-	}
-	tree := func() (string, error) {
-		out, err := f.copyGit(ctx, f.dir, own, nil, "write-tree")
-		return strings.TrimSpace(string(out)), err
-	}
-	if index, err = tree(); err != nil {
-		return "", "", err
-	}
-	changed, err := f.copyGit(ctx, f.dir, own, nil, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
-	if err != nil {
-		return "", "", err
-	}
-	var names bytes.Buffer
-	for row := range bytes.SplitSeq(changed, []byte{0}) {
-		if len(row) > 3 && row[1] != ' ' && !bytes.HasSuffix(row, []byte("/")) { // The slash ends the name of a repository.
-			names.Write(append(row[3:], 0))
-		}
-	}
-	if _, err := f.copyGit(ctx, f.dir, own, names.Bytes(), "update-index", "--add", "--remove", "--replace", "-z", "--stdin"); err != nil {
-		return "", "", err
-	}
-	files, err = tree()
-	return index, files, err
-}
-
-// copyIndex copies an index with its time. Git reads a file again when it is as new as the index, for its size and time
-// alone do not tell whether it changed since. A newer copy would have such a change pass for none.
-func copyIndex(from, to string) error {
-	info, err := os.Stat(from)
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, data, 0o600); err != nil {
-		return err
-	}
-	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
 
 // read finds out what a folder holds. It writes nothing there, for the user's Git gets an index and a store of its own.

@@ -237,11 +237,7 @@ func (x *pulling) bring(ctx context.Context, j joined, hooks io.Writer) (err err
 	}()
 	f := x.folder(ctx, next.Name, next.Branch, hooks)
 	_, err = f.update(ctx, x.into.commit, commit, func(work string, b folderBackup) (m mergedFolder, err error) {
-		tree, err := x.git.value(ctx, x.repo, "rev-parse", work+"^{tree}")
-		if err != nil {
-			return m, err
-		}
-		if j, err = x.join(ctx, tree); err != nil {
+		if j, err = x.join(ctx, work); err != nil {
 			return m, err
 		}
 		if len(j.overlap) > 0 {

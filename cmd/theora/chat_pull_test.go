@@ -102,6 +102,9 @@ func TestConsolePull(t *testing.T) {
 	}
 	pull(200)
 	price(lines(map[int]string{2: "theirs anew.", 10: "mine too", 18: "mine"}))
+	git(folder, "add", "--force", ".env")
+	pull(400)
+	git(folder, "reset", "--quiet", "--", ".env")
 
 	testdir.Write(t, filepath.Join(folder, "price.txt"), lines(map[int]string{2: "theirs at last"}))
 	testdir.Write(t, filepath.Join(repo, "price.txt"), lines(map[int]string{2: "mine now", 18: "mine"}))

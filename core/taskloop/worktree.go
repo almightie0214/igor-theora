@@ -116,8 +116,7 @@ func (f localFolder) update(ctx context.Context, old, commit string, merge func(
 	var was string
 	var changed error
 	for range updateTries {
-		dirty, err := f.uncommitted(ctx, old)
-		if err != nil {
+		if err := f.on(ctx, old); err != nil {
 			return "", err
 		}
 		var action string
@@ -126,7 +125,7 @@ func (f localFolder) update(ctx context.Context, old, commit string, merge func(
 			if was == b.tree+b.index {
 				break // Nobody changed anything since the last try, which would only be repeated.
 			}
-			was, b.dirty = b.tree+b.index, dirty
+			was = b.tree + b.index
 			action, err = f.reapply(ctx, localUpdate{Dir: f.dir, Base: old, Commit: commit, Before: b.raw, Index: b.index, Excludes: b.excludes}, b, merge)
 		}
 		if _, again := errors.AsType[snapshot.Changed](err); !again {
@@ -137,18 +136,16 @@ func (f localFolder) update(ctx context.Context, old, commit string, merge func(
 	return "", lang.Errorf("폴더가 읽은 대로나 쓴 대로 남아 있지 않아 그만두었습니다. 폴더는 그대로입니다 · %w", changed)
 }
 
-// uncommitted tells whether the folder, which has to be on the commit, holds more than that.
-func (f localFolder) uncommitted(ctx context.Context, commit string) (bool, error) {
+// on fails when the folder is not on the commit any more.
+func (f localFolder) on(ctx context.Context, commit string) error {
 	actual, head, err := checkoutHead(ctx, f.dir)
 	if err != nil || head != f.branch {
-		return false, errors.Join(err, lang.Errorf("checkout된 base 변경됨"))
+		return errors.Join(err, lang.Errorf("checkout된 base 변경됨"))
 	}
 	if actual != commit {
-		return false, lang.Errorf("로컬 base 변경됨")
+		return lang.Errorf("로컬 base 변경됨")
 	}
-	// A new submodule commit still counts; Git would run the submodule's own settings to look for dirty files.
-	status, err := userGit(ctx, f.dir, nil, nil, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")
-	return len(status) != 0, err
+	return nil
 }
 
 // capture keeps what is in the folder.
@@ -239,7 +236,7 @@ func (f localFolder) treeInCopy(ctx context.Context, copyDir, indexFile, seed st
 	if _, err := git("read-tree", seed); err != nil {
 		return "", err
 	}
-	if _, err := git("add", "-f", "-A", "--", "."); err != nil {
+	if _, err := git("add", "-A", "--", "."); err != nil {
 		return "", err
 	}
 	out, err := git("write-tree")
@@ -258,21 +255,19 @@ func (f localFolder) reapply(ctx context.Context, plan localUpdate, b folderBack
 		}
 		err = errors.Join(err, left)
 	}()
-	shadow := filepath.Join(tmp, "files")
-	if err = os.Mkdir(shadow, 0700); err != nil {
+	base, err := userValue(ctx, f.dir, "rev-parse", plan.Base+"^{tree}")
+	if err != nil {
 		return "", err
 	}
-	if err = b.repo.Materialize(ctx, b.raw, shadow, false); err != nil {
-		return "", err
+	aside := f
+	aside.scratch = tmp
+	var merged mergedFolder
+	staged, work, err := aside.read(ctx)
+	if err == nil {
+		b.dirty = staged != base || work != base
+		merged, err = merge(work, b)
 	}
-	work := plan.Base
-	if b.dirty {
-		if work, err = f.treeInCopy(ctx, shadow, filepath.Join(tmp, "build-index"), b.index); err != nil {
-			return "", err
-		}
-	}
-	merged, err := merge(work, b)
-	// Recheck even when a resolver gave up: it may have been working on stale files.
+	// Recheck even when that failed, or a resolver gave up: it may have been working on stale files.
 	current, checkErr := b.repo.Snapshot(ctx)
 	if checkErr != nil {
 		return "", checkErr
@@ -284,14 +279,14 @@ func (f localFolder) reapply(ctx context.Context, plan localUpdate, b folderBack
 	if checkErr != nil {
 		return "", checkErr
 	}
-	if index != b.index {
+	if index != b.index || staged != "" && staged != b.index {
 		return "", snapshot.Changed{}
 	}
 	if err != nil {
 		return "", err
 	}
 	plan.NewIndex = merged.index
-	plan.After, err = f.previewCheckout(ctx, tmp, shadow, work, merged.files)
+	plan.After, err = f.result(ctx, tmp, b, work, merged.files)
 	if err != nil {
 		return "", err
 	}

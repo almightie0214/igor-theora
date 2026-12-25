@@ -370,7 +370,7 @@ func (r *Repo) outside(name string) string {
 
 // inTheWay says that something which r leaves alone lies where a file is to go.
 func inTheWay(name, there string) error {
-	return lang.Errorf("%s: 이 폴더에 이미 있는 `%s`에는 Git이 무시하는 파일이나 다른 저장소가 있어 쓰지 않았습니다. 그것을 옮기거나 지운 뒤 다시 하세요. 이 파일이 필요 없으면 커밋에서 빼도 됩니다", name, there)
+	return lang.Errorf("%s: 이 자리에 `%s`이(가) 이미 있어 쓰지 않았습니다. Git이 무시하는 것이거나 다른 저장소, 또는 이름의 대소문자만 다른 파일입니다. 그것을 옮기거나 지운 뒤 다시 하세요. 이 파일이 필요 없으면 커밋에서 빼도 됩니다", name, there)
 }
 
 // command runs Git on what r keeps. Names there are apart that differ only in case, whatever the disk under them can hold: Git

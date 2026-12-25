@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,26 +21,155 @@ type localUpdate struct {
 	Excludes                                          []string
 }
 
-func (f localFolder) previewCheckout(ctx context.Context, tmp, shadow, from, to string) (string, error) {
-	git := func(args ...string) error {
-		_, err := f.copyGit(ctx, shadow, filepath.Join(tmp, "preview-index"), nil, args...)
+// read gives the trees of what is staged in the folder and of its files, without those that Git ignores and without other
+// repositories that lie in there. It writes nothing there, for the user's Git gets an index and a store of its own. "git add"
+// would do in one call, but it has Git look into submodules, whose settings may name programs that a model wrote down.
+func (f localFolder) read(ctx context.Context) (index, files string, err error) {
+	place, err := userValue(ctx, f.dir, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return "", "", err
+	}
+	own := filepath.Join(f.scratch, "read-index")
+	if err := copyIndex(place, own); err != nil {
+		return "", "", err
+	}
+	tree := func() (string, error) {
+		out, err := f.copyGit(ctx, f.dir, own, nil, "write-tree")
+		return strings.TrimSpace(string(out)), err
+	}
+	if index, err = tree(); err != nil {
+		return "", "", err
+	}
+	changed, err := f.copyGit(ctx, f.dir, own, nil, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty")
+	if err != nil {
+		return "", "", err
+	}
+	var names bytes.Buffer
+	for row := range bytes.SplitSeq(changed, []byte{0}) {
+		if len(row) > 3 && row[1] != ' ' && !bytes.HasSuffix(row, []byte("/")) { // The slash ends the name of a repository.
+			names.Write(append(row[3:], 0))
+		}
+	}
+	if _, err := f.copyGit(ctx, f.dir, own, names.Bytes(), "update-index", "--add", "--remove", "--replace", "-z", "--stdin"); err != nil {
+		return "", "", err
+	}
+	files, err = tree()
+	return index, files, err
+}
+
+// copyIndex copies an index with its time. Git reads a file again when it is as new as the index, for its size and time
+// alone do not tell whether it changed since. A newer copy would have such a change pass for none.
+func copyIndex(from, to string) error {
+	info, err := os.Stat(from)
+	if err != nil {
 		return err
 	}
-	if err := git("read-tree", from); err != nil {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(to, info.ModTime(), info.ModTime())
+}
+
+// result gives the snapshot of what the folder holds once it has the files of another tree. It looks at no more than those that
+// differ, and the user's Git writes them as it would there, with its filters and line ends.
+func (f localFolder) result(ctx context.Context, tmp string, b folderBackup, from, to string) (id string, err error) {
+	gone, come, err := f.differ(ctx, from, to)
+	if err != nil || len(gone)+len(come) == 0 {
+		return b.raw, err
+	}
+	if err := f.known(ctx, tmp, b, from, gone); err != nil {
 		return "", err
 	}
-	// The copy holds no submodule repository; a gitlink there would never refresh.
-	if err := git("update-index", "--ignore-submodules", "--refresh"); err != nil {
+	dir, index := filepath.Join(tmp, "new"), filepath.Join(tmp, "new-index")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := git("read-tree", "-m", "-u", from, to); err != nil {
+	if _, err := f.copyGit(ctx, dir, index, nil, "read-tree", to); err != nil {
 		return "", err
 	}
-	s, err := snapshot.Open(ctx, shadow, f.store, f.ref+"-checkout", nil)
+	if _, err := f.copyGit(ctx, dir, index, paths(come), "checkout-index", "--force", "-z", "--stdin"); err != nil {
+		return "", err
+	}
+	release, err := b.repo.HoldObjects(ctx)
 	if err != nil {
 		return "", err
 	}
-	return s.Snapshot(ctx)
+	defer func() { err = errors.Join(err, release()) }()
+	ref := f.ref + "-checkout"
+	s, err := snapshot.Open(ctx, dir, f.store, ref, nil)
+	if err != nil {
+		return "", err
+	}
+	if id, err = s.Snapshot(ctx); err != nil {
+		return "", err
+	}
+	tree, err := b.repo.Over(ctx, b.raw, gone, id)
+	if err != nil {
+		return "", err
+	}
+	if id, err = f.git.commitTree(ctx, f.store, tree, "Theora: 바뀐 뒤의 폴더"); err != nil {
+		return "", err
+	}
+	_, err = f.git.run(ctx, f.store, nil, "update-ref", ref, id)
+	return id, err
+}
+
+// differ names the files of one tree that are not in the other as they are, and the other way round. A submodule is no file,
+// and what lies in it is its own.
+func (f localFolder) differ(ctx context.Context, from, to string) (gone, come []string, err error) {
+	out, err := f.git.run(ctx, f.objects, nil, "diff-tree", "-r", "-z", "--no-renames", from, to)
+	facts := strings.Split(string(out), "\x00")
+	file := func(mode string) bool { return mode != "000000" && mode != "160000" }
+	for i := 0; i+1 < len(facts); i += 2 {
+		modes := strings.Fields(strings.TrimPrefix(facts[i], ":"))
+		if file(modes[0]) {
+			gone = append(gone, facts[i+1])
+		}
+		if file(modes[1]) {
+			come = append(come, facts[i+1])
+		}
+	}
+	return gone, come, err
+}
+
+// paths is a list for the --stdin and -z of Git.
+func paths(names []string) []byte {
+	var list []byte
+	for _, name := range names {
+		list = append(append(list, name...), 0)
+	}
+	return list
+}
+
+// known fails when the folder holds something else in one of the files than the tree that Git gave for it. Git does not look
+// at a file that the person told it to take for unchanged, and what is in there would be lost.
+func (f localFolder) known(ctx context.Context, tmp string, b folderBackup, tree string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	dir, index := filepath.Join(tmp, "old"), filepath.Join(tmp, "old-index")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	if err := b.repo.Take(ctx, b.raw, names, dir); err != nil {
+		return err
+	}
+	if _, err := f.copyGit(ctx, dir, index, nil, "read-tree", tree); err != nil {
+		return err
+	}
+	if _, err := f.copyGit(ctx, dir, index, paths(names), "update-index", "--add", "--remove", "--replace", "-z", "--stdin"); err != nil {
+		return err
+	}
+	out, err := f.copyGit(ctx, dir, index, nil, "diff-index", "--cached", "--name-only", "--no-renames", "-z", tree)
+	if err != nil || len(out) == 0 {
+		return err
+	}
+	other := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	return lang.Errorf("Git은 바뀌지 않았다고 보는데 폴더에는 다른 내용이 있는 파일이 있어 쓰지 않았습니다: %s. git update-index의 --no-assume-unchanged와 --no-skip-worktree로 그 파일의 표시를 지운 뒤 다시 하세요", strings.Join(other[:min(len(other), 10)], ", "))
 }
 
 func (f localFolder) changeIndex(ctx context.Context, p localUpdate, reverse bool, exclude ...string) error {
