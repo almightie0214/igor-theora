@@ -48,12 +48,14 @@ type heldTurn struct {
 }
 
 // hold finds out whether the session begins with the turn of a schedule.
-func (l *live) hold(c store.Conversation) {
+func (l *live) hold() error {
+	held, err := l.Store.GoesOnAlone(l.c.ID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if c.Scheduled != nil && c.Scheduled.Held {
+	if held {
 		l.held = &heldTurn{}
 	}
+	return err
 }
 
 func (l *live) alone() bool {

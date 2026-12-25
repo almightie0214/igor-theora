@@ -349,9 +349,6 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	if _, err := tx.Exec("DELETE FROM snoozes WHERE conversation_id=?", id); err != nil {
 		return 0, err
 	}
-	if err := unheld(tx, id); err != nil {
-		return 0, err
-	}
 	var seq int
 	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,files,delivery,recorded_at)
  SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4,?5,?6 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, jsonText{files}, cmp.Or(word.Delivery, "now"), at).Scan(&seq)
@@ -361,7 +358,7 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	if err == nil && word.At != "" {
 		err = setTime(tx, id, seq, word.At)
 	}
-	return seq, err
+	return seq, errors.Join(err, afterAlone(tx, id, seq))
 }
 
 const wordColumns = `SELECT seq,body,images,files,delivery,recorded_at,

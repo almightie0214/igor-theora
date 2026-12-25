@@ -82,11 +82,12 @@ func (s *Store) SendDue(id, delivery string, now, tooLate time.Time) (going int,
 			if _, err := tx.Exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=?", delivery, id, seq); err != nil {
 				return err
 			}
+			if err := afterAlone(tx, id, seq); err != nil {
+				return err
+			}
 		}
-		if going = len(due); going == 0 {
-			return nil
-		}
-		return unheld(tx, id)
+		going = len(due)
+		return nil
 	})
 	return going, err
 }

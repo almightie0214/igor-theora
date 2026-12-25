@@ -250,11 +250,28 @@ func (s *Store) EndRun(item, result, reason, answer string) error {
 	})
 }
 
-// unheld ends what holds a conversation that a schedule began, when the person speaks to it after its turn stopped.
-func unheld(tx *sql.Tx, id string) error {
-	_, err := tx.Exec(`UPDATE scheduled SET held=0 WHERE conversation_id=?1 AND held
- AND (SELECT role FROM events WHERE conversation_id=?1 AND kind='status' ORDER BY id DESC LIMIT 1) IN ('idle','error')`, id)
+// alone is a conversation at the turn of a schedule, in which nobody is there. That hears nothing but the word it began with.
+const alone = "EXISTS(SELECT 1 FROM scheduled WHERE conversation_id=?1 AND held)"
+
+// afterAlone has a word of the person that was to go now wait for the end of such a turn.
+func afterAlone(tx *sql.Tx, id string, seq int) error {
+	_, err := tx.Exec("UPDATE human_words SET delivery='later' WHERE conversation_id=?1 AND seq=?2 AND seq>1 AND delivery='now' AND "+alone, id, seq)
 	return err
+}
+
+// GoesOnAlone tells a session that begins whether it goes on with the turn of a schedule. It does not once the person spoke,
+// however the turn before it ended, and then hears what they said with the word of the schedule.
+func (s *Store) GoesOnAlone(id string) (held bool, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE human_words SET delivery='now' WHERE conversation_id=?1 AND seq>1 AND delivery='later' AND "+untimed+" AND "+alone, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE scheduled SET held=0 WHERE conversation_id=?1 AND held AND EXISTS(SELECT 1 FROM human_words WHERE conversation_id=?1 AND seq>1 AND delivery='now' AND "+untimed+")", id); err != nil {
+			return err
+		}
+		return tx.QueryRow("SELECT "+alone, id).Scan(&held)
+	})
+	return held, err
 }
 
 // EndLeftRuns ends the turns that were at work when the previous console stopped.

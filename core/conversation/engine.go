@@ -304,7 +304,7 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 			return err
 		}
 	}
-	if c.Resumes != "" || c.Scheduled != nil && c.Scheduled.Held && e.active[id] != nil { // The turn at work has nobody there.
+	if c.Resumes != "" {
 		w.Delivery = "later"
 	}
 	drafts := filepath.Join(c.Dir, draftFolder)
@@ -459,11 +459,13 @@ func (l *live) status(state, summary string, data ...any) {
 }
 
 func (l *live) run(ctx context.Context, branch string) error {
+	if err := l.hold(); err != nil {
+		return err
+	}
 	l.mu.Lock()
 	l.status("preparing", "준비 중")
 	l.mu.Unlock()
 	c, err := l.ensureFolder(ctx, l.c.ID)
-	l.hold(c)
 	if err != nil {
 		return err
 	}

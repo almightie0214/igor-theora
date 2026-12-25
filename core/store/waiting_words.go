@@ -34,14 +34,15 @@ func (s *Store) WordsWait(id string) (wait bool, err error) {
 
 // TakeWords marks pending words delivered and places them in the conversation at this point, in send order: those that go
 // now, and with all the later ones, before the word that the person is changing if there is one. It decides in one
-// transaction against what changes a word, so a change either applies before the word is taken or is refused.
+// transaction against what changes a word, so a change either applies before the word is taken or is refused. The turn of a
+// schedule takes none of the person's.
 func (s *Store) TakeWords(id string, all bool, changing int) ([]HumanWord, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	words, err := readRows(tx, pendingWords+" AND "+untimed+" ORDER BY seq", readWord, id, all, changing)
+	words, err := readRows(tx, pendingWords+" AND "+untimed+" AND (seq=1 OR NOT "+alone+") ORDER BY seq", readWord, id, all, changing)
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
@@ -69,7 +70,7 @@ func (s *Store) SetWordDelivery(id string, seq int, delivery string) (int, error
 			seq, err = untime(tx, id, seq, delivery == "now")
 		}
 		if err == nil && delivery == "now" {
-			err = unheld(tx, id)
+			err = afterAlone(tx, id, seq)
 		}
 		return err
 	})
