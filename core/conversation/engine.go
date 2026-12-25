@@ -317,7 +317,7 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 		return errors.Join(err, discardWord(c.Dir, made))
 	}
 	e.dropDraftFiles(drafts, w)
-	if w.At != "" || c.Resumes != "" {
+	if w.At != "" {
 		return nil
 	}
 	if w.Delivery != "later" {
@@ -342,7 +342,7 @@ func (e *Engine) Wake(id string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err == nil && c.Resumes == "" { // No account would answer before then, and it reads the notice when it goes on.
+	if err == nil {
 		e.wakeLocked(c)
 	}
 	return err
@@ -357,13 +357,18 @@ func (e *Engine) Retry(id string) error {
 	}
 	c, err := e.Store.Conversation(id)
 	if err == nil && c.Status == "error" {
+		c.Resumes = "" // The person does not wait for that.
 		e.wakeLocked(c)
 	}
 	return err
 }
 
-// wakeLocked lets the conversation's session pick up a word or notice that may go now.
+// wakeLocked lets the conversation's session pick up a word or notice that may go now. One that goes on at a time does so
+// then, for no account would answer before, and to stop again would take that time from it.
 func (e *Engine) wakeLocked(c store.Conversation) {
+	if c.Resumes != "" {
+		return
+	}
 	if _, busy := e.halted[c.ID]; busy {
 		e.halted[c.ID] = true
 		return

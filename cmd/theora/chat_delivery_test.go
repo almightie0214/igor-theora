@@ -183,4 +183,44 @@ func TestChatAtTime(t *testing.T) {
 	s.chatDelivery(late, "now")
 	receive(t, provider, s.events, "the word that the person sent").reply <- testdir.Text("Closed.")
 	s.chatAnswer(late, "Closed")
+	s.goesOnOnce(home, profile, model, provider)
+}
+
+// goesOnOnce has a turn stop at a limit, which goes on when the person chose, not when a word of theirs is due before that, and
+// not again after it stopped once more.
+func (s *chatSession) goesOnOnce(home, profile, model string, provider chatProvider) {
+	s.t.Helper()
+	db, at := policyDB(s.t, home), time.Now().Add(time.Hour)
+	limit := &testdir.HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"type":"usage_limit_reached"}}`}
+	now := func() (v conversation.View) { s.get(s.path, &v); return v }
+	stopped := func() bool { return now().Status == "error" }
+	// came starts the console again after the times of the word or of the turn, which is the word 0, are here.
+	came := func(which string) {
+		s.testConsole.stop()
+		if _, err := db.Exec("UPDATE timed SET at=? WHERE "+which, store.Timed(time.Now().Add(-time.Minute))); err != nil {
+			s.t.Fatal(err)
+		}
+		s.testConsole = startConsole(s.t, home, profile, model)
+		s.events = s.testConsole.events(s.t.Context(), "")
+	}
+	s.chatQueue("Count the stock.", false)
+	receive(s.t, provider, s.events, "the turn that stops").refuse <- limit
+	waitConsole(s.t, s.events, "the limit", stopped)
+	if _, err := db.Exec("UPDATE events SET data=json_set(data,'$.accounts[0].opens_at',?) WHERE role='error' AND kind='status'", store.Timed(at)); err != nil {
+		s.t.Fatal(err)
+	}
+	s.call("PUT", s.path+"/retry", nil, 200)
+	s.call("POST", s.path+"/messages", map[string]any{"text": "Order more.", "at": at.Add(time.Hour)}, 200)
+	came("seq<>0")
+	waitConsole(s.t, s.events, "the word that waits for the turn", func() bool { return now().Waiting[0].At == "" })
+	came("seq=0")
+	request := receive(s.t, provider, s.events, "the turn that goes on")
+	if !testdir.HasMessage(request.input, "user", "Order more.") {
+		s.t.Fatalf("the turn went on without the word: %+v", request.input.Items)
+	}
+	request.refuse <- limit
+	waitConsole(s.t, s.events, "the second stop", stopped)
+	if n := policyRows(s.t, db, "SELECT count(*) FROM timed"); n != 0 {
+		s.t.Fatalf("%d times to go on after the second stop", n)
+	}
 }

@@ -290,6 +290,7 @@ func (e *Engine) goOnDue(c store.Conversation, missed bool) error {
 	if missed {
 		return e.notice(c.ID, lang.Textf("정한 때가 지나 이어 하지 않았습니다. 그때 콘솔이 꺼져 있었거나 PC가 잠들어 있었습니다"), nil)
 	}
+	c.Resumes = ""
 	e.wakeLocked(c)
 	return nil
 }
