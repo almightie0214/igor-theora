@@ -46,3 +46,6 @@ func lead(cmd *exec.Cmd, read, write *os.File) (func(), error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{AdditionalInheritedHandles: []syscall.Handle{syscall.Handle(given[0]), syscall.Handle(given[1])}}
 	return free, nil
 }
+
+// held fails while a browser has a profile. Here the files that it has open keep the folder by themselves.
+func held(string) error { return nil }

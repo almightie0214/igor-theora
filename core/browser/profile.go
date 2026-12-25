@@ -33,10 +33,14 @@ func newProfile(profiles string) (folder string, remove func() error, err error)
 	return folder, remove, nil
 }
 
-// empty removes a profile. The programs of a browser end a little after the console that they die with, and hold files until then.
+// empty removes a profile. The programs of a browser end a little after the console that they die with, and have it until then.
 func empty(folder string) error {
 	for until := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if err := fileio.RemoveAll(folder); err == nil || time.Now().After(until) {
+		err := held(folder)
+		if err == nil {
+			err = fileio.RemoveAll(folder)
+		}
+		if err == nil || time.Now().After(until) {
 			return err
 		}
 	}
