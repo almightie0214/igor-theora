@@ -82,12 +82,13 @@ func (f localFolder) apply(ctx context.Context, p localUpdate, s *snapshot.Repo)
 		return err
 	}
 	if current != p.Index {
-		return snapshot.ErrWorktreeChanged
+		return snapshot.Changed{}
 	}
 	if err = jsonFile(f.journal(), p); err != nil {
 		return err
 	}
-	if err = s.Transition(ctx, p.Before, p.After, false); errors.Is(err, snapshot.ErrWorktreeChanged) {
+	err = s.Transition(ctx, p.Before, p.After, false)
+	if _, changed := errors.AsType[snapshot.Changed](err); changed {
 		if e := os.Remove(f.journal()); e != nil {
 			return e
 		}
@@ -101,7 +102,7 @@ func (f localFolder) apply(ctx context.Context, p localUpdate, s *snapshot.Repo)
 	}
 	if err != nil {
 		if undo := f.recover(context.WithoutCancel(ctx)); undo != nil {
-			return lang.Errorf("로컬 갱신 실패 (%v), 복구 실패: %w", err, undo)
+			return lang.Errorf("로컬 갱신 실패 (%v), 복구 실패: %v", err, undo) // The journal waits for it: nothing is to be tried again.
 		}
 		return err
 	}
@@ -125,16 +126,15 @@ func (f localFolder) advance(ctx context.Context, p localUpdate, s *snapshot.Rep
 	if err != nil {
 		return err
 	}
-	trees, err := s.TreeIDs(ctx, current, p.After)
-	if err != nil {
+	if err = s.Same(ctx, current, p.After); err != nil {
 		return err
 	}
 	index, err := userValue(ctx, p.Dir, "write-tree")
 	if err != nil {
 		return err
 	}
-	if trees[0] != trees[1] || index != p.NewIndex {
-		return snapshot.ErrWorktreeChanged
+	if index != p.NewIndex {
+		return snapshot.Changed{}
 	}
 	_, branch, err := checkoutHead(ctx, p.Dir)
 	if err != nil {

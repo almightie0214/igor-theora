@@ -366,7 +366,20 @@ func (r *Repo) Excluded(name string) bool {
 	return false
 }
 
+// command runs Git on what r keeps. Names there are apart that differ only in case, whatever the disk under them can hold: Git
+// would otherwise write a file down under the name that it had before.
 func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
+	return r.isolated(ctx, append([]string{"-c", "core.ignorecase=false"}, args...)...)
+}
+
+// baseCommand runs Git on the pinned base checkout, whose names and ignore rules mean what they do on this disk.
+func (r *Repo) baseCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := r.isolated(ctx, append([]string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + r.ignoreDir}, args...)...)
+	cmd.Dir = r.ignoreDir
+	return cmd
+}
+
+func (r *Repo) isolated(ctx context.Context, args ...string) *exec.Cmd {
 	empty := filepath.Join(r.dir, "snapshot-empty-config")
 	cmd := gitops.Command(ctx, r.git, append([]string{
 		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,

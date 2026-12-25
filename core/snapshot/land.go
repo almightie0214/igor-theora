@@ -60,6 +60,10 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 	if err = os.Mkdir(work, 0700); err != nil {
 		return "", err
 	}
+	files, err := r.exportFiles(ctx, id)
+	if err != nil {
+		return "", err
+	}
 	if err = r.Materialize(ctx, id, work, true); err != nil {
 		return "", err
 	}
@@ -69,9 +73,9 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 	})
 	git.env = append(git.env, "GIT_INDEX_FILE="+filepath.Join(tmp, "index"), "GIT_TERMINAL_PROMPT=0")
 	git.env = append(git.env, ident...)
-	run := func(args ...string) (string, error) {
+	run := func(input string, args ...string) (string, error) {
 		cmd := git.command(ctx, args...)
-		cmd.Dir = work
+		cmd.Dir, cmd.Stdin = work, strings.NewReader(input)
 		out, err := cmd.Output()
 		if e, ok := errors.AsType[*exec.ExitError](err); ok {
 			return "", gitops.CommandError(args, err, e.Stderr)
@@ -80,39 +84,52 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 	}
 	flags := []string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + work, "-c", "core.autocrlf=false"}
 	flags = append(flags, "-c", fmt.Sprintf("core.filemode=%t", runtime.GOOS != "windows"))
-	local := func(args ...string) (string, error) { return run(append(slices.Clip(flags), args...)...) }
+	local := func(input string, args ...string) (string, error) {
+		return run(input, append(slices.Clip(flags), args...)...)
+	}
 	git.env = append(git.env, "GIT_ATTR_SOURCE="+gitops.EmptyTree(base))
-	oid, err := commitTree(local, base, message, parents)
+	oid, err := commitTree(local, files, base, message, parents)
 	if err != nil {
 		return "", err
 	}
-	_, err = local("update-ref", "refs/theora/landing", oid)
+	_, err = local("", "update-ref", "refs/theora/landing", oid)
 	return oid, err
 }
 
-func commitTree(local func(...string) (string, error), base, message string, parents []string) (string, error) {
+func commitTree(local func(input string, args ...string) (string, error), files map[string]entry, base, message string, parents []string) (string, error) {
 	// The base index supplies executable bits on Windows.
-	if _, err := local("read-tree", base); err != nil {
+	if _, err := local("", "read-tree", base); err != nil {
 		return "", err
 	}
-	links, err := local("ls-files", "--stage", "-z")
+	index, err := local("", "ls-files", "--stage", "-z")
 	if err != nil {
 		return "", err
 	}
-	if _, err := local("add", "-f", "-A", "--", "."); err != nil {
+	var gone strings.Builder
+	links := make(map[string]string)
+	for record := range strings.SplitSeq(index, "\x00") {
+		head, name, _ := strings.Cut(record, "\t")
+		if strings.HasPrefix(head, "160000 ") {
+			links[name] = strings.Fields(head)[1]
+		} else if _, ok := files[name]; !ok && name != "" {
+			gone.WriteString(name + "\x00")
+		}
+	}
+	// Git finds a file under the name that it had before on a disk that ignores case, and would keep both.
+	if _, err := local(gone.String(), "update-index", "--force-remove", "-z", "--stdin"); err != nil {
+		return "", err
+	}
+	if _, err := local("", "add", "-f", "-A", "--", "."); err != nil {
 		return "", err
 	}
 	// A gitlink has no snapshot files. Keep its exact index entry even
 	// when the exported directory contains no submodule checkout.
-	for record := range strings.SplitSeq(links, "\x00") {
-		if strings.HasPrefix(record, "160000 ") {
-			head, name, _ := strings.Cut(record, "\t")
-			if _, err = local("update-index", "--add", "--cacheinfo", "160000", strings.Fields(head)[1], name); err != nil {
-				return "", err
-			}
+	for name, commit := range links {
+		if _, err = local("", "update-index", "--add", "--cacheinfo", "160000", commit, name); err != nil {
+			return "", err
 		}
 	}
-	tree, err := local("write-tree")
+	tree, err := local("", "write-tree")
 	if err != nil {
 		return "", err
 	}
@@ -123,7 +140,7 @@ func commitTree(local func(...string) (string, error), base, message string, par
 	for _, p := range parents {
 		args = append(args, "-p", p)
 	}
-	return local(append(args, "-m", message)...)
+	return local("", append(args, "-m", message)...)
 }
 
 // MergeExport overlays a projected merge onto the full candidate snapshot.

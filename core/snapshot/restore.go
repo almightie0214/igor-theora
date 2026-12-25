@@ -3,6 +3,7 @@ package snapshot
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,8 +68,12 @@ func (r *Repo) restoreDirectories(current inventory, target map[string]entry) er
 			return fmt.Errorf("restoring %q would remove a protected entry", name)
 		}
 	}
+	spelled := make(map[string]string) // by pathKey, as target has it
 	for name := range target {
 		keepParents(name)
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			spelled[pathKey(dir)] = dir
+		}
 	}
 	for _, name := range current.remove {
 		if err := os.Remove(filepath.Join(r.work, name)); err != nil {
@@ -76,12 +81,8 @@ func (r *Repo) restoreDirectories(current inventory, target map[string]entry) er
 		}
 	}
 	for _, dir := range slices.Backward(current.dirs) {
-		if dirs[dir] {
-			delete(dirs, dir)
-		} else {
-			if err := os.Remove(filepath.Join(r.work, dir)); err != nil {
-				return err
-			}
+		if err := r.settleDirectory(dir, dirs, spelled); err != nil {
+			return err
 		}
 	}
 	// Create missing parents in order. An existing entry under an unexpected
@@ -92,6 +93,21 @@ func (r *Repo) restoreDirectories(current inventory, target map[string]entry) er
 		}
 	}
 	return nil
+}
+
+// settleDirectory removes a directory in which nothing is to lie. One of which only the case of the name changes takes along
+// what stays in it.
+func (r *Repo) settleDirectory(dir string, dirs map[string]bool, spelled map[string]string) error {
+	if !dirs[dir] {
+		return os.Remove(filepath.Join(r.work, dir))
+	}
+	delete(dirs, dir)
+	as := cmp.Or(spelled[pathKey(dir)], dir)
+	if as == dir {
+		return nil
+	}
+	delete(dirs, as)
+	return os.Rename(filepath.Join(r.work, dir), filepath.Join(r.work, as))
 }
 
 func (r *Repo) restoreFiles(ctx context.Context, files, target map[string]entry) error {

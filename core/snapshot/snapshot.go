@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"maps"
@@ -151,7 +152,7 @@ type unreadFile struct {
 // scanFile tells whether the file is to be read.
 func (inv *inventory) scanFile(f *unreadFile, d fs.DirEntry, restoring bool) (read bool, err error) {
 	if f.info, err = d.Info(); err != nil {
-		return false, err
+		return false, gone(f.name, err)
 	}
 	f.mode = "100644"
 	switch mode := f.info.Mode(); {
@@ -210,19 +211,25 @@ func (f unreadFile) blobID(ctx context.Context, buf []byte) (string, error) {
 	}
 	r, size, err := content(f.path, f.mode)
 	if err != nil {
-		return "", err
+		return "", gone(f.name, err)
 	}
-	h := sha1.New() // Git SHA-1 blob identity includes the header.
-	fmt.Fprintf(h, "blob %d\x00", size)
+	h := newBlob(size)
 	n, err := io.CopyBuffer(h, struct{ io.Reader }{r}, buf)
 	r.Close()
 	if err != nil {
 		return "", err
 	}
 	if n != size {
-		return "", fmt.Errorf("file changed during snapshot: %q", f.name)
+		return "", Changed{[]string{f.name}}
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// newBlob begins the hash that names a file in Git.
+func newBlob(size int64) hash.Hash {
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", size)
+	return h
 }
 
 // UpdateFile keeps a worker's temporary file and rename out of concurrent
@@ -296,6 +303,7 @@ func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
 // of the fast-import command language. --done prevents a partial publication.
 var quotePath = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t")
 
+// writeCommit reads the files once more. It corrects those that changed since they were listed.
 func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[string]entry) error {
 	fmt.Fprintf(w, "commit %s\nmark :1\ncommitter Theora <snapshot@localhost> %d +0000\ndata 8\nsnapshot\n", r.ref, time.Now().Unix())
 	if parent != "" {
@@ -313,14 +321,19 @@ func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[s
 		}
 		f, n, err := content(filepath.Join(r.work, filepath.FromSlash(name)), e.mode)
 		if err != nil {
-			return err
+			return gone(name, err)
 		}
 		fmt.Fprintf(w, "M %s inline \"%s\"\ndata %d\n", e.mode, quotePath.Replace(name), n)
-		_, err = io.CopyN(w, f, n)
+		h := newBlob(n)
+		_, err = io.CopyN(io.MultiWriter(w, h), f, n)
 		f.Close()
+		if err == io.EOF {
+			return Changed{[]string{name}}
+		}
 		if err != nil {
 			return err
 		}
+		files[name] = entry{e.mode, hex.EncodeToString(h.Sum(nil))}
 		w.WriteByte('\n')
 	}
 	w.WriteString("\nget-mark :1\ndone\n")

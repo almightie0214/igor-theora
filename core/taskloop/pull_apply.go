@@ -328,11 +328,11 @@ func (p Pull) Undo(ctx context.Context) error {
 		if err := jsonFile(x.next(), pullEnd{Branch: last.Branch, Same: last.Was, Drop: last.Name}); err != nil {
 			return err
 		}
-		if err := f.apply(ctx, u, b.repo); errors.Is(err, snapshot.ErrWorktreeChanged) {
+		err = f.apply(ctx, u, b.repo)
+		if _, changed := errors.AsType[snapshot.Changed](err); changed {
 			return ErrPullStale
-		} else {
-			return err
 		}
+		return err
 	})
 }
 

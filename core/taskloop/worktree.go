@@ -99,6 +99,7 @@ type localFolder struct {
 type folderBackup struct {
 	repo           *snapshot.Repo
 	raw, index, id string
+	tree           string // of raw
 	excludes       []string
 	dirty          bool // It holds something that is not committed.
 }
@@ -106,25 +107,34 @@ type folderBackup struct {
 // mergedFolder is what a folder is to hold.
 type mergedFolder struct{ files, index, action string }
 
+// updateTries is how often an update begins anew because the folder changed under it.
+const updateTries = 5
+
 // update brings the folder from one commit to another. merge is given the tree of the files that are there now. It is asked
-// again when they changed meanwhile.
-func (f localFolder) update(ctx context.Context, old, commit string, merge func(work string, b folderBackup) (mergedFolder, error)) (action string, err error) {
-	for ctx.Err() == nil {
+// again when they changed meanwhile, but not without end: a file may never stop to change, or not read as it was written.
+func (f localFolder) update(ctx context.Context, old, commit string, merge func(work string, b folderBackup) (mergedFolder, error)) (string, error) {
+	var was string
+	var changed error
+	for range updateTries {
 		dirty, err := f.uncommitted(ctx, old)
 		if err != nil {
 			return "", err
 		}
+		var action string
 		b, err := f.capture(ctx)
-		if err != nil {
-			return "", err
+		if err == nil {
+			if was == b.tree+b.index {
+				break // Nobody changed anything since the last try, which would only be repeated.
+			}
+			was, b.dirty = b.tree+b.index, dirty
+			action, err = f.reapply(ctx, localUpdate{Dir: f.dir, Base: old, Commit: commit, Before: b.raw, Index: b.index, Excludes: b.excludes}, b, merge)
 		}
-		b.dirty = dirty
-		retry, action, err := f.reapply(ctx, localUpdate{Dir: f.dir, Base: old, Commit: commit, Before: b.raw, Index: b.index, Excludes: b.excludes}, b, merge)
-		if !retry || err != nil {
+		if _, again := errors.AsType[snapshot.Changed](err); !again {
 			return action, err
 		}
+		changed = err
 	}
-	return "", ctx.Err()
+	return "", lang.Errorf("폴더가 읽은 대로나 쓴 대로 남아 있지 않아 그만두었습니다. 폴더는 그대로입니다 · %w", changed)
 }
 
 // uncommitted tells whether the folder, which has to be on the commit, holds more than that.
@@ -189,7 +199,8 @@ func (f localFolder) capture(ctx context.Context) (b folderBackup, err error) {
 	if err != nil {
 		return b, err
 	}
-	b.id, err = f.git.commitTree(ctx, f.store, tree[0], "Theora: 실제 폴더 백업", index, b.raw)
+	b.tree = tree[0]
+	b.id, err = f.git.commitTree(ctx, f.store, b.tree, "Theora: 실제 폴더 백업", index, b.raw)
 	if err != nil {
 		return b, err
 	}
@@ -235,54 +246,60 @@ func (f localFolder) treeInCopy(ctx context.Context, copyDir, indexFile, seed st
 	return strings.TrimSpace(string(out)), err
 }
 
-func (f localFolder) reapply(ctx context.Context, plan localUpdate, b folderBackup, merge func(string, folderBackup) (mergedFolder, error)) (retry bool, result string, err error) {
+func (f localFolder) reapply(ctx context.Context, plan localUpdate, b folderBackup, merge func(string, folderBackup) (mergedFolder, error)) (result string, err error) {
 	tmp, err := os.MkdirTemp(f.scratch, "reapply-")
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
+	defer func() {
+		left := fileio.RemoveAll(tmp)
+		if _, again := errors.AsType[snapshot.Changed](err); again && left != nil {
+			err = nil // It is not to be tried again over what is left.
+		}
+		err = errors.Join(err, left)
+	}()
 	shadow := filepath.Join(tmp, "files")
 	if err = os.Mkdir(shadow, 0700); err != nil {
-		return false, "", err
+		return "", err
 	}
 	if err = b.repo.Materialize(ctx, b.raw, shadow, false); err != nil {
-		return false, "", err
+		return "", err
 	}
 	work := plan.Base
 	if b.dirty {
 		if work, err = f.treeInCopy(ctx, shadow, filepath.Join(tmp, "build-index"), b.index); err != nil {
-			return false, "", err
+			return "", err
 		}
 	}
 	merged, err := merge(work, b)
 	// Recheck even when a resolver gave up: it may have been working on stale files.
 	current, checkErr := b.repo.Snapshot(ctx)
 	if checkErr != nil {
-		return false, "", checkErr
+		return "", checkErr
+	}
+	if checkErr = b.repo.Same(ctx, b.raw, current); checkErr != nil {
+		return "", checkErr
 	}
 	index, checkErr := userValue(ctx, f.dir, "write-tree")
 	if checkErr != nil {
-		return false, "", checkErr
+		return "", checkErr
 	}
-	if current != b.raw || index != b.index {
-		return true, "", nil
+	if index != b.index {
+		return "", snapshot.Changed{}
 	}
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
 	plan.NewIndex = merged.index
 	plan.After, err = f.previewCheckout(ctx, tmp, shadow, work, merged.files)
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
 	err = f.apply(ctx, plan, b.repo)
-	if errors.Is(err, snapshot.ErrWorktreeChanged) {
-		return true, "", nil
-	}
 	if err == nil && plan.Commit != plan.Base {
 		f.merged(ctx)
 	}
-	return false, merged.action, err
+	return merged.action, err
 }
 
 // overlay merges the tree of what is not committed on a commit into another.
