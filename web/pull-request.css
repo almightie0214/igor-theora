@@ -14,8 +14,34 @@
 .newin .pr.told { padding: 0 0 0 8px }
 .pr.told > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 1.45; overflow-wrap: anywhere }
 
+/* All of it, in the panel. */
+.prv { font-size: 13px; line-height: 1.55 }
+.prv h3 { margin: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere }
+.prv h3 .dim { font-weight: 400 }
+.prv .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 4px; color: var(--soft) }
+.prv .facts > b { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600 }
+.prv .facts > code { font: 12px var(--mono); overflow-wrap: anywhere }
+.prv .facts > .dim { font-size: 12px }
+.prv h4 { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 16px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600 }
+.prv h4 .btn { margin-left: auto; font-weight: 500 }
+.prv .ck { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 32px; margin: 0; padding: 0 6px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 13px var(--sans); text-align: left; text-decoration: none }
+.prv :is(a, button).ck { cursor: pointer }
+.prv :is(a, button).ck:hover { background: var(--hover) }
+.prv .ck.dim { color: var(--muted) }
+.prv .ck .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.prv .ck small { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap }
+.prv .ck > svg.i { flex: none; width: 14px; height: 14px; color: var(--muted) }
+.prv .note { padding: 8px 6px; border-top: 1px solid var(--line) }
+.prv .note > .link { padding: 0; border: 0; background: none; color: var(--accent-fg); font: 12px var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer }
+.prv .note > .link:hover { text-decoration: underline; text-underline-offset: 3px }
+.prv .note > div { margin: 3px 0 0 }
+.prv .note b { font-weight: 600 }
+.prv .written { margin: 4px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--recess) }
+
 @media (max-width: 759.98px) {
   .pr { min-height: 48px }
   .pr .go { height: 44px }
+  .prv .ck { min-height: 44px }
+  .prv h4 .btn { height: 36px }
   .pr:not(.old) .go > :is(span:not(.ell)) { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 }

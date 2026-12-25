@@ -50,7 +50,7 @@ func (g *fakeGitHub) pull(number int, branch, commit string) {
 		"html_url": "https://github.com/almond-lab/demo-kit/pull/128", "user": map[string]string{"login": "haneul-p"}, "head": side(branch, commit), "base": side("main", commit)}
 	g.Lock()
 	defer g.Unlock()
-	g.says = map[string]any{"list_pull_requests": []any{pull}, "get": pull, "get_check_runs": map[string]any{"check_runs": []any{}}, "get_status": map[string]any{"statuses": []any{}}, "get_reviews": []any{}}
+	g.says = map[string]any{"list_pull_requests": []any{pull}, "get": pull, "get_check_runs": map[string]any{"check_runs": []any{}}, "get_status": map[string]any{"statuses": []any{}}, "get_reviews": []any{}, "get_review_comments": map[string]any{"review_threads": []any{}}}
 }
 
 func (g *fakeGitHub) called() []string {

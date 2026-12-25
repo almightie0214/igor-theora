@@ -86,6 +86,7 @@ const table = {
   todos: {name: say('할 일'), group: 'panel', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
   files: {name: say('파일'), group: 'panel', key: 'Alt+6', icon: 'file', view: true, terminal: true},
   time: {name: say('걸린 시간'), group: 'panel', icon: 'record', view: true},
+  pr: {name: 'PR', group: 'panel', icon: 'pr', view: true},
   question: {name: say('곁질문'), group: 'panel', key: 'Alt+Q', icon: 'ask', terminal: true},
   findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
   findChange: {name: say('변경에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', only: '[data-view=changes]'},

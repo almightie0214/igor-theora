@@ -15,6 +15,7 @@ import { NewTab } from './NewTab'
 import { Panel } from './Panel'
 import { PlanView } from './Plan'
 import type { Line } from './PointMenu'
+import { PullRequest } from './PullRequest'
 import { VisualView } from './Render'
 import { keyOf, type Screen } from './route'
 import type { Around } from './Side'
@@ -53,7 +54,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   useScrolled(box, front?.path ?? '')
   const shown = () => {
     if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} live={around.attention} asking={asking} tasks={tasks} shells={shells} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
-    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes')) return <Cleared id={view.id}/>
+    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes' || front.view === 'pr')) return <Cleared id={view.id}/>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
@@ -67,6 +68,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
+      case 'pr': return view && <PullRequest view={view}/>
       case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>

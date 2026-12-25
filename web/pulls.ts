@@ -10,18 +10,25 @@ export interface PullRequest {
   /** How GitHub stands to merging it, in its own words. */ merging?: string
   checks: {name: string; state: 'ok' | 'failed' | 'running'; url?: string; seconds?: number}[]
   reviews: {by: string; approve: boolean; url?: string}[]
+  /** What was said of a line and is not resolved. */
+  threads: {path: string; /** Unset for a line that is gone. */ line?: number; url?: string; said: {by: string; text: string}[]}[]
+  /** What GitHub does not show, or not all of, with the token there is. */ unseen?: ('checks' | 'reviews')[]
 }
-interface PullState {
+export interface PullState {
   /** Where it is, such as almond-lab/demo-kit, unset without a server for that GitHub. */ repository?: string
   pull?: PullRequest; /** When it was read. */ at?: string
+  /** The one it is of, and what the one it goes into is called here. */ branch?: string; against?: string
   /** Why the last try to read it went wrong. */ failed?: {why: 'token' | 'access' | 'limit' | 'offline' | 'refused'; until?: string; said?: string; server?: string}
   /** In how many seconds something new is to be expected there. */ again?: number
 }
 
 /** What is known of the branch that a folder is on, shared by all that shows it. */
 class Folder {
-  state: PullState = {}
+  /** Unset until it is read. */
+  state?: PullState
   readers = new Set<() => void>()
+  /** They show what of it is known, and have nothing read. */
+  others = new Set<() => void>()
   private timer?: ReturnType<typeof setTimeout>
   constructor(private repo: string) {}
 
@@ -29,11 +36,12 @@ class Folder {
   async read(age: number) {
     clearTimeout(this.timer)
     try { this.state = await request<PullState>('/api/projects/pull-request?' + new URLSearchParams({repo: this.repo, age: String(age)})) }
-    catch (e) { if (this.state.repository) this.state = {...this.state, failed: {why: 'offline', said: errorText(e)}, again: undefined} }
-    this.readers.forEach(tell => tell())
+    catch (e) { this.state = this.state?.repository ? {...this.state, failed: {why: 'offline', said: errorText(e)}, again: undefined} : {} }
+    for (const tell of [...this.readers, ...this.others]) tell()
     clearTimeout(this.timer)
-    if (this.state.again && this.watched()) this.timer = setTimeout(() => void this.read(this.state.again! - 1), this.state.again * 1000)
-    return !this.state.failed
+    const {again, failed} = this.state
+    if (again && this.watched()) this.timer = setTimeout(() => void this.read(again - 1), again * 1000)
+    return !failed
   }
   /** Nobody is told of what goes on at GitHub, so it is asked now and then, but only while somebody looks. */
   watched = () => this.readers.size > 0 && !document.hidden
@@ -58,13 +66,18 @@ export function usePullRequest(repo: string) {
     return () => { folder.readers.delete(tell); if (!folder.readers.size) folder.rest() }
   }, [folder]), () => folder.state)
   useEffect(() => { if (repo) void folder.read(recent) }, [folder, changed])
-  const left = state.at ? Date.parse(state.at) + lasts * 6e4 - Date.now() : 0
+  const left = state?.at ? Date.parse(state.at) + lasts * 6e4 - Date.now() : 0
   useEffect(() => {
     if (left <= 0) return
     const timer = setTimeout(() => draw(n => n + 1), left)
     return () => clearTimeout(timer)
   }, [state])
-  return {...state, /** It may be otherwise by now. */ old: !!state.at && left <= 0, refresh: () => folder.read(0)}
+  return {...state, read: !!state, /** It may be otherwise by now. */ old: !!state?.at && left <= 0, refresh: () => folder.read(0)}
+}
+/** The one of a folder as far as something on the screen has read it. */
+export function useKnownPull(repo: string) {
+  const folder = folderOf(repo)
+  return useSyncExternalStore(useCallback(tell => { folder.others.add(tell); return () => { folder.others.delete(tell) } }, [folder]), () => folder.state?.pull)
 }
 
 /** What keeps GitHub from merging it, as short words, empty when nothing does or that is not known. */
@@ -76,7 +89,7 @@ export function lookOf(pull: PullRequest): {dot: string; words: string[]} {
   if (pull.state === 'closed') return {dot: 'neu', words: [say('닫힘')]}
   const count = (state: string) => pull.checks.filter(c => c.state === state).length, failed = count('failed'), running = count('running')
   const approved = pull.reviews.filter(r => r.approve).length, asked = pull.reviews.length - approved, held = holds(pull), known = !!pull.merging && pull.merging !== 'unknown'
-  const words = [pull.state === 'draft' && say('초안'), failed && say('검사 {n}개 실패', {n: failed}), running && say('검사 {n}개 남음', {n: running}), asked && say('변경 요청 {n}', {n: asked}), approved && say('승인 {n}', {n: approved}),
+  const words = [pull.state === 'draft' && say('초안'), failed && say('검사 {n}개 실패', {n: failed}), !failed && pull.unseen?.includes('checks') && say('검사를 볼 수 없음'), running && say('검사 {n}개 남음', {n: running}), asked && say('변경 요청 {n}', {n: asked}), approved && say('승인 {n}', {n: approved}),
     held && (pull.merging !== 'blocked' || !failed && !running && !asked) && held, pull.state === 'open' && !failed && !running && !asked && !held && (known ? say('병합할 수 있음') : say('병합할 수 있는지 확인 중'))]
   return {dot: failed || asked ? 'err' : running ? 'run' : pull.state === 'draft' || held || !known ? 'neu' : 'ok', words: words.filter(w => typeof w === 'string' && !!w) as string[]}
 }

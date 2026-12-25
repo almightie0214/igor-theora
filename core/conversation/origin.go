@@ -14,6 +14,15 @@ type Origin struct {
 	Place  string // as a person names it, such as github.com/almond-lab/demo-kit; empty without an origin
 	Branch string // the one in use here, empty for a commit of none
 	Commit string // the last one of the branch there, empty where it has no such branch
+	known  map[string]string
+}
+
+// Named gives what this computer calls a branch at origin: what it knows of that, or else its own branch of that name.
+func (o Origin) Named(branch string) string {
+	if o.known[branch] != "" {
+		return "origin/" + branch
+	}
+	return branch
 }
 
 func AtOrigin(ctx context.Context, folder string) (Origin, error) {
@@ -31,20 +40,19 @@ func AtOrigin(ctx context.Context, folder string) (Origin, error) {
 	if err != nil {
 		return Origin{}, err
 	}
-	o := Origin{Place: gitops.Place(strings.TrimSpace(string(address)))}
+	o := Origin{Place: gitops.Place(strings.TrimSpace(string(address))), known: map[string]string{}}
 	refs, err := readProjectGit(ctx, index.top, nil, "for-each-ref", "--format=%(HEAD)%(refname) %(objectname)", "refs/heads", theirs)
 	if err != nil {
 		return o, err
 	}
-	known := map[string]string{}
 	for line := range strings.Lines(string(refs)) {
 		ref, commit, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if name, ok := strings.CutPrefix(ref, "*refs/heads/"); ok {
 			o.Branch = name
 		} else if name, ok := strings.CutPrefix(ref, theirs); ok {
-			known[name] = commit
+			o.known[name] = commit
 		}
 	}
-	o.Commit = known[o.Branch]
+	o.Commit = o.known[o.Branch]
 	return o, nil
 }

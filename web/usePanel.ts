@@ -27,6 +27,8 @@ export interface Stance {
   plan?: string
   /** The steps left to do. */
   todo: number
+  /** The number of the pull request of its branch. */
+  pull?: number
   shells?: Shells
   /** Its questions on the side, and why no other can be asked. */
   sides: SideQuestion[]; barred: string
@@ -248,7 +250,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   useActions(now ? {} : {
     question: conv && question,
     panel: (conv || own || open || stances[side]?.first) && toggle,
-    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'),
+    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'), pr: view('pr'),
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
     terminal: conv && toTerminal, toggleTerminal: conv && toTerminal, newTerminal: conv && (() => void openTerminal(true)),
     renameTerminal: under && lastShell() && (() => { const tab = document.activeElement?.closest<HTMLElement>('.otab.shell'); setNaming(tab ? items[Number(tab.dataset.item)] : lastShell()!) }),

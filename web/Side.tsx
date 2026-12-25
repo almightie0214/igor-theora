@@ -26,6 +26,7 @@ import { ErrorBand } from './Panel'
 import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
 import { useFilesChanged } from './projectEvents'
+import { useKnownPull } from './pulls'
 import { readScreen, type Screen } from './route'
 import { rowOf } from './RowMenu'
 import { canWait, isIdle, type useRows } from './rows'
@@ -148,7 +149,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const [card, setCard] = useState<CardContent>()
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, shells, sides: view?.sides ?? [], barred}
+    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: useKnownPull(view?.folder ?? '')?.number, shells, sides: view?.sides ?? [], barred}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))

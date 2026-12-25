@@ -23,6 +23,9 @@ type pullState struct {
 	Repository string       `json:"repository,omitempty"`
 	Pull       *github.Pull `json:"pull,omitempty"`
 	At         time.Time    `json:"at,omitzero"` // when it was read
+	// Branch is the one it is of, and Against what this computer calls the one it goes into.
+	Branch  string `json:"branch,omitempty"`
+	Against string `json:"against,omitempty"`
 	// Failed is why the last try to read it went wrong. What was read before then stays.
 	Failed *github.Failure `json:"failed,omitempty"`
 	// Again is in how many seconds something new is to be expected there, zero for not by itself.
@@ -62,7 +65,7 @@ func (a *consoleAPI) pullRequest(r *http.Request) (any, error) {
 	p := a.pullOf(o.Place + "\n" + o.Branch)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.Repository = repo.Owner + "/" + repo.Name
+	p.Repository, p.Branch = repo.Owner+"/"+repo.Name, o.Branch
 	if p.commit != o.Commit {
 		if p.commit != "" {
 			p.moved = time.Now()
@@ -84,6 +87,9 @@ func (a *consoleAPI) pullRequest(r *http.Request) (any, error) {
 		} else if err == nil {
 			p.Pull, p.At = pull, p.tried
 		}
+	}
+	if p.Pull != nil {
+		p.Against = o.Named(p.Pull.Base)
 	}
 	return p.now(), nil
 }

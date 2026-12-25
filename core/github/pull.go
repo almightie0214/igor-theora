@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -44,6 +45,9 @@ type Pull struct {
 	Merging string   `json:"merging,omitempty"`
 	Checks  []Check  `json:"checks"`
 	Reviews []Review `json:"reviews"`
+	Threads []Thread `json:"threads"`
+	// Unseen are those of checks and reviews that GitHub does not show, or not all of, with the token there is.
+	Unseen []string `json:"unseen,omitempty"`
 }
 
 // Check is what a program found about the last commit.
@@ -59,6 +63,19 @@ type Review struct {
 	By      string `json:"by"`
 	Approve bool   `json:"approve"` // otherwise changes are requested
 	URL     string `json:"url,omitempty"`
+}
+
+// Thread is what was said of a line of the change and is not resolved.
+type Thread struct {
+	Path string `json:"path"`
+	Line int    `json:"line,omitempty"` // as the file is now, zero for a line that is gone
+	URL  string `json:"url,omitempty"`
+	Said []Said `json:"said"`
+}
+
+type Said struct {
+	By   string `json:"by"`
+	Text string `json:"text"`
 }
 
 // Settling tells that GitHub is still finding something out about it.
@@ -154,20 +171,30 @@ func (r Repository) Read(ctx context.Context, number int) (*Pull, error) {
 		a            answer
 		runs, others []Check
 		reviews      []Review
+		threads      []Thread
+		unseen       []string
 		group        sync.WaitGroup
 		mu           sync.Mutex
 		first        error
 	)
-	for _, read := range []func() error{
-		func() error { return r.read(ctx, number, "get", nil, &a) },
-		func() (err error) { runs, err = r.runs(ctx, number); return err },
-		func() (err error) { others, err = r.statuses(ctx, number); return err },
-		func() (err error) { reviews, err = r.reviews(ctx, number); return err },
+	for _, part := range []struct {
+		name string // of what the rest goes without
+		read func() error
+	}{
+		{"", func() error { return r.read(ctx, number, "get", nil, &a) }},
+		{"checks", func() (err error) { runs, err = r.runs(ctx, number); return err }},
+		{"checks", func() (err error) { others, err = r.statuses(ctx, number); return err }},
+		{"reviews", func() (err error) { reviews, err = r.reviews(ctx, number); return err }},
+		{"reviews", func() (err error) { threads, err = r.threads(ctx, number); return err }},
 	} {
 		group.Go(func() {
-			err := read()
+			err := part.read()
 			mu.Lock()
 			defer mu.Unlock()
+			// The tokens that GitHub recommends reach no checks of programs in a private repository.
+			if f, ok := errors.AsType[*Failure](err); ok && part.name != "" && (f.Why == NoAccess || f.Why == Refused) {
+				unseen, err = append(unseen, part.name), nil
+			}
 			first = cmp.Or(first, err)
 		})
 	}
@@ -176,7 +203,9 @@ func (r Repository) Read(ctx context.Context, number int) (*Pull, error) {
 		return nil, first
 	}
 	p := a.pull()
-	p.Checks, p.Reviews = append(runs, others...), reviews
+	p.Checks, p.Reviews, p.Threads = append(runs, others...), reviews, threads
+	slices.Sort(unseen)
+	p.Unseen = slices.Compact(unseen)
 	return p, nil
 }
 
@@ -283,4 +312,47 @@ func (r Repository) reviews(ctx context.Context, number int) ([]Review, error) {
 		return len(got), err
 	})
 	return list, err
+}
+
+// threads are what is not resolved yet, by file and line.
+func (r Repository) threads(ctx context.Context, number int) ([]Thread, error) {
+	list := []Thread{}
+	for page := map[string]any{"perPage": perPage}; ; {
+		var got struct {
+			Threads []struct {
+				Resolved bool `json:"is_resolved"`
+				Comments []struct {
+					Body   string `json:"body"`
+					Path   string `json:"path"`
+					Line   int    `json:"line"`
+					Author string `json:"author"`
+					URL    string `json:"html_url"`
+				} `json:"comments"`
+			} `json:"review_threads"`
+			Info struct {
+				More bool   `json:"hasNextPage"`
+				End  string `json:"endCursor"`
+			} `json:"pageInfo"`
+		}
+		if err := r.read(ctx, number, "get_review_comments", page, &got); err != nil {
+			return list, err
+		}
+		for _, given := range got.Threads {
+			if given.Resolved || len(given.Comments) == 0 {
+				continue
+			}
+			first := given.Comments[0]
+			t := Thread{Path: first.Path, Line: first.Line, URL: first.URL}
+			for _, c := range given.Comments {
+				t.Said = append(t.Said, Said{c.Author, c.Body})
+			}
+			list = append(list, t)
+		}
+		if !got.Info.More || got.Info.End == "" {
+			break
+		}
+		page["after"] = got.Info.End
+	}
+	slices.SortStableFunc(list, func(a, b Thread) int { return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line)) })
+	return list, nil
 }
