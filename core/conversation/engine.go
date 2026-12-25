@@ -91,6 +91,7 @@ type Engine struct {
 	removing                sync.Mutex               // held while the folders of cleared worktrees are removed
 	halted                  map[string]bool          // under mu; conversations that start no session for now, true when one was to start
 	packing                 map[string]packing       // under mu; conversations to compact once a session runs again
+	resting                 map[string]bool          // under mu; not nil while the console ends, with the conversations that have news: see Rest
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
@@ -349,6 +350,10 @@ func (e *Engine) Wake(id string) error {
 	if err := e.ctx.Err(); err != nil {
 		return err
 	}
+	if e.resting != nil {
+		e.resting[id] = true
+		return nil
+	}
 	c, err := e.Store.Conversation(id)
 	// The watcher may have selected this notice before the conversation
 	// was archived or deleted.
@@ -359,6 +364,26 @@ func (e *Engine) Wake(id string) error {
 		e.wakeLocked(c)
 	}
 	return err
+}
+
+// Rest has the engine begin nothing by itself while the console ends, for the end would cut it: no report of a Task, no
+// turn of a schedule and no word whose time came. The next console begins them. Once the end is called off, goOn does.
+func (e *Engine) Rest() (goOn func()) {
+	e.mu.Lock()
+	e.resting = make(map[string]bool)
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		news := e.resting
+		e.resting = nil
+		e.mu.Unlock()
+		e.wind()
+		for id := range news {
+			if err := e.Wake(id); err != nil && e.ctx.Err() == nil {
+				e.Report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
+			}
+		}
+	}
 }
 
 // Retry goes on with a turn that ended in an error. A turn already going on again needs nothing.

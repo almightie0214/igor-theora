@@ -296,10 +296,11 @@ func (e *Engine) reschedule() error {
 	return nil
 }
 
-func (e *Engine) bound() bool {
+// mayRun tells whether a schedule may have its turn: once the models are there, and not while the console ends.
+func (e *Engine) mayRun() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.chatModels != nil
+	return e.chatModels != nil && e.resting == nil
 }
 
 // runDue begins the turns whose time came. It has Git look at the projects, which may take long, so neither the alarm nor
@@ -307,7 +308,7 @@ func (e *Engine) bound() bool {
 func (e *Engine) runDue() {
 	e.attentionMu.Lock()
 	defer e.attentionMu.Unlock()
-	if e.turnAt.IsZero() || time.Now().Before(e.turnAt) || !e.bound() {
+	if e.turnAt.IsZero() || time.Now().Before(e.turnAt) || !e.mayRun() {
 		return
 	}
 	e.turnAt = time.Time{} // until they have begun

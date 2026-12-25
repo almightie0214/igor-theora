@@ -126,12 +126,14 @@ func (a *consoleAPI) commitShutdown(ctx context.Context, progress func(string)) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	goOn := a.conversations.Rest()
 	release, err := stopRuns(ctx, a.home, a.db, progress)
-	if err != nil {
-		return err
+	if err == nil && ctx.Err() != nil {
+		err = errors.Join(ctx.Err(), release())
 	}
-	if ctx.Err() != nil {
-		return errors.Join(ctx.Err(), release())
+	if err != nil {
+		goOn()
+		return err
 	}
 	s.release = release
 	close(s.committed)

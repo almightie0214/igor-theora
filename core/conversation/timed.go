@@ -168,7 +168,7 @@ func (e *Engine) setAlarm(wait time.Duration) {
 		e.alarm.Stop()
 	}
 	next := e.dailyAt
-	if !e.turnAt.IsZero() && (next.IsZero() || e.turnAt.Before(next)) && e.bound() {
+	if !e.turnAt.IsZero() && (next.IsZero() || e.turnAt.Before(next)) && e.mayRun() {
 		next = e.turnAt
 	}
 	for id, a := range e.attention {
@@ -193,8 +193,8 @@ func (e *Engine) setAlarm(wait time.Duration) {
 	})
 }
 
-// mayGo tells whether something of the conversation can go by itself: not while it is moved, or while the person changes a
-// word of it. What ends that sets the alarm again.
+// mayGo tells whether something of the conversation can go by itself: not while it is moved, while the person changes a
+// word of it, or while the console ends. What ends that sets the alarm again.
 func (e *Engine) mayGo(id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -205,7 +205,7 @@ func (e *Engine) mayGoLocked(id string) bool {
 	_, halted := e.halted[id]
 	e.rewording.Lock()
 	defer e.rewording.Unlock()
-	return e.chatModels != nil && !halted && e.rewording.first(id) == 0
+	return e.chatModels != nil && e.resting == nil && !halted && e.rewording.first(id) == 0
 }
 
 // ring does what is due. It looks at the clock and at what the lists show, and reads nothing before a time has come. What
