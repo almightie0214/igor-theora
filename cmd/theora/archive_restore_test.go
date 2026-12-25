@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -212,10 +213,54 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 }
 
 // checkWorktreeStays has a repository made in a worktree, whose commits nothing would keep, also where Git ignores all.
-func checkWorktreeStays(t *testing.T, c *testConsole, path string) {
+// checkWorktreeStays has a person clear and archive while something in the worktree would be lost: a repository in there, or
+// the words of a commit whose hook goes on.
+func checkWorktreeStays(t *testing.T, c *testConsole, events consoleEvents, path string) {
 	t.Helper()
+	folder := c.view(path).Folder
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := testdir.Git(folder, args...)
+		if err != nil {
+			t.Fatal(err, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	hook, end := git("rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"), filepath.Join(testdir.New(t), "end")
+	testdir.Write(t, hook, "#!/bin/sh\necho held\nuntil [ -e '"+filepath.ToSlash(end)+"' ]; do sleep 0.1; done\n")
+	if err := os.Chmod(hook, 0755); err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Next conversation.NextCommit }
+	c.get(path+"/diff?range=work", &list)
+	asked, leave := context.WithCancel(t.Context())
+	defer leave()
+	go c.requestFor(asked, "POST", path+"/commit", map[string]any{"message": "what they wrote", "sum": list.Next.Sum}, 200)
+	waitConsole(t, events, "the hook", func() bool {
+		c.get(path+"/diff?range=work", &list)
+		return list.Next.Running != nil && *list.Next.Running == "held"
+	})
+	leave()
+	for _, way := range []string{"archive", "clear-worktree"} {
+		if said := c.call("POST", path+"/"+way, nil, 400); !strings.Contains(string(said), "커밋하는 중") {
+			t.Errorf("%s: %s", way, said)
+		}
+	}
+	testdir.Write(t, end, "")
+	waitConsole(t, events, "the commit", func() bool {
+		var after struct{ Next conversation.NextCommit }
+		c.get(path+"/diff?range=work", &after)
+		return after.Next.Running == nil
+	})
+	if words := git("log", "-1", "--format=%s"); words != "what they wrote" {
+		t.Errorf("committed %q", words)
+	}
+	git("reset", "--quiet", "--soft", "HEAD~1")
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"inner", "node_modules/inner"} {
-		inner := filepath.Join(c.view(path).Folder, filepath.FromSlash(name))
+		inner := filepath.Join(folder, filepath.FromSlash(name))
 		if err := testdir.Seed(inner, map[string]string{"theirs.txt": "theirs\n"}); err != nil {
 			t.Fatal(err)
 		}
@@ -278,7 +323,7 @@ func checkWorktreeBack(t *testing.T) {
 	testdir.Write(t, filepath.Join(outside, "theirs.txt"), "theirs\n")
 	linkFolder(t, filepath.Join(folder, "node_modules", "linked"), outside)
 
-	checkWorktreeStays(t, c, path)
+	checkWorktreeStays(t, c, events, path)
 	gone := func() {
 		waitDirectory(t, filepath.Dir(repo), "the worktree to go", func() int {
 			if _, err := os.Stat(filepath.Dir(folder)); errors.Is(err, os.ErrNotExist) {

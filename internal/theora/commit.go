@@ -65,6 +65,35 @@ func (a *consoleAPI) commitRoutes(mux *http.ServeMux) {
 			return map[string]string{"tool": name}, clientError(err)
 		}),
 		"POST /api/projects/branch": a.switchBranch,
+		"GET /api/projects/push": func(r *http.Request) (any, error) {
+			dir, err := repoOf(r)
+			if err != nil {
+				return nil, err
+			}
+			var state struct {
+				Push *conversation.Outgoing `json:"push,omitempty"`
+				conversation.GitState
+			}
+			state.Push, state.GitState, err = a.conversations.Outgoing(r.Context(), dir)
+			return state, clientError(err)
+		},
+		"POST /api/projects/push": func(r *http.Request) (any, error) {
+			var b conversation.PushWish
+			if err := decode(r, &b, 64<<10); err != nil {
+				return nil, err
+			}
+			end, err := a.conversations.Push(r.Context(), b)
+			return end, movedError(err)
+		},
+		"POST /api/projects/push/stop": func(r *http.Request) (any, error) {
+			var b struct {
+				Repo string `json:"repo"`
+			}
+			if err := decode(r, &b, 64<<10); err != nil {
+				return nil, err
+			}
+			return map[string]bool{"ok": true}, clientError(a.conversations.StopPush(b.Repo))
+		},
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}

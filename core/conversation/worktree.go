@@ -80,7 +80,8 @@ func (n *newWorktree) another(conversations string) (*newWorktree, error) {
 	return next, nil
 }
 
-// roomFor reads which names are taken in a project whose Git may be run.
+// roomFor reads which names are taken in a project whose Git may be run, also by what another computer sent to a remote: a
+// branch of the same name would not go there.
 func roomFor(ctx context.Context, project string) (n *newWorktree, err error) {
 	n = &newWorktree{taken: map[string]bool{}}
 	if n.project, err = gitops.PhysicalPath(project); err != nil {
@@ -89,7 +90,7 @@ func roomFor(ctx context.Context, project string) (n *newWorktree, err error) {
 	if err := gitops.CheckPrograms(ctx, n.project); err != nil {
 		return nil, err
 	}
-	refs, err := readProjectGit(ctx, n.project, nil, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/"+worktreeBranch)
+	refs, err := readProjectGit(ctx, n.project, nil, "for-each-ref", "--format=%(refname:lstrip=-2)", "refs/heads/"+worktreeBranch, "refs/remotes/*/"+worktreeBranch+"*")
 	if err != nil {
 		return nil, err
 	}

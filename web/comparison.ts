@@ -25,10 +25,22 @@ export interface NextCommit {
   files: number; staged: number; sum: string
   /** Folders that no commit takes: each is a repository of its own. */
   apart?: string[]
-  /** What the commit under way said last. */
-  running?: string
-  /** Why the last one did not go through. */
+  /** What is committed and not sent yet. */
+  push?: Outgoing
+  /** What the commit under way said last, or the push. */
+  running?: string; pushing?: boolean
+  /** Why the last commit did not go through. */
   failed?: string
+}
+/** What a push of the branch in use would send, as far as this computer knows what origin has. */
+export interface Outgoing {
+  /** Such as github.com/almond-lab/demo-kit. */
+  place: string; branch: string; /** Origin has no such branch. */ new?: boolean
+  count: number; /** The last one. */ commit: string
+  /** The latest of them, only from GET /api/projects/push. */
+  commits?: {id: string; title: string; at: string}[]
+  /** Why the last push of the branch did not go through. */
+  unsent?: {why?: 'taken' | 'login' | 'hook' | 'refused'; said: string}
 }
 /** A conversation or a Task that a model works on. */
 export interface AtWork { id: string; title: string }

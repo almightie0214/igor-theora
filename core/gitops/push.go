@@ -49,6 +49,9 @@ func (p Push) Command(ctx context.Context, repo string) (*exec.Cmd, error) {
 	if receive != "" {
 		args = append(args, receive)
 	}
+	if p.Asked { // They look on.
+		args = append(args, "--progress")
+	}
 	return repositoryCommand(ctx, repo, p.Asked, append(args, "--", name, p.Commit+":"+p.ref())...)
 }
 
@@ -70,6 +73,11 @@ func (p Push) Answer(printed string) (refused string, records, targets int) {
 		}
 	}
 	return refused, records, targets
+}
+
+// Plain is what a push printed, as Git writes it for a person and without what logs in at the address.
+func (p Push) Plain(printed string) string {
+	return strings.TrimSpace(strings.NewReplacer(p.Address, ShownAddress(p.Address), p.Commit+":"+p.ref(), p.Branch, "\t", " ").Replace(printed))
 }
 
 // PushAddress gives the one place that a push to origin goes to.
@@ -127,6 +135,20 @@ func ShownAddress(address string) string {
 	}
 	s, _, _ := strings.Cut(address, "?")
 	return s
+}
+
+// Place names an address as a person does: github.com/almond-lab/demo-kit, or the folder that it is.
+func Place(address string) string {
+	if filepath.IsAbs(address) {
+		return address
+	}
+	place := ShownAddress(address)
+	if _, rest, ok := strings.Cut(place, "://"); ok {
+		place = rest
+	} else if host, path, ok := strings.Cut(place, ":"); ok { // git@github.com:almond-lab/demo-kit.git
+		place = host + "/" + strings.TrimPrefix(path, "/")
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(place, "/"), ".git")
 }
 
 func output(ctx context.Context, repo string, args ...string) (string, error) {

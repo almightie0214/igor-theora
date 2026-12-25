@@ -138,8 +138,15 @@ func (e *Engine) otherCheckouts(ctx context.Context, top string, out *ProjectGit
 }
 
 func lastCommits(ctx context.Context, dir string) ([]Commit, error) {
+	log, err := readProjectGit(ctx, dir, nil, "log", "-z", "--max-count=30", "--no-show-signature", commitLines)
+	return readCommits(log), err
+}
+
+// commitLines has git log -z print what readCommits reads.
+const commitLines = "--format=%h%n%cI%n%s"
+
+func readCommits(log []byte) []Commit {
 	list := []Commit{}
-	log, err := readProjectGit(ctx, dir, nil, "log", "-z", "--max-count=30", "--no-show-signature", "--format=%h%n%cI%n%s")
 	for entry := range strings.SplitSeq(string(log), "\x00") {
 		if parts := strings.SplitN(strings.TrimSpace(entry), "\n", 3); len(parts) == 3 {
 			list = append(list, Commit{ID: parts[0], At: parts[1], Title: parts[2]})
@@ -147,7 +154,7 @@ func lastCommits(ctx context.Context, dir string) ([]Commit, error) {
 			list = append(list, Commit{ID: parts[0], At: parts[1]})
 		}
 	}
-	return list, err
+	return list
 }
 
 // count reads one entry of git status: something about the branch, or a file that is not committed.

@@ -97,6 +97,11 @@ func (c *testConsole) call(method, path string, body any, want int) []byte {
 }
 
 func (c *testConsole) request(method, path string, body any, want int) ([]byte, error) {
+	return c.requestFor(c.t.Context(), method, path, body, want)
+}
+
+// requestFor asks as a screen that goes when ctx ends.
+func (c *testConsole) requestFor(ctx context.Context, method, path string, body any, want int) ([]byte, error) {
 	var buf bytes.Buffer
 	if raw, ok := body.([]byte); ok {
 		buf.Write(raw)
@@ -105,7 +110,7 @@ func (c *testConsole) request(method, path string, body any, want int) ([]byte, 
 			return nil, err
 		}
 	}
-	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+path, &buf)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, &buf)
 	if err != nil {
 		return nil, err
 	}

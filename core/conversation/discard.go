@@ -129,7 +129,7 @@ func (e *Engine) freeIndex(folder string) (index projectIndex, git bool, err err
 		return index, false, nil
 	}
 	if err == nil {
-		err = e.commits.free(index)
+		err = e.git.free(index)
 	}
 	return index, true, err
 }

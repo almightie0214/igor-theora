@@ -22,11 +22,7 @@ type AtWork struct {
 // SwitchBranch puts a project on another branch: one that is there, one of a remote, or with create a new one from here.
 // While a model works in the same folder it does not, for all its files would change under it, and tells who does.
 func (e *Engine) SwitchBranch(ctx context.Context, repo, name string, create bool) ([]AtWork, error) {
-	dir, err := fileio.ResolveLinks(repo)
-	if err != nil {
-		return nil, err
-	}
-	index, err := openIndex(dir)
+	index, err := indexOf(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +34,7 @@ func (e *Engine) SwitchBranch(ctx context.Context, repo, name string, create boo
 	ctx = context.WithoutCancel(ctx)
 	e.projects.Lock()
 	defer e.projects.Unlock()
-	if err := e.commits.free(index); err != nil {
+	if err := e.git.free(index); err != nil {
 		return nil, err
 	}
 	here, busy, err := e.inRepository(index)

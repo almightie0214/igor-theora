@@ -29,9 +29,9 @@ type NextCommit struct {
 	Sum string `json:"sum"`
 	// Apart are folders that no commit takes: each is a repository of its own.
 	Apart []string `json:"apart,omitempty"`
-	// Running is the last line that the commit under way printed.
-	Running *string `json:"running,omitempty"`
-	Failed  string  `json:"failed,omitempty"` // what the last one said that did not go through
+	// Push is what is committed and not sent yet, nil without any.
+	Push *Outgoing `json:"push,omitempty"`
+	GitState
 }
 
 // stage is what git status tells of the next commit.
@@ -110,7 +110,12 @@ func (e *Engine) Uncommitted(ctx context.Context, id, between string) ([]Changed
 			files[i].Staged = &FileStage{on.all, on.Blob}
 		}
 	}
-	next.Running, next.Failed = e.commits.state(index)
+	next.GitState = e.git.state(index)
+	if err == nil {
+		if next.Push, err = index.outgoing(ctx, s); next.Push != nil {
+			next.Push.Unsent = e.git.unsent(index, next.Push.Branch)
+		}
+	}
 	return files, next, err
 }
 
@@ -142,7 +147,7 @@ func (e *Engine) Stage(ctx context.Context, id string, s Staging) error {
 	}
 	e.projects.Lock()
 	defer e.projects.Unlock()
-	if err := e.commits.free(index); err != nil {
+	if err := e.git.free(index); err != nil {
 		return err
 	}
 	list, err := d.entries(ctx, s.Path)

@@ -132,7 +132,7 @@ function Lines({change, hit, conversation, address, here: _, tool: __, openFile:
       const hunk = places.slice(0, i).filter(place => !place.gap).length
       const on = code.range === 'staged' || !!change.hunks?.includes(hunk)
       return {key: i, from, to, hunk: true, over: (back || staged) && <div className="hkacts">
-        {staged && <button type="button" className="btn" onClick={() => void stage(conversation, code.range, change, !on, hunk)}>{on ? say('내리기') : say('올리기')}</button>}
+        {staged && <button type="button" className="btn" onClick={() => void stage(conversation, code.range, change, !on, hunk)}>{on ? say('스테이지에서 내리기') : say('스테이지에 올리기')}</button>}
         {back && <SureButton key={change.sum} label={back.name} sure={back.sure} run={() => discard(conversation, code.range, change, hunk).catch(toastFailure)}/>}</div>}
     }
     const on = isOpen(gap)

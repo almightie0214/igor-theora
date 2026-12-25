@@ -95,7 +95,7 @@ func (e *Engine) mayPull(id string) (c store.Conversation, p taskloop.Pull, err 
 		if err != nil {
 			return c, p, err
 		}
-		if err := e.commits.free(index); err != nil {
+		if err := e.git.free(index); err != nil {
 			return c, p, err
 		}
 		if on, err := merging(folder); err != nil {
@@ -205,7 +205,7 @@ func (e *Engine) UndoPull(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.commits.free(index); err != nil {
+	if err := e.git.free(index); err != nil {
 		return err
 	}
 	if err := p.Undo(context.WithoutCancel(ctx)); err != nil {
@@ -282,8 +282,7 @@ func (e *Engine) commitMine(ctx context.Context, c store.Conversation, into, mes
 		return err
 	}
 	if end.Commit == nil {
-		_, failed := e.commits.state(index)
-		return lang.Errorf("프로젝트 폴더에서 커밋하지 못했습니다: %s", failed)
+		return lang.Errorf("프로젝트 폴더에서 커밋하지 못했습니다: %s", e.git.state(index).Failed)
 	}
 	return nil
 }

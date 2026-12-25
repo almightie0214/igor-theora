@@ -117,7 +117,7 @@ func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveIt
 		for _, id := range body.IDs {
 			if gone, err := one(r.Context(), id); err == nil {
 				done, sides = append(done, id), sides+gone
-			} else if !errors.Is(err, errActive) {
+			} else if !inUse(err) {
 				failed = append(failed, err)
 			}
 		}
@@ -401,7 +401,10 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 }
 
 // stays tells whether an item was not archived by itself because it is in use.
-func stays(err error) bool { return errors.Is(err, errActive) || errors.Is(err, store.ErrPersonLeft) }
+func stays(err error) bool { return inUse(err) || errors.Is(err, store.ErrPersonLeft) }
+
+// inUse tells whether something is at work on an item for now: a turn, or a commit or push in its worktree.
+func inUse(err error) bool { return errors.Is(err, errActive) || conversation.InUse(err) }
 
 // takenUp stops telling why an item was not archived by itself, for the person has it now or it is looked at again.
 func (a *consoleAPI) takenUp(id string) {

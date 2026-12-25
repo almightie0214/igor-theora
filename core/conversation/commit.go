@@ -7,10 +7,8 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -34,112 +32,20 @@ type CommitEnd struct {
 const (
 	commitStall = 5 * time.Minute  // without a byte read or written by the hooks
 	hookTidy    = 10 * time.Second // for hooks that are stopped to put back what they put aside
-	hookOutput  = 64 << 10         // of the end of what they print
 )
 
 var (
-	errCommitting = lang.Errorf("커밋하는 중입니다. 끝난 뒤에 다시 누르세요")
 	// errPushed says that others may have the commit already that would be written anew.
 	errPushed = lang.Errorf("직전 커밋이 원격에 이미 있어 고칠 수 없습니다")
 	errMoved  = lang.Errorf("직전 커밋이 바뀌었습니다. ‘직전 커밋에 덧붙이기’를 껐다가 다시 고르세요")
 )
 
-// commits holds the commit under way in each repository, and why the last one failed, by its folder as repository names it.
-type commits struct {
-	mu     sync.Mutex
-	runs   map[string]*committing
-	failed map[string]string
-}
-
-// committing is a commit whose hooks may take their time. It goes on when nobody waits for it.
-type committing struct {
+// commitRun is a commit whose hooks may take their time.
+type commitRun struct {
+	*gitWork
 	c     store.Conversation
 	files []gitEntry // what was not committed before
 	all   bool       // nothing of it was staged
-
-	stop context.CancelFunc
-	done chan struct{}
-	end  CommitEnd
-	err  error
-
-	mu     sync.Mutex
-	output []byte
-	line   string
-	say    func(line string)
-}
-
-// repository names the repository the same however its folder was written.
-func (x projectIndex) repository() string { return fileio.NormalizedPath(x.top) }
-
-func (c *commits) begin(x projectIndex, run *committing) error {
-	top := x.repository()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.runs[top] != nil {
-		return errCommitting
-	}
-	if c.runs == nil {
-		c.runs, c.failed = map[string]*committing{}, map[string]string{}
-	}
-	c.runs[top] = run
-	delete(c.failed, top)
-	return nil
-}
-
-func (c *commits) finish(x projectIndex, failed string) {
-	top := x.repository()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.runs, top)
-	if failed != "" {
-		c.failed[top] = failed
-	}
-}
-
-// free refuses what would change the files of a commit under way.
-func (c *commits) free(x projectIndex) error {
-	if c.under(x) != nil {
-		return errCommitting
-	}
-	return nil
-}
-
-func (c *commits) under(x projectIndex) *committing {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.runs[x.repository()]
-}
-
-func (c *commits) state(x projectIndex) (line *string, failed string) {
-	if run := c.under(x); run != nil {
-		run.mu.Lock()
-		defer run.mu.Unlock()
-		last := run.line
-		return &last, ""
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return nil, c.failed[x.repository()]
-}
-
-// Write keeps the end of what the hooks print and tells its last line.
-func (c *committing) Write(p []byte) (int, error) {
-	c.mu.Lock()
-	c.output = append(c.output, p...)
-	c.output = c.output[max(0, len(c.output)-hookOutput):]
-	text := strings.TrimSpace(printed(c.output[max(0, len(c.output)-1<<10):]))
-	line, was := store.Line(text[strings.LastIndexAny(text, "\r\n")+1:], 140), c.line
-	c.line = line
-	c.mu.Unlock()
-	if line != was {
-		c.say(line)
-	}
-	return len(p), nil
-}
-
-// printed is what a program wrote without the colours and the marks of a terminal.
-func printed(data []byte) string {
-	return strings.ToValidUTF8(terminalEscape.ReplaceAllString(strings.ReplaceAll(string(data), "\r\n", "\n"), ""), "�")
 }
 
 // Commit commits what is staged, or without any of it all that the project changed, as the person's own Git would: with
@@ -166,30 +72,19 @@ func (e *Engine) commitIn(ctx context.Context, c store.Conversation, d *gitChang
 	if err != nil {
 		return CommitEnd{}, err
 	}
-	life, stop := context.WithCancel(e.ctx)
-	run := &committing{c: c, stop: stop, done: make(chan struct{}), say: func(line string) { e.CommitLine(c.Folder, line) }}
-	if err := e.commits.begin(index, run); err != nil {
-		stop()
+	var end CommitEnd
+	err = e.carryOut(ctx, index, c.Folder, committing, func(life context.Context, w *gitWork) (gitFailure, error) {
+		did, failed, err := e.runCommit(life, d, index, &commitRun{gitWork: w, c: c}, wish)
+		if err != nil && ctx.Err() != nil {
+			failed = strings.TrimSpace(failed + "\n\n" + e.language().Error(err)) // The one who asked no longer waits.
+		}
+		end = did
+		return gitFailure{commit: failed}, err
+	})
+	if err != nil {
 		return CommitEnd{}, err
 	}
-	e.wg.Go(func() {
-		defer stop()
-		var failed string
-		run.end, failed, run.err = e.runCommit(life, d, index, run, wish)
-		if run.err != nil && ctx.Err() != nil {
-			failed = strings.TrimSpace(failed + "\n\n" + e.language().Error(run.err)) // The one who asked no longer waits.
-		}
-		e.commits.finish(index, failed)
-		close(run.done)
-		e.FilesChanged(c.Folder)
-	})
-	e.FilesChanged(c.Folder)
-	select {
-	case <-run.done:
-		return run.end, run.err
-	case <-ctx.Done():
-		return CommitEnd{}, ctx.Err()
-	}
+	return end, nil
 }
 
 // gather makes sure that a commit holds what the person saw, and stages it all when nothing was.
@@ -234,7 +129,7 @@ func (e *Engine) gather(ctx context.Context, d *gitChanges, index projectIndex, 
 	return files, true, index.add(ctx, files...)
 }
 
-func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *committing, wish CommitWish) (end CommitEnd, failed string, err error) {
+func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectIndex, run *commitRun, wish CommitWish) (end CommitEnd, failed string, err error) {
 	after := context.WithoutCancel(ctx)
 	run.files, run.all, err = e.gather(ctx, d, index, wish)
 	if ctx.Err() != nil && err != nil {
@@ -265,7 +160,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 	if ctx.Err() != nil {
 		return CommitEnd{Stopped: true}, failed, err
 	}
-	said := strings.TrimSpace(printed(run.output))
+	said := run.said()
 	if said == "" || stalled {
 		said = strings.TrimSpace(said + "\n\n" + e.language().Error(cause))
 	}
@@ -273,7 +168,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 }
 
 // unstage puts back what was staged only for the commit.
-func (c *committing) unstage(ctx context.Context, index projectIndex, wish CommitWish) (err error) {
+func (c *commitRun) unstage(ctx context.Context, index projectIndex, wish CommitWish) (err error) {
 	if c.all { // Nothing was staged before.
 		_, err = projectGit(ctx, index.top, nil, "reset", "--quiet", "--", ":/")
 	}
@@ -285,7 +180,7 @@ func (c *committing) unstage(ctx context.Context, index projectIndex, wish Commi
 	return err
 }
 
-func (c *committing) git(ctx context.Context, dir string, wish CommitWish) error {
+func (c *commitRun) git(ctx context.Context, dir string, wish CommitWish) error {
 	// Its tidying would be cut short with the hooks' programs.
 	args := []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "--file=-"}
 	if wish.Amend != "" {
@@ -333,10 +228,7 @@ func (e *Engine) StopCommit(id string) error {
 	if err != nil {
 		return err
 	}
-	if run := e.commits.under(index); run != nil {
-		run.stop()
-		<-run.done
-	}
+	e.stopGit(index, committing)
 	return nil
 }
 

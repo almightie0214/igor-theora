@@ -1,4 +1,4 @@
-/* What is committed next, under the changes, and the branch it goes to. */
+/* What is committed and sent next, under the changes, and the branch it goes to. */
 .commit { flex: none; display: grid; gap: 6px; padding: 6px 10px 10px; border-top: 1px solid var(--line); background: var(--bg); }
 .crow { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; font-size: 12px; }
 .crow .gap { flex: 1; }
@@ -21,6 +21,21 @@ button.branch.ctx { gap: 4px; }
 .nbtn .btn:first-child { border-radius: 6px 0 0 6px; }
 .nbtn .btn:last-child { padding: 0 5px; border-radius: 0 6px 6px 0; }
 .nbtn .btn svg.i { width: 13px; height: 13px; }
+.nbtn .btn:only-child { border-radius: 6px; }
+.crow.wrap { flex-wrap: wrap; }
+.crow .branch.up { flex: none; margin-left: 0; font: 12px var(--sans); font-variant-numeric: tabular-nums; }
+.unsent { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--recess); font-size: 13px; line-height: 1.5; }
+.unsent pre { grid-column: 1 / -1; max-height: 160px; margin: 0; overflow: auto; color: var(--muted); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.unsent .ways { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.unsent .btn { background: var(--hover); }
+.pick-pop.push-pop { width: min(340px, calc(100vw - 16px)); }
+.outgoing { padding: 12px; font-size: 13px; }
+.outgoing .path { margin: 0 0 8px; color: var(--muted); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.outgoing ul { max-height: 260px; margin: 0 0 10px; padding: 0; overflow: auto; list-style: none; }
+.outgoing li { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.outgoing li code { color: var(--muted); font: 12px var(--mono); }
+.outgoing li .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outgoing .btn.full { width: 100%; height: 32px; justify-content: center; }
 .pick-pop.branches { width: min(360px, calc(100vw - 16px)); }
 .pick-pop.branches .pick-list { max-height: min(320px, calc(100dvh - 180px)); }
 .pick-pop.branches .hook { margin: 4px 8px 8px; }
@@ -30,7 +45,7 @@ button.branch.ctx { gap: 4px; }
 .at-work li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 759.98px) {
   .commit { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-  .crow .branch, .nbtn .btn { height: 44px; }
+  .crow .branch, .nbtn .btn, .unsent .btn, .outgoing .btn.full { height: 44px; }
   .cmsg textarea { font-size: 16px; }
   .cmsg .ib { width: 40px; min-width: 40px; height: 44px; margin: 0; }
 }

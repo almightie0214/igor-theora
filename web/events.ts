@@ -201,9 +201,9 @@ export function connectEvents(hooks: Hooks) {
         return
       }
       if (event.type === 'schedules') return hooks.schedules()
-      if (event.type === 'files' || event.type === 'commit') {
+      if (event.type === 'files' || event.type === 'git_line') {
         const {repo, line} = JSON.parse(event.data)
-        if (event.type === 'commit') return tellProject(repo, line)
+        if (event.type === 'git_line') return tellProject(repo, line)
         files.add(repo)
         return schedule()
       }
@@ -270,7 +270,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTasks.size && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'commit', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

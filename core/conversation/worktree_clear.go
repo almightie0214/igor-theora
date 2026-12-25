@@ -59,6 +59,11 @@ func (e *Engine) MayClear(ctx context.Context, w store.Worktree) error {
 	if err != nil {
 		return err
 	}
+	if index, err := openIndex(w.Folder); err == nil { // What is wrong with it is told below.
+		if on := e.git.under(index); on != nil {
+			return on.kind.stays
+		}
+	}
 	c, err := e.Store.Conversation(in[0].ID)
 	if err != nil {
 		return err
@@ -218,6 +223,11 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 	if err := repairLink(ctx, c); err != nil {
 		return nil, 0, err
 	}
+	left, err := e.takeFolder(folder)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer left()
 	scope, git, err := e.takes(ctx, c.Project, folder)
 	if err != nil {
 		return nil, 0, err
@@ -282,6 +292,18 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 		})
 		return nil
 	}, u.Files, nil
+}
+
+// takeFolder keeps the Git of a person out of a worktree while it is cleared, or refuses while that is at work: a commit whose
+// folder goes would be lost with its message.
+func (e *Engine) takeFolder(folder string) (left func(), err error) {
+	index, err := openIndex(folder)
+	if err != nil {
+		return nil, err
+	}
+	e.projects.Lock() // What only changes the files or what is staged has ended then.
+	defer e.projects.Unlock()
+	return func() { e.git.finish(index, gitFailure{}) }, e.git.begin(index, &gitWork{kind: clearing})
 }
 
 // decide keeps a folder that was taken out of the way from being removed until it is decided whether it comes back.

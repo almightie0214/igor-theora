@@ -24,10 +24,10 @@ func (a *consoleAPI) publishCommandOutput(id, line string) {
 	a.publish("event: command_output\ndata: " + string(data) + "\n\n")
 }
 
-// publishCommitLine tells what the hooks of a commit print.
-func (a *consoleAPI) publishCommitLine(repo, line string) {
+// publishGitLine tells what Git and its hooks print for a commit or push of a person.
+func (a *consoleAPI) publishGitLine(repo, line string) {
 	data, _ := json.Marshal(map[string]string{"repo": repo, "line": line})
-	a.publish("event: commit\ndata: " + string(data) + "\n\n")
+	a.publish("event: git_line\ndata: " + string(data) + "\n\n")
 }
 
 func (a *consoleAPI) publishSandbox(id string) {

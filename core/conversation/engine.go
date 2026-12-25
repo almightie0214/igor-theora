@@ -43,8 +43,8 @@ type Options struct {
 	TerminalsChanged func(id string)
 	// FilesChanged tells that a person changed files of a project here, or what is staged of them.
 	FilesChanged func(repo string)
-	// CommitLine tells the last line that the commit under way in a project printed.
-	CommitLine func(repo, line string)
+	// GitLine tells the last line that the commit or push under way in a folder printed.
+	GitLine func(folder, line string)
 	// ReviewChanged tells that the review of a conversation's changes, or what the person marked in them, is another one.
 	// run: one started or ended.
 	ReviewChanged func(id string, run bool)
@@ -120,7 +120,7 @@ type Engine struct {
 	daily       string               // the time of the clock at which Digest runs
 	dailyAt     time.Time            // when that is next
 	rewording   rewording
-	commits     commits
+	git         gitWorks
 	reviews     reviews
 	pulls       pulls
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
