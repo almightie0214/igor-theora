@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -26,7 +28,6 @@ var harmless = whole(
 	`checkout\.(defaultremote|guess|thresholdforparallelism|workers)|clean\.requireforce`,
 	`commit\.(cleanup|gpgsign|status|verbose)|commitgraph\.(changedpaths|changedpathsversion|generationversion|maxnewfilters|readchangedpaths)`,
 	`core\.(abbrev|autocrlf|bare|bigfilethreshold|checkroundtripencoding|checkstat|commentchar|commentstring|commitgraph|compression|createobject|deltabasecachelimit|eol|filemode|filesreflocktimeout|fscache|fsmonitorhookversion|fsync|fsyncmethod|fsyncobjectfiles|hidedotfiles|ignorecase|ignorestat|logallrefupdates|longpaths|loosecompression|maxtreedepth|multipackindex|notesref|packedgitlimit|packedgitwindowsize|packedrefstimeout|precomposeunicode|prefersymlinkrefs|preloadindex|quotepath|repositoryformatversion|safecrlf|sharedrepository|sparsecheckout|sparsecheckoutcone|splitindex|symlinks|trustctime|untrackedcache|usereplacerefs|warnambiguousrefs|whitespace|wslcompat)`,
-	`core\.hookspath`, // Whose hooks run is decided for each command.
 	`diff\.(algorithm|autorefreshindex|colormoved|colormovedws|context|dirstat|dstprefix|ignoresubmodules|indentheuristic|interhunkcontext|mnemonicprefix|noprefix|relative|renamelimit|renames|srcprefix|statgraphwidth|statnamewidth|submodule|suppressblankempty|trustexitcode|wordregex|wserrorhighlight)`,
 	`diff\..+\.(algorithm|binary|cachetextconv|trustexitcode|wordregex|xfuncname)`,
 	`(diff|merge)tool\.(guidefault|hideresolved|keepbackup|keeptemporaries|prompt|trustexitcode|writetotemp)`,
@@ -70,6 +71,8 @@ var limited = []struct{ name, value func(string) bool }{
 	// Any other is a program, as is a number that Git cannot read and a word with a letter that only looks like one of these.
 	{whole(`core\.fsmonitor|pager\..+`), func(value string) bool { return onOrOff(strings.ToLower(value)) }},
 	{whole(`core\.pager`), whole(`|cat|less`)},
+	// Whose hooks run is decided for each command.
+	{whole(`core\.hookspath`), func(value string) bool { return !fileio.Remote("", value) }},
 	// Git runs the script of this name in a folder of its own, or in the one that a path in the name leads to.
 	{whole(`(diff|merge)\.(gui)?tool|gui\.spellingdictionary`), whole(`[\w-]*`)},
 	{whole(`branch\..+\.mergeoptions`), whole(`( ?--(no-)?(commit|edit|ff|ff-only|log|squash|stat))*`)}, // A strategy is a program.
@@ -223,13 +226,22 @@ func (p *places) doubtful() (bool, error) {
 // checkSettings refuses a repository in which a model may have set anything but what is harmless. It starts Git to read the
 // settings only when it must.
 func (p *places) checkSettings(ctx context.Context) error {
-	if doubt, err := p.doubtful(); err != nil || !doubt {
+	if err := errors.Join(p.unread, p.checkReach(ctx)); err != nil {
 		return err
+	}
+	if doubt, err := p.doubtful(); err != nil {
+		return err
+	} else if !doubt {
+		p.theirs = slices.ContainsFunc(p.all, func(found place) bool {
+			return slices.ContainsFunc(found.settings, func(file string) bool { return !p.own(file) })
+		})
+		return nil
 	}
 	settings, err := p.list(ctx)
 	if err != nil {
 		return err
 	}
+	p.theirs = slices.ContainsFunc(settings, func(s setting) bool { return !s.own })
 	for _, s := range settings {
 		if s.own || s.harmless() || s.includes() || s.foreign() {
 			continue

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -109,11 +110,11 @@ func ReadLink(folder string) (link Link, err error) {
 	} else if err != nil {
 		return link, err
 	}
-	if link.Own, err = namedIn(folder, dot); err != nil {
+	if link.Own, err = namedIn(folder, dot); err != nil || link.Own == "" {
 		return link, err
 	}
 	shared, err := namedIn(link.Own, filepath.Join(link.Own, "commondir"))
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || err == nil && shared == "" {
 		return link, nil // A submodule, or its folder is gone.
 	} else if err != nil {
 		return link, err
@@ -125,13 +126,17 @@ func ReadLink(folder string) (link Link, err error) {
 	return link, nil
 }
 
-// namedIn gives the path that a file of Git's names, which may be relative to a folder.
+// namedIn gives the path that a file of Git's names, which may be relative to a folder. Of one on another computer it gives
+// none: a model may have written it, and asking there tells that computer who the person is.
 func namedIn(folder, file string) (string, error) {
 	text, err := os.ReadFile(file)
 	if err != nil {
 		return "", err
 	}
 	path := filepath.FromSlash(strings.TrimPrefix(strings.TrimRight(string(text), "\r\n"), "gitdir: "))
+	if fileio.Remote(folder, path) {
+		return "", nil
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(folder, path)
 	}

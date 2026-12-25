@@ -1500,6 +1500,7 @@
   "모델에게 간 글 보기": "See the text the model got",
   "모델을 고르세요": "Pick a model",
   "모델이 보는 파일 따라가기": "Follow the file the model is on",
+  "모델이 쓸 수 있던 파일 %s이 다른 컴퓨터의 폴더를 가리켜 Git을 부르지 않았습니다(%s). Git은 그 파일을 읽기만 해도 사용자의 계정으로 그 컴퓨터에 접속합니다. 살펴보고 그 파일을 지우거나 고치세요": "Git was not started because the file %s, which a model could write, leads to a folder on another computer (%s). Git connects to that computer with your account as soon as it reads the file. Look at the file, and delete or change it",
   "모델이 일하면 읽거나 고치는 파일로 바뀝니다": "While the model works, this shows the file it reads or edits",
   "모델이 준 환경 변수": "Environment variables from the model",
   "모두": "All",

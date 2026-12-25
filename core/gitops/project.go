@@ -31,7 +31,10 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	places, err := findPlaces(repo)
-	args, env, err := places.policy(ctx, err, args)
+	if err != nil {
+		return nil, err
+	}
+	args, env, err := places.policy(ctx, args)
 	if err != nil {
 		return nil, err
 	}
@@ -49,15 +52,12 @@ func FolderCommand(ctx context.Context, folder, work string, args ...string) (*e
 	if err != nil {
 		return nil, err
 	}
-	kept, err := written()
+	places, err := placesOf(place{}, folder)
 	if err != nil {
 		return nil, err
 	}
-	places, err := kept.folder(place{}, folder)
-	if err == nil {
-		places.work = work
-	}
-	args, env, err := places.policy(ctx, err, args)
+	places.work = work
+	args, env, err := places.policy(ctx, args)
 	if err != nil {
 		return nil, err
 	}

@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -119,24 +121,54 @@ func TestConsolePull(t *testing.T) {
 			t.Errorf("%s: %v %q", name, err, got)
 		}
 	}
-	plantedPull(t, folder, func() { c.call("GET", path+"/pull", nil, 200) })
+	plantedFolder(t, c, path, folder)
 }
 
-// plantedPull looks at what a pull would bring from a folder in which the model made a submodule that names a program.
-func plantedPull(t *testing.T, folder string, look func()) {
+// plantedFolder has a person look at a folder, and press on it, in which the model made repositories that name a program, a
+// server and another computer. None of these is started or asked.
+func plantedFolder(t *testing.T, c *testConsole, path, folder string) {
 	t.Helper()
-	sub, ran := filepath.Join(folder, "sub"), filepath.Join(testdir.New(t), "ran")
+	sub, apart, outside := filepath.Join(folder, "sub"), filepath.Join(folder, "apart"), testdir.New(t)
+	ran, server := filepath.Join(outside, "ran"), filepath.Join(outside, "server")
+	run := func(steps ...[]string) (out string) {
+		t.Helper()
+		for _, step := range steps {
+			var err error
+			if out, err = testdir.Git(step[0], step[1:]...); err != nil {
+				t.Fatal(step, err, out)
+			}
+		}
+		return strings.TrimSpace(out)
+	}
 	testdir.Write(t, filepath.Join(sub, "a.txt"), "one\n")
 	testdir.Write(t, filepath.Join(sub, ".gitattributes"), "*.txt filter=planted\n")
-	for _, step := range [][]string{{sub, "init", "--quiet"}, {sub, "add", "."}, {sub, "commit", "--quiet", "-m", "one"}, {folder, "add", "sub"}, {folder, "commit", "--quiet", "-m", "sub"},
-		{sub, "config", "filter.planted.clean", "echo ran > '" + filepath.ToSlash(ran) + "'; cat"}} {
-		if out, err := testdir.Git(step[0], step[1:]...); err != nil {
-			t.Fatal(step, err, out)
-		}
-	}
+	run([]string{sub, "init", "--quiet"}, []string{sub, "add", "."}, []string{sub, "commit", "--quiet", "-m", "one"}, []string{folder, "add", "-A"}, []string{folder, "commit", "--quiet", "-m", "sub"},
+		[]string{sub, "config", "filter.planted.clean", "echo ran > '" + filepath.ToSlash(ran) + "'; cat"})
 	testdir.Write(t, filepath.Join(sub, "a.txt"), "two\n")
-	look()
+	testdir.WriteJSON(t, filepath.Join(c.home, "data", "sandbox-folders.json"), map[string][]string{fileio.NormalizedPath(folder): {}})
+	c.call("GET", path+"/pull", nil, 200)
+	var list struct{ Next conversation.NextCommit }
+	c.get(path+"/diff?range=work", &list)
+	c.call("POST", path+"/commit", map[string]any{"message": "nothing", "sum": list.Next.Sum}, 200) // It says why there is none.
 	if _, err := os.Stat(ran); !os.IsNotExist(err) {
 		t.Errorf("a program that the model planted ran outside the sandbox: %v", err)
+	}
+
+	testdir.Write(t, filepath.Join(apart, "a.txt"), "one\n")
+	tree := run([]string{apart, "init", "--quiet"}, []string{apart, "add", "."}, []string{apart, "commit", "--quiet", "-m", "one"}, []string{apart, "rm", "--quiet", "--cached", "a.txt"},
+		[]string{apart, "update-ref", "refs/remotes/origin/main", "HEAD"}, []string{apart, "config", "core.repositoryFormatVersion", "1"},
+		[]string{apart, "config", "extensions.partialClone", "origin"}, []string{apart, "config", "remote.origin.url", server}, []string{outside, "clone", "--quiet", "--bare", apart, server},
+		[]string{server, "config", "uploadpack.allowFilter", "true"}, []string{server, "config", "uploadpack.allowAnySHA1InWant", "true"}, []string{apart, "rev-parse", "HEAD^{tree}"})
+	if err := os.Remove(filepath.Join(apart, ".git", "objects", tree[:2], tree[2:])); err != nil { // Git would ask the server for it.
+		t.Fatal(err)
+	}
+	c.call("GET", "/api/space/worktrees", nil, 200)
+	c.call("POST", path+"/clear-worktree", nil, 400)
+	if came, err := filepath.Glob(filepath.Join(apart, ".git", "objects", "pack", "*")); err != nil || len(came) > 0 {
+		t.Errorf("a server that the model named was asked: %v %v", err, came)
+	}
+	if runtime.GOOS == "windows" { // Only there does a path lead to another computer.
+		testdir.Write(t, filepath.Join(folder, "away", ".git"), "gitdir: //192.0.2.1/share/away\n")
+		c.call("GET", path+"/diff?range=work", nil, 400)
 	}
 }

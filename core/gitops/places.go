@@ -19,8 +19,10 @@ import (
 // place is one checkout Git may find for a folder, and what Git reads for it, by its physical path.
 type place struct {
 	top      string
+	common   string // the Git folder that its checkouts share
 	settings []string
 	hooks    string
+	lent     string // the file that names the object stores it borrows from
 	// linked tells that a file or a link that a model may have made leads to one of these.
 	linked bool
 }
@@ -33,35 +35,37 @@ type places struct {
 	work string
 	// strange tells that a model may have chosen this repository, so that nothing in it counts as the person's.
 	strange bool
-	kept    keptFiles
-	all     []place
-	top     string // the checkout that Git takes, going no further up
+	// theirs tells that a model could have written a setting, once these were looked at.
+	theirs bool
+	// unread is why not all of this is known. A command that only reads goes on with what is.
+	unread error
+	kept   keptFiles
+	all    []place
+	top    string // the checkout that Git takes, going no further up
 }
 
 // findPlaces lists the checkouts from a folder up. Git may turn down one that a model made, so all count.
 func findPlaces(repo string) (*places, error) {
-	kept, err := written()
-	if err != nil {
-		return nil, err
-	}
 	dir, err := realPath(repo)
 	if err != nil {
 		return nil, err
 	}
-	p := &places{repo: repo, kept: kept}
+	kept, err := written()
+	p := &places{repo: repo, kept: kept, unread: err}
 	for ; ; dir = filepath.Dir(dir) {
 		found := place{top: dir}
 		folder, err := kept.gitFolder(&found, dir, ".git")
 		if err == nil {
 			err = kept.read(&found, folder)
 		}
-		if err == nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			p.unread = errors.Join(p.unread, err)
+		}
+		if found.common != "" {
 			p.all = append(p.all, found)
 			if _, err := os.Stat(filepath.Join(folder, "HEAD")); err == nil && p.top == "" {
 				p.top = dir
 			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
 		}
 		if filepath.Dir(dir) == dir {
 			return p, nil
@@ -69,15 +73,13 @@ func findPlaces(repo string) (*places, error) {
 	}
 }
 
-// folder is findPlaces for a Git folder itself. found tells of the way that led there.
-func (k keptFiles) folder(found place, folder string) (*places, error) {
-	if err := k.read(&found, folder); err != nil {
-		return nil, err
-	}
+// placesOf is findPlaces for a Git folder itself. found tells of the way that led there.
+func placesOf(found place, folder string) (*places, error) {
 	to, err := findPlaces(folder)
 	if err != nil {
 		return nil, err
 	}
+	to.unread = errors.Join(to.unread, to.kept.read(&found, folder))
 	found.top = folder
 	to.folder, to.all = folder, append([]place{found}, to.all...)
 	return to, nil
@@ -113,10 +115,14 @@ func (k keptFiles) named(found *place, dir, file string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	path := strings.TrimPrefix(strings.TrimRight(string(text), "\r\n"), "gitdir: ")
 	if !k.own(file) {
+		if fileio.Remote(dir, path) {
+			return "", leadsAway(file, path)
+		}
 		found.linked = true
 	}
-	return k.follow(found, dir, strings.TrimPrefix(strings.TrimRight(string(text), "\r\n"), "gitdir: "))
+	return k.follow(found, dir, path)
 }
 
 // read finds the files that Git reads for a Git folder.
@@ -130,17 +136,22 @@ func (k keptFiles) read(found *place, folder string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	found.common = common
+	var errs []error
+	look := func(dir, name string) string {
+		file, err := k.follow(found, dir, name)
+		if !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		return file
+	}
 	for _, name := range [][2]string{{common, "config"}, {common, "config.worktree"}, {folder, "config.worktree"}} {
-		if file, err = k.follow(found, name[0], name[1]); err == nil {
+		if file := look(name[0], name[1]); file != "" {
 			found.settings = append(found.settings, file)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
 		}
 	}
-	if found.hooks, err = k.follow(found, common, "hooks"); errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return err
+	found.hooks, found.lent = look(common, "hooks"), look(common, "objects/info/alternates")
+	return errors.Join(errs...)
 }
 
 // follow gives the physical path of a name in a folder, going over its links one by one as Git does, and marks the place
@@ -180,6 +191,9 @@ func (k keptFiles) follow(found *place, dir, name string) (string, error) {
 			return "", err
 		}
 		if !k.own(filepath.Join(dir, part)) {
+			if fileio.Remote(dir, to) {
+				return "", leadsAway(filepath.Join(dir, part), to)
+			}
 			found.linked = true
 		}
 		name = to + string(filepath.Separator) + strings.TrimLeftFunc(name, separator)
@@ -193,7 +207,7 @@ func (p *places) own(file string) bool {
 		return false
 	}
 	for _, found := range p.all {
-		if slices.Contains(found.settings, file) || file == found.hooks {
+		if slices.Contains(found.settings, file) || file == found.hooks || file == found.lent {
 			// Behind a link that a model may have turned, only what the sandbox kept from it will do.
 			return p.kept.own(file) && (!found.linked || p.kept.somewhere(file))
 		}
@@ -242,6 +256,7 @@ func (p *places) git(ctx context.Context, args ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1") // It is not known yet who named the address.
 	out, err := cmd.Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = CommandError(args, err, exit.Stderr)
@@ -269,15 +284,16 @@ func readKept() (kept keptFiles, err error) {
 	return kept, err
 }
 
-// written adds to these the home, where only Theora and the models of its Tasks write.
+// written adds to these the home, where only Theora and the models of its Tasks write. With an error it takes models to have
+// written everywhere.
 func written() (keptFiles, error) {
 	kept, err := readKept()
 	if err != nil {
-		return nil, err
+		return keptFiles{"": nil}, err
 	}
 	home, err := config.HomeDir()
 	if err != nil {
-		return nil, err
+		return keptFiles{"": nil}, err
 	}
 	if home, err = realPath(home); err == nil {
 		if kept == nil {
@@ -390,5 +406,5 @@ func (k keptFiles) somewhere(file string) bool {
 
 func within(folder, file string) bool {
 	rel, err := filepath.Rel(folder, file)
-	return err == nil && filepath.IsLocal(rel)
+	return folder == "" || err == nil && filepath.IsLocal(rel)
 }

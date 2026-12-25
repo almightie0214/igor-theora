@@ -62,7 +62,7 @@ func (e *Engine) CompareOutside(ctx context.Context, id, path string) (git strin
 	}
 	cmd, err := gitops.ProjectCommand(ctx, dir, "-C", dir, "--literal-pathspecs", "--no-pager",
 		"-c", "diff.external="+fmt.Sprintf(inTool, strings.ReplaceAll(name, "'", `'\''`)),
-		"diff", "--ext-diff", "--ignore-submodules=dirty", "HEAD", "--", path)
+		"diff", "--ext-diff", "--ignore-submodules=dirty", "--submodule=short", "HEAD", "--", path)
 	if err != nil {
 		return "", nil, err
 	}
