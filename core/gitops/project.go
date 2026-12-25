@@ -30,11 +30,16 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 // its call says --ignore-submodules, and fetch and push say so themselves,
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
+	return repositoryCommand(ctx, repo, false, args...)
+}
+
+// repositoryCommand is ProjectCommand, or with asked for a command that a person asked for although its name does not tell.
+func repositoryCommand(ctx context.Context, repo string, asked bool, args ...string) (*exec.Cmd, error) {
 	places, err := findPlaces(repo)
 	if err != nil {
 		return nil, err
 	}
-	args, env, err := places.policy(ctx, args)
+	args, env, err := places.policy(ctx, asked, args)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +62,7 @@ func FolderCommand(ctx context.Context, folder, work string, args ...string) (*e
 		return nil, err
 	}
 	places.work = work
-	args, env, err := places.policy(ctx, args)
+	args, env, err := places.policy(ctx, false, args)
 	if err != nil {
 		return nil, err
 	}

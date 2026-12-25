@@ -14,7 +14,7 @@ import (
 // A repository names programs that Git runs: hooks, and the filters and commands in its settings. The person's own Git
 // runs them because the person chose them. Theora's Git runs outside the sandbox on folders that a model writes, so it
 // runs only those that no model could have written. ProjectCommand is the one place that decides it, by the Git
-// command alone.
+// command alone. Only a push may be either: one that a person asked for says so (see Push).
 var (
 	// inert commands run no program of a repository once its hooks and file system monitor are off and a partial clone
 	// fetches nothing it lacks. They run whatever its settings are.
@@ -48,7 +48,7 @@ const noHooks = "core.hooksPath=" + os.DevNull
 
 // policy completes a command so that it runs nothing that a model may have written, and refuses it when the repository's
 // settings allow no such thing.
-func (p *places) policy(ctx context.Context, args []string) (full, env []string, refused error) {
+func (p *places) policy(ctx context.Context, asked bool, args []string) (full, env []string, refused error) {
 	// A folder that a model filled like a bare repository is none.
 	options := []string{"-c", "submodule.recurse=false", "-c", "safe.bareRepository=explicit"}
 	name := subcommand(args)
@@ -65,7 +65,7 @@ func (p *places) policy(ctx context.Context, args []string) (full, env []string,
 		return append(append(options, "-c", "core.fsmonitor=false", "-c", noHooks), args...), env, nil
 	case err != nil:
 		return nil, nil, err
-	case slices.Contains(pressed, name):
+	case asked || slices.Contains(pressed, name):
 		return p.withHooks(args, ""), env, nil
 	case slices.Contains(hooked, name):
 		if hooks, own := p.trusted(ctx); own {

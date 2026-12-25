@@ -2,8 +2,6 @@ package gitops
 
 import (
 	"context"
-	"errors"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -17,16 +15,8 @@ type Checkout struct {
 
 // Checkouts lists those of a repository, also one whose folder is gone. The repository's own is the first.
 func Checkouts(ctx context.Context, repo string) (list []Checkout, err error) {
-	args := []string{"--no-optional-locks", "worktree", "list", "--porcelain", "-z"}
-	cmd, err := ProjectCommand(ctx, repo, args...)
-	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.Output()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		err = CommandError(args, err, exit.Stderr)
-	}
-	for line := range strings.SplitSeq(string(out), "\x00") {
+	out, err := output(ctx, repo, "--no-optional-locks", "worktree", "list", "--porcelain", "-z")
+	for line := range strings.SplitSeq(out, "\x00") {
 		key, value, _ := strings.Cut(line, " ")
 		if key == "worktree" {
 			list = append(list, Checkout{Folder: filepath.FromSlash(value)})

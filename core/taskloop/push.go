@@ -3,10 +3,8 @@ package taskloop
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
-
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -15,21 +13,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Give Git a private, command-scoped remote with one explicit push URL.
-// The address is a config value, never a repository argument to git push.
+// pushOnce sends the commit as the person's own Git would.
 func (r *run) pushOnce(ctx context.Context, t targetBase) (sent, rejected bool) {
-	l := r.landing
-	name := "theora-" + rand.Text()
-	key := "remote." + name
-	args := []string{"-c", key + ".url=" + t.address, "-c", key + ".pushurl=" + t.address, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease=" + l.Target.Ref + ":" + t.remote}
-	to, receive, err := gitops.PushTo(ctx, r.task.Repo, t.address)
-	if err != nil || to != t.address {
-		return false, true
-	}
-	if receive != "" {
-		args = append(args, receive)
-	}
-	cmd, err := gitops.ProjectCommand(ctx, r.task.Repo, append(args, "--", name, l.Commit+":"+l.Target.Ref)...)
+	push := gitops.Push{Address: t.address, Commit: r.landing.Commit, Branch: r.task.Base, Was: &t.remote}
+	cmd, err := push.Command(ctx, r.task.Repo)
 	if err != nil {
 		return false, true
 	}
@@ -41,31 +28,16 @@ func (r *run) pushOnce(ctx context.Context, t targetBase) (sent, rejected bool) 
 	if cmd.Process == nil {
 		return false, true
 	}
-	return pushResult(out, diag.String(), err, l)
-}
-func pushResult(out []byte, diag string, err error, l store.Landing) (sent, rejected bool) {
-	var records, targets int
-	for line := range strings.SplitSeq(string(out), "\n") {
-		if strings.HasPrefix(line, "To ") {
-			targets++
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 || len(fields[0]) != 1 {
-			continue
-		}
-		records++
-		rejected = fields[0] == "!" && strings.HasSuffix(fields[1], ":"+l.Target.Ref) && (strings.HasPrefix(fields[2], "[rejected]") || strings.HasPrefix(fields[2], "[remote rejected]"))
-	}
-	if records > 1 || targets > 1 {
+	refused, records, targets := push.Answer(string(out))
+	switch {
+	case records > 1 || targets > 1:
 		return false, false
+	case err == nil:
+		return records == 1 && refused == "", false
+	case records == 1:
+		return false, refused != ""
 	}
-	if err == nil {
-		return records == 1 && !rejected, false
-	}
-	if records == 1 {
-		return false, rejected
-	}
-	return false, beforeUpdate(diag, l.Commit)
+	return false, beforeUpdate(diag.String(), push.Commit)
 }
 
 // A transport error alone never proves rejection once an update was sent.
