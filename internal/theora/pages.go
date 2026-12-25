@@ -44,25 +44,30 @@ type pageView struct {
 	browser.State
 	// Failed is why the address could not be shown.
 	Failed string    `json:"failed,omitempty"`
-	Port   int       `json:"port,omitempty"` // the person can allow it, and the address will be shown
+	Places []string  `json:"places,omitempty"` // the person can allow them, and the address will be shown
 	Note   *pageNote `json:"note,omitempty"`
 }
 
 // pageNote is what a page was kept from, with what the person can do about it.
 type pageNote struct {
-	Text    string `json:"text"`
-	Address string `json:"address,omitempty"` // to open elsewhere
-	Port    int    `json:"port,omitempty"`    // to allow
+	Text    string   `json:"text"`
+	Address string   `json:"address,omitempty"` // to open elsewhere
+	Places  []string `json:"places,omitempty"`  // to allow
 }
 
 func (a *consoleAPI) pageView(s browser.State) pageView {
 	v := pageView{State: s}
-	port := func(err error) int { p, _ := errors.AsType[browser.PortError](err); return int(p) }
+	places := func(err error) []string {
+		if e, ok := errors.AsType[browser.PlaceError](err); ok {
+			return e.Places()
+		}
+		return nil
+	}
 	if s.Failed != nil {
-		v.Failed, v.Port = a.language().Error(s.Failed), port(s.Failed)
+		v.Failed, v.Places = a.language().Error(s.Failed), places(s.Failed)
 	}
 	if n := s.Note; n != nil {
-		v.Note = &pageNote{a.language().Error(n.Why), n.Address, port(n.Why)}
+		v.Note = &pageNote{a.language().Error(n.Why), n.Address, places(n.Why)}
 	}
 	return v
 }
@@ -104,7 +109,7 @@ func (a *consoleAPI) showPage(r *http.Request, p *browser.Page, address string) 
 	}
 	id := r.PathValue("id")
 	if browser.Local(u.Hostname()) {
-		a.conversations.Browser.Let(id, browser.Port(u))
+		a.conversations.Browser.Let(id, browser.Place(u.Hostname(), browser.Port(u)))
 	}
 	if p != nil {
 		if err = p.Go(u.String()); !errors.Is(err, browser.ErrKind) {
@@ -121,11 +126,11 @@ func (a *consoleAPI) showPage(r *http.Request, p *browser.Page, address string) 
 func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 	var b struct {
 		Do      string
-		Address string // go
-		Port    int    // allow
-		Width   int    // size
-		Yes     bool   // answer
-		Words   string // answer
+		Address string   // go
+		Places  []string // allow
+		Width   int      // size
+		Yes     bool     // answer
+		Words   string   // answer
 	}
 	if err := decode(r, &b, 64<<10); err != nil {
 		return nil, err
@@ -145,7 +150,9 @@ func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 		p.Forget()
 		return a.pageView(p.State()), nil
 	case "allow":
-		a.conversations.Browser.Let(r.PathValue("id"), b.Port)
+		for _, place := range b.Places {
+			a.conversations.Browser.Let(r.PathValue("id"), place)
+		}
 		p.Reload()
 		return a.pageView(p.State()), nil
 	}

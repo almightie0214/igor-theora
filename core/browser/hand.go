@@ -115,22 +115,26 @@ func (b *Browser) At(conversation string) *Page {
 	return r.pages[len(r.pages)-1]
 }
 
-// Reaches tells whether the pages of a conversation were let reach a port of this computer.
-func (b *Browser) Reaches(conversation string, port int) bool {
+// Allowed tells whether a person let the pages of a conversation reach a Place.
+func (b *Browser) Allowed(conversation, place string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.rooms[conversation] != nil && b.rooms[conversation].ports[port]
+	return b.rooms[conversation] != nil && b.rooms[conversation].places[place]
 }
 
-// Withdraw takes back what the model was let do at the pages of a conversation, and a port if it is not 0.
-func (b *Browser) Withdraw(conversation string, port int) {
+// Withdraw takes back what the model was let do at the pages of a conversation, and a Place that they reached. What they have
+// open ends, for nobody can tell what of it went by that.
+func (b *Browser) Withdraw(conversation, place string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r := b.rooms[conversation]
 	if r == nil {
 		return
 	}
-	delete(r.ports, port)
+	delete(r.places, place)
+	for _, s := range r.parts {
+		s.cut()
+	}
 	for _, p := range r.pages {
 		p.mu.Lock()
 		p.sites = map[string]bool{}
@@ -247,7 +251,10 @@ func (b *Browser) Show(ctx context.Context, conversation, address string) (Done,
 	}
 	local := Local(u.Hostname())
 	if local {
-		b.Let(conversation, Port(u))
+		b.mu.Lock()
+		places, place := b.room(conversation).places, Place(u.Hostname(), Port(u))
+		places[place] = places[place] // No person let it by that.
+		b.mu.Unlock()
 	}
 	p := b.At(conversation)
 	if p == nil || !p.fits(local) {

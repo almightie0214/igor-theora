@@ -20,8 +20,8 @@ export interface PageState {
   /** Who has it: the model from what it does there until its turn ends, the person after they took it over, or nobody. */
   by?: 'model' | 'person'; did?: {action: Deed; target?: string}; /** The model waits for the person to do something here. */ wants?: boolean
   asks?: {kind: string; text: string; answer?: string}
-  /** Why the address could not be shown, and the port that would have to be allowed for it. */ failed?: string; port?: number
-  note?: {text: string; address?: string; port?: number}
+  /** Why the address could not be shown, and the places that would have to be allowed for it. */ failed?: string; places?: string[]
+  note?: {text: string; address?: string; places?: string[]}
 }
 /** GET /api/conversations/{id}/pages. run tells the browser from the one before it, and none is that this computer has no browser. */
 export interface Pages { run: string; pages: PageState[]; none: boolean }

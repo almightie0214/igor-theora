@@ -34,6 +34,9 @@ type Options struct {
 	Own func(port int) bool
 	// Denied tells whether a web rule keeps a conversation from a host.
 	Denied func(conversation, host string) bool
+	// Shell tells whether the shell of a conversation gets to a host elsewhere without a question to the person. No more do its
+	// pages of this computer, which the model may have written.
+	Shell func(ctx context.Context, conversation, host string, port int) bool
 	// Changed tells that a conversation has another page open, one less, or one that shows something else.
 	Changed func(conversation string)
 	// Report tells the person of what was left on the disk.
@@ -55,12 +58,12 @@ type Browser struct {
 
 // room is what a conversation has to itself. No other one sees its pages or shares its cookies.
 type room struct {
-	ports map[int]bool // of this computer, that somebody let its pages reach
-	pages []*Page
-	at    *Page           // where the model is
-	parts map[bool]*space // by whether they are for pages of this computer, while the browser is on
-	doing Deed            // what the model does now or did last
-	stop  context.CancelCauseFunc
+	places map[string]bool // that its pages of this computer reach, and whether a person let them
+	pages  []*Page
+	at     *Page           // where the model is
+	parts  map[bool]*space // by whether they are for pages of this computer, while the browser is on
+	doing  Deed            // what the model does now or did last
+	stop   context.CancelCauseFunc
 }
 
 // space is where pages of one kind share cookies.
@@ -335,17 +338,28 @@ func (b *Browser) Close() {
 func (b *Browser) room(conversation string) *room {
 	r := b.rooms[conversation]
 	if r == nil {
-		r = &room{ports: map[int]bool{}, parts: map[bool]*space{}}
+		r = &room{places: map[string]bool{}, parts: map[bool]*space{}}
 		b.rooms[conversation] = r
 	}
 	return r
 }
 
-// Let has the pages of a conversation reach a port of this computer.
-func (b *Browser) Let(conversation string, port int) {
+// Let has the pages of this computer that a conversation has reach a Place, as a person wants it.
+func (b *Browser) Let(conversation, place string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.room(conversation).ports[port] = true
+	b.room(conversation).places[place] = true
+}
+
+// reaches tells whether the pages of this computer that a conversation has get somewhere.
+func (b *Browser) reaches(ctx context.Context, conversation, host string, port int) bool {
+	b.mu.Lock()
+	let := false
+	if r := b.rooms[conversation]; r != nil {
+		_, let = r.places[Place(host, port)]
+	}
+	b.mu.Unlock()
+	return let || !Local(host) && b.Shell(ctx, conversation, host, port)
 }
 
 // space gives where the pages of a conversation of one kind are, and makes it before the first of them.
@@ -356,11 +370,9 @@ func (b *Browser) space(ctx context.Context, r *run, conversation string, local 
 	if s != nil {
 		return s, nil
 	}
-	s = &space{part: r.relay.add(local, func(host string) bool { return b.Denied(conversation, host) }, func(port int) bool {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		return b.room(conversation).ports[port]
-	}, func(port error) { b.kept(conversation, port) })}
+	s = &space{part: r.relay.add(&part{local: local, kept: func(place PlaceError) { b.kept(conversation, place) },
+		denied: func(host string) bool { return b.Denied(conversation, host) },
+		let:    func(ctx context.Context, host string, port int) bool { return b.reaches(ctx, conversation, host, port) }})}
 	var made struct {
 		Context string `json:"browserContextId"`
 	}
@@ -383,8 +395,8 @@ func (b *Browser) space(ctx context.Context, r *run, conversation string, local 
 	return s, nil
 }
 
-// kept notes at the pages of this computer that a conversation has open that one of them did not reach a port. Which, nobody can tell.
-func (b *Browser) kept(conversation string, port error) {
+// kept notes at the pages of this computer that a conversation has open that one of them did not get somewhere. Which, nobody can tell.
+func (b *Browser) kept(conversation string, place PlaceError) {
 	b.mu.Lock()
 	var pages []*Page
 	if r := b.rooms[conversation]; r != nil {
@@ -392,11 +404,19 @@ func (b *Browser) kept(conversation string, port error) {
 	}
 	b.mu.Unlock()
 	for _, p := range pages {
-		p.change(func() {
-			if p.state.Note == nil || p.state.Note.Why != port {
-				p.state.Note = &Note{Why: port}
-			}
-		})
+		p.change(func() { p.blocked(place) })
+	}
+}
+
+// blocked notes that the page did not get to a place.
+func (p *Page) blocked(place PlaceError) {
+	p.since.kept = place.after(p.since.kept)
+	var was error
+	if p.state.Note != nil {
+		was = p.state.Note.Why
+	}
+	if now := place.after(was); now != was {
+		p.state.Note = &Note{Why: now}
 	}
 }
 

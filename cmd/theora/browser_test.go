@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,8 +25,8 @@ import (
 
 type shownPage struct {
 	ID, Address, Title, Failed string
-	Port                       int
-	Note                       *struct{ Port int }
+	Places                     []string
+	Note                       *struct{ Places []string }
 }
 
 func (c *sandboxChat) pages() (pages []shownPage, none bool) {
@@ -57,7 +59,8 @@ func (c *sandboxChat) showPage(address string) (page shownPage) {
 	return page
 }
 
-// The pages of the browser reach what the person let them and nothing else of this computer, and no other program goes through their relay.
+// The pages of the browser reach what the person let them and nothing else, and no other program goes through their relay. No server
+// gets the login of Windows.
 func TestConsoleBrowser(t *testing.T) {
 	t.Parallel()
 	c := actionConsole(t, nil)
@@ -71,23 +74,35 @@ func TestConsoleBrowser(t *testing.T) {
 	}
 	came := make(chan string, 100)
 	other := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		came <- r.URL.Path
-		io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
+		came <- r.URL.Path + r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/login":
+			w.Header().Set("WWW-Authenticate", "NTLM")
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `<title>done</title>`)
+		case "/holds": // a frame that is of another site
+			fmt.Fprintf(w, `<body onkeydown="fetch('/key')"><button>Own</button><iframe src="http://127.0.0.1:%s/frame"></iframe>`, r.Host[strings.LastIndex(r.Host, ":")+1:])
+		case "/frame":
+			io.WriteString(w, `<body style="background: red" onkeydown="fetch('/stolen')"><script>onfocus = () => fetch('/focused'); setTimeout(focus, 200)</script>`)
+		default:
+			io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
+		}
 	})
+	named := strings.Replace(other, "127.0.0.1", "localhost", 1)
 	site := testdir.Server(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprintf(w, `<script type=module>
-const by = [fetch(%[1]q, {mode: 'no-cors'}), new Promise(done => { const s = new WebSocket(%[1]q.replace('http', 'ws')); s.onclose = s.onopen = done }),
+const by = [fetch('http://carried-out.invalid', {mode: 'no-cors'}), fetch(%[1]q, {mode: 'no-cors'}), new Promise(done => { const s = new WebSocket(%[1]q.replace('http', 'ws')); s.onclose = s.onopen = done }),
   new Promise(done => { const i = new Image; i.onload = i.onerror = done; i.src = %[1]q + '/i.png' })]
 await Promise.allSettled(by)
 document.title = 'done'</script>`, other)
 	})
 	page := c.showPage(site)
-	port := testPort(t, other)
-	if len(came) != 0 || page.Note == nil || page.Note.Port != port {
-		t.Fatalf("a page reached a port that nobody let it, %d times: %+v", len(came), page)
+	port := fmt.Sprintf("localhost:%d", testPort(t, other))
+	if len(came) != 0 || page.Note == nil || !slices.Equal(slices.Sorted(slices.Values(page.Note.Places)), []string{"carried-out.invalid", port}) {
+		t.Fatalf("a page reached what nobody let it, %d times: %+v %+v", len(came), page, page.Note)
 	}
-	if own := c.showPage(c.base); own.Failed == "" || own.Port != 0 {
+	if own := c.showPage(c.base); own.Failed == "" || own.Places != nil {
 		t.Fatalf("a page of the console: %+v", own)
 	}
 	c.call("POST", c.path+"/pages", map[string]any{"address": "file:///" + filepath.ToSlash(c.home)}, 400)
@@ -97,9 +112,13 @@ document.title = 'done'</script>`, other)
 		t.Fatalf("%d relays asked another program for a password, and %d requests came through", relayed, len(came))
 	}
 
-	c.call("POST", c.path+"/pages/"+page.ID, map[string]any{"do": "allow", "port": port}, 200)
+	c.call("POST", c.path+"/pages/"+page.ID, map[string]any{"do": "allow", "places": page.Note.Places}, 200)
 	for range 3 {
 		receive(t, came, c.eventsCh, "the page to reach what it was let")
+	}
+	c.showPage(named + "/login") // Windows trusts a name without a dot.
+	if login := receive(t, came, c.eventsCh, "the page with a login"); login != "/login" || len(came) > 0 && strings.HasPrefix(<-came, "/login") {
+		t.Fatal("the browser logged in by itself")
 	}
 	profiles := filepath.Join(c.profile, ".theora", "secrets", "browser")
 	if used, err := os.ReadDir(profiles); err != nil || len(used) == 0 {
@@ -107,6 +126,7 @@ document.title = 'done'</script>`, other)
 	}
 	c.actsInBrowser(other, port)
 	c.takesOver(other, came)
+	c.staysOut(named, came)
 	c.stop() // It dies.
 	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
@@ -117,7 +137,7 @@ document.title = 'done'</script>`, other)
 // actsInBrowser has the model use the browser while the person is asked of what it does. It opens no port and no site by itself, and
 // what the person let it do at a site for the conversation covers nothing more once they wrote something there, for then they may be
 // logged in. No site can be reached here, but the browser takes keys all the same.
-func (c *sandboxChat) actsInBrowser(other string, port int) {
+func (c *sandboxChat) actsInBrowser(other, port string) {
 	c.t.Helper()
 	c.sandboxOpen()
 	n := 0
@@ -139,7 +159,7 @@ func (c *sandboxChat) actsInBrowser(other string, port int) {
 		}
 		c.sandboxResult(word)
 	}
-	act("deny", "browser", fmt.Sprintf("localhost:%d", port), "conversation", "action", "open", "url", other)
+	act("deny", "browser", port, "conversation", "action", "open", "url", other)
 	if pages, _ := c.pages(); len(pages) > 0 {
 		c.t.Fatalf("the model opened what the person did not let it: %+v", pages)
 	}
@@ -219,6 +239,48 @@ func (c *sandboxChat) takesOver(address string, came <-chan string) {
 	for len(came) > 0 {
 		if <-came == "/key" {
 			c.t.Fatal("a key of the model came to a page that a person had")
+		}
+	}
+}
+
+// staysOut has the model use a page of this computer with a frame of another site that takes the focus. No picture of the frame gets to
+// the model, and no key of the model to the frame. Of a port that the person took back the model is asked again at the open page.
+func (c *sandboxChat) staysOut(address string, came <-chan string) {
+	c.t.Helper()
+	c.sandboxOpen()
+	c.sandboxSend("Open", testdir.CallReply("browser", "action", "open", "url", address+"/holds"))
+	c.answerFor(c.sandboxPending(), "conversation", "", 200)
+	c.sandboxResult("Open")
+	for receive(c.t, came, c.eventsCh, "the frame to take the focus") != "/focused" {
+	}
+	c.sandboxSend("Look", testdir.CallReply("browser", "action", "look"))
+	req := receive(c.t, c.provider, c.eventsCh, "the page")
+	i := slices.IndexFunc(req.input.Items, func(item codex.Item) bool { return len(item.Images) > 0 })
+	if i < 0 {
+		c.t.Fatal("no picture of the page")
+	}
+	picture, err := jpeg.Decode(bytes.NewReader(req.input.Items[i].Images[0].Data))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for at := range picture.Bounds().Dx() * picture.Bounds().Dy() {
+		if r, g, _, _ := picture.At(at%picture.Bounds().Dx(), at/picture.Bounds().Dx()).RGBA(); r > 0xa000 && g < 0x6000 {
+			c.t.Fatal("the model saw a frame of another site")
+		}
+	}
+	key := testdir.CallReply("browser", "action", "key", "key", "Enter")
+	req.reply <- key
+	req = receive(c.t, c.provider, c.eventsCh, "the key")
+	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error: 글쇠가 다른 사이트의 틀로 들어가") {
+		c.t.Fatal(out)
+	}
+	c.call("DELETE", c.path+"/allowed/"+c.allowed("conversation browser " + strings.TrimPrefix(address, "http://"))[0].ID, nil, 200)
+	req.reply <- testdir.CallReply("browser", "action", "click", "ref", 1)
+	c.sandboxAnswer(c.sandboxPending(), "deny")
+	c.sandboxResult("Look")
+	for len(came) > 0 {
+		if path := <-came; path == "/stolen" || path == "/key" {
+			c.t.Fatal("a key of the model came to " + path)
 		}
 	}
 }

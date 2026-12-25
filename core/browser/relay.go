@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -30,13 +31,40 @@ var (
 	ErrNoName  = lang.Errorf("없는 주소입니다")
 )
 
-// PortError is a port of this computer that nobody let the pages of the conversation reach.
-type PortError int
+// PlaceError names the places that the pages of a conversation were let reach by nobody, each as Place does.
+type PlaceError string
 
-func (e PortError) Error() string { return e.Unwrap().Error() }
-func (e PortError) Unwrap() error {
-	return lang.Errorf("localhost:%d은 허락하지 않은 포트라 막았습니다", int(e))
+func (e PlaceError) Error() string { return e.Unwrap().Error() }
+func (e PlaceError) Unwrap() error {
+	return lang.Errorf("허락하지 않은 곳이라 막았습니다: %s", string(e))
 }
+func (e PlaceError) Places() []string { return strings.Split(string(e), ", ") }
+
+// after adds the places to those that an error named before. A page can think up any number of them.
+func (e PlaceError) after(before error) PlaceError {
+	was, ok := before.(PlaceError)
+	if !ok {
+		return e
+	}
+	if places := was.Places(); len(places) >= 10 || slices.Contains(places, string(e)) {
+		return was
+	}
+	return was + ", " + e
+}
+
+// Place names where an address leads: a port of this computer, as localhost:5173, or a host elsewhere.
+func Place(host string, port int) string {
+	if Local(host) {
+		return "localhost:" + strconv.Itoa(port)
+	}
+	return strings.ToLower(strings.TrimSuffix(host, "."))
+}
+
+// itself are the hosts that browsers go to on their own account, over the way that they have for a page.
+var itself = []string{"edge.microsoft.com", "www.bing.com", "content-autofill.googleapis.com", "www.google.com"}
+
+// Itself tells whether it may be the browser that asks for a host and no page.
+func Itself(host string) bool { return slices.Contains(itself, host) }
 
 // relay is the only way that requests of the browser go. It listens on this computer, where any program could use it to get
 // past the web rules, so it serves only who names a part and knows its password. The browser itself has none: what it asks for
@@ -52,17 +80,41 @@ type relay struct {
 
 // part is what the pages of one kind in one conversation reach. They share no cookies with any other.
 type part struct {
-	// local pages are of this computer. They reach the ports that were let and public addresses, all others only the latter.
+	// local pages are of this computer. They reach what they were let there and elsewhere, all others any public address.
 	local    bool
 	password string
 	denied   func(host string) bool
-	let      func(port int) bool
-	kept     func(port error) // is told of a PortError
+	let      func(ctx context.Context, host string, port int) bool
+	kept     func(PlaceError)
 	relay    *relay
 	forward  httputil.ReverseProxy
 
 	mu     sync.Mutex
 	failed map[string]error // by host and port, why the last try went wrong
+	lines  map[*line]bool   // that are open
+}
+
+// line is a connection to somewhere.
+type line struct {
+	net.Conn
+	of *part
+}
+
+func (l *line) Close() error {
+	l.of.mu.Lock()
+	delete(l.of.lines, l)
+	l.of.mu.Unlock()
+	return l.Conn.Close()
+}
+
+// cut ends all connections, so that each that is made again is judged again.
+func (p *part) cut() {
+	p.mu.Lock()
+	lines := slices.Collect(maps.Keys(p.lines))
+	p.mu.Unlock()
+	for _, l := range lines {
+		l.Close()
+	}
 }
 
 func openRelay(own func(int) bool) (*relay, error) {
@@ -78,8 +130,8 @@ func openRelay(own func(int) bool) (*relay, error) {
 
 func (r *relay) port() int { return r.listener.Addr().(*net.TCPAddr).Port }
 
-func (r *relay) add(local bool, denied func(string) bool, let func(int) bool, kept func(error)) *part {
-	p := &part{local: local, password: rand.Text(), denied: denied, let: let, kept: kept, relay: r, failed: map[string]error{}}
+func (r *relay) add(p *part) *part {
+	p.password, p.relay, p.failed, p.lines = rand.Text(), r, map[string]error{}, map[*line]bool{}
 	p.forward = httputil.ReverseProxy{
 		Rewrite: func(*httputil.ProxyRequest) {},
 		// Each part has its own connections, or one would go on over what another was let open.
@@ -97,7 +149,7 @@ func (r *relay) remove(p *part) {
 	r.mu.Lock()
 	delete(r.parts, p.password)
 	r.mu.Unlock()
-	p.forward.Transport.(*http.Transport).CloseIdleConnections()
+	p.cut()
 }
 
 func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -152,8 +204,8 @@ func (p *part) tunnel(w http.ResponseWriter, req *http.Request) {
 // dial looks the name up itself and goes to the address that it judged, so that a name cannot lead elsewhere afterwards.
 func (p *part) dial(ctx context.Context, _, address string) (net.Conn, error) {
 	c, err := p.connect(ctx, address)
-	if _, port := err.(PortError); port {
-		p.kept(err)
+	if place, ok := err.(PlaceError); ok && !Itself(string(place)) {
+		p.kept(place)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -163,8 +215,11 @@ func (p *part) dial(ctx context.Context, _, address string) (net.Conn, error) {
 	delete(p.failed, address)
 	if err != nil {
 		p.failed[address] = err
+		return nil, err
 	}
-	return c, err
+	l := &line{c, p}
+	p.lines[l] = true
+	return l, nil
 }
 
 // why gives the reason that the last try to reach an address went wrong, nil if it did not.
@@ -186,6 +241,10 @@ func (p *part) connect(ctx context.Context, address string) (net.Conn, error) {
 	if p.denied(host) {
 		return nil, ErrRule
 	}
+	// A name can carry something out by being looked up alone.
+	if ip, err := netip.ParseAddr(host); p.local && !Local(host) && (err != nil || public(ip.Unmap())) && !p.let(ctx, host, port) {
+		return nil, PlaceError(Place(host, port))
+	}
 	found, err := lookUp(ctx, host)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -195,7 +254,7 @@ func (p *part) connect(ctx context.Context, address string) (net.Conn, error) {
 	}
 	dialer := net.Dialer{Timeout: stall}
 	for _, ip := range found {
-		refused := p.judge(ip, port)
+		refused := p.judge(ctx, ip, port)
 		if refused != nil {
 			err = cmp.Or(err, refused)
 			continue
@@ -212,7 +271,7 @@ func (p *part) connect(ctx context.Context, address string) (net.Conn, error) {
 	return nil, err
 }
 
-func (p *part) judge(ip netip.Addr, port int) error {
+func (p *part) judge(ctx context.Context, ip netip.Addr, port int) error {
 	if !ip.IsLoopback() {
 		if public(ip) {
 			return nil
@@ -224,8 +283,8 @@ func (p *part) judge(ip netip.Addr, port int) error {
 		return ErrConsole
 	case !p.local:
 		return ErrPrivate
-	case !p.let(port):
-		return PortError(port)
+	case !p.let(ctx, "localhost", port):
+		return PlaceError(Place("localhost", port))
 	}
 	return nil
 }

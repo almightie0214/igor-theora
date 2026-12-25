@@ -111,6 +111,10 @@ var pageEvents = map[string]func(*Page, json.RawMessage){
 			}
 		} else if call := p.calls[e.Request]; call != "" && !e.Ended {
 			p.fault(call+" "+strings.TrimPrefix(e.Why, "net::"), "")
+			_, address, _ := strings.Cut(call, " ")
+			if place, ok := p.refusal(address).(PlaceError); ok {
+				p.blocked(place)
+			}
 		}
 		delete(p.calls, e.Request)
 	}),
@@ -236,13 +240,18 @@ func firstLine(text string) string {
 	return cut(text, 300)
 }
 
-// reason tells why the page at an address could not be shown.
-func (p *Page) reason(address, why string) error {
+// refusal is why the relay did not get to an address the last time, nil if it did.
+func (p *Page) refusal(address string) error {
 	u, err := url.Parse(address)
 	if err != nil {
 		return ErrAddress
 	}
-	if err := p.space.why(net.JoinHostPort(u.Hostname(), strconv.Itoa(Port(u)))); err != nil {
+	return p.space.why(net.JoinHostPort(u.Hostname(), strconv.Itoa(Port(u))))
+}
+
+// reason tells why the page at an address could not be shown.
+func (p *Page) reason(address, why string) error {
+	if err := p.refusal(address); err != nil {
 		return err
 	}
 	return lang.Errorf("페이지를 읽지 못했습니다: %w", errors.New(strings.TrimPrefix(why, "net::")))

@@ -68,7 +68,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return allow, reason
 	}
 	l := x.l
-	if kept, err := l.kept(Pending{Action: "web", Target: host}); err != nil {
+	if kept, err := l.kept(l.c, Pending{Action: "web", Target: host}); err != nil {
 		return false, err.Error()
 	} else if kept != nil {
 		return true, "사람이 이 대화 동안 허용함"
@@ -126,7 +126,7 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 	if d.Effect == "deny" {
 		return denied(), nil
 	}
-	if kept, err := l.kept(p); err != nil || kept != nil {
+	if kept, err := l.kept(l.c, p); err != nil || kept != nil {
 		return "", err
 	}
 	if p.fixed || d.Effect == "ask" {

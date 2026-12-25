@@ -134,7 +134,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	if unplanned == nil {
 		p.Request = p.shellRequest(plan, scope)
 		var err error
-		if kept, err = l.kept(p); err != nil {
+		if kept, err = l.kept(l.c, p); err != nil {
 			return "", err
 		}
 	}

@@ -118,8 +118,7 @@ func (l *live) permitBrowse(ctx context.Context, p Pending) (string, error) {
 	return refused, err
 }
 
-// permitOpen goes by the web rules for an address elsewhere. For one of this computer the person is asked of the port, but not
-// where the shell gets to it without a question.
+// permitOpen goes by the web rules for an address elsewhere, and by the port for one of this computer.
 func (l *live) permitOpen(ctx context.Context, p Pending, a browsing) (string, error) {
 	u, err := browser.Address(a.URL)
 	if err != nil {
@@ -129,15 +128,24 @@ func (l *live) permitOpen(ctx context.Context, p Pending, a browsing) (string, e
 	if !browser.Local(u.Hostname()) {
 		return l.permitWeb(ctx, u, lang.Textf("%s 열기", l.step.Target))
 	}
-	port := browser.Port(u)
-	if l.OwnPort(port) {
+	if l.OwnPort(browser.Port(u)) {
 		return l.step.blocked("error: "+browser.ErrConsole.Error(), nil)
 	}
-	if l.under.mode != "default" || l.Browser.Reaches(l.c.ID, port) {
+	return l.permitPort(ctx, p, u, lang.Textf("%s 열기", l.step.Target))
+}
+
+// permitPort asks the person of the port of a page of this computer, once.
+func (l *live) permitPort(ctx context.Context, p Pending, u *url.URL, does *lang.Text) (string, error) {
+	place := browser.Place(u.Hostname(), browser.Port(u))
+	if l.under.mode != "default" || l.Browser.Allowed(l.c.ID, place) {
 		return "", nil
 	}
-	p.Target, p.does, p.arguments = fmt.Sprintf("localhost:%d", port), lang.Textf("%s 열기", l.step.Target), ""
-	return l.step.blocked(l.permitAsked(ctx, p, "", nil))
+	p.Target, p.does, p.arguments = place, does, ""
+	refused, err := l.step.blocked(l.permitAsked(ctx, p, "", nil))
+	if refused == "" && err == nil {
+		l.Browser.Let(l.c.ID, place)
+	}
+	return refused, err
 }
 
 func (l *live) permitWeb(ctx context.Context, u *url.URL, does *lang.Text) (string, error) {
@@ -148,8 +156,8 @@ func (l *live) permitWeb(ctx context.Context, u *url.URL, does *lang.Text) (stri
 	return l.permitCall(ctx, Pending{ID: rand.Text(), Action: "web", Tool: browserTool, Target: host, does: does, under: &l.under})
 }
 
-// permitAct lets a page of this computer be used as it is open. Elsewhere the model may look where it was let open a page, and
-// is asked of all that it does there, as nothing takes that back.
+// permitAct lets a page of this computer be used while the model may open it. Elsewhere the model may look where it was let open
+// a page, and is asked of all that it does there, as nothing takes that back.
 func (l *live) permitAct(ctx context.Context, p Pending, a *browsing) (string, error) {
 	a.page = l.Browser.At(l.c.ID)
 	if a.page == nil {
@@ -173,7 +181,7 @@ func (l *live) permitAct(ctx context.Context, p Pending, a *browsing) (string, e
 		l.step.Target = a.Key
 	}
 	if browser.Local(u.Hostname()) {
-		return "", nil
+		return l.permitPort(ctx, p, u, lang.Textf("%s 쓰기", l.step.Target))
 	}
 	if a.Action == "errors" {
 		return "error: 오류는 이 PC의 페이지에서만 읽는다.", nil
@@ -369,6 +377,9 @@ func (l *live) browsed(a browsing, done browser.Done, did string, err error) (st
 	}
 	if done.Kept != nil {
 		line("%v", done.Kept)
+	}
+	if _, place := done.Kept.(browser.PlaceError); place {
+		line("꼭 필요하면 사람이 패널의 페이지에서 허용한다.")
 	}
 	if s.Address != "" {
 		line("지금 주소: %s", l.addressFor(s.Address))

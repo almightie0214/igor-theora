@@ -110,7 +110,7 @@ export function PageView({view, id, address, item, pages, phone, visible, low, p
     {picking && seen && <div className="pagesay" role="status"><Icon name="pick"/><span className="ell">{say('넣을 곳을 누르세요')}</span><IconButton name="close" label={say('취소')} onClick={() => setPicking(false)}/></div>}
     {live && cut && <div className="pagesay" role="status"><span>{say('연결 끊김') + ' · ' + say('다시 연결하는 중')}</span></div>}
     {note && <div className="pagesay" role="status"><Icon name="shield"/><span>{note.text}</span>
-      {note.port && <button type="button" className="btn" onClick={() => act('allow', {port: note.port})}>{say('허용')}</button>}
+      {note.places && <button type="button" className="btn" onClick={() => act('allow', {places: note.places})}>{say('허용')}</button>}
       {note.address && <button type="button" className="btn" onClick={() => { openOutside(note.address!); act('noted') }}>{say('바깥에서 열기')}</button>}
       <IconButton name="close" label={say('닫기')} onClick={() => act('noted')}/></div>}
     {faulty && faults > 0 && <Faults conversation={conversation} id={id} n={faults} close={phone ? () => setFaulty(false) : undefined} add={list => {
@@ -120,7 +120,7 @@ export function PageView({view, id, address, item, pages, phone, visible, low, p
     {!id ? <Choices view={view} go={to => void submit(to)}/>
       : off ? <Blank words={say('브라우저가 꺼졌습니다')} about={shortOf(at)}><button type="button" className="btn" disabled={busy || !at} onClick={() => void open(at).catch(toastFailure)}><Icon name="refresh"/>{say('다시 열기')}</button></Blank>
       : page?.failed ? <Blank words={say('연결하지 못했습니다')} about={shortOf(at) + ' · ' + page.failed}>
-        {page.port ? <button type="button" className="btn" onClick={() => act('allow', {port: page.port})}>{say('허용')}</button> : <button type="button" className="btn" onClick={() => act('reload')}><Icon name="refresh"/>{say('다시')}</button>}</Blank> : null}
+        {page.places ? <button type="button" className="btn" onClick={() => act('allow', {places: page.places})}>{say('허용')}</button> : <button type="button" className="btn" onClick={() => act('reload')}><Icon name="refresh"/>{say('다시')}</button>}</Blank> : null}
     {live && visible && <div className="pagebody" hidden={!!page?.failed} ref={body}>
       {page?.asks && <Asks key={page.asks.kind + page.asks.text} {...page.asks} answer={(yes, words) => act('answer', {yes, words})} first={page.asks.answer}/>}
       <PageScreen url={pageScreen(conversation, id)} name={page?.title || shortOf(at)} width={page?.width} phone={phone} show={setTold} picking={picking && seen} picked={({text, html = '', local}) => {

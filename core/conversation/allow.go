@@ -79,11 +79,9 @@ func (e *Engine) TakeBack(id, ask string) error {
 	if err := e.Store.ConversationEvent(id, "answer", "permission", list[i].Name, map[string]string{"id": ask, "decision": "taken_back"}); err != nil {
 		return err
 	}
-	port := 0
-	if list[i].Action == browserTool {
-		_, _ = fmt.Sscanf(list[i].Target, "localhost:%d", &port)
+	if list[i].Action == "web" || list[i].Action == browserTool {
+		defer e.Browser.Withdraw(id, list[i].Target) // when nothing remembers what it allowed any more
 	}
-	e.Browser.Withdraw(id, port)
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -162,17 +160,17 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 }
 
 // kept finds what the person allowed for the rest of the conversation that covers this request.
-func (l *live) kept(p Pending) (*store.Allowance, error) {
+func (e *Engine) kept(c store.Conversation, p Pending) (*store.Allowance, error) {
 	if p.keeping() == "" {
 		return nil, nil
 	}
-	rows, err := l.Store.Allowances(l.c.ID)
+	rows, err := e.Store.Allowances(c.ID)
 	if err != nil {
 		return nil, err
 	}
-	l.settings.Lock()
-	defer l.settings.Unlock()
-	rules, err := l.loadRules()
+	e.settings.Lock()
+	defer e.settings.Unlock()
+	rules, err := e.loadRules()
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +189,7 @@ func (l *live) kept(p Pending) (*store.Allowance, error) {
 			if err := json.Unmarshal(a.Rule, &rule); err != nil {
 				return nil, err
 			}
-			covers = rules.Matches(rule, placeOf(l.c), p.Action, p.Target)
+			covers = rules.Matches(rule, placeOf(c), p.Action, p.Target)
 		}
 		if covers {
 			return &a, nil

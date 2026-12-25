@@ -335,7 +335,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		return "", err
 	}
 	if d.Effect == "ask" || d.Effect == "judge" {
-		if kept, err := l.kept(p); err != nil || kept != nil && !d.Fixed {
+		if kept, err := l.kept(l.c, p); err != nil || kept != nil && !d.Fixed {
 			return "", err
 		}
 	}
