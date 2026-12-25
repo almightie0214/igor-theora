@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -170,7 +172,11 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	data["cleaning"] = a.conversations.Cleaning()
 	data["last_push_failure"] = a.lastPushFailure
 	cleanup, grants := a.conversations.CleanupStatus()
-	if cleanErr := errors.Join(cleanup, a.retentionErr); cleanErr != nil {
+	cleanErr := errors.Join(cleanup, a.retentionErr)
+	for _, id := range slices.Sorted(maps.Keys(a.unarchived)) {
+		cleanErr = errors.Join(cleanErr, a.unarchived[id])
+	}
+	if cleanErr != nil {
 		data["cleanup_error"] = a.language().Error(cleanErr)
 		data["grants"] = grants
 	}

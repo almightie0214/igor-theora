@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -177,6 +179,7 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 		return sql.ErrNoRows
 	}
 	if item.ArchivedAt == "" {
+		a.takenUp(item.ID)
 		return nil
 	}
 	err = a.restoreItem(r.Context(), item)
@@ -241,6 +244,7 @@ func (a *consoleAPI) visit(fn endpoint) endpoint {
 			if err := a.db.TouchItem(r.PathValue("id")); err != nil {
 				return nil, err
 			}
+			a.takenUp(r.PathValue("id"))
 			return fn(r)
 		})(r)
 		if errors.Is(err, errArchived) {
@@ -362,6 +366,7 @@ func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool, after 
 
 // retain archives what was not opened for so many days, and deletes an archive whose time is up. Zero days archive nothing.
 func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool, after int) (err error) {
+	a.takenUp(item.ID)
 	if sweep || item.ArchivedAt != "" {
 		if err = p.reconcile(ctx, item, sweep); err != nil {
 			return err
@@ -382,14 +387,32 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	if after == 0 || time.Since(opened) < time.Duration(after)*24*time.Hour {
 		return nil
 	}
-	if _, err = a.archiveItem(ctx, item, true); stays(err) {
-		return nil
+	_, err = a.archiveItem(ctx, item, true)
+	if stays(err) {
+		err = nil
+	}
+	if conversation.Stays(err) {
+		a.mu.Lock()
+		a.unarchived[item.ID] = lang.Errorf("‘%s’ 대화를 저절로 보관하지 않고 두었습니다: %w", cmp.Or(item.Title, item.ID), err)
+		a.mu.Unlock()
+		err = nil
 	}
 	return err
 }
 
 // stays tells whether an item was not archived by itself because it is in use.
 func stays(err error) bool { return errors.Is(err, errActive) || errors.Is(err, store.ErrPersonLeft) }
+
+// takenUp stops telling why an item was not archived by itself, for the person has it now or it is looked at again.
+func (a *consoleAPI) takenUp(id string) {
+	a.mu.Lock()
+	_, told := a.unarchived[id]
+	delete(a.unarchived, id)
+	a.mu.Unlock()
+	if told {
+		a.settingsChanged()
+	}
+}
 
 // expire deletes nothing while the settings cannot be read, which the settings screen tells.
 func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {

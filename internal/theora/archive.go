@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -327,16 +326,16 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	if automatic {
-		if err := a.checkLeft(p.id, asked); err != nil {
-			return 0, err
-		}
+	if !automatic {
+		a.takenUp(p.id)
+	} else if err := a.checkLeft(p.id, asked); err != nil {
+		return 0, err
 	}
 	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
 	if err != nil {
 		return 0, err
 	}
-	done, files, err := a.clearFolder(ctx, p, automatic)
+	done, files, err := a.clearFolder(ctx, p)
 	if err != nil {
 		return 0, err
 	}
@@ -379,15 +378,11 @@ func (a *consoleAPI) reserve(p archivePaths, automatic bool) (finish func(error)
 }
 
 // clearFolder takes the worktree of a conversation out of the way. The caller tells whether it was archived.
-func (a *consoleAPI) clearFolder(ctx context.Context, p archivePaths, automatic bool) (done func(archived bool) error, files int, err error) {
+func (a *consoleAPI) clearFolder(ctx context.Context, p archivePaths) (done func(archived bool) error, files int, err error) {
 	if p.isTask() {
 		return func(bool) error { return nil }, 0, nil
 	}
-	done, files, err = a.conversations.ArchiveWorktree(ctx, p.id)
-	if automatic && conversation.Stays(err) {
-		err = errActive
-	}
-	return done, files, err
+	return a.conversations.ArchiveWorktree(ctx, p.id)
 }
 
 func archiveKind(id string) string {

@@ -1,13 +1,16 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
@@ -208,38 +211,62 @@ func (e *Engine) takes(ctx context.Context, project, folder string) (s snapshot.
 	return s, git, nil
 }
 
-// onlyThere names the other repositories in a worktree that have commits or files which nothing else has: they go with its
-// folder or its Git folder, and no copy takes them. The files of a submodule are the project's, and are taken.
+// onlyThere names the other repositories in a worktree that have something which nothing else has: they go with its folder or
+// its Git folder, and no copy takes them. It finds those in the folders that Git ignores too, of which a copy takes nothing.
 func onlyThere(ctx context.Context, git, folder string, scope snapshot.Scope) (names []string, err error) {
 	repositories, err := permission.Modules(git)
 	if err != nil {
 		return nil, err
-	}
-	for _, name := range scope.Modules {
-		git := filepath.Join(folder, filepath.FromSlash(name), ".git")
-		if info, err := os.Lstat(git); err == nil && info.IsDir() {
-			repositories = append(repositories, git)
-		}
 	}
 	for _, git := range repositories {
 		if !pushed(ctx, git) {
 			names = append(names, git)
 		}
 	}
-	for _, name := range scope.Excludes {
-		if dir := filepath.Join(folder, filepath.FromSlash(name)); !elsewhere(ctx, dir) {
-			names = append(names, dir)
-		}
+	inner, err := gitops.Inside(ctx, folder, nil)
+	if err != nil {
+		return nil, stays{lang.Errorf("작업 사본 안에 읽지 못하는 폴더가 있어, 그 안에 다른 Git 저장소가 있는지 몰라 치울 수 없습니다: %w", err)}
 	}
-	return names, ctx.Err()
+	slices.Sort(inner)
+	among := func(list []string, dir string) bool {
+		return slices.ContainsFunc(list, func(name string) bool {
+			return fileio.NormalizedPath(filepath.Join(folder, filepath.FromSlash(name))) == fileio.NormalizedPath(dir)
+		})
+	}
+	var apart []string // repositories beside the project's files, before what is in them
+	lost, room, all := make([]string, len(inner)), make(chan struct{}, 4), sync.WaitGroup{}
+	for i, dir := range inner {
+		if among(scope.Excludes, dir) {
+			apart = append(apart, dir)
+		}
+		// What lies about where Git ignores all goes without a word, as it does without a repository there. Changes to what
+		// a repository holds do not.
+		files := "--untracked-files=no"
+		if among(scope.Modules, dir) { // Its files are the project's, and are taken.
+			files = ""
+		} else if slices.ContainsFunc(apart, func(top string) bool { return within(top, dir) }) {
+			files = "--ignored"
+		}
+		room <- struct{}{}
+		all.Go(func() {
+			if !elsewhere(ctx, folder, dir, files) {
+				lost[i] = dir
+			}
+			<-room
+		})
+	}
+	all.Wait()
+	return append(names, slices.DeleteFunc(lost, func(dir string) bool { return dir == "" })...), ctx.Err()
 }
 
-// elsewhere tells that all of the repository in a folder is somewhere else too, but for the folders that it ignores. Of one
-// that Git does not read nobody knows.
-func elsewhere(ctx context.Context, dir string) bool {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() { // A link is removed, and not what it leads to.
-		return true
-	}
+func within(folder, path string) bool {
+	rel, err := filepath.Rel(folder, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// elsewhere tells that all of the repository in a folder of a worktree is somewhere else too: its commits and, unless files is
+// empty, what status finds with that option but for the folders that it ignores. Of one that Git does not read nobody knows.
+func elsewhere(ctx context.Context, worktree, dir, files string) bool {
 	git := filepath.Join(dir, ".git")
 	read := func(args ...string) (string, error) { return readGitFolder(ctx, git, dir, args...) }
 	switch info, err := os.Lstat(git); {
@@ -252,29 +279,60 @@ func elsewhere(ctx context.Context, dir string) bool {
 			return false
 		}
 	default: // Its commits are where this leads. Git goes no other way when that is nowhere.
+		link, err := permission.ReadLink(dir)
+		if err != nil || within(worktree, link.Own) && !pushed(ctx, cmp.Or(link.Shared, link.Own)) {
+			return false
+		}
 		read = func(args ...string) (string, error) {
 			out, err := readProjectGit(ctx, dir, nil, args...)
 			return string(out), err
 		}
 	}
-	status, err := read("status", "--porcelain", "-z", "--no-renames", "--ignored", "--ignore-submodules=dirty")
-	if err != nil || slices.ContainsFunc(strings.Split(status, "\x00"), func(line string) bool {
-		return line != "" && !(strings.HasPrefix(line, "!! ") && strings.HasSuffix(line, "/"))
-	}) {
-		return false
+	if files == "" {
+		return true
 	}
-	index, err := read("ls-files", "--stage", "-z")
-	return err == nil && !slices.ContainsFunc(strings.Split(index, "\x00"), func(line string) bool {
-		facts, name, _ := strings.Cut(line, "\t")
-		return strings.HasPrefix(facts, "160000 ") && !elsewhere(ctx, filepath.Join(dir, filepath.FromSlash(name)))
+	status, err := read("status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", files)
+	return err == nil && !slices.ContainsFunc(strings.Split(status, "\x00"), func(line string) bool {
+		return line != "" && !(strings.HasPrefix(line, "!! ") && strings.HasSuffix(line, "/"))
 	})
 }
 
 // pushed tells that a remote has all commits of a repository, as far as is known here. A tag may have come from one without
-// its commits being on a branch there.
+// its commits being on a branch there, and so may the commit that the repository is on.
 func pushed(ctx context.Context, git string) bool {
-	count, err := readGitFolder(ctx, git, git, "rev-list", "--count", "--exclude=refs/tags/*", "--all", "--not", "--remotes")
-	return err == nil && strings.TrimSpace(count) == "0"
+	none := func(refs string) bool {
+		count, err := readGitFolder(ctx, git, git, "rev-list", "--count", "--exclude=refs/tags/*", refs, "--not", "--remotes")
+		return err == nil && strings.TrimSpace(count) == "0"
+	}
+	return none("--all") || none("--glob=refs/*") && received(git)
+}
+
+// received tells that the commit a repository is on came from elsewhere: Git took it without those before it, which it does of
+// no commit made here, or the repository was cloned and has only gone from one commit to another since.
+func received(git string) bool {
+	head, err := os.ReadFile(filepath.Join(git, "HEAD"))
+	if err != nil {
+		return false
+	}
+	if cut, err := os.ReadFile(filepath.Join(git, "shallow")); err == nil && slices.Contains(strings.Fields(string(cut)), strings.TrimSpace(string(head))) {
+		return true
+	}
+	if _, err := os.Lstat(filepath.Join(git, "worktrees")); !errors.Is(err, os.ErrNotExist) { // Each has a log of its own.
+		return false
+	}
+	log, err := os.ReadFile(filepath.Join(git, "logs", "HEAD"))
+	if err != nil || len(log) == 0 {
+		return false
+	}
+	at := 0
+	for line := range strings.Lines(string(log)) {
+		_, did, _ := strings.Cut(line, "\t")
+		if !strings.HasPrefix(did, "clone: ") && (at == 0 || !strings.HasPrefix(did, "checkout: ")) {
+			return false
+		}
+		at++
+	}
+	return true
 }
 
 func readGitFolder(ctx context.Context, git, work string, args ...string) (string, error) {

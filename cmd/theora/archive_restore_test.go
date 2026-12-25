@@ -211,25 +211,27 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	return "", nil
 }
 
-// Archiving a conversation removes its worktree. Its next words bring back what was not committed there, and take nothing that
-// is not its own.
-// checkWorktreeStays has a repository made in a worktree, whose commits nothing would keep.
+// checkWorktreeStays has a repository made in a worktree, whose commits nothing would keep, also where Git ignores all.
 func checkWorktreeStays(t *testing.T, c *testConsole, path string) {
 	t.Helper()
-	inner := filepath.Join(c.view(path).Folder, "inner")
-	if err := testdir.Seed(inner, map[string]string{"theirs.txt": "theirs\n"}); err != nil {
-		t.Fatal(err)
-	}
-	c.call("POST", path+"/archive", nil, 400)
-	c.call("POST", path+"/clear-worktree", nil, 400)
-	if out, err := testdir.Git(inner, "log", "--format=%H"); err != nil || out == "" {
-		t.Error(out, err)
-	}
-	if err := os.RemoveAll(inner); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"inner", "node_modules/inner"} {
+		inner := filepath.Join(c.view(path).Folder, filepath.FromSlash(name))
+		if err := testdir.Seed(inner, map[string]string{"theirs.txt": "theirs\n"}); err != nil {
+			t.Fatal(err)
+		}
+		c.call("POST", path+"/archive", nil, 400)
+		c.call("POST", path+"/clear-worktree", nil, 400)
+		if out, err := testdir.Git(inner, "log", "--format=%H"); err != nil || out == "" {
+			t.Error(out, err)
+		}
+		if err := os.RemoveAll(inner); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
+// Archiving a conversation removes its worktree. Its next words bring back what was not committed there, and take nothing that
+// is not its own.
 func checkWorktreeBack(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)

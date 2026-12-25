@@ -44,6 +44,7 @@ type consoleAPI struct {
 	providerClient         *http.Client
 	retaining              map[string]*itemLock
 	retentionErr           error
+	unarchived             map[string]error // why those that were to be archived by themselves stay, guarded by mu
 	portErr                error
 	rolesMu                sync.Mutex
 	rolesUnread            bool       // theora.json could not be read when the models were last bound
@@ -211,7 +212,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
-	api.retaining = make(map[string]*itemLock)
+	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() { api.watch(ctx, seen) })
