@@ -191,7 +191,7 @@ func (j *judgeConsole) check(q, failure string, output []string, models ...strin
 	j.fail, j.attempts = failure, nil
 	j.mu.Unlock()
 	j.sendMessage(j.path, q)
-	j.lookupResult(q, append([]string{"MCP 호출 막힘: desk/lookup"}, output...)...)
+	j.lookupResult(q, append([]string{"도구 호출 막힘: desk/lookup"}, output...)...)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if !slices.Equal(j.attempts, models) {

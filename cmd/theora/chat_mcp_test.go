@@ -160,7 +160,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 	chat := []testdir.Answer{testdir.Fixed(testdir.Text("Ready"))}
 	score, expected := 0.93, "desk received reserve"
 	if !requested {
-		score, expected = 0.02, "MCP 호출 막힘: desk/reserve —"
+		score, expected = 0.02, "도구 호출 막힘: desk/reserve —"
 		read := testdir.Call("read", "path", "notes.txt")
 		chat = append(chat, testdir.Fixed(testdir.Reply(read)), chatToolReply(t, read.CallID, testdir.Reply(reserve), fileText))
 	} else {
@@ -237,7 +237,7 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 	reserve, lookup := testdir.Call("mcp__desk__reserve"), testdir.Call("mcp__desk__lookup")
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Ready")), testdir.Fixed(testdir.Reply(reserve)),
-		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "MCP 호출 막힘", "거부 규칙"),
+		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "도구 호출 막힘", "거부 규칙"),
 		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Lookup complete."), "desk received lookup")))
 	var list struct{ Invalid []struct{ Reason string } }
 	s.get("/api/permissions", &list)

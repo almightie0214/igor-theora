@@ -53,6 +53,7 @@ func (s *Store) RecentConversationWords(id string) ([]Event, error) {
 type Allowance struct {
 	ID         string `json:"id"` // the question's
 	Action     string `json:"action"`
+	Tool       string `json:"tool"`
 	Target     string `json:"target"`
 	Decision   string `json:"decision"` // allow_once, conversation or rule
 	RecordedAt string `json:"recorded_at"`
@@ -63,20 +64,20 @@ type Allowance struct {
 	Dir     string          `json:"dir,omitempty"`
 	Scope   string          `json:"scope,omitempty"`
 	Summary string          `json:"summary,omitempty"`
-	Request string          `json:"-"` // all of that in one, to know the command when it comes again
+	Request string          `json:"-"` // what makes it the same when it comes again
 	Rule    json.RawMessage `json:"-"` // what it covers, when a rule says so
 }
 
 // Allowances reads those still given, the latest first. What the person took back is not among them.
 func (s *Store) Allowances(id string) ([]Allowance, error) {
-	return readRows(s.db, `SELECT q.data->>'id',q.data->>'action',coalesce(q.data->>'$.spec.title',q.data->>'target'),a.data->>'decision',a.recorded_at,a.summary,
+	return readRows(s.db, `SELECT q.data->>'id',q.data->>'action',q.data->>'tool',coalesce(q.data->>'$.spec.title',q.data->>'target'),a.data->>'decision',a.recorded_at,a.summary,
 		coalesce(q.data->>'stdin',''),cast(q.data->'env' AS blob),coalesce(q.data->>'dir',''),coalesce(q.data->>'scope',''),
 		CASE WHEN q.data->>'action'='shell' THEN q.data->>'summary' ELSE '' END,coalesce(q.data->>'request',''),cast(a.data->'rule' AS blob)
 		FROM events a JOIN events q ON q.id=(SELECT max(e.id) FROM events e WHERE e.conversation_id=a.conversation_id AND e.id<a.id AND e.kind='permission' AND e.role='ask' AND e.data->>'id'=a.data->>'id')
 		WHERE a.conversation_id=? AND a.kind='permission' AND a.role='answer' AND a.data->>'decision' IN ('allow_once','conversation','rule')
 		AND NOT EXISTS(SELECT 1 FROM events t WHERE t.conversation_id=a.conversation_id AND t.id>a.id AND t.kind='permission' AND t.role='answer' AND t.data->>'id'=a.data->>'id')
 		ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
-		return r.Scan(&a.ID, &a.Action, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, (*[]byte)(&a.Env), &a.Dir, &a.Scope, &a.Summary, &a.Request, (*[]byte)(&a.Rule))
+		return r.Scan(&a.ID, &a.Action, &a.Tool, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, (*[]byte)(&a.Env), &a.Dir, &a.Scope, &a.Summary, &a.Request, (*[]byte)(&a.Rule))
 	}, id)
 }
 

@@ -63,7 +63,7 @@ func (e *Engine) commitWork(ctx context.Context, c store.Conversation, between s
 	}
 	var commits []Commit
 	if last != "" {
-		if commits, err = lastCommits(ctx, d.dir); err != nil {
+		if commits, err = lastCommits(ctx, d.dir, 30); err != nil {
 			return work, err
 		}
 	}

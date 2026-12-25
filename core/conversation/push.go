@@ -81,8 +81,8 @@ func (e *Engine) Outgoing(ctx context.Context, folder string) (*Outgoing, GitSta
 	if err != nil || out == nil {
 		return nil, e.git.state(index), err
 	}
-	log, err := readProjectGit(ctx, index.top, nil, append([]string{"log", "-z", "--max-count=20", "--no-show-signature", commitLines}, out.span()...)...)
-	out.Commits, out.Unsent = readCommits(log), e.git.unsent(index, out)
+	out.Commits, err = lastCommits(ctx, index.top, 20, out.span()...)
+	out.Unsent = e.git.unsent(index, out)
 	return out, e.git.state(index), err
 }
 
@@ -136,45 +136,66 @@ type unsentPush struct {
 	why            *Refusal
 }
 
-// Push sends the branch of a folder to origin, as the person's own Git would: with their login and hooks. What is committed
-// meanwhile stays for the next one. It goes on when the one who asked no longer waits.
+// Push sends the branch of a folder to origin, as the person's own Git would: with their login and hooks.
 func (e *Engine) Push(ctx context.Context, wish PushWish) (PushEnd, error) {
 	index, err := indexOf(wish.Repo)
 	if err != nil {
 		return PushEnd{}, err
 	}
+	end, _, err := e.push(ctx, index, wish.Repo, letGo{branch: wish.Branch, commit: wish.Commit})
+	return end, err
+}
+
+// letGo is the push that a person asked for, or that a model was let do, which goes to that address and runs none of the
+// hooks that a model could have written.
+type letGo struct{ branch, commit, address string }
+
+func (l letGo) asked() bool { return l.address == "" }
+
+// push does just that push, and none when the folder has another to do by now. What is committed meanwhile stays for the
+// next one. It goes on when the person who asked no longer waits, but ends with the turn of a model.
+func (e *Engine) push(ctx context.Context, x projectIndex, folder string, let letGo) (PushEnd, *Refusal, error) {
 	var end PushEnd
-	err = e.carryOut(ctx, index, wish.Repo, pushing, func(life context.Context, w *gitWork) (gitFailure, error) {
-		out, err := index.now(life)
-		if err == nil && (out == nil || out.Branch != wish.Branch || out.Commit != wish.Commit) {
+	var why *Refusal
+	err := e.carryOut(ctx, x, folder, pushing, func(life context.Context, w *gitWork) (gitFailure, error) {
+		if !let.asked() {
+			defer context.AfterFunc(ctx, w.stop)()
+		}
+		out, address, err := x.sends(life)
+		if err == nil && (out == nil || out.Branch != let.branch || out.Commit != let.commit || !let.asked() && let.address != address) {
 			return gitFailure{}, ErrStale
 		}
-		var why *Refusal
 		if err != nil {
 			why = &Refusal{Said: e.language().Error(err)}
 		} else {
-			why = e.pushOut(life, index, w, *out)
+			why = e.pushOut(life, x, w, *out, address, let.asked())
 		}
 		switch end = (PushEnd{Sent: why == nil}); {
 		case life.Err() != nil:
 			end = PushEnd{Stopped: true}
 		case why != nil:
-			return gitFailure{push: &unsentPush{wish.Branch, wish.Commit, why}}, nil
+			return gitFailure{push: &unsentPush{let.branch, let.commit, why}}, nil
 		}
 		return gitFailure{}, nil
 	})
 	if err != nil {
-		return PushEnd{}, err
+		return PushEnd{}, nil, err
 	}
-	return end, nil
+	return end, why, nil
 }
 
-func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Outgoing) *Refusal {
-	address, err := gitops.PushAddress(ctx, x.top)
-	if err != nil {
-		return &Refusal{Said: e.language().Error(err)}
+// sends tells what a push would send now, and to which address.
+func (x projectIndex) sends(ctx context.Context) (*Outgoing, string, error) {
+	out, err := x.now(ctx)
+	if err != nil || out == nil {
+		return nil, "", err
 	}
-	p := gitops.Push{Address: address, Commit: out.Commit, Branch: out.Branch, Asked: true}
+	address, err := gitops.PushAddress(ctx, x.top)
+	return out, address, err
+}
+
+func (e *Engine) pushOut(ctx context.Context, x projectIndex, w *gitWork, out Outgoing, address string, asked bool) *Refusal {
+	p := gitops.Push{Address: address, Commit: out.Commit, Branch: out.Branch, Asked: asked}
 	if out.New {
 		p.Was = new("") // Another computer may have sent one of the same name.
 	}

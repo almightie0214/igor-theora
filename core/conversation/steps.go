@@ -26,20 +26,21 @@ type Step struct {
 	Target string `json:"target"`
 	// Status is empty for a call that did its work, blocked for one that was not allowed, stopped for one that never
 	// ended, running for one of a Task that has not ended yet and failed for the rest. A command that ran has its exit code instead.
-	Status string        `json:"status,omitempty"`
-	Start  time.Time     `json:"start,omitzero"`
-	End    time.Time     `json:"end,omitzero"`
-	Exit   *int          `json:"exit_code,omitempty"`
-	Job    uint64        `json:"job,omitzero"` // the number of a command left running
-	First  int           `json:"first_line,omitzero"`
-	Last   int           `json:"last_line,omitzero"`
-	Found  *int          `json:"found,omitempty"`
-	More   bool          `json:"more,omitzero"` // there were more matches than the output holds
-	Change *stepChange   `json:"change,omitempty"`
-	Model  string        `json:"model,omitempty"` // the model that read the web
-	Pages  []string      `json:"pages,omitempty"`
-	Visual string        `json:"visual,omitempty"` // the title of a drawing in the conversation
-	Judge  *judge.Ruling `json:"judge,omitempty"`
+	Status  string        `json:"status,omitempty"`
+	Start   time.Time     `json:"start,omitzero"`
+	End     time.Time     `json:"end,omitzero"`
+	Exit    *int          `json:"exit_code,omitempty"`
+	Job     uint64        `json:"job,omitzero"` // the number of a command left running
+	First   int           `json:"first_line,omitzero"`
+	Last    int           `json:"last_line,omitzero"`
+	Found   *int          `json:"found,omitempty"`
+	More    bool          `json:"more,omitzero"` // there were more matches than the output holds
+	Change  *stepChange   `json:"change,omitempty"`
+	Model   string        `json:"model,omitempty"` // the model that read the web
+	Pages   []string      `json:"pages,omitempty"`
+	Visual  string        `json:"visual,omitempty"` // the title of a drawing in the conversation
+	Commits int           `json:"commits,omitzero"` // of a push
+	Judge   *judge.Ruling `json:"judge,omitempty"`
 	// Request is what the judge blocked, which the person can let pass once, and Scope where a command would have written.
 	Request string   `json:"request,omitempty"`
 	Scope   string   `json:"scope,omitempty"`

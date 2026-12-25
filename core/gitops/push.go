@@ -104,6 +104,24 @@ func PushAddress(ctx context.Context, repo string) (string, error) {
 	return address, final(ctx, repo, address)
 }
 
+// OwnOrigin tells whether no model could have written the address that a checkout of a project reads origin from. A linked
+// checkout has the settings of its project, where it is known also before a sandbox opened the checkout.
+func OwnOrigin(ctx context.Context, repo, project string) (bool, error) {
+	places, err := findPlaces(project)
+	if err == nil {
+		err = places.checkSettings(ctx)
+	}
+	if err != nil || places.theirs {
+		return false, err
+	}
+	address, err := output(ctx, repo, "remote", "get-url", "origin")
+	if err != nil || repo == project {
+		return err == nil, err
+	}
+	of, err := output(ctx, project, "remote", "get-url", "origin")
+	return address == of, err
+}
+
 // final refuses an address that Git would rewrite once more when it is told of it.
 func final(ctx context.Context, repo, address string) error {
 	rules, err := output(ctx, repo, "config", "-z", "--get-regexp", `^url\..*\.(pushinsteadof|insteadof)$`)

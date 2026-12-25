@@ -188,16 +188,26 @@ func (r *Rules) Add(rule Rule) error {
 	return r.append(rule)
 }
 
+// tooWide refuses what a rule cannot let through once and for all.
+func (r Rule) tooWide() error {
+	switch {
+	case r.Action == "mcp" && r.Effect != "deny":
+		return lang.Errorf("MCP는 거부 규칙만 저장할 수 있습니다")
+	case r.Action == "write" && r.Effect == "allow":
+		return lang.Errorf("쓰기 허용은 저장할 수 없습니다")
+	case r.Action == "theora" && r.Target == "git_push" && r.Effect == "allow":
+		return lang.Errorf("git_push 허용은 저장할 수 없습니다")
+	}
+	return nil
+}
+
 func (r *Rules) append(rule Rule) error {
 	if !slices.Contains([]string{"read", "write", "web", "mcp", "theora"}, rule.Action) ||
 		priority(rule.Effect) == 0 || strings.TrimSpace(rule.Target) == "" {
 		return lang.Errorf("권한 규칙의 동작, 대상, 효과를 확인하세요")
 	}
-	if rule.Action == "mcp" && rule.Effect != "deny" {
-		return lang.Errorf("MCP는 거부 규칙만 저장할 수 있습니다")
-	}
-	if rule.Action == "write" && rule.Effect == "allow" {
-		return lang.Errorf("쓰기 허용은 저장할 수 없습니다")
+	if err := rule.tooWide(); err != nil {
+		return err
 	}
 	if rule.Project != "" && !filepath.IsAbs(rule.Project) {
 		return lang.Errorf("규칙의 프로젝트는 절대 경로여야 합니다")

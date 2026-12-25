@@ -75,7 +75,7 @@ export function Blocked({call, conversation, answer, refresh}: {call: ToolCall; 
   }
   // The button waits for the row its press adds. That one may already say that nobody used it, and then it can be pressed again.
   useEffect(() => setBusy(false), [answer?.row])
-  return <><div className="flow"><Icon name="shield"/><span>{say('막음')}</span>
+  return <><div className="flow"><Icon name="shield"/><span>{call.name === 'git_push' && call.judge ? say('올리지 않음 · 시킨 일이 아니라고 판정됨') : say('막음')}</span>
     <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{hideSecrets(call.target)}</code></button>
     {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
     {open && <div className="wkb"><Body call={call} steps={conversationEndpoint(conversation)+'/steps'}/></div>}

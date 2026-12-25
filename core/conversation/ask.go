@@ -27,7 +27,7 @@ type Pending struct {
 	Tool      string            `json:"tool"`
 	Name      string            `json:"name,omitempty"`
 	Keep      string            `json:"keep,omitempty"`    // how long it can be allowed: conversation or always
-	Request   string            `json:"request,omitempty"` // a shell command with all it was given, who runs it and where it may write, known when it comes again
+	Request   string            `json:"request,omitempty"` // what makes it the same when it comes again: of a shell command all that it was given, who runs it and where it may write, of a push its address and branch
 	Summary   string            `json:"summary"`
 	Reason    string            `json:"reason,omitempty"`
 	Stdin     string            `json:"stdin,omitempty"`

@@ -111,6 +111,8 @@ export interface ToolCall {
   model?: string; pages?: string[]
   /** visual: the title of a drawing, which the chat draws below the calls. */
   visual?: string
+  /** Of a push. */
+  commits?: number
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
   /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */

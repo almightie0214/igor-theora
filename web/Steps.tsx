@@ -33,17 +33,20 @@ export const pagesOf = (calls: ToolCall[]) => [...new Set(calls.flatMap(c => c.p
 export const siteOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
 
 const thought = (calls: ToolCall[]) => !calls.some(c => c.start) ? say('생각함') : say('{s} 생각함', {s: duration(Math.max(1000, calls.reduce((ms, c) => ms + took(c), 0)))})
+const pushed = (c: ToolCall) => c.name === 'git_push'
 /** What calls did, in a line. It counts what was done and never says what failed. */
 export function deeds(calls: ToolCall[]) {
   const done = calls.filter(c => !c.status), of = (kind: ToolCall['kind']) => done.filter(c => c.kind === kind)
   const files = (kind: ToolCall['kind']) => new Set(of(kind).map(c => c.target)).size
+  const pushes = done.filter(pushed).length, tools = of('mcp').length + of('other').length - pushes
   const counts = [
     [say('파일 {n}개 고침', {n: files('edit')}), files('edit')],
     [say('명령 {n}번', {n: of('shell').length}), of('shell').length],
     [say('파일 {n}개 읽음', {n: files('read')}), files('read')],
     [say('{n}번 찾음', {n: of('search').length}), of('search').length],
     [say('웹 {n}곳 읽음', {n: pagesOf(done).length}), pagesOf(done).length],
-    [say('도구 {n}번', {n: of('mcp').length + of('other').length}), of('mcp').length + of('other').length],
+    [say('도구 {n}번', {n: tools}), tools],
+    [say('올림'), pushes],
   ] as const
   const thoughts = of('think')
   return counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ')
@@ -69,7 +72,7 @@ const toolNames: Record<string, string> = {
   web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), past: say('지난 대화 찾기'), ask_human: say('질문'),
   ask: say('질문'), report: say('보고'), verdict: say('판정'), spawn: say('조각에 맡김'), wait: say('조각을 기다림'), answer: say('조각에 답함'), fix: say('고치게 함'), stop: say('조각을 멈춤'), review: say('리뷰를 맡김'),
   decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
-  show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
+  git_push: say('올리기'), git_fetch: say('원격 읽기'), show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }
 const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
@@ -121,7 +124,8 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
       return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
     }
     case 'think': return line(shape, thought([c]), '')
-    default: return line(shape, nameOf(c), c.target, lasted(ms))
+    default: return pushed(c) ? line('up', done ? say('올림') : say('올리지 못함'), c.target, done && !!c.commits && say('커밋 {n}개', {n: c.commits}), lasted(ms))
+      : line(shape, nameOf(c), c.target, lasted(ms))
   }
 }
 

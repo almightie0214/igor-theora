@@ -106,8 +106,8 @@ func (p *Pending) keeping() string {
 	switch {
 	case p.fixed:
 		return ""
-	case p.Action == "shell", p.Action == "mcp", p.Action == "write", p.Rule != nil && !p.Rule.Default:
-		// Neither is saved as a rule, and a saved one would not win over the person's own rule to ask.
+	case p.Request != "", p.Action == "mcp", p.Action == "write", p.Rule != nil && !p.Rule.Default:
+		// None is saved as a rule, and a saved one would not win over the person's own rule to ask.
 		return keepConversation
 	}
 	return keepAlways
@@ -119,7 +119,7 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 	if p.Keep == "" || a.Decision == "rule" && p.Keep != keepAlways {
 		return needed
 	}
-	if p.Action == "shell" || p.Action == "mcp" { // The same command, or the same tool.
+	if p.Request != "" || p.Action == "mcp" { // The same command or push, or the same tool.
 		a.Rule = nil
 		return nil
 	}
@@ -173,10 +173,10 @@ func (l *live) kept(p Pending) (*store.Allowance, error) {
 			continue
 		}
 		var covers bool
-		switch p.Action {
-		case "shell":
+		switch {
+		case p.Request != "", a.Request != "":
 			covers = a.Request == p.Request
-		case "mcp":
+		case p.Action == "mcp":
 			covers = a.Target == p.Target
 		default:
 			var rule permission.Rule
@@ -254,6 +254,8 @@ func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error)
 	p := Pending{Kind: "permission", ID: rand.Text(), Action: "write", Tool: step.Name, Target: step.Target, Scope: step.Scope}
 	if step.Kind == "mcp" || step.Kind == "shell" {
 		p.Action = step.Kind
+	} else if step.Name == pushTool {
+		p.Action = "theora"
 	}
 	p.Name = p.title(e.language())
 	if p.Action != "shell" {

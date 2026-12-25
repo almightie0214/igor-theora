@@ -90,7 +90,7 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	if out.Commit == "" {
 		return out, nil
 	}
-	out.Commits, err = lastCommits(ctx, dir)
+	out.Commits, err = lastCommits(ctx, dir, 30)
 	return out, err
 }
 
@@ -137,8 +137,9 @@ func (e *Engine) otherCheckouts(ctx context.Context, top string, out *ProjectGit
 	return nil
 }
 
-func lastCommits(ctx context.Context, dir string) ([]Commit, error) {
-	log, err := readProjectGit(ctx, dir, nil, "log", "-z", "--max-count=30", "--no-show-signature", commitLines)
+// lastCommits reads the latest of a span, or those that lead to the last one.
+func lastCommits(ctx context.Context, dir string, most int, span ...string) ([]Commit, error) {
+	log, err := readProjectGit(ctx, dir, nil, append([]string{"log", "-z", "--max-count=" + strconv.Itoa(most), "--no-show-signature", commitLines}, span...)...)
 	return readCommits(log), err
 }
 

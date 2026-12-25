@@ -115,6 +115,7 @@ var toolActions = map[string]*lang.Text{
 	"schedule_add": lang.Textf("예약 만드는 중"),
 	"task_run":     lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
 	"ask_human": lang.Textf("답변 기다리는 중"), "plan": lang.Textf("계획 승인 기다리는 중"), "todo": lang.Textf("할 일 정리 중"), "show_visual": lang.Textf("그림 표시 중"),
+	pushTool: lang.Textf("원격에 올리는 중"), fetchTool: lang.Textf("원격의 커밋 읽는 중"),
 	"canvas_put": lang.Textf("캔버스에 화면 넣는 중"), "canvas_remove": lang.Textf("캔버스에서 화면 빼는 중"),
 }
 

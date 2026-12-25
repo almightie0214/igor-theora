@@ -152,6 +152,7 @@ type live struct {
 	cancel          context.CancelCauseFunc
 	approvedTasks   []Registration  // of the card that the person allowed
 	approvedPlan    *store.Schedule // that the person let the assistant make
+	letGo           letGo           // the push that git_push was let do
 	mode            string
 	planning        bool              // the conversation only reads
 	held            *heldTurn         // the turn that a schedule began, nil for a session with a person

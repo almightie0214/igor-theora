@@ -109,15 +109,18 @@ func (l *live) turnWords() (string, error) {
 	return l.Store.TurnWords(l.c.ID, first)
 }
 
-func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
+// permitAsked decides on a call that acts outside this computer, which may not be undone. No mode lets one through: the
+// person is asked, or the judge whether they asked for it. request names it when the person lets a blocked one pass.
+func (l *live) permitAsked(ctx context.Context, p Pending, request string, args json.RawMessage) (string, error) {
 	mode := l.under.mode
 	d, err := l.decision(p, mode)
 	if err != nil {
 		return "", err
 	}
-	blocked := "MCP 호출 막힘: " + p.Target + " — "
+	blocked := "도구 호출 막힘: " + p.ruled() + " — "
+	denied := func() string { return blocked + "거부 규칙 " + p.Action + " " + d.Rule.Target }
 	if d.Effect == "deny" {
-		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+		return denied(), nil
 	}
 	if !p.fixed {
 		if kept, err := l.kept(p); err != nil || kept != nil {
@@ -125,7 +128,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 		}
 	}
 	if p.fixed || d.Effect == "ask" {
-		p.Kind = "permission"
+		p.Kind, p.Rule = "permission", d.Rule
 		out, err := l.ask(ctx, &p)
 		if errors.Is(err, errWords) {
 			return "error: " + err.Error(), nil
@@ -138,14 +141,14 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 		if err != nil {
 			return "", err
 		}
-		r := l.review(fingerprint(p.Target, sameArguments(args)), func() judge.Ruling { return l.actionJudge(true).MCP(ctx, work, p.Target, args) })
+		r := l.review(request, func() judge.Ruling { return l.actionJudge(true).Asked(ctx, work, p.ruled(), args) })
 		if r.Effect == "deny" {
 			return blocked + r.Reason.Error(), nil
 		}
 	}
 	d, err = l.decision(p, mode)
 	if err == nil && d.Effect == "deny" {
-		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+		return denied(), nil
 	}
 	return "", err
 }

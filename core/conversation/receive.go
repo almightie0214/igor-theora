@@ -36,15 +36,14 @@ func (x projectIndex) others(ctx context.Context, branch string) (*Others, error
 	if o.Commit, err = commitID(ctx, x.top, there); err != nil {
 		return nil, err
 	}
-	log, err := readProjectGit(ctx, x.top, nil, "log", "-z", "--max-count=3", "--no-show-signature", commitLines, "HEAD.."+there)
-	o.Commits = readCommits(log)
+	o.Commits, err = lastCommits(ctx, x.top, 3, "HEAD.."+there)
 	return &o, err
 }
 
 // quietly keeps Git from tidying up behind it, which would be cut short with all that it leaves behind.
 var quietly = []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}
 
-// fetch reads what origin has on a branch. It changes no files. What this computer knows of other branches stays, also of
+// fetch reads what origin has on a branch, or on all of them for *. It changes no files. What this computer knows of other branches stays, also of
 // those that origin has no more: it may be the last that names the commits of a worktree that was cleared.
 func (x projectIndex) fetch(ctx context.Context, w *gitWork, branch string) error {
 	cmd, err := gitops.ProjectCommand(ctx, x.top, slices.Concat(quietly, []string{"fetch", "--no-prune", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/" + branch + ":" + theirs + branch})...)
