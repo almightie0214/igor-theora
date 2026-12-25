@@ -51,6 +51,8 @@ var pageEvents = map[string]func(*Page, json.RawMessage){
 	}) {
 		if e.Type == "Document" && e.Frame == p.target {
 			p.document, p.wanted, p.halted, p.before = e.Request, e.What.URL, false, len(p.faults)
+			// The relay hears of what the new document does before this package hears that it is there, so its note goes now.
+			p.state.Note = nil
 			p.calls[e.Request] = e.What.Method + " " + e.What.URL
 		} else if len(p.calls) < 1000 && !strings.HasSuffix(e.What.URL, "/favicon.ico") { // The browser asks for that by itself.
 			p.calls[e.Request] = e.What.Method + " " + e.What.URL
@@ -128,7 +130,7 @@ var pageEvents = map[string]func(*Page, json.RawMessage){
 		p.loader = e.Frame.Loader
 		p.faults, p.before = p.faults[p.before:], 0
 		if e.Frame.Failed == "" {
-			p.state.Address, p.state.Failed, p.state.Note = e.Frame.URL, nil, nil
+			p.state.Address, p.state.Failed = e.Frame.URL, nil
 			p.mark()
 		}
 		go p.moved()
@@ -193,7 +195,10 @@ var pageEvents = map[string]func(*Page, json.RawMessage){
 	}) {
 		p.state.Note, p.since.kept = &Note{errDownload, e.URL}, errDownload
 	}),
-	"Inspector.targetCrashed": event(func(p *Page, _ struct{}) { p.state.Loading, p.state.Asks, p.state.Failed = false, nil, errDead }),
+	"Inspector.targetCrashed": event(func(p *Page, _ struct{}) {
+		p.state.Loading, p.state.Asks, p.state.Failed = false, nil, errDead
+		p.down(errDead)
+	}),
 }
 
 // event reads what the browser tells into e, and gives it to what changes the page.
@@ -215,7 +220,9 @@ func loading(on bool) func(*Page, json.RawMessage) {
 		Frame string `json:"frameId"`
 	}) {
 		if e.Frame == p.target {
-			p.state.Loading = on
+			if p.state.Loading = on; on {
+				p.rise()
+			}
 			go p.moved()
 		}
 	})

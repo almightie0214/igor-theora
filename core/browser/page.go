@@ -42,6 +42,8 @@ type Page struct {
 	done            chan struct{} // closed when it is gone
 
 	mu       sync.Mutex
+	up       context.Context // ends with why no answer comes any more: the page crashed or is gone
+	down     context.CancelCauseFunc
 	state    State
 	history  history
 	document string // the request that the page itself comes from
@@ -206,6 +208,7 @@ func (r *run) byTarget(id string) (*Page, chan struct{}) {
 // adopt looks after a page from before it asks for anything. This package opened it, or another page did.
 func (b *Browser) adopt(r *run, session, target, opener, context string) {
 	p := &Page{ID: strings.ToLower(rand.Text()), run: r, target: target, session: session, on: b, done: make(chan struct{}), hand: hand{sites: map[string]bool{}, beat: make(chan struct{}, 1), calls: map[string]string{}}}
+	p.rise()
 	by, _ := r.byTarget(opener)
 	b.mu.Lock()
 	for id, room := range b.rooms {
@@ -283,11 +286,26 @@ func (b *Browser) Page(conversation, id string) (*Page, error) {
 
 func (p *Page) send(method string, params any) { p.run.send(p.session, method, params) }
 
+// call has the browser do something with the page and reads into result what it answers. It does not answer for a page that
+// crashed or closed meanwhile.
 func (p *Page) call(ctx context.Context, method string, params, result any) error {
 	p.run.mu.Lock()
 	p.run.used = time.Now()
 	p.run.mu.Unlock()
+	p.mu.Lock()
+	up := p.up
+	p.mu.Unlock()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(up, func() { cancel(context.Cause(up)) })()
 	return p.run.call(ctx, p.session, method, params, result)
+}
+
+// rise notes that the browser answers for the page, again if it crashed before. The caller holds p.mu, or nobody else has the page.
+func (p *Page) rise() {
+	if p.ended == nil && (p.up == nil || p.up.Err() != nil) {
+		p.up, p.down = context.WithCancelCause(context.Background())
+	}
 }
 
 func (p *Page) State() State {
@@ -296,19 +314,29 @@ func (p *Page) State() State {
 	return p.state
 }
 
-// Go shows another address in the page.
+// Go shows another address in the page. The answer of the browser comes with the first of it, which may take its time.
 func (p *Page) Go(address string) error {
+	to, err := p.aim(address)
+	if err == nil {
+		p.send("Page.navigate", to)
+	}
+	return err
+}
+
+// aim has the page be on its way to an address, and gives what the browser is to be told for that.
+func (p *Page) aim(address string) (map[string]any, error) {
 	u, err := Address(address)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if Local(u.Hostname()) != p.Local {
-		return ErrKind
+		return nil, ErrKind
 	}
-	p.change(func() { p.state.Address, p.state.Loading, p.state.Failed, p.state.Note = u.String(), true, nil, nil })
-	// The answer comes with the first of the page, which may take its time.
-	p.send("Page.navigate", map[string]any{"url": u.String()})
-	return nil
+	p.change(func() {
+		p.rise()
+		p.state.Address, p.state.Loading, p.state.Failed, p.state.Note = u.String(), true, nil, nil
+	})
+	return map[string]any{"url": u.String()}, nil
 }
 
 // Step goes back or forward among the addresses that the page showed.
@@ -379,6 +407,7 @@ func (p *Page) end(why error) {
 	defer p.mu.Unlock()
 	if p.ended == nil {
 		p.ended = why
+		p.down(why)
 		close(p.done)
 	}
 }

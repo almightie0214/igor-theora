@@ -19,6 +19,8 @@ var ErrOff = lang.Errorf("브라우저가 꺼졌습니다")
 // stall is how long one step may take without an answer from the browser.
 const stall = 30 * time.Second
 
+var errSilent = lang.Errorf("브라우저가 30초 동안 답하지 않았습니다")
+
 // wire leads the browser over two pipes that nobody else holds. Each message ends with a zero byte.
 type wire struct {
 	out io.Writer
@@ -118,7 +120,7 @@ func (w *wire) write(session, method string, params any, wait chan answer) (int,
 
 // call has the browser do something and reads into result what it answers.
 func (w *wire) call(ctx context.Context, session, method string, params, result any) error {
-	ctx, cancel := context.WithTimeoutCause(ctx, stall, lang.Errorf("브라우저가 30초 동안 답하지 않았습니다"))
+	ctx, cancel := context.WithTimeoutCause(ctx, stall, errSilent)
 	defer cancel()
 	wait := make(chan answer, 1)
 	id, err := w.write(session, method, params, wait)

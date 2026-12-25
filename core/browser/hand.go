@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strconv"
@@ -267,7 +268,17 @@ func (b *Browser) Show(ctx context.Context, conversation, address string) (Done,
 		p.change(func() { p.state.From = Model })
 	}
 	p.Trust(address)
-	return p.act(ctx, func() error { return p.Go(address) })
+	return p.act(ctx, func() error {
+		to, err := p.aim(address)
+		if err != nil {
+			return err
+		}
+		// Only the answer tells that the page is there, or why not. That it stopped loading is heard of one that crashed too.
+		if err = p.call(ctx, "Page.navigate", to, nil); errors.Is(err, errSilent) {
+			return errStuck
+		}
+		return err
+	})
 }
 
 func (p *Page) fits(local bool) bool {
@@ -335,7 +346,9 @@ func (p *Page) act(ctx context.Context, do func() error) (Done, error) {
 	done := Done{Page: p, Elsewhere: s.elsewhere, Asked: s.asked, Kept: s.kept}
 	select {
 	case <-p.done:
-		done.Closed = true
+		if done.Closed = true; errors.Is(err, ErrGone) {
+			err = nil
+		}
 	default:
 	}
 	if o := s.opened; o != nil && err == nil {

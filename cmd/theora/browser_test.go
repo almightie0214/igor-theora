@@ -13,9 +13,9 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"github.com/coder/websocket"
@@ -69,11 +69,9 @@ func TestConsoleBrowser(t *testing.T) {
 	if _, none := c.pages(); none {
 		t.Skip("이 PC에는 Edge도 Chrome도 없다")
 	}
-	var reached, keys atomic.Int32
+	came := make(chan string, 100)
 	other := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if reached.Add(1); r.URL.Path == "/key" {
-			keys.Add(1)
-		}
+		came <- r.URL.Path
 		io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
 	})
 	site := testdir.Server(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -86,8 +84,8 @@ document.title = 'done'</script>`, other)
 	})
 	page := c.showPage(site)
 	port := testPort(t, other)
-	if reached.Load() != 0 || page.Failed != "" || page.Note == nil || page.Note.Port != port {
-		t.Fatalf("a page reached a port that nobody let it, %d times: %+v", reached.Load(), page)
+	if len(came) != 0 || page.Note == nil || page.Note.Port != port {
+		t.Fatalf("a page reached a port that nobody let it, %d times: %+v", len(came), page)
 	}
 	if own := c.showPage(c.base); own.Failed == "" || own.Port != 0 {
 		t.Fatalf("a page of the console: %+v", own)
@@ -95,18 +93,20 @@ document.title = 'done'</script>`, other)
 	c.call("POST", c.path+"/pages", map[string]any{"address": "file:///" + filepath.ToSlash(c.home)}, 400)
 
 	relayed := throughRelay(t, c.process.Pid, strings.Replace(other, "127.0.0.1", "localhost.", 1))
-	if relayed != 1 || reached.Load() != 0 {
-		t.Fatalf("%d relays asked another program for a password, and %d requests came through", relayed, reached.Load())
+	if relayed != 1 || len(came) != 0 {
+		t.Fatalf("%d relays asked another program for a password, and %d requests came through", relayed, len(came))
 	}
 
 	c.call("POST", c.path+"/pages/"+page.ID, map[string]any{"do": "allow", "port": port}, 200)
-	waitConsole(t, c.eventsCh, "the page to reach what it was let", func() bool { return reached.Load() >= 3 })
+	for range 3 {
+		receive(t, came, c.eventsCh, "the page to reach what it was let")
+	}
 	profiles := filepath.Join(c.profile, ".theora", "secrets", "browser")
 	if used, err := os.ReadDir(profiles); err != nil || len(used) == 0 {
 		t.Fatalf("no profile of a browser that is on: %v", err)
 	}
 	c.actsInBrowser(other, port)
-	c.takesOver(other, &keys)
+	c.takesOver(other, came)
 	c.stop() // It dies.
 	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
@@ -179,21 +179,22 @@ func (c *sandboxChat) actsInBrowser(other string, port int) {
 
 // takesOver has the person take a page over from the model in the middle of its turn, and give it back. In between no key of the model
 // gets there.
-func (c *sandboxChat) takesOver(address string, keys *atomic.Int32) {
+func (c *sandboxChat) takesOver(address string, came <-chan string) {
 	c.t.Helper()
 	key := testdir.CallReply("browser", "action", "key", "key", "Tab")
-	arrived := func(n int32) {
+	arrived := func(input codex.Request) {
 		c.t.Helper()
-		waitConsole(c.t, c.eventsCh, "the keys at the page", func() bool { return keys.Load() >= n })
-		if got := keys.Load(); got != n {
-			c.t.Fatalf("%d keys came to the page, want %d", got, n)
+		if out := testdir.ToolOutput(input, ""); strings.HasPrefix(out, "error:") {
+			c.t.Fatal(out)
+		}
+		for receive(c.t, came, c.eventsCh, "the key at the page") != "/key" {
 		}
 	}
 	c.sandboxSend("Take over", testdir.CallReply("browser", "action", "open", "url", address))
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	receive(c.t, c.provider, c.eventsCh, "the page").reply <- key
 	req := receive(c.t, c.provider, c.eventsCh, "the first key")
-	arrived(1)
+	arrived(req.input)
 	pages, _ := c.pages()
 	turn := c.path + "/pages/" + pages[len(pages)-1].ID
 	c.call("POST", turn, map[string]any{"do": "back"}, 409)
@@ -212,9 +213,14 @@ func (c *sandboxChat) takesOver(address string, keys *atomic.Int32) {
 	}
 	req.reply <- key
 	req = receive(c.t, c.provider, c.eventsCh, "the second key")
-	arrived(2)
+	arrived(req.input)
 	req.reply <- testdir.Text("Done.")
 	c.sandboxWait("the end of the last turn", func(v conversation.View) bool { return v.Status == "idle" })
+	for len(came) > 0 {
+		if <-came == "/key" {
+			c.t.Fatal("a key of the model came to a page that a person had")
+		}
+	}
 }
 
 // throughRelay asks every program that a console has listening to fetch an address, and counts those that wanted a password for it.

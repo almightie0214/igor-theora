@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -24,12 +25,21 @@ func newProfile(profiles string) (folder string, remove func() error, err error)
 		return "", nil, err
 	}
 	remove = func() error {
-		return errors.Join(fileio.RemoveAll(folder), release(), os.Remove(folder+locked))
+		return errors.Join(empty(folder), release(), os.Remove(folder+locked))
 	}
 	if err := os.Mkdir(folder, 0700); err != nil {
 		return "", nil, errors.Join(err, remove())
 	}
 	return folder, remove, nil
+}
+
+// empty removes a profile. The programs of a browser end a little after the console that they die with, and hold files until then.
+func empty(folder string) error {
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if err := fileio.RemoveAll(folder); err == nil || time.Now().After(until) {
+			return err
+		}
+	}
 }
 
 // Sweep removes the profiles that consoles which died left behind.
@@ -42,7 +52,7 @@ func Sweep(profiles string) error {
 		folder := filepath.Join(profiles, strings.TrimSuffix(e.Name(), locked))
 		release, free, failed := fileio.TryLockFile(folder + locked)
 		if free { // Nobody uses it.
-			failed = errors.Join(fileio.RemoveAll(folder), release(), os.Remove(folder+locked))
+			failed = errors.Join(empty(folder), release(), os.Remove(folder+locked))
 		}
 		err = errors.Join(err, failed)
 	}
