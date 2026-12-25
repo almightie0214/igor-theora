@@ -42,6 +42,9 @@ func (p *Page) Press(ctx context.Context, t Thing) (Done, error) {
 		case at.List:
 			return lang.Errorf("고르는 목록이다. type으로 고를 것의 이름을 준다")
 		}
+		if err := p.aside(ctx, at.X, at.Y); err != nil {
+			return err
+		}
 		p.point(at)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -137,7 +140,14 @@ func (p *Page) Scroll(ctx context.Context, up bool) (Done, error) {
 		if up {
 			by = -by
 		}
-		return p.call(ctx, "Input.dispatchMouseEvent", map[string]any{"type": "mouseWheel", "x": at.Width / 2, "y": at.Height / 2, "deltaX": 0, "deltaY": by}, nil)
+		var err error
+		for _, spot := range [][2]float64{{0.5, 0.5}, {0.5, 0.1}, {0.5, 0.9}, {0.05, 0.5}, {0.95, 0.5}} { // A stranger often sits in the middle.
+			x, y := at.Width*spot[0], at.Height*spot[1]
+			if err = p.aside(ctx, x, y); err == nil {
+				return p.call(ctx, "Input.dispatchMouseEvent", map[string]any{"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": by}, nil)
+			}
+		}
+		return err
 	})
 }
 

@@ -69,9 +69,9 @@ func strangeSite(t *testing.T, came chan<- string) string {
 			w.WriteHeader(http.StatusUnauthorized)
 			io.WriteString(w, `<title>done</title>`)
 		case "/holds": // a frame that is of another site
-			fmt.Fprintf(w, `<body onkeydown="fetch('/key')"><button>Own</button><iframe src="http://127.0.0.1:%s/frame"></iframe>`, r.Host[strings.LastIndex(r.Host, ":")+1:])
+			fmt.Fprintf(w, `<body onkeydown="fetch('/key')"><button>Own</button><div role=button tabindex=0 style="width: 300px"><iframe src="http://127.0.0.1:%s/frame"></iframe></div>`, r.Host[strings.LastIndex(r.Host, ":")+1:])
 		case "/frame":
-			io.WriteString(w, `<body style="background: red" onkeydown="fetch('/stolen')"><script>onfocus = () => fetch('/focused'); setTimeout(focus, 200)</script>`)
+			io.WriteString(w, `<body style="background: red" onkeydown="fetch('/stolen')" onmousedown="fetch('/stolen')"><script>onfocus = () => fetch('/focused'); setTimeout(focus, 200)</script>`)
 		default:
 			io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
 		}
@@ -255,7 +255,7 @@ func (c *sandboxChat) takesOver(address string, came <-chan string) {
 }
 
 // staysOut has the model use a page of this computer with a frame of another site that takes the focus. No picture of the frame gets to
-// the model, and no key of the model to the frame. Of a port that the person took back the model is asked again at the open page.
+// the model, and no key and no press of the model to the frame. Of a port that the person took back the model is asked again at the open page.
 func (c *sandboxChat) staysOut(address string, came <-chan string) {
 	c.t.Helper()
 	c.sandboxOpen()
@@ -279,11 +279,12 @@ func (c *sandboxChat) staysOut(address string, came <-chan string) {
 			c.t.Fatal("the model saw a frame of another site")
 		}
 	}
-	key := testdir.CallReply("browser", "action", "key", "key", "Enter")
-	req.reply <- key
-	req = receive(c.t, c.provider, c.eventsCh, "the key")
-	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error: 글쇠가 다른 사이트의 틀로 들어가") {
-		c.t.Fatal(out)
+	for _, act := range [][]any{{"action", "key", "key", "Enter"}, {"action", "click", "ref", 2}} {
+		req.reply <- testdir.CallReply("browser", act...)
+		req = receive(c.t, c.provider, c.eventsCh, "what the frame would get")
+		if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error: 다른 사이트의 틀이 받게 되어") {
+			c.t.Fatal(out)
+		}
 	}
 	c.call("DELETE", c.path+"/allowed/"+c.allowed("conversation browser " + strings.TrimPrefix(address, "http://"))[0].ID, nil, 200)
 	req.reply <- testdir.CallReply("browser", "action", "click", "ref", 1)
@@ -291,7 +292,7 @@ func (c *sandboxChat) staysOut(address string, came <-chan string) {
 	c.sandboxResult("Look")
 	for len(came) > 0 {
 		if path := <-came; path == "/stolen" || path == "/key" {
-			c.t.Fatal("a key of the model came to " + path)
+			c.t.Fatal("what the model did came to " + path)
 		}
 	}
 }

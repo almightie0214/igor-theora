@@ -10,9 +10,9 @@ import (
 // A stranger is a frame in a page that is of another site. The browser runs it apart from the page as a target of its own, and
 // tells this package nothing of what it says. It draws it among the rest all the same, and gives it the keys once it has
 // the focus, which it can take by itself. So whatever the page is, for the model it holds nothing but the page's own site: no
-// words of a stranger, no picture, and no key. A person sees and uses all of it.
+// words of a stranger, no picture, no press and no key. A person sees and uses all of it.
 
-var errStray = lang.Errorf("글쇠가 다른 사이트의 틀로 들어가 누르지 않았다. 그 틀은 모델이 보지도 쓰지도 못한다. 페이지에서 다른 것을 먼저 누르거나, 그 틀이 꼭 필요하면 handover로 사람에게 넘긴다")
+var errStray = lang.Errorf("다른 사이트의 틀이 받게 되어 하지 않았다. 그 틀은 모델이 보지도 쓰지도 못한다. 페이지에서 다른 것을 먼저 누르거나, 그 틀이 꼭 필요하면 handover로 사람에게 넘긴다")
 
 // framed notes where a stranger in one of the pages is now.
 func (b *Browser) framed(frame, context, address string) {
@@ -52,9 +52,15 @@ func (s *space) logged(address string) {
 	}
 }
 
-// strangers gives the elements of the page that hold one, by the frame.
-func (p *Page) strangers(ctx context.Context) (map[string]string, error) {
-	found := map[string]string{}
+// holder is the element of a page that a stranger is in.
+type holder struct {
+	node   int
+	object string
+}
+
+// strangers gives those of the page, by the frame.
+func (p *Page) strangers(ctx context.Context) (map[string]holder, error) {
+	found := map[string]holder{}
 	for frame := range p.space.frames.Range {
 		var owner struct {
 			Node int `json:"backendNodeId"`
@@ -72,7 +78,7 @@ func (p *Page) strangers(ctx context.Context) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		found[frame.(string)] = element.Object.ID
+		found[frame.(string)] = holder{owner.Node, element.Object.ID}
 	}
 	return found, nil
 }
@@ -80,9 +86,9 @@ func (p *Page) strangers(ctx context.Context) (map[string]string, error) {
 // astray tells that the keys go to a stranger now.
 func (p *Page) astray(ctx context.Context) error {
 	strangers, err := p.strangers(ctx)
-	for _, element := range strangers {
+	for _, stranger := range strangers {
 		var has bool
-		if err := p.do(ctx, "", element, `function() { return this.getRootNode().activeElement === this && this.ownerDocument.hasFocus() }`, &has); err != nil {
+		if err := p.do(ctx, "", stranger.object, `function() { return this.getRootNode().activeElement === this && this.ownerDocument.hasFocus() }`, &has); err != nil {
 			return err
 		}
 		if has {
@@ -92,25 +98,49 @@ func (p *Page) astray(ctx context.Context) error {
 	return err
 }
 
+// aside tells that the mouse is over a stranger at a spot of what shows.
+func (p *Page) aside(ctx context.Context, x, y float64) error {
+	strangers, err := p.strangers(ctx)
+	if err != nil || len(strangers) == 0 {
+		return err
+	}
+	var at struct{ X, Y float64 }
+	if err := p.do(ctx, p.target, "", shown, &at); err != nil {
+		return err
+	}
+	var hit struct {
+		Node int `json:"backendNodeId"`
+	}
+	if err := p.call(ctx, "DOM.getNodeForLocation", map[string]any{"x": int(at.X + x), "y": int(at.Y + y)}, &hit); err != nil {
+		return err
+	}
+	for _, stranger := range strangers {
+		if stranger.node == hit.Node {
+			return errStray
+		}
+	}
+	return nil
+}
+
 // without does something while the page shows no stranger. It fails with ErrMoved when another came meanwhile.
 func (p *Page) without(ctx context.Context, do func() error) error {
 	hidden, err := p.strangers(ctx)
 	if err != nil {
 		return err
 	}
-	for _, element := range hidden {
+	for _, stranger := range hidden {
 		var was []string
-		if err := p.do(ctx, "", element, hide, &was); err != nil {
+		if err := p.do(ctx, "", stranger.object, hide, &was); err != nil {
 			return err
 		}
-		defer func() { _ = p.do(context.WithoutCancel(ctx), "", element, show, nil, was) }()
+		defer func() { _ = p.do(context.WithoutCancel(ctx), "", stranger.object, show, nil, was) }()
 	}
 	if err := do(); err != nil {
 		return err
 	}
 	now, err := p.strangers(ctx)
 	for frame := range now {
-		if hidden[frame] == "" {
+		if _, was := hidden[frame]; !was {
 			return ErrMoved
 		}
 	}
