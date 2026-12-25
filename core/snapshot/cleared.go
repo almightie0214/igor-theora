@@ -1,7 +1,10 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -9,9 +12,22 @@ import (
 )
 
 // CaptureCheckout saves what goes with the folder of a checkout: the files, the commit that it is on and what is staged.
-// The refs stay in the repository.
-func (r *Repo) CaptureCheckout(ctx context.Context, name string) (Turn, error) {
-	t, err := r.identify(ctx)
+// The refs stay in the repository. git is the Git folder of the checkout. Git is told of it, for one that finds it from a
+// folder with another name than it knows writes that name down.
+func (r *Repo) CaptureCheckout(ctx context.Context, name, git string) (Turn, error) {
+	own := func(args ...string) ([]byte, error) {
+		cmd, err := gitops.FolderCommand(ctx, git, r.work, args...)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost")
+		out, err := cmd.Output()
+		if e, ok := errors.AsType[*exec.ExitError](err); ok {
+			err = gitops.CommandError(args, err, e.Stderr)
+		}
+		return bytes.TrimSpace(out), err
+	}
+	t, err := r.identify(own)
 	if err != nil {
 		return t, err
 	}
@@ -20,32 +36,21 @@ func (r *Repo) CaptureCheckout(ctx context.Context, name string) (Turn, error) {
 		return t, err
 	}
 	// The commit that holds what is staged brings the one before along.
-	tree, err := r.ownGit(ctx, "write-tree")
+	tree, err := own("write-tree")
 	if err != nil {
 		return t, err
 	}
-	if t.Staged, err = r.ownGit(ctx, "commit-tree", tree, "-p", t.Head, "-m", "staged"); err != nil {
+	staged, err := own("commit-tree", string(tree), "-p", t.Head, "-m", "staged")
+	if err != nil {
 		return t, err
 	}
-	if err := store.takeCommit(ctx, r.work, t.Staged, "refs/turn-heads/"+name); err != nil {
+	t.Staged = string(staged)
+	if err := store.takeCommit(ctx, t.CommonDir, t.Staged, "refs/turn-heads/"+name); err != nil {
 		return t, err
 	}
 	t.Tree, err = r.Snapshot(ctx)
 	t.Excludes = r.Excludes()
 	return t, err
-}
-
-func (r *Repo) ownGit(ctx context.Context, args ...string) (string, error) {
-	cmd, err := gitops.ProjectCommand(ctx, r.work, args...)
-	if err != nil {
-		return "", err
-	}
-	cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", gitops.CommandError(args, err, out)
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 // CopyTurn takes over what another store keeps under a name, but for the refs of a turn.

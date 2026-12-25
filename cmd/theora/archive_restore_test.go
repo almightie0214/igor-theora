@@ -213,6 +213,23 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 
 // Archiving a conversation removes its worktree. Its next words bring back what was not committed there, and take nothing that
 // is not its own.
+// checkWorktreeStays has a repository made in a worktree, whose commits nothing would keep.
+func checkWorktreeStays(t *testing.T, c *testConsole, path string) {
+	t.Helper()
+	inner := filepath.Join(c.view(path).Folder, "inner")
+	if err := testdir.Seed(inner, map[string]string{"theirs.txt": "theirs\n"}); err != nil {
+		t.Fatal(err)
+	}
+	c.call("POST", path+"/archive", nil, 400)
+	c.call("POST", path+"/clear-worktree", nil, 400)
+	if out, err := testdir.Git(inner, "log", "--format=%H"); err != nil || out == "" {
+		t.Error(out, err)
+	}
+	if err := os.RemoveAll(inner); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkWorktreeBack(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
@@ -239,6 +256,14 @@ func checkWorktreeBack(t *testing.T) {
 	path := "/api/conversations/" + made.ID
 	c.waitReply(events, path, "Ready.")
 	folder, outside := c.view(path).Folder, testdir.New(t)
+	// Another that works there too leaves with less than comes after.
+	var fork struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", path+"/fork", map[string]int64{"answer": lines(c.view(path), "assistant")[0].ID}, 200), &fork); err != nil {
+		t.Fatal(err)
+	}
+	beside := "/api/conversations/" + fork.ID
+	testdir.Write(t, filepath.Join(folder, "price.txt"), "early\n")
+	c.call("POST", beside+"/archive", nil, 200)
 	left := map[string]string{"price.txt": "two and more\n", "new.txt": "new\n", ".env": "KEY=1\n"}
 	testdir.Write(t, filepath.Join(folder, "price.txt"), "two\n")
 	if out, err := testdir.Git(folder, "add", "price.txt"); err != nil {
@@ -251,13 +276,26 @@ func checkWorktreeBack(t *testing.T) {
 	testdir.Write(t, filepath.Join(outside, "theirs.txt"), "theirs\n")
 	linkFolder(t, filepath.Join(folder, "node_modules", "linked"), outside)
 
+	checkWorktreeStays(t, c, path)
+	gone := func() {
+		waitDirectory(t, filepath.Dir(repo), "the worktree to go", func() int {
+			if _, err := os.Stat(filepath.Dir(folder)); errors.Is(err, os.ErrNotExist) {
+				return 0
+			}
+			return 1
+		})
+	}
+	c.call("POST", path+"/clear-worktree", nil, 200)
+	gone()
+	c.view(beside)
+	c.sendMessage(beside, "Go on")
+	c.waitReply(events, beside, "Going on.")
+	if got, err := os.ReadFile(filepath.Join(c.view(beside).Folder, "price.txt")); err != nil || string(got) != left["price.txt"] || c.view(path).Folder != c.view(beside).Folder {
+		t.Errorf("the one that left first came back to %q %v", got, err)
+	}
+	c.call("POST", beside+"/archive", nil, 200)
 	c.call("POST", path+"/archive", nil, 200)
-	waitDirectory(t, filepath.Dir(repo), "the worktree to go", func() int {
-		if _, err := os.Stat(filepath.Dir(folder)); errors.Is(err, os.ErrNotExist) {
-			return 0
-		}
-		return 1
-	})
+	gone()
 	testdir.Write(t, filepath.Join(folder, "price.txt"), "theirs\n") // Another folder takes the place.
 	c.view(path)
 	c.sendMessage(path, "Go on")

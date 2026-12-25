@@ -26,14 +26,13 @@ var (
 const noHooks = "core.hooksPath=" + os.DevNull
 
 // policy completes a command so that it runs nothing that a model may have written, and refuses it when the repository's
-// settings allow no such thing.
-func policy(ctx context.Context, repo string, args []string) (full, env []string, err error) {
+// settings allow no such thing. err is why it was not found out what these are.
+func (p *places) policy(ctx context.Context, err error, args []string) (full, env []string, refused error) {
 	// A folder that a model filled like a bare repository is none.
 	options := []string{"-c", "submodule.recurse=false", "-c", "safe.bareRepository=explicit"}
 	name := subcommand(args)
-	places, err := findPlaces(repo)
 	if err == nil {
-		err = places.checkSettings(ctx)
+		err = p.checkSettings(ctx)
 	}
 	switch {
 	case slices.Contains(inert, name):
@@ -45,10 +44,10 @@ func policy(ctx context.Context, repo string, args []string) (full, env []string
 	case err != nil:
 		return nil, nil, err
 	case slices.Contains(pressed, name):
-		return places.withHooks(args, ""), nil, nil
+		return p.withHooks(args, ""), nil, nil
 	case slices.Contains(hooked, name):
-		if hooks, own := places.trusted(ctx); own {
-			return places.withHooks(args, hooks), nil, nil
+		if hooks, own := p.trusted(ctx); own {
+			return p.withHooks(args, hooks), nil, nil
 		}
 	}
 	return append(append(options, "-c", noHooks), args...), nil, nil

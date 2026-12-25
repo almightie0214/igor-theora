@@ -24,19 +24,19 @@ type returning struct {
 	made bool   // which is made for it
 }
 
-// restoreWorktree makes a worktree again with all that a conversation kept of it, or as it was to begin when it was never
-// made. It moves no branch, and leaves alone a folder that took its place meanwhile.
-func (e *Engine) restoreWorktree(ctx context.Context, c store.Conversation, kept *snapshot.Turn) error {
+// restoreWorktree makes a worktree again with all that is left of it, or as it was to begin when it was never made. All go
+// on in there that had no more. It moves no branch, and leaves alone a folder that took its place meanwhile.
+func (e *Engine) restoreWorktree(ctx context.Context, c store.Conversation, left remains) error {
 	project, err := gitops.PhysicalPath(c.Project)
 	if err != nil {
 		return err
 	}
-	if kept != nil && kept.Staged != "" {
-		if err := snapshot.ReturnCheckout(ctx, project, filepath.Join(c.Dir, "turns.git"), keepName, *kept); err != nil {
+	if left.kept != nil && left.kept.Staged != "" {
+		if err := snapshot.ReturnCheckout(ctx, project, filepath.Join(left.dir, "turns.git"), keepName, *left.kept); err != nil {
 			return err
 		}
 	}
-	to, err := e.placeFor(ctx, project, *c.Worktree, kept)
+	to, err := e.placeFor(ctx, project, left)
 	if err != nil {
 		return err
 	}
@@ -52,18 +52,19 @@ func (e *Engine) restoreWorktree(ctx context.Context, c store.Conversation, kept
 	if _, err := projectGit(ctx, project, nil, add...); err != nil {
 		return err
 	}
-	was := *c.Worktree
+	was := left.Worktree
 	c.Worktree, c.Folder = &to.Worktree, fileio.NormalizedPath(to.Folder)
-	if err := e.fillAgain(ctx, project, c, kept); err != nil {
+	err = e.fillAgain(ctx, project, c, left)
+	if err == nil {
+		err = e.Store.WorktreeAgain(left.of, left.goOn(), to.Worktree)
+	}
+	if err != nil {
 		ctx := context.WithoutCancel(ctx)
 		err = errors.Join(err, clearWorktree(ctx, project, to.Folder))
 		if to.made {
 			_, drop := projectGit(ctx, project, nil, "update-ref", "-d", "refs/heads/"+to.on, to.head)
 			err = errors.Join(err, drop)
 		}
-		return err
-	}
-	if err := errors.Join(e.Store.LeaveWorktree(c.ID), e.Store.WorktreeBack(was.Folder, to.Worktree)); err != nil {
 		return err
 	}
 	e.FilesChanged(c.Folder)
@@ -74,31 +75,35 @@ func (e *Engine) restoreWorktree(ctx context.Context, c store.Conversation, kept
 	if err := e.tellFolder(c, line, "치웠던 작업 폴더를 다시 만들었다. 커밋하지 않은 변경은 그대로 있다. "); err != nil {
 		return err
 	}
-	return dropBackup(ctx, c.Dir, keepName)
+	if late := left.late(); len(late) > 0 {
+		e.shareAlike(ctx, left.id, late)
+	}
+	return dropCopies(ctx, c, left)
 }
 
 // fillAgain puts the kept files in, and stages what was staged.
-func (e *Engine) fillAgain(ctx context.Context, project string, c store.Conversation, kept *snapshot.Turn) error {
-	if kept == nil || kept.Staged == "" {
-		if err := e.fillWorktree(ctx, project, c); err != nil || kept == nil {
+func (e *Engine) fillAgain(ctx context.Context, project string, c store.Conversation, left remains) error {
+	if left.kept == nil || left.kept.Staged == "" {
+		if err := e.fillWorktree(ctx, project, c); err != nil || left.kept == nil {
 			return err
 		}
-		return restoreKept(ctx, c)
+		return restoreKept(ctx, c, left)
 	}
 	e.closeToModels(c.Worktree.Folder)
 	if _, err := projectGit(ctx, c.Worktree.Folder, nil, "read-tree", "--reset", "-u", "HEAD"); err != nil {
 		return err
 	}
-	if err := restoreKept(ctx, c); err != nil {
+	if err := restoreKept(ctx, c, left); err != nil {
 		return err
 	}
-	_, err := projectGit(ctx, c.Worktree.Folder, nil, "read-tree", "--reset", kept.Staged)
+	_, err := projectGit(ctx, c.Worktree.Folder, nil, "read-tree", "--reset", left.kept.Staged)
 	return err
 }
 
 // placeFor finds the branch and a free name for a worktree. It goes back on the branch that it was on if that one is still
 // where it was and no other folder is on it, or is gone because others have all of it.
-func (e *Engine) placeFor(ctx context.Context, project string, w store.Worktree, kept *snapshot.Turn) (to returning, err error) {
+func (e *Engine) placeFor(ctx context.Context, project string, left remains) (to returning, err error) {
+	w := left.Worktree
 	room, err := roomFor(ctx, project)
 	if err != nil {
 		return to, err
@@ -107,9 +112,21 @@ func (e *Engine) placeFor(ctx context.Context, project string, w store.Worktree,
 	if err != nil {
 		return to, err
 	}
-	to, own, err := branchFor(ctx, project, w, kept, list)
+	to, own, err := branchFor(ctx, project, w, left.kept, list)
 	if err != nil {
 		return to, err
+	}
+	all, err := e.Store.Worktrees()
+	if err != nil {
+		return to, err
+	}
+	// Of one whose folder is gone, somebody is to get it back.
+	taken := func(folder string) bool {
+		return slices.ContainsFunc(list, func(c gitops.Checkout) bool {
+			return fileio.NormalizedPath(c.Folder) == fileio.NormalizedPath(folder) && folder != w.Folder
+		}) || slices.ContainsFunc(all, func(other store.HeldWorktree) bool {
+			return other.State != store.WorktreeCleared && other.Folder == folder && !slices.Contains(left.ids(), other.ID)
+		})
 	}
 	for n := 1; ; n++ {
 		name := filepath.Base(w.Folder)
@@ -119,13 +136,8 @@ func (e *Engine) placeFor(ctx context.Context, project string, w store.Worktree,
 		to.Folder = filepath.Join(filepath.Dir(w.Folder), name)
 		if _, err := os.Lstat(to.Folder); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return to, err
-		} else if err == nil || own && room.taken[strings.ToLower(worktreeBranch+name)] {
+		} else if err == nil || own && room.taken[strings.ToLower(worktreeBranch+name)] || taken(to.Folder) {
 			continue
-		}
-		if n > 1 && slices.ContainsFunc(list, func(c gitops.Checkout) bool {
-			return fileio.NormalizedPath(c.Folder) == fileio.NormalizedPath(to.Folder)
-		}) {
-			continue // Somebody else's, whose folder is gone.
 		}
 		if own {
 			to.on, to.made, to.Branch = worktreeBranch+name, true, worktreeBranch+name

@@ -30,11 +30,38 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 // its call says --ignore-submodules, and fetch and push say so themselves,
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
-	args, env, err := policy(ctx, repo, args)
+	places, err := findPlaces(repo)
+	args, env, err := places.policy(ctx, err, args)
 	if err != nil {
 		return nil, err
 	}
 	cmd, err := projectCommand(ctx, repo, args...)
+	if err == nil {
+		cmd.Env = append(cmd.Env, env...)
+	}
+	return cmd, err
+}
+
+// FolderCommand is ProjectCommand for a repository by its Git folder, with work for its checkout: it may be one that Git
+// does not find from there, or one whose checkout is gone.
+func FolderCommand(ctx context.Context, folder, work string, args ...string) (*exec.Cmd, error) {
+	folder, err := realPath(folder)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := written()
+	if err != nil {
+		return nil, err
+	}
+	places, err := kept.folder(place{}, folder)
+	if err == nil {
+		places.work = work
+	}
+	args, env, err := places.policy(ctx, err, args)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := projectCommand(ctx, work, append([]string{"--git-dir=" + folder, "--work-tree=" + work}, args...)...)
 	if err == nil {
 		cmd.Env = append(cmd.Env, env...)
 	}

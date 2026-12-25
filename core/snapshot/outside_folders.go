@@ -16,13 +16,30 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// TrackedFiles lists what the index of a checkout holds, and the submodules that its submodules hold. Reading an index runs
-// no program of a repository, whoever wrote its settings.
-func TrackedFiles(ctx context.Context, dir string) ([]string, error) {
+// Scope is what a backup takes of a checkout.
+type Scope struct {
+	Tracked []string // what its index holds, and the submodules that its submodules hold
+	Modules []string // the submodules among them
+	// Excludes are the folders that are left out: what Git ignores, and repositories that are not the project's, as
+	// Repo.Project says.
+	Excludes []string
+}
+
+// ScopeOf finds it, and leaves out what exclude names too. Reading an index runs no program of a repository, whoever wrote
+// its settings.
+func ScopeOf(ctx context.Context, dir string, exclude ...string) (s Scope, err error) {
+	if s.Tracked, s.Modules, err = trackedFiles(ctx, dir); err == nil {
+		s.Excludes, err = outsideFolders(ctx, dir, s.Tracked, exclude)
+	}
+	return s, err
+}
+
+func trackedFiles(ctx context.Context, dir string) (files, all []string, err error) {
 	files, modules, err := indexed(ctx, dir, "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	all = slices.Clone(modules)
 	seen := map[string]bool{}
 	for len(modules) > 0 {
 		name := modules[0]
@@ -37,13 +54,13 @@ func TrackedFiles(ctx context.Context, dir string) ([]string, error) {
 		}
 		_, inner, err := indexed(ctx, sub, name+"/")
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		if err == nil { // Of one that Git does not open, the backup leaves out what is inside, as it tells the person.
-			files, modules = append(files, inner...), append(modules, inner...)
+			files, modules, all = append(files, inner...), append(modules, inner...), append(all, inner...)
 		}
 	}
-	return files, nil
+	return files, all, nil
 }
 
 // indexed lists what an index holds, and which of it are submodules, with a prefix to their names.
@@ -62,11 +79,9 @@ func indexed(ctx context.Context, dir, prefix string) (files, modules []string, 
 	return files, modules, err
 }
 
-// OutsideFolders adds to exclude the folders that a backup of a checkout leaves out: what Git ignores, and repositories that
-// are not the project's, as Repo.Project says.
-// Ask about directories before descending. A directory containing only
+// outsideFolders asks about directories before descending. A directory containing only
 // ignored files can itself be unignored, so ls-files --directory is ambiguous.
-func OutsideFolders(ctx context.Context, dir string, tracked []string, exclude ...string) ([]string, error) {
+func outsideFolders(ctx context.Context, dir string, tracked, exclude []string) ([]string, error) {
 	root, err := os.Open(dir)
 	if err != nil {
 		return nil, err

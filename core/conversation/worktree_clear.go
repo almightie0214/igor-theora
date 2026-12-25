@@ -12,13 +12,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-// ErrMerging is that a worktree stays because of a merge that is not finished: nothing can keep how far it went.
-var ErrMerging = lang.Errorf("합치는 중이라 작업 사본을 치울 수 없습니다")
 
 // Unsaved is what in a worktree only its folder or its own branch has.
 type Unsaved struct {
@@ -54,12 +50,24 @@ func unmerged(ctx context.Context, repo, branch, tip string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
-// MayClear tells why the worktree of a conversation has to stay for now.
-func (e *Engine) MayClear(folder string) error {
-	in, err := e.worksIn(folder)
+// MayClear tells why a worktree has to stay for now.
+func (e *Engine) MayClear(ctx context.Context, w store.Worktree) error {
+	in, err := e.worksIn(w)
+	if err == nil {
+		err = e.atRest(in)
+	}
 	if err != nil {
 		return err
 	}
+	c, err := e.Store.Conversation(in[0].ID)
+	if err != nil {
+		return err
+	}
+	_, _, err = e.takes(ctx, c.Project, w.Folder)
+	return err
+}
+
+func (e *Engine) atRest(in []store.HeldWorktree) error {
 	for _, w := range in {
 		if e.working(w.ID) {
 			return lang.Errorf("일하는 중이라 치울 수 없습니다")
@@ -68,32 +76,13 @@ func (e *Engine) MayClear(folder string) error {
 			return lang.Errorf("뒤에서 도는 명령이 있어 치울 수 없습니다")
 		}
 	}
-	return stays(folder)
+	return nil
 }
 
-func (e *Engine) worksIn(folder string) ([]store.HeldWorktree, error) {
-	all, err := e.Store.Worktrees()
-	return slices.DeleteFunc(all, func(w store.HeldWorktree) bool {
-		return fileio.NormalizedPath(w.Folder) != fileio.NormalizedPath(folder)
-	}), err
-}
-
-func stays(folder string) error {
-	on, err := merging(folder)
-	if on {
-		return ErrMerging
-	}
-	return err
-}
-
-// merging tells whether a merge, or what is like one, was begun in a checkout and is not finished.
-func merging(folder string) (bool, error) {
-	link, err := permission.ReadLink(folder)
-	if err != nil {
-		return false, err
-	}
+// merging tells whether a merge, or what is like one, was begun in a checkout and is not finished. git is its Git folder.
+func merging(git string) (bool, error) {
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"} {
-		if _, err := os.Lstat(filepath.Join(link.Own, name)); err == nil {
+		if _, err := os.Lstat(filepath.Join(git, name)); err == nil {
 			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return false, err
@@ -112,10 +101,10 @@ func (e *Engine) ClearWorktree(ctx context.Context, id string) (err error) {
 	if c.Worktree == nil || c.Worktree.State != store.WorktreeMade {
 		return lang.Errorf("치울 작업 사본이 없습니다")
 	}
-	if err := e.MayClear(c.Worktree.Folder); err != nil {
-		return err
+	in, err := e.worksIn(*c.Worktree)
+	if err == nil {
+		err = e.atRest(in)
 	}
-	in, err := e.worksIn(c.Worktree.Folder)
 	if err != nil {
 		return err
 	}
@@ -145,30 +134,36 @@ func (e *Engine) ClearWorktree(ctx context.Context, id string) (err error) {
 func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(archived bool) error, files int, err error) {
 	ctx = context.WithoutCancel(ctx)
 	nothing := func(bool) error { return nil }
-	c, in, err := e.withWorktree(id)
-	if err != nil || len(in) == 0 {
+	c, err := e.Store.Conversation(id)
+	if err != nil || c.Worktree == nil || c.Worktree.State == store.WorktreeCleared {
 		return nothing, 0, err
+	}
+	in, err := e.worksIn(*c.Worktree)
+	if err != nil {
+		return nil, 0, err
 	}
 	if _, err := os.Stat(c.Project); errors.Is(err, os.ErrNotExist) {
 		e.Report(lang.Textf("프로젝트 폴더가 없어 작업 사본을 치우지 않고 두었습니다 (%s)", c.Worktree.Folder), nil)
 		return nothing, 0, nil
 	}
 	alone := !slices.ContainsFunc(in, func(w store.HeldWorktree) bool { return w.ID != id && !w.Side })
-	_, there := os.Stat(c.Worktree.Folder)
-	switch {
-	case c.Worktree.State == store.WorktreeCleared || c.Worktree.State == store.WorktreeMade && errors.Is(there, os.ErrNotExist):
-		return nothing, 0, nil
-	case there != nil:
-		return nil, 0, there
-	case c.Worktree.State == store.WorktreeNew:
+	if c.Worktree.State == store.WorktreeNew {
 		// It lets go of a name that another may take meanwhile.
 		if alone {
 			err = dropNewWorktree(ctx, c)
 		}
-		return nothing, 0, errors.Join(err, e.Store.LeaveWorktree(id))
-	case !alone:
-		u, err := e.Unsaved(ctx, c.Worktree.Folder)
-		return nothing, u.Files, errors.Join(err, e.keepCheckout(ctx, c))
+		return nothing, 0, errors.Join(err, e.Store.LeaveWorktree(id, !alone))
+	}
+	// Of one that somebody removed, Git still knows the folder and the branch, which go as those of any other.
+	if c, err = e.ensureFolder(ctx, id); err != nil {
+		if _, there := os.Lstat(c.Worktree.Folder); Stays(err) || !errors.Is(there, os.ErrNotExist) {
+			return nil, 0, err
+		}
+		e.Report(lang.Textf("작업 사본의 폴더가 없고 다시 만들지도 못해, 브랜치와 Git의 등록을 치우지 못하고 두었습니다 (%s)", c.Worktree.Folder), err)
+		return nothing, 0, e.Store.LeaveWorktree(id, !alone)
+	}
+	if !alone {
+		return e.leaveFolder(ctx, c)
 	}
 	for _, w := range in {
 		if w.ID != id && e.halt(w.ID) { // They go with it.
@@ -178,22 +173,37 @@ func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(arch
 	return e.putAway(ctx, c, in)
 }
 
-// withWorktree reads a conversation that has a worktree, and all that work in there.
-func (e *Engine) withWorktree(id string) (c store.Conversation, in []store.HeldWorktree, err error) {
-	all, err := e.Store.Worktrees()
-	i := slices.IndexFunc(all, func(w store.HeldWorktree) bool { return w.ID == id })
-	if err != nil || i < 0 {
-		return c, nil, err
+// leaveFolder has a conversation take along what is in a worktree in which others go on.
+func (e *Engine) leaveFolder(ctx context.Context, c store.Conversation) (done func(archived bool) error, files int, err error) {
+	if err := repairLink(ctx, c); err != nil {
+		return nil, 0, err
 	}
-	folder := all[i].Folder
-	if in, err = e.worksIn(folder); err == nil {
-		c, err = e.Store.Conversation(id)
+	git, err := gitOf(ctx, c.Project, c.Worktree.Folder)
+	if err != nil {
+		return nil, 0, err
 	}
-	return c, in, err
+	u, err := e.Unsaved(ctx, c.Worktree.Folder)
+	if err != nil {
+		return nil, 0, err
+	}
+	scope, err := e.scopeOf(ctx, c.Worktree.Folder)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := keepCheckout(ctx, c, scope, git); err != nil {
+		return nil, 0, err
+	}
+	return func(archived bool) error {
+		if archived {
+			return nil
+		}
+		return e.Store.RejoinWorktree(c.ID)
+	}, u.Files, e.Store.LeaveWorktree(c.ID, true)
 }
 
-// putAway keeps what is in a worktree and takes its folder out of the way, which fails when another program is in there and
-// then has changed nothing. done(false) puts it back, and done(true) has it removed.
+// putAway takes the folder of a worktree out of the way and keeps what is in there. It takes the folder first, so that
+// nobody writes in there what is not kept. That fails when another program is in there. done(false) puts it back, and
+// done(true) has it removed.
 func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.HeldWorktree) (done func(bool) error, files int, err error) {
 	release, err := e.holdFolder(ctx, c.Folder)
 	if err != nil {
@@ -201,12 +211,11 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 	}
 	defer release()
 	folder := c.Worktree.Folder
-	if _, err := os.Lstat(filepath.Join(folder, ".git")); errors.Is(err, os.ErrNotExist) { // Something in there removed it.
-		if _, err := projectGit(ctx, c.Project, nil, "worktree", "repair", folder); err != nil {
-			return nil, 0, err
-		}
+	if err := repairLink(ctx, c); err != nil {
+		return nil, 0, err
 	}
-	if err := stays(folder); err != nil {
+	scope, git, err := e.takes(ctx, c.Project, folder)
+	if err != nil {
 		return nil, 0, err
 	}
 	for _, w := range in {
@@ -215,13 +224,6 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 	u, err := e.Unsaved(ctx, folder)
 	if err != nil {
 		return nil, 0, err
-	}
-	for _, w := range in {
-		c := c
-		c.ID, c.Dir = w.ID, filepath.Join(filepath.Dir(c.Dir), w.ID)
-		if err := e.keepCheckout(ctx, c); err != nil {
-			return nil, 0, lang.Errorf("작업 사본의 변경을 떠 두지 못해 치우지 않았습니다 (%s): %w", folder, err)
-		}
 	}
 	w := store.ClearedWorktree{Trash: folder + ".removed", Folder: folder, Project: c.Project, Branch: c.Worktree.Branch}
 	for n := 2; ; n++ {
@@ -241,17 +243,33 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 	if err := e.Store.AddClearedWorktree(w); err != nil {
 		return nil, 0, err
 	}
-	if err := fileio.Rename(folder, w.Trash); err != nil {
-		return nil, 0, errors.Join(lang.Errorf("다른 프로그램이 작업 사본의 폴더를 쓰고 있어 치우지 않았습니다 (%s): %w", folder, err), e.Store.DropClearedWorktree(w.Trash))
+	if err := e.renameFolder(folder, w.Trash); err != nil {
+		return nil, 0, errors.Join(lang.Errorf("다른 프로그램이 작업 사본의 폴더를 쓰고 있어 치우지 않았습니다 (%s): %w", folder, err), e.giveBack(w))
 	}
-	if err := e.Store.SetWorktreeState(folder, store.WorktreeCleared); err != nil {
-		return nil, 0, errors.Join(err, e.moveBack(w))
+	for _, one := range in {
+		c := c
+		c.ID, c.Dir, c.Folder = one.ID, filepath.Join(filepath.Dir(c.Dir), one.ID), w.Trash
+		if err := keepCheckout(ctx, c, scope, git); err != nil {
+			return nil, 0, errors.Join(lang.Errorf("작업 사본의 변경을 떠 두지 못해 치우지 않았습니다 (%s): %w", folder, err), e.giveBack(w))
+		}
+	}
+	made := c.Worktree.Made()
+	if err := e.Store.SetWorktreeKept(w.Trash, made, true); err != nil {
+		return nil, 0, errors.Join(err, e.giveBack(w))
 	}
 	e.FilesChanged(c.Folder)
 	return func(gone bool) error {
 		defer e.decide(w.Trash, true)
 		if !gone {
-			return e.moveBack(w)
+			release, err := e.holdFolder(ctx, c.Folder)
+			if err != nil {
+				return err
+			}
+			defer release()
+			if err := e.Store.SetWorktreeKept(w.Trash, made, false); err != nil { // They have a copy each.
+				return err
+			}
+			return e.giveBack(w)
 		}
 		e.wg.Go(func() {
 			if err := e.RemoveCleared(e.ctx); err != nil && e.ctx.Err() == nil {
@@ -271,19 +289,53 @@ func (e *Engine) decide(trash string, decided bool) {
 	}
 }
 
-func (e *Engine) moveBack(w store.ClearedWorktree) error {
-	if err := fileio.Rename(w.Trash, w.Folder); err != nil { // It is made again from what was kept.
+// giveBack gives the folder of a worktree its name back, for the conversations do not have all that is in there. The caller
+// holds the folder.
+func (e *Engine) giveBack(w store.ClearedWorktree) error {
+	if _, err := os.Lstat(w.Trash); err == nil {
+		if err := e.renameFolder(w.Trash, w.Folder); err != nil {
+			return stays{lang.Errorf("치우다 만 작업 사본이 %s에 있습니다. 원래 자리(%s)로 돌려놓지 못함: %w", w.Trash, w.Folder, err)}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return errors.Join(e.Store.SetWorktreeState(w.Folder, store.WorktreeMade), e.Store.DropClearedWorktree(w.Trash))
+	e.FilesChanged(fileio.NormalizedPath(w.Folder))
+	return e.Store.DropClearedWorktree(w.Trash)
 }
 
-// keepCheckout keeps all of what goes with a worktree in the folder of a conversation.
-func (e *Engine) keepCheckout(ctx context.Context, c store.Conversation) error {
+// reclaim gives a worktree its folder back that a console took out of the way and stopped before it had kept what is in
+// there. The caller holds the folder.
+func (e *Engine) reclaim(folder string) error {
+	list, err := e.Store.ClearedWorktrees()
+	for _, w := range list {
+		if !w.Kept && w.Folder == folder {
+			return e.giveBack(w)
+		}
+	}
+	return err
+}
+
+// renameFolder has what is known of what models could write there go along.
+func (e *Engine) renameFolder(from, to string) error {
+	e.boxMu.Lock()
+	defer e.boxMu.Unlock()
+	if err := fileio.Rename(from, to); err != nil {
+		return err
+	}
+	if err := gitops.Renamed(from, to); err != nil {
+		return errors.Join(err, fileio.Rename(to, from))
+	}
+	return nil
+}
+
+// keepCheckout keeps all of what goes with a worktree in the folder of a conversation. git is its Git folder.
+func keepCheckout(ctx context.Context, c store.Conversation, scope snapshot.Scope, git string) error {
 	if err := dropBackup(ctx, c.Dir, keepName); err != nil {
 		return err
 	}
-	return e.keepFiles(ctx, c, (*snapshot.Repo).CaptureCheckout)
+	return capture(ctx, c, keepName, scope, func(r *snapshot.Repo, ctx context.Context, name string) (snapshot.Turn, error) {
+		return r.CaptureCheckout(ctx, name, git)
+	})
 }
 
 // RemoveCleared removes the folders of cleared worktrees, what Git knows of them and the branches whose commits others have.
@@ -304,6 +356,14 @@ func (e *Engine) RemoveCleared(ctx context.Context) error {
 }
 
 func (e *Engine) removeCleared(ctx context.Context, w store.ClearedWorktree) error {
+	if !w.Kept {
+		release, err := e.holdFolder(ctx, fileio.NormalizedPath(w.Folder))
+		if err != nil {
+			return err
+		}
+		defer release()
+		return e.reclaim(w.Folder) // Unless a conversation had it brought back meanwhile.
+	}
 	parent := filepath.Dir(w.Folder)
 	if _, err := os.Stat(parent); errors.Is(err, os.ErrNotExist) {
 		if _, err := os.Stat(w.Project); errors.Is(err, os.ErrNotExist) {

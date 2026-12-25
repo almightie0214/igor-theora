@@ -483,6 +483,11 @@ func (p Pull) Inherit(ctx context.Context, to, base string, at time.Time) error 
 	})
 }
 
+// Share has those beside the conversation know what it knows of when the files of both folders were last alike.
+func (p Pull) Share(ctx context.Context) error {
+	return p.aside(ctx, func(x *pulling) error { return x.alike(ctx, x.same) })
+}
+
 // alike has the conversation, and those beside it, know the commit of the files that both folders hold, empty for none.
 func (x *pulling) alike(ctx context.Context, commit string) error {
 	for _, dir := range append([]string{x.Dir}, x.Beside...) {

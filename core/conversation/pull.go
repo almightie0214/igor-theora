@@ -52,7 +52,7 @@ func (e *Engine) pullOf(c store.Conversation) (p taskloop.Pull, err error) {
 		return p, err
 	}
 	p.From, p.Dir, p.Lock = c.Worktree.Folder, c.Dir, filepath.Join(e.Home, "projects", key, "landing.lock")
-	in, err := e.worksIn(c.Worktree.Folder)
+	in, err := e.worksIn(*c.Worktree)
 	if err != nil {
 		return p, err
 	}
@@ -77,7 +77,7 @@ func (e *Engine) mayPull(id string) (c store.Conversation, p taskloop.Pull, err 
 	if c.Worktree == nil || c.Worktree.State != store.WorktreeMade {
 		return c, p, lang.Errorf("가져올 작업 사본이 없습니다")
 	}
-	in, err := e.worksIn(c.Worktree.Folder)
+	in, err := e.worksIn(*c.Worktree)
 	if err != nil {
 		return c, p, err
 	}

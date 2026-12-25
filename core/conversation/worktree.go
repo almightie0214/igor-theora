@@ -167,14 +167,15 @@ func (e *Engine) backupAfter(c store.Conversation, seq int) (*backup, error) {
 func (e *Engine) keepLatest(ctx context.Context, c store.Conversation, n *newWorktree, dir string) (err error) {
 	if w := c.Worktree; w != nil && w.State != store.WorktreeMade {
 		n.Base, n.Origin = w.Base, w.Origin
-		turn, err := keptTurn(c.Dir)
-		if err != nil || turn == nil {
+		left, err := e.remainsOf(c)
+		if err != nil || left.kept == nil {
 			return err
 		}
-		if turn.Head != "" {
-			n.Base = turn.Head
+		if left.kept.Head != "" {
+			n.Base = left.kept.Head
 		}
-		return copyKept(ctx, c, keepName, filesAlone(*turn), dir)
+		c.Dir = left.dir
+		return copyKept(ctx, c, keepName, filesAlone(*left.kept), dir)
 	}
 	folder, err := gitops.PhysicalPath(c.Folder)
 	if err != nil {
@@ -235,19 +236,19 @@ func startOf(ctx context.Context, project, name string) (commit, branch string, 
 
 // keepFiles copies the files of a folder for a worktree to begin with.
 func (e *Engine) keepFiles(ctx context.Context, c store.Conversation, take capturing) error {
-	protect, err := e.protectedPaths(c.Folder)
+	scope, err := e.scopeOf(ctx, c.Folder)
 	if err != nil {
 		return err
 	}
-	tracked, err := snapshot.TrackedFiles(ctx, c.Folder)
+	return capture(ctx, c, keepName, scope, take)
+}
+
+func (e *Engine) scopeOf(ctx context.Context, folder string) (snapshot.Scope, error) {
+	protect, err := e.protectedPaths(folder)
 	if err != nil {
-		return err
+		return snapshot.Scope{}, err
 	}
-	excludes, err := snapshot.OutsideFolders(ctx, c.Folder, tracked, protect...)
-	if err != nil {
-		return err
-	}
-	return capture(ctx, c, keepName, excludes, slices.Values(tracked), take)
+	return snapshot.ScopeOf(ctx, folder, protect...)
 }
 
 // take claims the first free name for the conversation. The empty folder keeps another console from taking it too.
@@ -335,26 +336,37 @@ func (e *Engine) ensureFolder(ctx context.Context, id string) (c store.Conversat
 }
 
 func (e *Engine) makeFolder(ctx context.Context, c store.Conversation) error {
-	kept, err := keptTurn(c.Dir)
-	if err != nil {
+	_, err := os.Stat(c.Worktree.Folder)
+	gone := errors.Is(err, os.ErrNotExist)
+	if err != nil && !gone {
 		return err
 	}
-	_, err = os.Stat(c.Worktree.Folder)
-	switch gone := errors.Is(err, os.ErrNotExist); {
-	case err != nil && !gone:
+	if c.Worktree.State == store.WorktreeMade {
+		if gone {
+			if err := e.reclaim(c.Worktree.Folder); err != nil {
+				return err
+			}
+			_, err := os.Stat(c.Worktree.Folder)
+			gone = err != nil
+		}
+		if !gone {
+			return e.forgetCopy(ctx, c)
+		}
+	}
+	left, err := e.remainsOf(c)
+	switch {
+	case err != nil:
 		return err
 	case c.Worktree.State == store.WorktreeNew:
-		if err := e.makeWorktree(ctx, c, kept); err != nil {
+		if err := e.makeWorktree(ctx, c, left); err != nil {
 			return noFolder{lang.Errorf("작업 사본을 만들지 못함 (%s): %w", c.Worktree.Folder, err)}
 		}
-	case c.Worktree.State == store.WorktreeCleared || gone && kept != nil:
-		if err := e.restoreWorktree(ctx, c, kept); err != nil {
+	case c.Worktree.State == store.WorktreeCleared || left.kept != nil:
+		if err := e.restoreWorktree(ctx, c, left); err != nil {
 			return lang.Errorf("작업 사본을 다시 만들지 못함: %w", err)
 		}
-	case gone:
+	default:
 		return e.remakeWorktree(ctx, c)
-	case kept != nil: // The files have changed since.
-		return dropBackup(ctx, c.Dir, keepName)
 	}
 	return nil
 }
@@ -385,7 +397,7 @@ func (e *Engine) holdFolder(ctx context.Context, folder string) (release func(),
 }
 
 // makeWorktree begins anew each time, for nobody has written in the folder before it is made.
-func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, kept *snapshot.Turn) error {
+func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, left remains) error {
 	w := c.Worktree
 	project, err := gitops.PhysicalPath(c.Project)
 	if err != nil {
@@ -400,8 +412,8 @@ func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, kept *s
 	if err := e.fillWorktree(ctx, project, c); err != nil {
 		return err
 	}
-	if kept != nil {
-		if err := restoreKept(ctx, c); err != nil {
+	if left.kept != nil {
+		if err := restoreKept(ctx, c, left); err != nil {
 			return err
 		}
 		pull, err := e.pullOf(c)
@@ -412,18 +424,19 @@ func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, kept *s
 			return err
 		}
 	}
-	if err := e.Store.SetWorktreeState(w.Folder, store.WorktreeMade); err != nil {
+	if err := e.Store.WorktreeMade(*w); err != nil {
 		return err
 	}
 	e.FilesChanged(c.Folder)
 	if err := e.tellFolder(c, lang.Textf("작업 사본을 만들었습니다 · %s", w.Branch), ""); err != nil {
 		return err
 	}
-	return dropBackup(ctx, c.Dir, keepName)
+	return dropCopies(ctx, c, left)
 }
 
-// restoreKept puts the files that a conversation keeps into its folder.
-func restoreKept(ctx context.Context, c store.Conversation) error {
+// restoreKept puts the files that are left of a worktree into the folder of a conversation.
+func restoreKept(ctx context.Context, c store.Conversation, left remains) error {
+	c.Dir = left.dir
 	files, turn, err := openTurn(ctx, c, backup{name: keepName})
 	if err != nil {
 		return err
@@ -553,7 +566,7 @@ func (e *Engine) WorkInProject(ctx context.Context, id string) error {
 		if w.State != store.WorktreeNew || c.Status != "error" || !errors.Is(err, os.ErrNotExist) { // A fork has read of the files that it was to have.
 			return lang.Errorf("이미 시작한 대화의 폴더는 바꿀 수 없습니다")
 		}
-		if err := e.Store.DropWorktree(w.Folder); err != nil {
+		if err := e.Store.DropWorktree(*w); err != nil {
 			return err
 		}
 		// Words are waiting for an answer that needs none of it.

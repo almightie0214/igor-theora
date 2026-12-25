@@ -296,7 +296,7 @@ func (e *Engine) keepNow(ctx context.Context, c store.Conversation, to goingTo, 
 		}
 		var saved map[string]snapshot.File
 		if saved, err = snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), turn.Tree); err == nil {
-			err = capture(ctx, c, name, turn.Excludes, maps.Keys(saved), take)
+			err = capture(ctx, c, name, snapshot.Scope{Tracked: slices.Collect(maps.Keys(saved)), Excludes: turn.Excludes}, take)
 		}
 	}
 	if err == nil && len(files) > 0 {

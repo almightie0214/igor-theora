@@ -285,14 +285,17 @@ CREATE TABLE IF NOT EXISTS worktrees (
     base TEXT NOT NULL, -- the commit it began at
     origin TEXT NOT NULL, -- the branch that led there then
     compared TEXT NOT NULL DEFAULT '', -- the first of the conversations that got the same words, to compare what their models do
-    state TEXT NOT NULL CHECK(state IN ('new','made','cleared')) -- new: nobody has written in the folder yet; cleared: it was removed, and turns.git keeps what was in there
+    state TEXT NOT NULL CHECK(state IN ('new','made','cleared')), -- new: nobody has written in the folder yet; cleared: it was removed, and turns.git keeps what was in there
+    line TEXT NOT NULL CHECK(json_valid(line)), -- the times that the folder was made, each from what was left of the one before; those with the same last one work in the same folder
+    behind INTEGER NOT NULL DEFAULT 0 CHECK(behind IN (0,1)) -- cleared, but others went on in the folder and know better what was in there
 );
 -- The folders of cleared worktrees that are still to be removed, under the names they got then.
 CREATE TABLE IF NOT EXISTS cleared_worktrees (
     trash TEXT PRIMARY KEY NOT NULL,
     folder TEXT NOT NULL,
     project TEXT NOT NULL,
-    branch TEXT NOT NULL
+    branch TEXT NOT NULL,
+    kept INTEGER NOT NULL DEFAULT 0 CHECK(kept IN (0,1)) -- 0: no conversation has yet what is in there, so it gets its name back
 );
 -- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
 -- list of conversations has them. One that was closed goes after a while.

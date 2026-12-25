@@ -212,7 +212,7 @@ func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
 		}
 		return errors.Join(visit(link.Own, linkedFolder), visit(link.Shared, sharedFolder))
 	}
-	var repository, modules func(dir string) error
+	var repository func(dir string) error
 	repository = func(dir string) error {
 		if err := visit(dir, repositoryFolder); err != nil {
 			return err
@@ -228,28 +228,40 @@ func gitFolders(repo string, visit func(dir string, kind gitKind) error) error {
 				}
 			}
 		}
-		return modules(filepath.Join(dir, "modules"))
-	}
-	// A submodule's name can hold slashes, so its folder can sit deeper under modules.
-	modules = func(dir string) error {
-		entries, err := os.ReadDir(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		for _, entry := range entries {
-			if err != nil || !entry.IsDir() {
-				continue
-			}
-			sub := filepath.Join(dir, entry.Name())
-			if isRepository(sub) {
-				err = repository(sub)
-			} else {
-				err = modules(sub)
-			}
-		}
-		return err
+		return modules(filepath.Join(dir, "modules"), repository)
 	}
 	return repository(root)
+}
+
+// modules visits the Git folders of submodules. The name of one can hold slashes, so its folder can sit deeper.
+func modules(dir string, visit func(dir string) error) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	for _, entry := range entries {
+		if err != nil || !entry.IsDir() {
+			continue
+		}
+		sub := filepath.Join(dir, entry.Name())
+		if isRepository(sub) {
+			err = visit(sub)
+		} else {
+			err = modules(sub, visit)
+		}
+	}
+	return err
+}
+
+// Modules lists the Git folders of submodules, and of theirs, that lie in a Git folder and go with it.
+func Modules(dir string) (folders []string, err error) {
+	var visit func(dir string) error
+	visit = func(dir string) error {
+		folders = append(folders, dir)
+		return modules(filepath.Join(dir, "modules"), visit)
+	}
+	err = modules(filepath.Join(dir, "modules"), visit)
+	return folders, err
 }
 
 func isRepository(dir string) bool {

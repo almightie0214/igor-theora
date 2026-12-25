@@ -235,6 +235,9 @@ func (p *places) checkSettings(ctx context.Context) error {
 			continue
 		}
 		if s.key == "core.worktree" { // Git sets it itself in a submodule.
+			if p.work != "" {
+				continue
+			}
 			top, err := p.git(ctx, "rev-parse", "--path-format=absolute", "--show-toplevel")
 			if err != nil {
 				return err

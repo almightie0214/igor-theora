@@ -207,7 +207,7 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 		if !hasRoot {
 			return lang.Errorf("%s 보관 파일에 본문 행이 없음", id)
 		}
-		return nil
+		return rejoin(tx, id)
 	})
 }
 

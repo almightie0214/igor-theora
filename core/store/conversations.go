@@ -212,7 +212,7 @@ const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c
  (SELECT place FROM orders WHERE conversation_id=c.id),coalesce(z.until,''),coalesce(z.last_event,0),
  coalesce((SELECT min(at) FROM timed WHERE conversation_id=c.id AND NOT missed),''),coalesce((SELECT max(at) FROM timed WHERE conversation_id=c.id AND missed),''),
  coalesce((SELECT at FROM timed WHERE conversation_id=c.id AND seq=0),''),
- coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared) FROM worktrees WHERE conversation_id=c.id),'null'),
+ coalesce((SELECT json_object('folder',folder,'branch',branch,'base',base,'origin',origin,'state',state,'compared',compared,'line',json(line),'behind',json(iif(behind,'true','false'))) FROM worktrees WHERE conversation_id=c.id),'null'),
  coalesce((SELECT json_object('name',name,'held',json(iif(held,'true','false'))) FROM scheduled WHERE conversation_id=c.id),'null') FROM conversation_list c
  LEFT JOIN snoozes z ON z.conversation_id=c.id
  LEFT JOIN events s ON s.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status')

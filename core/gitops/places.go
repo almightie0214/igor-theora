@@ -29,6 +29,8 @@ type places struct {
 	repo string
 	// folder is the Git folder that receives a push, which Git is told of instead of looking for it.
 	folder string
+	// work is the checkout that Git is told of, whatever the repository names.
+	work string
 	// strange tells that a model may have chosen this repository, so that nothing in it counts as the person's.
 	strange bool
 	kept    keptFiles
@@ -65,6 +67,20 @@ func findPlaces(repo string) (*places, error) {
 			return p, nil
 		}
 	}
+}
+
+// folder is findPlaces for a Git folder itself. found tells of the way that led there.
+func (k keptFiles) folder(found place, folder string) (*places, error) {
+	if err := k.read(&found, folder); err != nil {
+		return nil, err
+	}
+	to, err := findPlaces(folder)
+	if err != nil {
+		return nil, err
+	}
+	found.top = folder
+	to.folder, to.all = folder, append([]place{found}, to.all...)
+	return to, nil
 }
 
 // realPath gives the physical path under the one name that the disk itself has for it, whatever drive or share led there.
@@ -219,6 +235,9 @@ func (p *places) git(ctx context.Context, args ...string) (string, error) {
 	if p.folder != "" {
 		options = append(options, "--git-dir="+p.folder)
 	}
+	if p.work != "" {
+		options = append(options, "--work-tree="+p.work)
+	}
 	cmd, err := projectCommand(ctx, p.repo, append(options, args...)...)
 	if err != nil {
 		return "", err
@@ -296,11 +315,41 @@ func OpenToModel(folders []string, files []string) error {
 		}
 		kept[folder] = now
 	}
+	return kept.write()
+}
+
+// Renamed carries what is known of a folder that a model could write over to its new name. The caller of OpenToModel calls
+// it too, and lets nobody else in between.
+func Renamed(from, to string) error {
+	kept, err := readKept()
+	if err != nil {
+		return err
+	}
+	from, _ = diskName(from)
+	to, _ = diskName(to)
+	moved := func(name string) string {
+		if rel, err := filepath.Rel(from, name); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join(to, rel)
+		}
+		return name
+	}
+	now := keptFiles{}
+	for folder, files := range kept {
+		files = slices.Clone(files)
+		for i := range files {
+			files[i] = moved(files[i])
+		}
+		now[moved(folder)] = files
+	}
+	return now.write()
+}
+
+func (k keptFiles) write() error {
 	path, err := keptPath()
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(kept)
+	data, err := json.Marshal(k)
 	if err != nil {
 		return err
 	}

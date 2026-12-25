@@ -131,7 +131,7 @@ func (m *room) worktrees(a *consoleAPI) error {
 			if c.ID == m.Items[i].ID && m.ctx.Err() == nil {
 				var stays error
 				w.Unsaved, stays = a.conversations.Unsaved(m.ctx, c.Worktree.Folder)
-				if stays = cmp.Or(a.conversations.MayClear(c.Worktree.Folder), stays); stays != nil {
+				if stays = cmp.Or(a.conversations.MayClear(m.ctx, *c.Worktree), stays); stays != nil {
 					w.Stays = a.language().Error(stays)
 				}
 			}

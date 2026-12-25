@@ -143,21 +143,17 @@ func (f localFolder) uncommitted(ctx context.Context, commit string) (bool, erro
 
 // capture keeps what is in the folder.
 func (f localFolder) capture(ctx context.Context) (b folderBackup, err error) {
-	tracked, err := snapshot.TrackedFiles(ctx, f.dir)
+	scope, err := snapshot.ScopeOf(ctx, f.dir)
 	if err != nil {
 		return b, err
 	}
-	excludes, err := snapshot.OutsideFolders(ctx, f.dir, tracked)
-	if err != nil {
-		return b, err
-	}
-	b.excludes = excludes
+	b.excludes = scope.Excludes
 	ref := strings.TrimSuffix(f.ref, "/snapshots") + "/backup"
-	b.repo, err = snapshot.Open(ctx, f.dir, f.store, ref+"-files", excludes)
+	b.repo, err = snapshot.Open(ctx, f.dir, f.store, ref+"-files", scope.Excludes)
 	if err != nil {
 		return b, err
 	}
-	b.repo.Project(slices.Values(tracked))
+	b.repo.Project(slices.Values(scope.Tracked))
 	b.raw, err = b.repo.Snapshot(ctx)
 	if err != nil {
 		return b, err

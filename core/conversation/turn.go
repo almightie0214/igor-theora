@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,15 +96,11 @@ func (l *live) prepareTurnBackup(ctx context.Context, seq int) (files bool, err 
 	if err != nil {
 		return false, err
 	}
-	tracked, err := snapshot.TrackedFiles(ctx, l.c.Folder)
+	scope, err := snapshot.ScopeOf(ctx, l.c.Folder, protect...)
 	if err != nil {
 		return false, err
 	}
-	excludes, err := snapshot.OutsideFolders(ctx, l.c.Folder, tracked, protect...)
-	if err != nil {
-		return false, err
-	}
-	return false, capture(ctx, l.c, strconv.Itoa(seq), excludes, slices.Values(tracked), (*snapshot.Repo).CaptureTurn)
+	return false, capture(ctx, l.c, strconv.Itoa(seq), scope, (*snapshot.Repo).CaptureTurn)
 }
 
 // wholeCheckout tells whether a project is all of what a repository checks out, so that its backup takes the Git too.
@@ -126,8 +121,8 @@ func (l *live) loseTurn(cause error) error {
 type capturing func(r *snapshot.Repo, ctx context.Context, name string) (snapshot.Turn, error)
 
 // capture removes the refs of a capture that did not finish, so that no partial backup is kept. The record is written last.
-func capture(ctx context.Context, c store.Conversation, name string, excludes []string, files iter.Seq[string], take capturing) (err error) {
-	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, excludes)
+func capture(ctx context.Context, c store.Conversation, name string, scope snapshot.Scope, take capturing) (err error) {
+	r, err := snapshot.Open(ctx, c.Folder, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+name, scope.Excludes)
 	if err != nil {
 		return err
 	}
@@ -139,7 +134,7 @@ func capture(ctx context.Context, c store.Conversation, name string, excludes []
 			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 	}()
-	r.Project(files)
+	r.Project(slices.Values(scope.Tracked))
 	turn, err := take(r, ctx, name)
 	if err != nil {
 		return err

@@ -100,6 +100,14 @@ func (e *Engine) fork(ctx context.Context, c store.Conversation, f store.Fork, u
 		if err := pull.Inherit(ctx, dir, c.Worktree.Base, time.Now()); err != nil {
 			return "", err
 		}
+		// Either may go on when the other is archived, with its copy.
+		if kept, err := keptTurn(c.Dir); err != nil {
+			return "", err
+		} else if kept != nil {
+			if err := copyKept(ctx, c, keepName, *kept, dir); err != nil {
+				return "", err
+			}
+		}
 	}
 	part, err := session.Fork(ctx, filepath.Join(c.Dir, "transcript.jsonl"), filepath.Join(dir, "transcript.jsonl"), until, text)
 	if err != nil {

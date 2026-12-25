@@ -373,7 +373,7 @@ func (a *consoleAPI) clearFolder(ctx context.Context, p archivePaths, automatic 
 		return func(bool) error { return nil }, 0, nil
 	}
 	done, files, err = a.conversations.ArchiveWorktree(ctx, p.id)
-	if automatic && errors.Is(err, conversation.ErrMerging) {
+	if automatic && conversation.Stays(err) {
 		err = errActive
 	}
 	return done, files, err

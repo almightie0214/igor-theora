@@ -28,7 +28,7 @@ type Turn struct {
 // CaptureTurn saves all refs under a name, including refs outside heads and tags. A detached
 // HEAD can be unreachable from those refs, so fetch it explicitly too.
 func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
-	t, err := r.identify(ctx)
+	t, err := r.identify(func(args ...string) ([]byte, error) { return readWorktreeGit(ctx, r.work, nil, args...) })
 	if err != nil {
 		return t, err
 	}
@@ -48,10 +48,10 @@ func (r *Repo) CaptureTurn(ctx context.Context, name string) (Turn, error) {
 	return t, err
 }
 
-// identify tells where the Git of the checkout lies and what it is on.
-func (r *Repo) identify(ctx context.Context) (Turn, error) {
+// identify tells where the Git of the checkout lies and what it is on, asking it by git.
+func (r *Repo) identify(git func(args ...string) ([]byte, error)) (Turn, error) {
 	t := Turn{Work: r.work}
-	out, err := readWorktreeGit(ctx, r.work, nil, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
+	out, err := git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-object-format", "--verify", "--quiet", "HEAD")
 	// With an unborn branch Git still prints all three repository fields.
 	if err != nil && !isMissingRef(err) {
 		return t, err

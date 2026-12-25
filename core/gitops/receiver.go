@@ -138,16 +138,7 @@ func (p *places) receiver(path string) (*places, error) {
 		if _, err = os.Lstat(filepath.Join(folder, ".git")); !errors.Is(err, fs.ErrNotExist) {
 			return nil, unknown // Given the folder itself, Git would open that one.
 		}
-		if err = p.kept.read(&found, folder); err != nil {
-			return nil, err
-		}
-		to, err := findPlaces(folder)
-		if err != nil {
-			return nil, err
-		}
-		found.top = folder
-		to.folder, to.all = folder, append([]place{found}, to.all...)
-		return to, nil
+		return p.kept.folder(found, folder)
 	}
 	return nil, unknown
 }
