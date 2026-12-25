@@ -59,21 +59,9 @@ func (c *sandboxChat) showPage(address string) (page shownPage) {
 	return page
 }
 
-// The pages of the browser reach what the person let them and nothing else, and no other program goes through their relay. No server
-// gets the login of Windows.
-func TestConsoleBrowser(t *testing.T) {
-	t.Parallel()
-	c := actionConsole(t, nil)
-	// Edge looks for this folder of the person's profile before it starts.
-	if err := os.MkdirAll(filepath.Join(c.profile, "AppData", "Local"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	c.sandboxOpen()
-	if _, none := c.pages(); none {
-		t.Skip("이 PC에는 Edge도 Chrome도 없다")
-	}
-	came := make(chan string, 100)
-	other := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+// strangeSite serves pages that tell of each request and key that came to them.
+func strangeSite(t *testing.T, came chan<- string) string {
+	return testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		came <- r.URL.Path + r.Header.Get("Authorization")
 		switch r.URL.Path {
 		case "/login":
@@ -88,34 +76,26 @@ func TestConsoleBrowser(t *testing.T) {
 			io.WriteString(w, `<html><body onkeydown="fetch('/key')">`)
 		}
 	})
+}
+
+// The pages of the browser reach what the person let them and nothing else, and no other program goes through their relay. No server
+// gets the login of Windows.
+func TestConsoleBrowser(t *testing.T) {
+	t.Parallel()
+	c := actionConsole(t, nil)
+	// Edge looks for this folder of the person's profile before it starts.
+	if err := os.MkdirAll(filepath.Join(c.profile, "AppData", "Local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.sandboxOpen()
+	if _, none := c.pages(); none {
+		t.Skip("이 PC에는 Edge도 Chrome도 없다")
+	}
+	came := make(chan string, 100)
+	other := strangeSite(t, came)
 	named := strings.Replace(other, "127.0.0.1", "localhost", 1)
-	site := testdir.Server(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprintf(w, `<script type=module>
-const by = [fetch('http://carried-out.invalid', {mode: 'no-cors'}), fetch(%[1]q, {mode: 'no-cors'}), new Promise(done => { const s = new WebSocket(%[1]q.replace('http', 'ws')); s.onclose = s.onopen = done }),
-  new Promise(done => { const i = new Image; i.onload = i.onerror = done; i.src = %[1]q + '/i.png' })]
-await Promise.allSettled(by)
-document.title = 'done'</script>`, other)
-	})
-	page := c.showPage(site)
 	port := fmt.Sprintf("localhost:%d", testPort(t, other))
-	if len(came) != 0 || page.Note == nil || !slices.Equal(slices.Sorted(slices.Values(page.Note.Places)), []string{"carried-out.invalid", port}) {
-		t.Fatalf("a page reached what nobody let it, %d times: %+v %+v", len(came), page, page.Note)
-	}
-	if own := c.showPage(c.base); own.Failed == "" || own.Places != nil {
-		t.Fatalf("a page of the console: %+v", own)
-	}
-	c.call("POST", c.path+"/pages", map[string]any{"address": "file:///" + filepath.ToSlash(c.home)}, 400)
-
-	relayed := throughRelay(t, c.process.Pid, strings.Replace(other, "127.0.0.1", "localhost.", 1))
-	if relayed != 1 || len(came) != 0 {
-		t.Fatalf("%d relays asked another program for a password, and %d requests came through", relayed, len(came))
-	}
-
-	c.call("POST", c.path+"/pages/"+page.ID, map[string]any{"do": "allow", "places": page.Note.Places}, 200)
-	for range 3 {
-		receive(t, came, c.eventsCh, "the page to reach what it was let")
-	}
+	c.reachesLet(other, port, came)
 	c.showPage(named + "/login") // Windows trusts a name without a dot.
 	if login := receive(t, came, c.eventsCh, "the page with a login"); login != "/login" || len(came) > 0 && strings.HasPrefix(<-came, "/login") {
 		t.Fatal("the browser logged in by itself")
@@ -131,6 +111,37 @@ document.title = 'done'</script>`, other)
 	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
 		t.Fatalf("logins are left of the browser: %v %v", left, err)
+	}
+}
+
+// reachesLet shows a page that tries to reach another program of this computer and a host elsewhere, before and after the person lets it.
+func (c *sandboxChat) reachesLet(other, port string, came <-chan string) {
+	c.t.Helper()
+	site := testdir.Server(c.t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, `<script type=module>
+const by = [fetch('http://carried-out.invalid', {mode: 'no-cors'}), fetch(%[1]q, {mode: 'no-cors'}), new Promise(done => { const s = new WebSocket(%[1]q.replace('http', 'ws')); s.onclose = s.onopen = done }),
+  new Promise(done => { const i = new Image; i.onload = i.onerror = done; i.src = %[1]q + '/i.png' })]
+await Promise.allSettled(by)
+document.title = 'done'</script>`, other)
+	})
+	page := c.showPage(site)
+	if len(came) != 0 || page.Note == nil || !slices.Equal(slices.Sorted(slices.Values(page.Note.Places)), []string{"carried-out.invalid", port}) {
+		c.t.Fatalf("a page reached what nobody let it, %d times: %+v %+v", len(came), page, page.Note)
+	}
+	if own := c.showPage(c.base); own.Failed == "" || own.Places != nil {
+		c.t.Fatalf("a page of the console: %+v", own)
+	}
+	c.call("POST", c.path+"/pages", map[string]any{"address": "file:///" + filepath.ToSlash(c.home)}, 400)
+
+	relayed := throughRelay(c.t, c.process.Pid, strings.Replace(other, "127.0.0.1", "localhost.", 1))
+	if relayed != 1 || len(came) != 0 {
+		c.t.Fatalf("%d relays asked another program for a password, and %d requests came through", relayed, len(came))
+	}
+
+	c.call("POST", c.path+"/pages/"+page.ID, map[string]any{"do": "allow", "places": page.Note.Places}, 200)
+	for range 3 {
+		receive(c.t, came, c.eventsCh, "the page to reach what it was let")
 	}
 }
 

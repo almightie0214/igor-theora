@@ -241,8 +241,7 @@ func (p *part) connect(ctx context.Context, address string) (net.Conn, error) {
 	if p.denied(host) {
 		return nil, ErrRule
 	}
-	// A name can carry something out by being looked up alone.
-	if ip, err := netip.ParseAddr(host); p.local && !Local(host) && (err != nil || public(ip.Unmap())) && !p.let(ctx, host, port) {
+	if p.local && elsewhere(host) && !p.let(ctx, host, port) {
 		return nil, PlaceError(Place(host, port))
 	}
 	found, err := lookUp(ctx, host)
@@ -287,6 +286,13 @@ func (p *part) judge(ctx context.Context, ip netip.Addr, port int) error {
 		return PlaceError(Place("localhost", port))
 	}
 	return nil
+}
+
+// elsewhere tells whether a host may be one of another computer, before it is looked up: a name can carry something out by that
+// alone.
+func elsewhere(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return !Local(host) && (err != nil || public(ip.Unmap()))
 }
 
 // Local tells whether a host is this computer by its name alone, as browsers do.

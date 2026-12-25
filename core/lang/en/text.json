@@ -948,6 +948,7 @@
   "그사이 바뀌어 그대로 두었습니다": "changed meanwhile, so it was left as it is",
   "그사이 바뀌었습니다": "It changed in the meantime",
   "그사이 바뀐 곳": "What changed in the meantime",
+  "글쇠가 다른 사이트의 틀로 들어가 누르지 않았다. 그 틀은 모델이 보지도 쓰지도 못한다. 페이지에서 다른 것을 먼저 누르거나, 그 틀이 꼭 필요하면 handover로 사람에게 넘긴다": "The key was not pressed, because it would have gone into a frame of another site. The model can neither see nor use that frame. Click something else on the page first, or hand it over to the person with handover if the frame is needed",
   "그사이 origin의 주소가 바뀌었습니다. 새로 읽은 것을 보고 다시 누르세요": "The address of origin changed in the meantime. Look at it as it is now and press again",
   "그사이 파일이 바뀌었습니다. 새로 읽은 것을 보고 다시 누르세요": "The file changed in the meantime. Look at it as it is now and press again",
   "그사이 프로젝트 폴더가 바뀌었습니다. 다시 계산했습니다.": "The project folder changed in the meantime. This was worked out again.",

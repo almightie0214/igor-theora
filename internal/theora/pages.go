@@ -122,16 +122,19 @@ func (a *consoleAPI) showPage(r *http.Request, p *browser.Page, address string) 
 	return a.pageView(p.State()), nil
 }
 
-// turnPage does with a page what the person pressed beside it.
+// pageTurn is what the person pressed beside a page.
+type pageTurn struct {
+	Do      string
+	Address string   // go
+	Places  []string // allow
+	Width   int      // size
+	Yes     bool     // answer
+	Words   string   // answer
+}
+
+// turnPage does what the person may press also while the model uses the page.
 func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
-	var b struct {
-		Do      string
-		Address string   // go
-		Places  []string // allow
-		Width   int      // size
-		Yes     bool     // answer
-		Words   string   // answer
-	}
+	var b pageTurn
 	if err := decode(r, &b, 64<<10); err != nil {
 		return nil, err
 	}
@@ -156,6 +159,11 @@ func (a *consoleAPI) turnPage(r *http.Request) (any, error) {
 		p.Reload()
 		return a.pageView(p.State()), nil
 	}
+	return a.leadPage(r, p, b)
+}
+
+// leadPage does what only the one does who has the page.
+func (a *consoleAPI) leadPage(r *http.Request, p *browser.Page, b pageTurn) (any, error) {
 	if p.State().By == browser.Model {
 		return nil, &apiError{http.StatusConflict, browser.ErrBusy}
 	}

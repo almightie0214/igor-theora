@@ -82,11 +82,8 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	for line := range strings.Lines(string(refs)) {
 		out.name(strings.TrimSuffix(line, "\n"))
 	}
-	if slices.ContainsFunc(out.Remotes, func(name string) bool { return strings.HasPrefix(name, "origin/") }) {
-		out.Origin, err = index.place(ctx)
-		if _, none := errors.AsType[*exec.ExitError](err); err != nil && !none {
-			return out, err
-		}
+	if err := out.from(ctx, index); err != nil {
+		return out, err
 	}
 	if err := e.otherCheckouts(ctx, index.top, &out); err != nil {
 		return out, err
@@ -101,6 +98,18 @@ func (e *Engine) ProjectGit(ctx context.Context, repo string) (ProjectGit, error
 	}
 	out.Commits, err = lastCommits(ctx, dir, 30)
 	return out, err
+}
+
+// from reads where the branches of origin come from. They stay when the person takes origin away.
+func (g *ProjectGit) from(ctx context.Context, x projectIndex) (err error) {
+	if !slices.ContainsFunc(g.Remotes, func(name string) bool { return strings.HasPrefix(name, "origin/") }) {
+		return nil
+	}
+	g.Origin, err = x.place(ctx)
+	if _, none := errors.AsType[*exec.ExitError](err); none {
+		return ctx.Err()
+	}
+	return err
 }
 
 // otherCheckouts reads what the other folders of the repository are on, and where the worktree of a conversation began.
