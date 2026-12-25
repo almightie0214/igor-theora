@@ -79,14 +79,22 @@ func endDeadRun(db *store.Store, id string) (*store.TaskRun, error) {
 	if err != nil || state == nil {
 		return nil, err
 	}
-	if err := recordInterruption(db, id, state); err != nil {
-		return nil, err
+	if state.Pending {
+		return state, recordInterruption(db, id, state)
 	}
-	if state.Pending || state.Status != "running" && state.Status != "landing" {
-		return state, nil
+	return state, recordDeath(db, id, state)
+}
+
+// recordDeath writes down the end of a run that died, if it did not itself.
+func recordDeath(db *store.Store, id string, state *store.TaskRun) error {
+	if err := recordInterruption(db, id, state); err != nil {
+		return err
+	}
+	if state.Status != "running" && state.Status != "landing" {
+		return nil
 	}
 	state.EndReason = cmp.Or(state.EndReason, "interrupted") // It can die after the result was saved.
-	return state, db.StopTask(id, state.EndReason, "실행 프로세스가 기록을 남기지 못하고 끝남", "")
+	return db.StopTask(id, state.EndReason, "실행 프로세스가 기록을 남기지 못하고 끝남", "")
 }
 
 // Only retry the abandoned workspace names captured under the startup lock.

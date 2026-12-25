@@ -120,10 +120,10 @@ func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, rem
 	if r.landing.Push != "sending" || r.landing.Commit != commit {
 		return lang.Errorf("미확정 전송 커밋이 일치하지 않습니다")
 	}
-	return r.confirmRemote(ctx, remote)
+	return r.confirmRemote(ctx, remote, state)
 }
 
-func (r *run) confirmRemote(ctx context.Context, remote string) error {
+func (r *run) confirmRemote(ctx context.Context, remote string, state *store.TaskRun) error {
 	t, err := r.recoveryTarget(ctx)
 	if err != nil {
 		return err
@@ -139,6 +139,10 @@ func (r *run) confirmRemote(ctx context.Context, remote string) error {
 		if included {
 			return lang.Errorf("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
 		}
+	}
+	// With the landing settled the console would lock the Task to record this, just when the person archives it or runs it again.
+	if err := recordDeath(r.opts.Store, r.task.ID, state); err != nil {
+		return err
 	}
 	r.landing.Push = "rejected"
 	r.landing.Worktree = "미갱신"
