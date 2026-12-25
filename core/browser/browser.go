@@ -174,7 +174,10 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 	cmd := exec.Command(program, append(slices.Clone(flags), "--user-data-dir="+profile, "--proxy-server=http://"+relay.address())...)
 	cmd.Dir = profile
 	last := &lastWords{}
-	cmd.Stderr = last
+	cmd.Stderr = noted{last}
+	if trace.to != nil {
+		cmd.Args = append(cmd.Args, "--enable-logging=stderr", "--v=0")
+	}
 	free, err := lead(cmd, told, says)
 	if err != nil {
 		return nil, err

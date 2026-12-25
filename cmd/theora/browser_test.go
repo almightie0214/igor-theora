@@ -82,7 +82,14 @@ func strangeSite(t *testing.T, came chan<- string) string {
 // gets the login of Windows.
 func TestConsoleBrowser(t *testing.T) {
 	t.Parallel()
-	c := actionConsole(t, nil)
+	traced := filepath.Join(os.TempDir(), fmt.Sprintf("theora-browser-trace-%d", os.Getpid()))
+	t.Cleanup(func() {
+		text, _ := os.ReadFile(traced)
+		if err := os.Remove(traced); t.Failed() {
+			t.Logf("%v\n%s", err, text)
+		}
+	})
+	c := actionConsole(t, nil, "THEORA_BROWSER_TRACE="+traced)
 	// Edge looks for this folder of the person's profile before it starts.
 	if err := os.MkdirAll(filepath.Join(c.profile, "AppData", "Local"), 0o755); err != nil {
 		t.Fatal(err)
@@ -225,8 +232,12 @@ func (c *sandboxChat) takesOver(address string, came <-chan string) {
 	}
 	c.sandboxSend("Take over", testdir.CallReply("browser", "action", "open", "url", address))
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
-	receive(c.t, c.provider, c.eventsCh, "the page").reply <- key
-	req := receive(c.t, c.provider, c.eventsCh, "the first key")
+	req := receive(c.t, c.provider, c.eventsCh, "the page")
+	if out := testdir.ToolOutput(req.input, ""); strings.HasPrefix(out, "error:") {
+		c.t.Fatal(out)
+	}
+	req.reply <- key
+	req = receive(c.t, c.provider, c.eventsCh, "the first key")
 	arrived(req.input)
 	pages, _ := c.pages()
 	turn := c.path + "/pages/" + pages[len(pages)-1].ID
