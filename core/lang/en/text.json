@@ -88,6 +88,7 @@
   "%s: 변경하거나 삭제하려면 먼저 이 제공자의 계정을 제거하세요": "%s: remove this provider's accounts before changing or deleting it",
   "%s: 볼 것이 없는 예약의 대화를 보관하지 못함": "%s: the conversation of a scheduled run with nothing to tell could not be archived",
   "%s: 빈 파일은 붙일 수 없음": "%s: empty files cannot be attached",
+  "%s: 이 폴더에 이미 있는 `%s`에는 Git이 무시하는 파일이나 다른 저장소가 있어 쓰지 않았습니다. 그것을 옮기거나 지운 뒤 다시 하세요. 이 파일이 필요 없으면 커밋에서 빼도 됩니다": "%s was not written: `%s`, which is already in this folder, holds files that Git ignores or another repository. Move or delete it and try again. If you do not need this file, you can also take it out of the commit",
   "%s: 이미지(PNG·JPEG·GIF·WebP)도 PDF도 텍스트(UTF-8·UTF-16)도 아니어서 붙일 수 없음": "%s: cannot attach it because it is not an image (PNG, JPEG, GIF, WebP), a PDF or text (UTF-8, UTF-16)",
   "%s: 인증 정보, 쿼리, 프래그먼트 없는 HTTP(S) 기본 주소가 필요합니다": "%s: an HTTP(S) base address without credentials, a query or a fragment is required",
   "%s: 잘못된 ACP 인자": "%s: invalid ACP argument",

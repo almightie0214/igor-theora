@@ -99,8 +99,8 @@ func (r *Repo) Transition(ctx context.Context, from, to string, recovery bool) e
 		if inv.files[name] != old[name] {
 			continue
 		}
-		if r.Excluded(name) {
-			return errors.New("checkout would overwrite a protected path: " + name)
+		if there := r.outside(name); there != "" {
+			return inTheWay(name, there)
 		}
 		if e, ok := next[name]; ok {
 			target[name] = e

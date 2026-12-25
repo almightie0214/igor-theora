@@ -23,6 +23,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Repo struct {
@@ -353,17 +354,23 @@ func Covers(excludes []string, name string) bool {
 }
 
 // Excluded reports whether a slash-separated worktree path is protected.
-func (r *Repo) Excluded(name string) bool {
-	name = pathKey(name)
+func (r *Repo) Excluded(name string) bool { return r.outside(name) != "" }
+
+// outside gives what r leaves alone and a path lies in, empty for nothing.
+func (r *Repo) outside(name string) string {
 	var prefix string
 	for part := range strings.SplitSeq(name, "/") {
-		prefix += part
-		if strings.EqualFold(part, ".git") || r.excludes[prefix] {
-			return true
+		prefix = path.Join(prefix, part)
+		if strings.EqualFold(part, ".git") || r.excludes[pathKey(prefix)] {
+			return prefix
 		}
-		prefix += "/"
 	}
-	return false
+	return ""
+}
+
+// inTheWay says that something which r leaves alone lies where a file is to go.
+func inTheWay(name, there string) error {
+	return lang.Errorf("%s: 이 폴더에 이미 있는 `%s`에는 Git이 무시하는 파일이나 다른 저장소가 있어 쓰지 않았습니다. 그것을 옮기거나 지운 뒤 다시 하세요. 이 파일이 필요 없으면 커밋에서 빼도 됩니다", name, there)
 }
 
 // command runs Git on what r keeps. Names there are apart that differ only in case, whatever the disk under them can hold: Git

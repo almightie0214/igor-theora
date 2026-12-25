@@ -65,7 +65,7 @@ func (r *Repo) restoreDirectories(current inventory, target map[string]entry) er
 	}
 	for name := range target {
 		if protectedDirs[pathKey(name)] {
-			return fmt.Errorf("restoring %q would remove a protected entry", name)
+			return inTheWay(name, name)
 		}
 	}
 	spelled := make(map[string]string) // by pathKey, as target has it
@@ -121,7 +121,7 @@ func (r *Repo) restoreFiles(ctx context.Context, files, target map[string]entry)
 		if !ok {
 			_, err := os.Lstat(filepath.Join(r.work, name))
 			if err == nil {
-				return fmt.Errorf("unrecognized existing path for snapshot entry %q", name)
+				return inTheWay(name, name)
 			}
 			if !errors.Is(err, os.ErrNotExist) {
 				return err
