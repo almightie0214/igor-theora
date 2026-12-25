@@ -106,7 +106,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
 		"GET /api/projects":                             a.projects,
 		"GET /api/tasks":                                a.listTasks,
-		"GET /api/tasks/{id}":                           a.open(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
+		"GET /api/tasks/{id}":                           a.visit(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
 		"GET /api/tasks/{id}/sessions/{sid}/talk":       a.talk,

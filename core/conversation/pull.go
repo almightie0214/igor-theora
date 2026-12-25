@@ -243,6 +243,9 @@ func (e *Engine) MergeThenPull(ctx context.Context, id, sum, message string) err
 	}
 	e.pulls.Lock() // The turn may be over before its words have a number here.
 	defer e.pulls.Unlock()
+	if w := e.pulls.waiting[id]; w != nil && w.Failed == "" {
+		return errAtWork
+	}
 	seq, err := e.say(id, e.language().Say("작업 사본의 변경을 커밋하고, `%s`의 새 커밋을 합친 뒤 겹친 곳을 풀고 커밋해 줘. 겹친 파일: %s", plan.Into.Branch, "`"+strings.Join(overlaps, "`, `")+"`"))
 	if err != nil {
 		return err

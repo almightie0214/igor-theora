@@ -16,7 +16,7 @@ func (a *consoleAPI) pullRoutes(mux *http.ServeMux) {
 		Message string `json:"message"` // for what they have not committed
 	}
 	act := func(do func(ctx context.Context, id string, w wish) (any, error)) func(*http.Request) (any, error) {
-		return a.open(func(r *http.Request) (any, error) {
+		return a.look(func(r *http.Request) (any, error) {
 			var w wish
 			if err := decode(r, &w, 64<<10); err != nil {
 				return nil, err

@@ -176,15 +176,8 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 		return sql.ErrNoRows
 	}
-	refresh := r.URL.Query().Get("refresh") == "1"
 	if item.ArchivedAt == "" {
-		if refresh || r.Method != http.MethodGet {
-			return nil
-		}
-		return a.db.TouchItem(item.ID)
-	}
-	if refresh {
-		return &apiError{409, lang.Errorf("보관된 항목")}
+		return nil
 	}
 	err = a.restoreItem(r.Context(), item)
 	if err == nil {
@@ -230,9 +223,31 @@ func (a *consoleAPI) checkLive(r *http.Request) error {
 		return sql.ErrNoRows
 	}
 	if item.ArchivedAt != "" {
-		return &apiError{409, lang.Errorf("보관된 항목")}
+		return errArchived
 	}
 	return nil
+}
+
+var errArchived = &apiError{409, lang.Errorf("보관된 항목")}
+
+// visit serves an item that a person opens. One in the archive is restored for them, but a live one is only read: it opens
+// while a pull goes on. The page asks with refresh to keep up with what it shows already.
+func (a *consoleAPI) visit(fn endpoint) endpoint {
+	return func(r *http.Request) (any, error) {
+		if r.URL.Query().Get("refresh") == "1" {
+			return a.look(fn)(r)
+		}
+		seen, err := a.look(func(r *http.Request) (any, error) {
+			if err := a.db.TouchItem(r.PathValue("id")); err != nil {
+				return nil, err
+			}
+			return fn(r)
+		})(r)
+		if errors.Is(err, errArchived) {
+			return a.open(fn)(r)
+		}
+		return seen, err
+	}
 }
 
 func (a *consoleAPI) open(fn endpoint) endpoint {

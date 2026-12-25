@@ -82,7 +82,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"PUT /api/conversations/{id}/model":  a.changeModel,
 		"GET /api/folders":                   a.folders,
 		"POST /api/conversations":            a.createConversation,
-		"GET /api/conversations/{id}":        a.open(a.conversationView),
+		"GET /api/conversations/{id}":        a.visit(a.conversationView),
 		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
 		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
 		"GET /api/conversations/{id}/overview": a.look(func(r *http.Request) (any, error) {
