@@ -14,7 +14,7 @@ import { oneLine, firstWords } from './Secret'
 import { useRead } from './useRead'
 import type { CardPanelProps } from './Chat'
 import type { PanelComment } from './Code'
-import { commentLine, commentWords, ranComment } from './comments'
+import { commentIcon, commentLine, commentWords, ranComment } from './comments'
 import { ContextRing } from './ContextRing'
 import { Jobs } from './Jobs'
 import { lookedAt, useLookedAt } from './looking'
@@ -279,7 +279,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
     {menu.list}
     {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas || c.plan ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={c.text ? 'comment' : 'quote'}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote) && <span>· {oneLine(c.text || c.quote)}</span>}</button>
+      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas || c.plan ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={commentIcon(c)}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote || c.page) && <span>· {oneLine(c.text || c.quote || c.page!.code)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     {command && <Icon name="term"/>}<WordBox {...menu.input} value={text} command={command} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}

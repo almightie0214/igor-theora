@@ -49,6 +49,11 @@ type Said struct {
 	List   *List   `json:"list,omitempty"`
 	// Pressed is where on the picture the model did something.
 	Pressed *Spot `json:"pressed,omitempty"`
+	// Under is what the person points at while they pick something, and Picked what they picked.
+	Under  *Area   `json:"under,omitempty"`
+	Picked *Picked `json:"picked,omitempty"`
+	// Wrong is why there is no answer.
+	Wrong error `json:"-"`
 }
 
 type Spot struct {
@@ -228,11 +233,17 @@ func (p *Page) shrunk() float64 {
 	return p.frames.scale
 }
 
-// Input hands on what a person did. While the model uses the page it does not get there.
+// Input takes what a person did. While the model uses the page it does not get there.
 func (v *View) Input(in Input) {
-	if v.page.State().By == Model {
-		return
+	if in.Do == "point" || in.Do == "pick" {
+		v.point(in)
+	} else if v.page.State().By != Model {
+		v.pass(in)
 	}
+}
+
+// pass has the page get what a person did.
+func (v *View) pass(in Input) {
 	p, shrunk := v.page, v.took(in)
 	mouse := func(kind string) map[string]any { // The browser takes the measure of the page.
 		return map[string]any{"type": kind, "x": in.X / shrunk, "y": in.Y / shrunk, "modifiers": in.Held, "button": in.Button, "buttons": in.Buttons, "clickCount": in.Clicks}

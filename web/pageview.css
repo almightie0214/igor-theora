@@ -6,6 +6,13 @@
 .pagebar input[aria-invalid] { box-shadow: inset 0 0 0 1px var(--err) }
 .pagebar .given-size { flex: none; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--soft); font: 12px var(--sans); white-space: nowrap; cursor: pointer }
 .pagebar .given-size:hover { background: var(--hover); color: var(--ink) }
+.pagebar .bad { color: var(--err) }
+.pagebar .ib[aria-pressed=true] { background: var(--sel); color: var(--accent-fg) }
+.pagefaults { flex: none; max-height: 180px; overflow: auto; padding: 4px 12px 8px; border-bottom: 1px solid var(--line) }
+.pagefaults > div { display: flex; gap: 8px; padding: 5px 0; color: var(--err); font: 12px/1.5 var(--mono); overflow-wrap: anywhere }
+.pagefaults > div + div { border-top: 1px solid var(--line) }
+.pagefaults > div > span { min-width: 0 }
+.pagefaults small { flex: none; max-width: 50%; margin-left: auto; color: var(--muted); font: inherit }
 .pageload { flex: none; z-index: 2; height: 2px; margin-bottom: -2px; background: linear-gradient(90deg, transparent, var(--accent-fg), transparent) 0 / 40% 100% no-repeat; animation: pageload .9s linear infinite }
 @keyframes pageload { from { background-position: -70% 0 } to { background-position: 170% 0 } }
 @media (prefers-reduced-motion: reduce) { .pageload { animation: none; background-size: 100% 100% } }
@@ -36,6 +43,8 @@
 .page-screen textarea { position: absolute; top: 0; left: 0; width: 1px; height: 16px; padding: 0; border: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; opacity: 0; resize: none; outline: 0; pointer-events: none }
 /* Where the model did something. */
 .page-screen .pressed { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 2px solid #2c5fd6; border-radius: 50%; background: rgb(44 95 214 / .18); box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; opacity: 0; pointer-events: none }
+.page-screen.picking canvas { cursor: crosshair }
+.page-screen .under { position: absolute; outline: 2px dashed #2c5fd6; outline-offset: -2px; box-shadow: inset 0 0 0 2px #fff; pointer-events: none }
 [data-hide] .page-screen canvas { filter: blur(14px) }
 .sheet .pagebar { height: 52px }
 .sheet .pagebar input { height: 36px; font-size: 16px }

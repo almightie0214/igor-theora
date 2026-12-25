@@ -28,6 +28,14 @@ func (a *consoleAPI) pageRoutes(mux *http.ServeMux) {
 		}
 		return okResult(nil) // One that is gone is as closed as it can be.
 	})))
+	mux.HandleFunc("GET /api/conversations/{id}/pages/{page}/errors", a.jsonHandler(a.look(func(r *http.Request) (any, error) {
+		p, err := a.conversations.Browser.Page(r.PathValue("id"), r.PathValue("page"))
+		if err != nil {
+			return nil, &apiError{http.StatusNotFound, err}
+		}
+		faults, _ := p.Faults()
+		return append([]browser.Fault{}, faults...), nil
+	})))
 	mux.HandleFunc("GET /api/conversations/{id}/pages/{page}/ws", a.pageSocket)
 }
 
@@ -234,7 +242,11 @@ func (a *consoleAPI) pageSocket(w http.ResponseWriter, r *http.Request) {
 		case <-view.Changed:
 			err = tell(map[string]any{"page": a.pageView(p.State())})
 		case said := <-view.Said:
-			err = tell(said)
+			if said.Wrong != nil {
+				err = tell(map[string]string{"wrong": a.language().Error(said.Wrong)})
+			} else {
+				err = tell(said)
+			}
 		case f := <-view.Frames:
 			head := binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(nil, uint16(f.Width)), uint16(f.Height))
 			err = c.Write(ctx, websocket.MessageBinary, append(head, f.JPEG...))

@@ -15,6 +15,7 @@ export const deed: Record<Deed, (target: string) => string> = {
 export interface PageState {
   id: string; /** It is of this computer. */ local: boolean; address: string; title: string
   loading?: boolean; back?: boolean; forward?: boolean; /** The page that opened it, or `model`. */ from?: string
+  /** How many errors a page of this computer has. */ faults?: number
   /** The width that somebody gave it, none for that of the screen. */ width?: number
   /** Who has it: the model from what it does there until its turn ends, the person after they took it over, or nobody. */
   by?: 'model' | 'person'; did?: {action: Deed; target?: string}; /** The model waits for the person to do something here. */ wants?: boolean
@@ -32,6 +33,11 @@ export const openPage = (conversation: string, address: string, again = false) =
 export const closePage = (conversation: string, id: string) => request(endpoint(conversation, id), undefined, undefined, 'DELETE')
 /** Does something with a page. An address of the other kind opens another one, which then is the answer. */
 export const turnPage = (conversation: string, id: string, what: string, how: object = {}) => request<PageState>(endpoint(conversation, id), {do: what, ...how})
+/** What went wrong at a page. */
+export interface Fault { what: string; where?: string; times: number }
+export const pageErrors = (conversation: string, id: string) => endpoint(conversation, id) + '/errors'
+/** What a person picked in a page. That of another computer comes without HTML. */
+export interface Picked { text: string; html?: string; local?: boolean }
 export const pageScreen = (conversation: string, id: string) => endpoint(conversation, id) + '/ws'
 
 /** Whether an address is of this computer by its name. */

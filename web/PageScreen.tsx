@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { copyLater } from './icons'
-import type { PageState } from './pages'
+import type { PageState, Picked } from './pages'
 import type { Point } from './menu'
 import { openMenu } from './PointMenu'
 import { connectScreen } from './screen'
 import { say } from './text'
-import { toastFailure } from './Toast'
+import { toast, toastFailure } from './Toast'
 
 /** What the console says of a page beside its pictures. */
 interface Told {
@@ -16,6 +16,8 @@ interface Told {
   /** What a select offers, which the browser cannot show here itself. */
   /** Where the model did something. */
   pressed?: {x: number; y: number}
+  /** What the person points at while they pick, what they picked, and why nothing came of it. */
+  under?: {x: number; y: number; width: number; height: number}; picked?: Picked; wrong?: string
   list?: {x: number; y: number; options: {text: string; off?: boolean; chosen?: boolean}[]}
 }
 
@@ -25,13 +27,15 @@ const buttons = ['left', 'middle']
 const rest = ' '
 
 /** The picture of a page, and what the person does on it, over the console's WebSocket. */
-export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu}: {
+export function PageScreen({url, name, width = 0, phone, picking, show, picked, lost, ended, menu}: {
   url: string; name: string; /** What the page was given, 0 for all of the room. */ width?: number; phone: boolean
+  /** What the person presses is picked, and does not get to the page. */ picking: boolean; picked: (found: Picked) => void
   show: (page: PageState) => void; lost: (lost: boolean) => void; ended: () => void; menu: (at: Point) => void
 }) {
-  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), keys = useRef<HTMLTextAreaElement>(null), spot = useRef<HTMLElement>(null)
-  const latest = useRef({name, show, lost, ended, menu})
-  latest.current = {name, show, lost, ended, menu}
+  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), keys = useRef<HTMLTextAreaElement>(null), spot = useRef<HTMLElement>(null), outline = useRef<HTMLElement>(null)
+  const latest = useRef({picking, show, picked, lost, ended, menu})
+  latest.current = {picking, show, picked, lost, ended, menu}
+  useEffect(() => { outline.current!.hidden = true }, [picking])
   useEffect(() => {
     const host = box.current!, picture = canvas.current!, field = keys.current!, paint = picture.getContext('2d')!
     // The size of the page in the picture, which is another than that of the picture.
@@ -81,6 +85,13 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
         Object.assign(spot.current!.style, {left: left + 'px', top: top + 'px'})
         spot.current!.animate([{opacity: 1, scale: still ? 1 : 1.8}, {opacity: 1, scale: 1, offset: .3}, {opacity: 1, scale: 1, offset: .7}, {opacity: 0, scale: 1}], 1200)
       }
+      if (told.under && latest.current.picking) {
+        const {left, top, by} = placed(told.under.x, told.under.y)
+        outline.current!.hidden = false
+        Object.assign(outline.current!.style, {left: left + 'px', top: top + 'px', width: told.under.width * by + 'px', height: told.under.height * by + 'px'})
+      }
+      if (told.picked) latest.current.picked(told.picked)
+      if (told.wrong) toast(told.wrong)
       if (told.list) {
         const {x, y} = placed(told.list.x, told.list.y)
         openMenu(say('고르기'), {x, y}, [told.list.options.map(({text, off, chosen}, n) => ({name: text || ' ', chosen, off, run: () => { act('choose', {n}); field.focus({preventScroll: true}) }}))])
@@ -91,7 +102,7 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
     const soon = () => {
       due ||= requestAnimationFrame(() => {
         due = 0
-        if (moved) act('move', moved)
+        if (moved) act(latest.current.picking ? 'point' : 'move', moved)
         if (rolled.dx || rolled.dy) act('wheel', {...where, ...rolled})
         moved = undefined
         rolled = {dx: 0, dy: 0}
@@ -99,6 +110,7 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
     }
     const roll = (e: MouseEvent, dx: number, dy: number) => {
       where = {...on(e), held: 0}
+      outline.current!.hidden = true
       rolled = {dx: rolled.dx + dx, dy: rolled.dy + dy}
       soon()
     }
@@ -108,6 +120,7 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
     listen(picture, 'mousedown', e => {
       e.preventDefault()
       if (!buttons[e.button]) return
+      if (latest.current.picking) return e.button ? undefined : act('pick', on(e))
       down = buttons[e.button]
       tapped = performance.now()
       if (!phone) field.focus({preventScroll: true})
@@ -182,9 +195,9 @@ export function PageScreen({url, name, width = 0, phone, show, lost, ended, menu
       line.close()
     }
   }, [url, phone])
-  return <div className={width ? 'page-screen given' : 'page-screen'} ref={box}>
+  return <div className={'page-screen' + (width ? ' given' : '') + (picking ? ' picking' : '')} ref={box}>
     <canvas ref={canvas} role="img" aria-label={name} style={width ? {width} : undefined}/>
     <textarea ref={keys} aria-label={say('페이지에 글 넣기')} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} tabIndex={0}/>
-    <i className="pressed" ref={spot}/>
+    <i className="pressed" ref={spot}/><i className="under" hidden ref={outline}/>
   </div>
 }

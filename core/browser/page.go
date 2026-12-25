@@ -74,6 +74,8 @@ type State struct {
 	Did Deed `json:"did,omitzero"`
 	// Wants tells that the model waits for the person to do something here, and that they have not begun.
 	Wants bool `json:"wants,omitempty"`
+	// Faults is how many of them the page has.
+	Faults int `json:"faults,omitempty"`
 	// Width is one of the Widths.
 	Width int `json:"width,omitempty"`
 	// Asks is what the page waits for an answer to.

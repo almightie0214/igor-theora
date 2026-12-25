@@ -42,7 +42,7 @@ interface SidePanelProps {
   detail?: Detail; detailError?: string
   card?: CardContent; shells?: Shells; pages?: Pages
   chatVersion: number; agentsVersion: number; filesVersion: string; reviewVersion: number
-  commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void
+  commented: Set<string>; addComment: (c: PanelComment, ask?: string) => void; mention: (words: string) => void; attach: (file: File) => void
   navigate: (path: string) => void; openFile: (path: string, line?: number) => void; shellLines: (open: (kind: string) => void) => Line[]
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   /** Puts something else in the place of what is open. */ put: (item: string, to: string) => void
@@ -52,7 +52,7 @@ interface SidePanelProps {
 
 /** What stands in front in the panel, and over it the card that waits for an answer. */
 export function SidePanel({around, view, tasks, front, low = false, detail, detailError, card, shells, pages, chatVersion, agentsVersion, filesVersion, reviewVersion,
-  commented, addComment, mention, navigate, openFile, shellLines, swap, put, toChat, jumpToWord, visual, archive, archiveChat, refresh, asking, models}: SidePanelProps) {
+  commented, addComment, mention, attach, navigate, openFile, shellLines, swap, put, toChat, jumpToWord, visual, archive, archiveChat, refresh, asking, models}: SidePanelProps) {
   const {phone} = around, conv = view?.id ?? '', box = useRef<HTMLDivElement>(null)
   useScrolled(box, front?.path ?? '')
   const shown = () => {
@@ -71,7 +71,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
         changes={() => navigate(changesPath(front.conversation, 'work', {path: front.file}))}/>
       case 'changes': return <ConversationChanges view={view} conversation={front.conversation} range={front.range} file={front.file} hit={{line: front.line, to: front.to, deleted: front.old}} version={filesVersion} reviewVersion={reviewVersion} accounts={around.accounts} phone={phone} big={around.big}
         choose={range => navigate(changesPath(front.conversation, range))} openFile={openFile} commented={commented} add={addComment} mention={mention}/>
-      case 'web': return view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} put={put} navigate={navigate}/>
+      case 'web': return view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} put={put} navigate={navigate} add={addComment} attach={attach}/>
       case 'pr': return view && <PullRequest view={view} archive={archiveChat}/>
       case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>

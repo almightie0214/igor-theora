@@ -217,6 +217,12 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     if (phone && panel.open) toast(say('입력창에 붙였습니다'))
     else toBox()
   }
+  function attach(file: File) {
+    if (!pane.on) pane.use()
+    draft.take([file])
+    if (phone && panel.open) toast(say('입력창에 붙였습니다'))
+    else toBox()
+  }
   async function write(words: string, project?: string) {
     if (project !== undefined) return (await around.openNew(project)).add(words)
     if (!pane.on) pane.use()
@@ -272,7 +278,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const failed = error || detail.error, compared = comparedWith(around.conversations, view).length
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
-    detail={data} detailError={error} card={card} shells={shells} pages={pages} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
+    detail={data} detailError={error} card={card} shells={shells} pages={pages} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention} attach={attach}
     navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} put={put} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
     archive={() => around.archive('task', at!.id)} archiveChat={() => around.archive('conversation', conv)} refresh={refresh} asking={asking} models={models}/>
   return <Leads value={leads}><PictureComments value={onPicture}><Pane {...pane} ref={root}>

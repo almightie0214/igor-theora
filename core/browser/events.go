@@ -203,7 +203,10 @@ func event[E any](act func(*Page, E)) func(*Page, json.RawMessage) {
 		if json.Unmarshal(params, &e) != nil {
 			return
 		}
-		p.change(func() { act(p, e) })
+		p.change(func() {
+			act(p, e)
+			p.state.Faults = len(p.faults)
+		})
 	}
 }
 

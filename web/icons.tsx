@@ -3,7 +3,7 @@ import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
   Plus, Terminal, Network, Folder, File, FileDown, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
-  Eye, EyeOff, Code, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
+  Eye, EyeOff, Code, SquareDashedMousePointer, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, History, Paperclip, Square,
   Play, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Copy, PanelRight,
   PanelLeft, X, Search, LogIn, Lock, Trash2, Settings,
@@ -20,7 +20,7 @@ const PanelLeftOn = (props: ComponentProps<typeof PanelLeft>) => <PanelLeft {...
 
 const shapes = {
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
-  todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code,
+  todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code, pick: SquareDashedMousePointer,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,
   fit: Scan, comment: MessageSquare, save: Save, export: FileDown, send: ArrowUp, newc: SquarePen,
   arrow: ArrowRight, undo: Undo2, rewind: History, clip: Paperclip, stop: Square, play: Play,
