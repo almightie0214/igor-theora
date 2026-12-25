@@ -82,7 +82,14 @@ func strangeSite(t *testing.T, came chan<- string) string {
 // gets the login of Windows.
 func TestConsoleBrowser(t *testing.T) {
 	t.Parallel()
-	traced := filepath.Join(os.TempDir(), fmt.Sprintf("theora-browser-trace-%d", os.Getpid()))
+	for n := range 8 {
+		t.Run(fmt.Sprint(n), checkBrowser)
+	}
+}
+
+func checkBrowser(t *testing.T) {
+	t.Parallel()
+	traced := filepath.Join(os.TempDir(), strings.ReplaceAll(fmt.Sprintf("theora-browser-trace-%d-%s", os.Getpid(), t.Name()), "/", "-"))
 	t.Cleanup(func() {
 		text, _ := os.ReadFile(traced)
 		if err := os.Remove(traced); t.Failed() {
