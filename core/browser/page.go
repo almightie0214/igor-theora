@@ -182,6 +182,11 @@ func (b *Browser) blank(ctx context.Context, conversation string, local bool) (*
 	for {
 		p, next := r.byTarget(made.Target)
 		if p != nil {
+			// Sent somewhere before its first document runs, it would crash or never answer again. This is answered once that does.
+			if err := p.call(ctx, "Runtime.runIfWaitingForDebugger", nil, nil); err != nil {
+				p.Close()
+				return nil, err
+			}
 			return p, nil
 		}
 		select {
