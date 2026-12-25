@@ -37,6 +37,7 @@ func newProfile(profiles string) (folder string, remove func() error, err error)
 func empty(folder string) error {
 	for until := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		err := held(folder)
+		note("held: %v", err)
 		if err == nil {
 			err = fileio.RemoveAll(folder)
 		}

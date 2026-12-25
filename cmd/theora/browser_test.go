@@ -123,11 +123,13 @@ func checkBrowser(t *testing.T) {
 	c.takesOver(other, came)
 	c.staysOut(named, came)
 	c.stop() // It dies.
-	startConsole(t, c.home, c.profile, "").waitCleanup()
+	startConsole(t, c.home, c.profile, "", "THEORA_BROWSER_TRACE="+traced).waitCleanup()
 	time.Sleep(3 * time.Second) // temporary: what ends late may bring the folder back
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
 		t.Fatalf("logins are left of the browser: %v %v", left, err)
 	}
+	text, _ := os.ReadFile(traced) // temporary: CI shows this only of a test that fails
+	t.Errorf("the sweep waited %d times for a browser", strings.Count(string(text), "held: lock"))
 }
 
 // reachesLet shows a page that tries to reach another program of this computer and a host elsewhere, before and after the person lets it.
