@@ -519,6 +519,7 @@
   "{name} 뺌": "{name} left out",
   "{name} 순서 변경": "Reorder {name}",
   "{name} 열기": "Open {name}",
+  "{name} 올리기({n}개)": "Push {name} ({n})",
   "{name} 인증 파일 오류": "{name}: credentials file error",
   "{name} 읽기": "Read {name}",
   "{name} 잔액 조회": "Check balance for {name}",
@@ -1779,6 +1780,7 @@
   "새 대화에서 뺄 수 없는 것: %s": "A new conversation cannot go without %s",
   "새 대화에서 시작": "Start in a new conversation",
   "새 대화에서 시작함": "Started in a new conversation",
+  "새 대화에서 합쳐 달라고 하기": "Ask for the merge in a new conversation",
   "새 브라우저 탭으로 열기": "Open in a new browser tab",
   "새 브랜치 {name}": "New branch {name}",
   "새 브랜치로 올리기({n}개)": "Push as a new branch ({n})",
@@ -2198,6 +2200,7 @@
   "올리는 중…": "Pushing…",
   "올리는 중이라 작업 사본을 치울 수 없습니다": "A push is under way, so the worktree cannot be cleared",
   "올리는 중입니다. 끝난 뒤에 다시 누르세요": "A push is under way. Press again when it is done",
+  "올리지 못했습니다 · {name}": "Could not push · {name}",
   "올리지 못했습니다.": "It could not be pushed.",
   "올릴 커밋 {n}개": {
     "one": "{n} commit to push",
@@ -2251,6 +2254,10 @@
   "원격에서 받지 못했습니다 · {name}": "Could not take it from the remote · {name}",
   "원격에서 받지 못했습니다: %w": "Could not take it from the remote: %w",
   "원격에서는 이 PC의 프로그램을 열 수 없음": "programs on this PC cannot be opened remotely",
+  "원격의 {name}에 새 커밋 {n}개가 있어 올리지 못했습니다.": {
+    "one": "{name} has {n} new commit at the remote, so it was not pushed.",
+    "other": "{name} has {n} new commits at the remote, so it was not pushed."
+  },
   "원격의 {name}에 새 커밋이 있어. 받아서 합치고, 겹치는 곳이 있으면 양쪽 뜻을 살려서 풀어 줘.": "{name} has new commits at the remote. Fetch and merge them, and where they conflict keep what both sides meant.",
   "원격이 받지 않았습니다.": "The remote did not take it.",
   "원래 대화에 붙이기": "Attach to the original conversation",
@@ -2391,6 +2398,7 @@
   "이미 설치됨 · %s": "Already installed · %s",
   "이미 설치됨 · {name}": "Already installed · {name}",
   "이미 시작한 대화의 폴더는 바꿀 수 없습니다": "The folder of a chat that has started cannot be changed",
+  "이미 올린 커밋이라 되돌릴 수 없습니다": "These commits are already at the remote, so this cannot be taken back",
   "이미 요청한 종료를 기다리는 중": "Waiting for the shutdown already requested",
   "이미 있는 파일은 그대로 두었습니다. 덮어쓰려면 덮어쓰기를 누르세요.": "Files that already exist were left as they are. To replace them, click Overwrite.",
   "이미 있는 파일이라 덮어쓰지 않았습니다": "The file exists already and was not overwritten",

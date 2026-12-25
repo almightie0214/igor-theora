@@ -9,6 +9,8 @@ import { isWorking, type Conversation, type LiveConversation, type View } from '
 import { timeOf } from './detail'
 import { Icon, IconButton } from './icons'
 import { hidden } from './look'
+import { useFilesChanged } from './projectEvents'
+import { PushProject } from './Push'
 import { oneLine } from './Secret'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
@@ -123,10 +125,10 @@ export function PullRow({view}: {view: View}) {
     <IconButton name="close" label={say('닫기')} onClick={() => void stop().catch(toastFailure)}/></div>
 }
 
-/** In the window of the worktree: brings it, and tells of the last time with the way back. */
+/** In the window of the worktree: brings it, and tells of the last time with the way back and the way on to the remote. */
 export function PullAgain({view, close}: {view: View; close: () => void}) {
-  const last = useRead<Pulled>(endpoint(view.id) + '/last', 0)?.data, was = last && Date.parse(last.at) > 0 ? last : undefined
+  const changed = useFilesChanged(view.project), last = useRead<Pulled>(endpoint(view.id) + '/last', changed)?.data, was = last && Date.parse(last.at) > 0 ? last : undefined
   return <><button type="button" className="btn primary full" disabled={!canPull(view)} title={canPull(view) ? undefined : say('답이 끝난 뒤에 할 수 있습니다')} onClick={() => { close(); act('pull') }}>{say('프로젝트 폴더로 가져오기')}</button>
-    {was && <div className="pulled"><Icon name="check"/><span>{say('{at}에 가져왔습니다', {at: timeOf(was.at)})}{was.stays ? '. ' + was.stays : ' · ' + say('파일 {n}개', {n: was.files})}</span>
-      {!was.stays && <button type="button" className="btn" onClick={() => { close(); void undo(view.id).catch(toastFailure) }}>{say('실행 취소')}</button>}</div>}</>
+    {was && <><div className="pulled"><Icon name="check"/><span>{say('{at}에 가져왔습니다', {at: timeOf(was.at)})}{was.stays ? '. ' + was.stays : ' · ' + say('파일 {n}개', {n: was.files})}</span>
+      {!was.stays && <button type="button" className="btn" onClick={() => { close(); void undo(view.id).catch(toastFailure) }}>{say('실행 취소')}</button>}</div><PushProject repo={view.project} version={changed} close={close}/></>}</>
 }

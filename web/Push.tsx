@@ -1,22 +1,33 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Popover } from '@astryxdesign/core/Popover'
 import { request } from './api'
 import { BranchPick } from './BranchPick'
 import './commit.css'
 import type { Outgoing } from './comparison'
+import { IconButton } from './icons'
 import { hidden } from './look'
-import { Refused, Titles } from './Refused'
+import { useGitLine } from './projectEvents'
+import { Refused, Titles, type Elsewhere } from './Refused'
+import { hideSecrets } from './Secret'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
 import { useRead } from './useRead'
 
-/** Sends the commits that the screen shows, and tells when they went. Why they did not is told where they are shown. */
-export async function sendPush(repo: string, {branch, commit}: Outgoing) {
-  try {
-    const {sent, stopped} = await request<{sent?: boolean; stopped?: boolean}>('/api/projects/push', {repo, branch, commit})
-    if (sent) toast(say('올렸습니다 · {name}', {name: hidden(branch)}))
-    else if (stopped) toast(say('올리기를 멈췄습니다'))
-  } catch (e) { toastFailure(e) }
+/** Sends the commits that the screen shows, and tells when they went. Why they did not is told where they are shown, and only
+ * that they did not once the person has left there. */
+export function useSend(repo: string) {
+  const [sending, setSending] = useState(false), here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
+  return {sending, send: async ({branch, commit}: Outgoing) => {
+    setSending(true)
+    try {
+      const {sent, stopped} = await request<{sent?: boolean; stopped?: boolean}>('/api/projects/push', {repo, branch, commit}), name = hidden(branch)
+      if (sent) toast(say('올렸습니다 · {name}', {name}))
+      else if (stopped) toast(say('올리기를 멈췄습니다'))
+      else if (!here.current) toastFailure(say('올리지 못했습니다 · {name}', {name}))
+    } catch (e) { toastFailure(e) }
+    finally { setSending(false) }
+  }}
 }
 /** Ends a push, or takes away why the last one did not go through. */
 export const stopPush = (repo: string) => request('/api/projects/push/stop', {repo}).catch(toastFailure)
@@ -39,9 +50,22 @@ function Commits({repo, push, send}: {repo: string; push: Outgoing; send: () => 
     <button type="button" className="btn primary full" onClick={send}>{pushName(push)}</button></div>
 }
 
+/** A push under way: the last line of Git and its hooks, and the way to end it. */
+export const Sending = ({repo, line}: {repo: string; line?: string}) => <><span className="dim said" role="status">{hideSecrets(line || say('올리는 중…'))}</span><IconButton name="stop" label={say('올리기 멈추기')} onClick={() => void stopPush(repo)}/></>
+
+/** In the window of a worktree, once something of it came into the project's folder: sends the branch there. */
+export function PushProject({repo, version, close}: {repo: string; version: number; close: () => void}) {
+  const read = useRead<{push?: Outgoing; running?: string; pushing?: boolean}>('/api/projects/push?' + new URLSearchParams({repo}), version), now = read?.data, push = now?.push
+  const {sending, send} = useSend(repo), line = useGitLine(repo, now?.running)
+  if (sending || now?.pushing) return <div className="crow"><Sending repo={repo} line={line}/></div>
+  if (read?.error) return <p role="alert">{read.error}</p>
+  return push ? <>{push.unsent && <Unsent repo={repo} push={push} project={{repo, close}}/>}
+    <div className="crow"><span className="gap"/><button type="button" className="btn" title={pushPlace(push)} onClick={() => void send(push)}>{say('{name} 올리기({n}개)', {name: hidden(push.branch), n: push.count})}</button></div></> : null
+}
+
 /** Why the last push did not go through. */
-export function Unsent({repo, push}: {repo: string; push: Outgoing}) {
+export function Unsent({repo, push, project}: {repo: string; push: Outgoing; project?: Elsewhere}) {
   const {branch, unsent} = push, forget = () => void stopPush(repo)
-  return <Refused of={unsent!} branch={branch} command={'git push origin ' + branch} otherwise={say('올리지 못했습니다.')} close={forget} dismiss={forget}>
-    {unsent!.why === 'taken' && <BranchPick repo={repo} branch={branch} name={say('다른 브랜치로…')} className="btn"/>}</Refused>
+  return <Refused of={unsent!} branch={branch} command={'git push origin ' + branch} otherwise={say('올리지 못했습니다.')} project={project} close={forget} dismiss={forget}>
+    {unsent!.why === 'taken' && !project && <BranchPick repo={repo} branch={branch} name={say('다른 브랜치로…')} className="btn"/>}</Refused>
 }

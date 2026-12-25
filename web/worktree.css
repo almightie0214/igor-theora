@@ -22,6 +22,7 @@ button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
 .worktree .btn.full:disabled { opacity: .5; }
 .pulled { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .pulled span { flex: 1; }
+.worktree :is(.pulled, .git-refused) ~ :is(.crow, .git-refused) { margin-top: 6px; }
 .pull-win .sides { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); margin: 4px 0 12px; }
 .pull-win .sides > section { min-height: 92px; padding: 10px 12px; border-radius: 8px; background: var(--recess); }
 .pull-win .sides > svg { align-self: center; justify-self: center; color: var(--muted); }
@@ -51,5 +52,5 @@ button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
   .pull-win .sides > section { min-height: 0; }
   .pull-win .files { max-height: none; }
   .pull-win .files button { flex-wrap: wrap; gap: 2px 8px; min-height: 44px; padding: 4px 0; }
-  .worktree .btn.full, .pulled .btn { min-height: 44px; }
+  .worktree .btn.full, :is(.pulled, .worktree .crow) .btn { min-height: 44px; }
 }

@@ -25,6 +25,8 @@ var (
 	ErrPulled = lang.Errorf("이미 가져왔습니다")
 	// ErrPullLater says that the commit of the project's folder is not the one that the pull left.
 	ErrPullLater = lang.Errorf("가져온 뒤 새 커밋이 생겨 되돌릴 수 없습니다")
+	// ErrPullSent says that origin has the commits of the pull on the branch that they came to.
+	ErrPullSent = lang.Errorf("이미 올린 커밋이라 되돌릴 수 없습니다")
 )
 
 // PullOverlap says that both sides changed the same lines. Nothing was pulled.
@@ -72,10 +74,23 @@ func readRecord[T any](path string) (*T, error) {
 // Left tells why the last pull cannot be taken back, as far as that is seen without comparing files.
 func (p Pull) Left(ctx context.Context, last *Pulled) error {
 	head, branch, err := checkoutHead(ctx, p.Into)
-	if err == nil && (head != last.Update.Commit || branch != last.Branch) {
-		err = ErrPullLater
+	if err != nil {
+		return err
 	}
-	return err
+	if name, on := strings.CutPrefix(last.Branch, "refs/heads/"); on && last.Update.Commit != last.Update.Base {
+		// Another branch of origin may well have them: the one of the worktree.
+		sent, err := userValue(ctx, p.Into, "for-each-ref", "--contains="+last.Update.Commit, "refs/remotes/origin/"+name)
+		if err != nil {
+			return err
+		}
+		if sent != "" {
+			return ErrPullSent
+		}
+	}
+	if head != last.Update.Commit || branch != last.Branch {
+		return ErrPullLater
+	}
+	return nil
 }
 
 // hold has nobody else change the project's folder meanwhile. What a console that stopped left half done is undone first.

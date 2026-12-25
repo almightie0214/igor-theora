@@ -7,7 +7,7 @@ import { Icon, IconButton } from './icons'
 import { dropPreference, readPreference, savePreference } from './layout'
 import { openUnder } from './PointMenu'
 import { useGitLine } from './projectEvents'
-import { PushMore, pushName, pushPlace, sendPush, stopPush, Unsent } from './Push'
+import { PushMore, pushName, pushPlace, Sending, Unsent, useSend } from './Push'
 import { hideSecrets, withSecrets } from './Secret'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
@@ -22,8 +22,8 @@ interface Draft { message: string; amended?: LastCommit }
 export function Commit({conversation, repo, next, pull}: {conversation: string; repo: string; next: NextCommit; /** Whether what the worktree holds can be brought into the project's folder now, unset where there is none. */ pull?: boolean}) {
   const key = 'theora.commit.' + repo, base = conversationEndpoint(conversation) + '/commit'
   const [{message, amended}, setDraft] = useState<Draft>(() => JSON.parse(readPreference(key) ?? '{"message":""}'))
-  const [doing, setDoing] = useState<'' | 'write' | 'commit' | 'push'>(''), box = useRef<HTMLTextAreaElement>(null)
-  const line = useGitLine(repo, next.running), pushing = doing === 'push' || next.pushing, running = doing === 'commit' || line !== undefined, busy = running || !!doing, {push} = next
+  const [doing, setDoing] = useState<'' | 'write' | 'commit'>(''), {sending, send} = useSend(repo), box = useRef<HTMLTextAreaElement>(null)
+  const line = useGitLine(repo, next.running), pushing = sending || next.pushing, running = doing === 'commit' || line !== undefined, busy = running || !!doing || sending, {push} = next
   const count = next.staged || next.files, ready = !busy && (count > 0 || !!amended)
   // Without anything staged it takes all, and never without saying so. The last commit may get a new message only.
   const label = amended ? !count ? say('직전 커밋 메시지 고치기') : next.staged ? say('직전 커밋에 덧붙이기({n}개)', {n: count}) : say('직전 커밋에 모두 덧붙이기({n}개)', {n: count})
@@ -58,12 +58,6 @@ export function Commit({conversation, repo, next, pull}: {conversation: string; 
     finally { setDoing('') }
   }
   const stop = () => request(base + '/stop', {}).catch(toastFailure)
-  async function send() {
-    if (busy || !push) return
-    setDoing('push')
-    await sendPush(repo, push)
-    setDoing('')
-  }
   async function others(pressed: Element) {
     const last = await request<LastCommit>(base), off = !last.id ? say('아직 커밋이 없습니다') : last.pushed ? say('직전 커밋이 원격에 이미 있어 고칠 수 없습니다') : ''
     openUnder(pressed, say('다르게 커밋'), [[{name: say('직전 커밋에 덧붙이기'), icon: 'commit', chosen: !!amended, off: !!off && !amended, run: () =>
@@ -72,14 +66,13 @@ export function Commit({conversation, repo, next, pull}: {conversation: string; 
   const branch = <BranchPick repo={repo} branch={next.branch} detached={next.detached}/>
   const bring = pull !== undefined && <button type="button" className="btn" disabled={!pull} title={say('프로젝트 폴더로 가져오기')} onClick={() => act('pull')}>{say('가져오기#사본')}</button>
   const other = <button type="button" className="btn" aria-disabled={busy} aria-label={say('다르게 커밋')} title={say('다르게 커밋')} aria-haspopup="menu" onClick={e => { if (!busy) void others(e.currentTarget).catch(toastFailure) }}><Icon name="down"/></button>
-  if (pushing) return <section className="commit" aria-label={say('커밋')}><div className="crow">{branch}<span className="gap"/>
-    <span className="dim said" role="status">{hideSecrets(line || say('올리는 중…'))}</span><IconButton name="stop" label={say('올리기 멈추기')} onClick={() => void stopPush(repo)}/></div></section>
+  if (pushing) return <section className="commit" aria-label={say('커밋')}><div className="crow">{branch}<span className="gap"/><Sending repo={repo} line={line}/></div></section>
   const unsent = push?.unsent && <Unsent repo={repo} push={push}/>
   // Nothing is left to commit, and no words of the person wait for it.
   if (!next.files && !next.staged && !running && !next.failed && !message && !amended) return <section className="commit" aria-label={say('커밋')}>{unsent}<div className="crow wrap">{branch}<span className="gap"/>{bring}<div className="nbtn">
-    {push && <button type="button" className="btn" title={pushPlace(push)} onClick={() => void send()}>{pushName(push)}</button>}{other}</div></div></section>
+    {push && <button type="button" className="btn" title={pushPlace(push)} disabled={busy} onClick={() => void send(push)}>{pushName(push)}</button>}{other}</div></div></section>
   return <section className="commit" aria-label={say('커밋')}>{unsent}
-    <div className="crow">{branch}{push && !running && <PushMore repo={repo} push={push} send={() => void send()}/>}<span className="gap"/>
+    <div className="crow">{branch}{push && !running && <PushMore repo={repo} push={push} send={() => { if (!busy) void send(push) }}/>}<span className="gap"/>
       {running ? <><span className="dim said" role="status">{hideSecrets(line || say('커밋하는 중…'))}</span><IconButton name="stop" label={say('커밋 멈추기')} onClick={() => void stop()}/></>
         : next.staged > 0 && <span className="dim">{say('스테이지에 파일 {n}개', {n: next.staged})}</span>}</div>
     {next.failed && !running && <pre className="hook" role="alert">{withSecrets(next.failed)}</pre>}

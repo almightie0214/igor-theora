@@ -37,7 +37,7 @@ button.branch.ctx { gap: 4px; }
 .titles .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .outgoing .titles { margin-bottom: 10px; }
 .git-refused .titles { grid-column: 1 / -1; }
-.pick-pop.branches .git-refused { margin: 0 8px 8px; }
+.pick-pop.branches > div > .git-refused { margin: 0 8px 8px; }
 .pick-pop.branches > div { display: flow-root; }
 .outgoing .btn.full { width: 100%; height: 32px; justify-content: center; }
 .pick-pop.branches { width: min(360px, calc(100vw - 16px)); }
