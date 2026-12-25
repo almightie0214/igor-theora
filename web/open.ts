@@ -35,7 +35,7 @@ export function targetOf(text: string): Target | undefined {
 export interface Here { editors: Editor[]; editor?: Editor; programs: string[]; choose: (id: string) => Promise<void> }
 export interface Editor { id: string; name: string }
 /** The conversation the paths on a part of the screen are of, and how one opens in its panel. */
-export interface Files { conversation: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; shells: Shells }
+export interface Files { conversation: string; /** The folder that it works in. */ repo?: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; shells: Shells }
 /** What can be done with the shells of the conversation: a new one of a kind opens, a command is put in one, one gets a name, or a new one takes the place of one that ended. */
 export interface Shells { open: (kind: string) => void; put: (command: string) => void; rename: (item: string) => void; restart: (item: string) => void }
 /** Where links lead from a part of the screen, and into which message box what it says for the person goes: write puts words
@@ -45,11 +45,11 @@ interface Lead { go: (address: string, apart: boolean) => void; write: (words: s
 export const Leads = createContext<Lead>({go() {}, write() {}})
 /** Gives the links of a part of the screen the latest of these without drawing them again. */
 export function useLeads(now: Lead): Lead {
-  const latest = useRef(now), {conversation, here} = now.files ?? {}
+  const latest = useRef(now), {conversation, repo, here} = now.files ?? {}
   latest.current = now
   return useMemo(() => ({go: (...to) => latest.current.go(...to), write: (...words) => latest.current.write(...words),
-    files: conversation === undefined ? undefined : {conversation, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path),
-      shells: {open: kind => latest.current.files?.shells.open(kind), put: command => latest.current.files?.shells.put(command), rename: item => latest.current.files?.shells.rename(item), restart: item => latest.current.files?.shells.restart(item)}}}), [conversation, here])
+    files: conversation === undefined ? undefined : {conversation, repo, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path),
+      shells: {open: kind => latest.current.files?.shells.open(kind), put: command => latest.current.files?.shells.put(command), rename: item => latest.current.files?.shells.rename(item), restart: item => latest.current.files?.shells.restart(item)}}}), [conversation, repo, here])
 }
 
 /** Opens a page in the person's own browser. */
@@ -83,8 +83,8 @@ export function open(to: Target, {go, files}: Lead, out = false) {
 export const asksOut = (e: {ctrlKey: boolean; metaKey: boolean; button: number}) => e.ctrlKey || e.metaKey || e.button === 1
 
 /** What the menu of a link offers. */
-export function linesFor(to: Target, leads: Lead): Line[][] {
-  if (to.kind === 'web') return [[{name: inApp() ? say('바깥에서 열기') : say('새 브라우저 탭으로 열기'), icon: 'ext', run: () => openOutside(to.address)},
+export function linesFor(to: Target, leads: Lead, /** What opens the page here, if something does. */ within?: Line): Line[][] {
+  if (to.kind === 'web') return [[...within ? [within] : [], {name: inApp() ? say('바깥에서 열기') : say('새 브라우저 탭으로 열기'), icon: 'ext', run: () => openOutside(to.address)},
     {name: say('주소 복사'), icon: 'copy', run: () => copyAndSay(to.address, undefined, say('주소를 복사했습니다') + ' · ' + to.address)}]]
   if (to.kind === 'console') return [[{name: say('열기'), icon: 'comment', run: () => leads.go(to.address, false)}, {name: say('새 탭으로 열기'), icon: 'plus', run: () => leads.go(to.address, true)},
     {name: say('주소 복사'), icon: 'copy', run: () => copyLink(to.address)}]]

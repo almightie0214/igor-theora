@@ -33,6 +33,9 @@ class Folder {
   /** They show what of it is known, and have nothing read. */
   others = new Set<() => void>()
   private timer?: ReturnType<typeof setTimeout>
+  private asked?: ReturnType<typeof setTimeout>
+  /** What the list of conversations shows of it. */
+  private told?: string
   constructor(private repo: string) {}
 
   /** Reads it, unless the console did so that many seconds ago or less, and tells whether it could. */
@@ -52,9 +55,16 @@ class Folder {
   }
   private tell() {
     for (const tell of [...this.readers, ...this.others]) tell()
+    const now = this.state?.pull && this.state.pull.number + lookOf(this.state.pull).dot + this.state.pull.state
+    if (now !== this.told) { this.told = now; void marks.read() }
     clearTimeout(this.timer)
     const {again} = this.state!
     if (again && this.watched()) this.timer = setTimeout(() => void this.read(again - 1), again * 1000)
+  }
+  /** The links of a text come at once, and one reading is for all of them. */
+  ask() {
+    clearTimeout(this.asked)
+    this.asked = setTimeout(() => void this.read(0))
   }
   /** Nobody is told of what goes on at GitHub, so it is asked now and then, but only while somebody looks. */
   watched = () => this.readers.size > 0 && !document.hidden
@@ -66,11 +76,52 @@ const folderOf = (repo: string) => {
   return folders.get(repo)!
 }
 /** Reads again what is on the screen: something changed that may let the console read it, or not any more. */
-export const rereadPulls = () => folders.forEach(folder => { if (folder.watched()) void folder.read(recent) })
-document.addEventListener('visibilitychange', () => { if (document.hidden) folders.forEach(folder => folder.rest()); else rereadPulls() })
+export const rereadPulls = () => { folders.forEach(folder => { if (folder.watched()) void folder.read(recent) }); void marks.read() }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { folders.forEach(folder => folder.rest()); marks.rest() } else rereadPulls() })
 
 // Seconds that what was read counts as new, and minutes until it shows as old.
 const recent = 60, lasts = 5
+
+/** The pull requests of the conversations that have a branch of their own, for the list of them. */
+class Marks {
+  pulls: Record<string, PullRequest> = {}
+  rows = new Set<() => void>()
+  private timer?: ReturnType<typeof setTimeout>
+  async read() {
+    this.rest()
+    if (!this.rows.size || document.hidden) return
+    this.pulls = await request<{pulls: Marks['pulls']}>('/api/pull-requests').then(got => got.pulls, () => ({}))
+    this.rows.forEach(tell => tell())
+    this.rest()
+    if (this.rows.size && !document.hidden) this.timer = setTimeout(() => void this.read(), lasts * 6e4)
+  }
+  rest = () => clearTimeout(this.timer)
+}
+const marks = new Marks()
+
+/** The one of a conversation that has a branch of its own, read again when that is another. */
+export function useMark(id: string, branch: string) {
+  useEffect(() => { if (branch) { clearTimeout(asking); asking = setTimeout(() => void marks.read()) } }, [branch])
+  return useSyncExternalStore(useCallback(tell => {
+    if (!branch) return () => {}
+    marks.rows.add(tell)
+    return () => { marks.rows.delete(tell); if (!marks.rows.size) marks.rest() }
+  }, [branch]), () => branch ? marks.pulls[id] : undefined)
+}
+/** The rows of a list come at once and ask once. */
+let asking: ReturnType<typeof setTimeout> | undefined
+
+const page = /^https:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+\/?$/, sought = new Set<string>()
+/** Whether an address is the pull request of the branch that a folder is on. To know, it is read once for the address. */
+export function useOwnPull(repo: string | undefined, address: string) {
+  const is = !!repo && page.test(address), url = useKnownPull(is ? repo : '')?.pull?.url, own = is && !!url && address.replace(/\/$/, '') === url
+  useEffect(() => {
+    if (!is || own || sought.has(repo + address)) return
+    sought.add(repo + address)
+    folderOf(repo).ask()
+  }, [is, own, repo, address])
+  return own
+}
 
 export function usePullRequest(repo: string) {
   const folder = folderOf(repo), changed = useFilesChanged(repo), [, draw] = useState(0)
@@ -95,6 +146,9 @@ export function useKnownPull(repo: string) {
 
 /** What keeps GitHub from merging it, as short words, empty when nothing does or that is not known. */
 export const holds = ({state, merging, base}: PullRequest) => state !== 'open' ? '' : merging === 'dirty' ? say('겹치는 줄이 있음') : merging === 'behind' ? say('{name}보다 뒤처짐', {name: base}) : merging === 'blocked' ? say('병합 조건이 남음') : ''
+
+const states = {open: say('열림'), draft: say('초안'), merged: say('병합됨'), closed: say('닫힘')}
+export const stateOf = (pull: PullRequest) => states[pull.state]
 
 /** A pull request in one dot and a few words. */
 export function lookOf(pull: PullRequest): {dot: string; words: string[]} {

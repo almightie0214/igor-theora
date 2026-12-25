@@ -146,25 +146,58 @@ func (r Repository) ask(ctx context.Context, tool string, args map[string]any, o
 	return nil
 }
 
-// Of finds the pull request of a branch of the repository, nil for none: the open one, or else the last one that was closed
-// or merged with the commit that the branch has at origin. After newer commits, or for an older branch of the same name,
-// that is none of it.
+// Of finds the pull request of a branch of the repository and reads it, nil for none.
 func (r Repository) Of(ctx context.Context, branch, commit string) (*Pull, error) {
-	var list []answer
-	if err := r.ask(ctx, listPulls, map[string]any{"head": r.Owner + ":" + branch, "state": "all", "sort": "created", "direction": "desc", "perPage": 20}, &list); err != nil {
+	list, err := r.latest(ctx, map[string]any{"head": r.Owner + ":" + branch, "perPage": 20})
+	if err != nil {
 		return nil, err
 	}
-	list = slices.DeleteFunc(list, func(a answer) bool {
-		return a.Head.Ref != branch || !strings.EqualFold(a.Head.Repo.Name, a.Base.Repo.Name) // The fork of somebody else may have such a branch too.
-	})
-	i := slices.IndexFunc(list, func(a answer) bool { return a.State == "open" })
-	if i < 0 {
-		i = slices.IndexFunc(list, func(a answer) bool { return a.Head.SHA == commit })
-	}
-	if i < 0 {
+	a := list.of(branch, commit)
+	if a == nil {
 		return nil, nil
 	}
-	return r.Read(ctx, list[i].Number)
+	return r.Read(ctx, a.Number)
+}
+
+// List is the latest pull requests of a repository, the newest first.
+type List []answer
+
+// List reads as many as GitHub gives at once.
+func (r Repository) List(ctx context.Context) (List, error) {
+	return r.latest(ctx, map[string]any{"perPage": perPage})
+}
+
+func (r Repository) latest(ctx context.Context, which map[string]any) (list List, err error) {
+	args := map[string]any{"state": "all", "sort": "created", "direction": "desc"}
+	maps.Copy(args, which)
+	return list, r.ask(ctx, listPulls, args, &list)
+}
+
+// Of finds the one of a branch as far as a list tells of it, nil for none.
+func (l List) Of(branch, commit string) *Pull {
+	a := l.of(branch, commit)
+	if a == nil {
+		return nil
+	}
+	p := a.pull()
+	p.Checks, p.Reviews, p.Threads = []Check{}, []Review{}, []Thread{}
+	return p
+}
+
+// of finds the open one, or else the last one that was closed or merged with the commit that the branch has at origin. After
+// newer commits, or for an older branch of the same name, that is none of it.
+func (l List) of(branch, commit string) *answer {
+	is := func(a answer) bool {
+		return a.Head.Ref == branch && strings.EqualFold(a.Head.Repo.Name, a.Base.Repo.Name) // The fork of somebody else may have such a branch too.
+	}
+	i := slices.IndexFunc(l, func(a answer) bool { return is(a) && a.State == "open" })
+	if i < 0 {
+		i = slices.IndexFunc(l, func(a answer) bool { return is(a) && a.Head.SHA == commit })
+	}
+	if i < 0 {
+		return nil
+	}
+	return &l[i]
 }
 
 // Read reads all that the console shows of a pull request, at once.

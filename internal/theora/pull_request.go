@@ -19,6 +19,7 @@ func (a *consoleAPI) pullRequestRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/pull-request", a.jsonHandler(a.writePull(createPull)))
 	mux.HandleFunc("POST /api/projects/pull-request/finish", a.jsonHandler(a.writePull(finishPull)))
 	mux.HandleFunc("POST /api/projects/pull-request/merge", a.jsonHandler(a.writePull(mergePull)))
+	mux.HandleFunc("GET /api/pull-requests", a.jsonHandler(a.pullMarks))
 	mux.HandleFunc("POST /api/conversations/{id}/pull-request/words", a.jsonHandler(a.look(a.pullWords)))
 }
 

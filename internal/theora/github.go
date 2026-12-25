@@ -26,6 +26,7 @@ type gitHub struct {
 	limited    *github.Failure
 	limitedKey string
 	pulls      map[string]*pullRead
+	lists      map[string]*pullList // by place
 }
 
 // gitHubServer is a connection. It ends some time after its last call, when a call finds it broken, and as soon as the

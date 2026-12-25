@@ -30,6 +30,9 @@ func (o Origin) Named(branch string) string {
 	return branch
 }
 
+// Of gives the last commit of a branch at origin, empty where it has no such branch.
+func (o Origin) Of(branch string) string { return o.known[branch] }
+
 func AtOrigin(ctx context.Context, folder string) (Origin, error) {
 	index, err := indexOf(folder)
 	if errors.Is(err, errNoRepository) {

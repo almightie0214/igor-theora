@@ -10,12 +10,11 @@ import { MergePull } from './MergePull'
 import { NewPull } from './NewPull'
 import { Leads, openOutside } from './open'
 import { PullFailure, readAt, reread } from './PullLine'
-import { lookOf, usePullRequest, type PullRequest as Pull } from './pulls'
+import { lookOf, stateOf, usePullRequest, type PullRequest as Pull } from './pulls'
 import { oneLine } from './Secret'
 import { say } from './text'
 import { useKept } from './useKept'
 
-const states = {open: say('열림'), draft: say('초안'), merged: say('병합됨'), closed: say('닫힘')}
 const found = {failed: ['err', say('실패')], running: ['run pulse', say('도는 중')], ok: ['ok', say('통과')]} as const
 
 /** The pull request of the branch that a conversation works on, as GitHub has it. */
@@ -27,7 +26,7 @@ export function PullRequest({view, archive}: {view: View; archive: () => Promise
   const {checks, threads, reviews} = pull, broken = checks.filter(c => c.state === 'failed'), unseen = (what: 'checks' | 'reviews') => pull.unseen?.includes(what)
   return <><PullFailure of={known}/><div className="pbody"><div className="prv">
     <h3><span className="priv">{oneLine(pull.title)}</span> <span className="dim">#{pull.number}</span></h3>
-    <div className="facts"><b><i className={'dot s6 ' + lookOf(pull).dot}/>{states[pull.state]}</b><code className="priv">{branch} → {pull.base}</code><span>{pull.by}</span><span>{say('커밋 {n}개', {n: pull.commits})}</span></div>
+    <div className="facts"><b><i className={'dot s6 ' + lookOf(pull).dot}/>{stateOf(pull)}</b><code className="priv">{branch} → {pull.base}</code><span>{pull.by}</span><span>{say('커밋 {n}개', {n: pull.commits})}</span></div>
     <div className="facts"><span className="dim">{readAt(known)}</span><IconButton name="refresh" label={say('새로 고침')} onClick={() => void reread(refresh)}/>
       <button type="button" className="btn" onClick={() => to()}>{say('변경 보기')} <span className="plus">+{pull.added}</span> <span className="minus">−{pull.removed}</span></button>
       <button type="button" className="btn" onClick={() => openOutside(pull.url)}><Icon name="ext"/>{say('GitHub에서 열기')}</button></div>

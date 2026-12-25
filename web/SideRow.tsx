@@ -7,6 +7,7 @@ import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
 import { Tick } from './PickBar'
 import { usePreferences } from './preferences'
+import { lookOf, stateOf, useMark } from './pulls'
 import { Rename, RowButton, Rows, useRow } from './rows'
 import { LabelMark } from './RowMenu'
 import { oneLine } from './Secret'
@@ -41,7 +42,7 @@ export function ModelRow({item, current, navigate}: {item: Item; current: boolea
   const {id, at, chat} = item, summary = useSummary(item), path = conversationPath(id)
   return <div className="conv" data-place={path} data-files={id} {...useRow(id, 'side', false)}>
     <button className={'srow sub' + (current ? ' cur' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)} {...summary}>
-      <span className="t">{modelOf(chat!)}</span><Mark at={at}/>
+      <span className="t">{modelOf(chat!)}</span><Pull of={chat!}/><Mark at={at}/>
     </button>
     <span className="rowacts"><RowButton id={id} place="side"/></span>
   </div>
@@ -55,6 +56,12 @@ export function UnsentRow({words: {id, text, attached, task}, project, current, 
       <Icon name="pencil" className="pen"/><span className={current ? 't' : 't priv'}>{oneLine(text) || say('붙인 것 {n}개', {n: attached})}</span><span className="r priv">{project}</span></button>
     <span className="rowacts"><IconButton name="trash" label={say('지우기')} onClick={remove}/></span>
   </div>
+}
+
+/** The pull request of a branch that nothing else works on, one or two words of which the pointer tells. */
+function Pull({of: {id, worktree, branch}}: {of: LiveConversation}) {
+  const pull = useMark(id, worktree && branch || '')
+  return pull && <span className="pull-mark" title={'PR #' + pull.number + ' · ' + stateOf(pull)}><i className={'dot s6 ' + lookOf(pull).dot}/>#{pull.number}</span>
 }
 
 /** What it is about, beside a row the pointer rests on or the keys stopped at. */
@@ -107,6 +114,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
         {picks.picking && <Tick id={id}/>}
         {c.label && (group !== 'label' || c.pinned) && <LabelMark id={c.label.id}/>}
         <span className={current ? 't' : 't priv'}>{title}</span>
+        <Pull of={c}/>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
         {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : <Mark at={at}/>}
         {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}

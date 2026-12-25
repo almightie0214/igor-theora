@@ -171,7 +171,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
-  const here = useHere(view?.can_reveal), files = view && {conversation: conv, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, write, files})
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, write, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.folder ? undefined : files
   const frontLeads = useLeads({go, write, files: filesFor(openTask)}), lowLeads = useLeads({go, write, files: filesFor(lowTask)})

@@ -279,6 +279,7 @@
   "PR #{n}을 만들었습니다": "Created PR #{n}",
   "PR 만들기": "Create PR",
   "PR 메뉴": "PR menu",
+  "PR 탭에서 열기 · Ctrl+누르기는 GitHub": "Open in the PR tab · Ctrl+click opens GitHub",
   "PR을 만들지 못했습니다": "Could not create the PR",
   "Program Files의 관리자 사본으로 실행하세요": "Run this from the administrator copy in Program Files",
   "QR 코드 보기": "Show QR code",
