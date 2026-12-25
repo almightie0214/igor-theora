@@ -123,7 +123,7 @@ func (w *wire) call(ctx context.Context, session, method string, params, result 
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, stall, errSilent)
+	ctx, cancel := context.WithTimeoutCause(ctx, stall, lang.List{errSilent, errors.New(method)})
 	defer cancel()
 	wait := make(chan answer, 1)
 	id, err := w.write(session, method, params, wait)

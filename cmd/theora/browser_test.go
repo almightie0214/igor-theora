@@ -168,7 +168,9 @@ func (c *sandboxChat) actsInBrowser(other, port string) {
 				c.sandboxAnswer(p, decision)
 			}
 		}
-		c.sandboxResult(word)
+		if out := c.sandboxResult(word); fields[1] == "key" && decision != "deny" && !strings.HasPrefix(out, "error: 페이지를 열지 못했다") {
+			c.t.Fatalf("%s: %s", word, out)
+		}
 	}
 	act("deny", "browser", port, "conversation", "action", "open", "url", other)
 	if pages, _ := c.pages(); len(pages) > 0 {
