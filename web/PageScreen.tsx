@@ -13,11 +13,11 @@ interface Told {
   copied?: string
   /** Where what the person types goes, with no height when nothing takes it. */
   field?: {x: number; y: number; height: number}
-  /** What a select offers, which the browser cannot show here itself. */
   /** Where the model did something. */
   pressed?: {x: number; y: number}
   /** What the person points at while they pick, what they picked, and why nothing came of it. */
   under?: {x: number; y: number; width: number; height: number}; picked?: Picked; wrong?: string
+  /** What a select offers, which the browser cannot show here itself. */
   list?: {x: number; y: number; options: {text: string; off?: boolean; chosen?: boolean}[]}
 }
 
