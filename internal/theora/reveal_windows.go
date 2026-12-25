@@ -16,7 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-func openFileManager(path string) error {
+func ShowFile(path string) error {
 	exe, err := exec.LookPath("explorer.exe")
 	if err != nil {
 		return err

@@ -60,7 +60,7 @@ func (a *consoleAPI) revealMemory(r *http.Request) (any, error) {
 	if g.At.IsZero() {
 		return nil, &apiError{http.StatusNotFound, lang.Errorf("파일이 없습니다")}
 	}
-	return okResult(openFileManager(g.Path))
+	return okResult(ShowFile(g.Path))
 }
 
 type externalGuide struct {

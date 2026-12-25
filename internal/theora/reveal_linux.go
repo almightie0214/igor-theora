@@ -19,10 +19,10 @@ func start(name string, args ...string) error {
 	return nil
 }
 
-func openFileManager(path string) error { return openFolder(filepath.Dir(path)) }
-func openFolder(path string) error      { return start("xdg-open", path) }
-func openProgram(path string) error     { return start("xdg-open", path) }
-func openAddress(href string) error     { return start("xdg-open", href) }
+func ShowFile(path string) error    { return openFolder(filepath.Dir(path)) }
+func openFolder(path string) error  { return start("xdg-open", path) }
+func openProgram(path string) error { return start("xdg-open", path) }
+func openAddress(href string) error { return start("xdg-open", href) }
 
 func openCommand(program string, args []string) error { return start(program, args...) }
 

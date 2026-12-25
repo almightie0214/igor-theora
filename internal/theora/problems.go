@@ -113,5 +113,5 @@ func (a *consoleAPI) revealUnread(r *http.Request) (any, error) {
 	if i < 0 {
 		return nil, &apiError{http.StatusNotFound, lang.Errorf("읽지 못한 설정 파일이 아님: %s", body.Name)}
 	}
-	return okResult(openFileManager(files[i].Path))
+	return okResult(ShowFile(files[i].Path))
 }

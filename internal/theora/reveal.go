@@ -94,7 +94,7 @@ func (a *consoleAPI) revealFile(r *http.Request) (any, error) {
 	case folder && (body.As != "editor" || len(installedEditors()) == 0):
 		body.As, err = "folder", openFolder(path)
 	case body.As == "folder":
-		err = openFileManager(path)
+		err = ShowFile(path)
 	case body.As == "editor":
 		if folder { // An editor tells one by its last letter.
 			path += "/"

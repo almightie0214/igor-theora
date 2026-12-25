@@ -139,6 +139,7 @@ func (d *desktop) open() {
 	// The login redirect preserves this fragment without sending it to the server.
 	w := application.NewWindow(d.options(login + "#theora-console"))
 	d.window = w
+	d.pages = d.pagesOf(w)
 	d.loaded = false
 	var allow atomic.Bool
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -376,6 +377,8 @@ func (d *desktop) argument(msg string) {
 		d.zoom(step)
 	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
 		d.showWaiting(raw)
+	} else if raw, ok := strings.CutPrefix(msg, "web "); ok {
+		d.pages.take(raw)
 	}
 }
 

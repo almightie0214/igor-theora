@@ -50,12 +50,18 @@ func tailscale(ctx context.Context, dst any, args ...string) error {
 	return nil
 }
 
-func phoneCode(ctx context.Context, session *theora.DesktopSession) (string, error) {
+// phoneName is what the phone calls this computer.
+func phoneName(ctx context.Context) (string, error) {
 	var status struct{ Self struct{ DNSName string } }
-	if err := tailscale(ctx, &status, "status", "--json"); err != nil {
+	err := tailscale(ctx, &status, "status", "--json")
+	return strings.ToLower(strings.TrimSuffix(status.Self.DNSName, ".")), err
+}
+
+func phoneCode(ctx context.Context, session *theora.DesktopSession) (string, error) {
+	name, err := phoneName(ctx)
+	if err != nil {
 		return "", err
 	}
-	name := strings.ToLower(strings.TrimSuffix(status.Self.DNSName, "."))
 	if !strings.HasSuffix(name, ".ts.net") || strings.ContainsAny(name, "/@:?#\\") {
 		return "", lang.Errorf("Tailscale에서 이 PC의 이름을 찾을 수 없습니다")
 	}

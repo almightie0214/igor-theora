@@ -65,6 +65,8 @@ type desktop struct {
 	loaded            bool
 	session           *theora.DesktopSession
 	window            *application.WebviewWindow
+	pages             *webPages
+	secrets           string
 	settings          config.Desktop
 	errors            []appError
 	errorID           int
@@ -137,6 +139,7 @@ func (d *desktop) start(interval time.Duration) error {
 	if err = fileio.EnsurePrivateDirectory(secrets); err != nil {
 		return err
 	}
+	d.secrets = secrets
 	d.app = application.New(application.Options{
 		Name:              d.id,
 		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: filepath.Join(secrets, "webview2", d.id)},
