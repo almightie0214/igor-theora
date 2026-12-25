@@ -59,7 +59,7 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, left store.Left, deferPrune bool) (err error) {
+func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, left store.Left, automatic bool) (err error) {
 	dirs, err := p.sources()
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 			return err
 		}
 	}
-	err = db.ArchiveRows(item, left, func(rows io.WriterTo) (string, error) {
+	err = db.ArchiveRows(item, left, automatic, func(rows io.WriterTo) (string, error) {
 		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
 		if err != nil {
 			return "", err
@@ -104,7 +104,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 		}
 		return errors.Join(err, readErr)
 	}
-	return p.cleanup(ctx, deferPrune)
+	return p.cleanup(ctx, automatic)
 }
 
 func (p archivePaths) resetStage() error {
@@ -294,6 +294,15 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 
 var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
+// checkLeft keeps an item from being archived by itself, whatever asks for that, while it waits for the person or has something
+// in it that they left. Questions on the side would go with it, and nobody is there to be told.
+func (a *consoleAPI) checkLeft(id string, asked []store.SideQuestion) error {
+	if len(asked) > 0 || a.conversations.Attentions()[id].State == "wait" {
+		return errActive
+	}
+	return a.db.CheckLeft(id)
+}
+
 // archiveItem tells how many questions on the side go with the conversation: those are not kept.
 func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (sides int, err error) {
 	p, err := itemPaths(a.home, item)
@@ -318,8 +327,10 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	if automatic && len(asked) > 0 {
-		return 0, errActive // They would go with it, and nobody is there to be told.
+	if automatic {
+		if err := a.checkLeft(p.id, asked); err != nil {
+			return 0, err
+		}
 	}
 	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
 	if err != nil {

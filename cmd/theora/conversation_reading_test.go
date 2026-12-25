@@ -2,14 +2,15 @@ package main_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -91,8 +92,9 @@ func (c *sandboxChat) changesNothing(calls map[string]codex.Response) {
 	}
 }
 
-// heldAlone has a schedule begin a turn after a conversation that could do everything, and the assistant make each call in it.
-// Once the person speaks there, it reaches the MCP servers again.
+// heldAlone has a schedule begin turns after a conversation that could do everything. In the first the assistant makes each
+// call. The person speaks during the second, which then fails. The others have nothing to tell, and only the one in which the
+// person left nothing is archived.
 func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
 	c.t.Helper()
 	if err := os.Remove(filepath.Join(c.repo, "made.txt")); err != nil {
@@ -101,21 +103,14 @@ func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
 	reached := installDeskHTTP(c.t, c.home, c.profile)
 	body := wire{"repo": c.repo, "body": "Alone", "model": modelTarget("openai", "chat"), "every": wire{"unit": "day", "clock": "09:00"}}
 	var schedule struct{ ID int }
-	var run struct{ Item string }
-	if err := errors.Join(json.Unmarshal(c.call("POST", "/api/schedules", body, 200), &schedule),
-		json.Unmarshal(c.call("POST", fmt.Sprintf("/api/schedules/%d/run", schedule.ID), nil, 200), &run)); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/schedules", body, 200), &schedule); err != nil {
 		c.t.Fatal(err)
 	}
-	c.path = "/api/conversations/" + run.Item
 	all := testdir.Reply(testdir.Call("mcp__desk__reserve"), testdir.Call("schedule_add"))
 	for _, call := range calls {
 		all.Items = append(all.Items, call.Items...)
 	}
-	turn := receive(c.t, c.provider, c.eventsCh, "turn of the schedule")
-	if testdir.HasTool(turn.input, "mcp__desk__reserve") {
-		c.t.Fatal("offered an MCP server")
-	}
-	turn.reply <- all
+	c.turnAlone(schedule.ID).reply <- all
 	out := c.sandboxResult("Alone")
 	if _, err := os.Stat(filepath.Join(c.repo, "made.txt")); !os.IsNotExist(err) || len(reached) > 0 {
 		c.t.Fatalf("done alone (%v): %s", err, out)
@@ -124,12 +119,66 @@ func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
 	if c.get("/api/tasks", &tasks); len(tasks) != 0 {
 		c.t.Fatal(tasks)
 	}
+
+	turn := c.turnAlone(schedule.ID)
 	c.sendMessage(c.path, "Here now")
+	turn.refuse <- &testdir.HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"code":"insufficient_quota"}}`, Header: http.Header{"Retry-After": {"0"}}}
 	turn = receive(c.t, c.provider, c.eventsCh, "turn of the person")
-	if !testdir.HasTool(turn.input, "mcp__desk__reserve") {
-		c.t.Fatal("no MCP server for the person")
+	if !testdir.HasTool(turn.input, "mcp__desk__reserve") || !testdir.HasMessage(turn.input, "user", "Here now") {
+		c.t.Fatalf("the person was not heard: %+v", turn.input.Items)
 	}
 	turn.reply <- testdir.Text("Hello.")
+	c.waitReply(c.eventsCh, c.path, "Hello.")
+
+	nothing := testdir.CallReply("nothing_to_report")
+	for what, leave := range map[string]func(){
+		"a draft": func() { c.call("PUT", c.path+"/drafts", wire{"input": wire{"text": "Unsent"}}, 200) },
+		"a word for later": func() {
+			c.call("POST", c.path+"/messages", wire{"text": "Later", "at": time.Now().Add(time.Hour)}, 200)
+		},
+		"a word sent meanwhile": func() { c.sendMessage(c.path, "Meanwhile") },
+	} {
+		turn := c.turnAlone(schedule.ID)
+		leave()
+		turn.reply <- nothing
+		if what == "a word sent meanwhile" {
+			receive(c.t, c.provider, c.eventsCh, "answer to "+what).reply <- testdir.Text("Hello.")
+			c.waitReply(c.eventsCh, c.path, "Hello.")
+		}
+		left := c.path
+		c.turnAlone(schedule.ID).reply <- nothing
+		waitConsole(c.t, c.eventsCh, "archive of the turn after "+what, func() bool { return c.archived(c.path) })
+		if c.archived(left) {
+			c.t.Fatalf("archived with %s", what)
+		}
+	}
+}
+
+// turnAlone has the schedule begin a turn once the one before is over. It reaches no MCP server.
+func (c *sandboxChat) turnAlone(schedule int) chatRequest {
+	c.t.Helper()
+	waitConsole(c.t, c.eventsCh, "end of the turn before", func() bool {
+		var list []conversation.Schedule
+		c.get("/api/schedules", &list)
+		return len(list[0].Runs) == 0 || list[0].Runs[0].Result != "running"
+	})
+	var run struct{ Item string }
+	if err := json.Unmarshal(c.call("POST", fmt.Sprintf("/api/schedules/%d/run", schedule), nil, 200), &run); err != nil {
+		c.t.Fatal(err)
+	}
+	c.path = "/api/conversations/" + run.Item
+	turn := receive(c.t, c.provider, c.eventsCh, "turn of the schedule")
+	if testdir.HasTool(turn.input, "mcp__desk__reserve") {
+		c.t.Fatal("offered an MCP server")
+	}
+	return turn
+}
+
+func (c *sandboxChat) archived(path string) bool {
+	var list []store.Conversation
+	c.get("/api/conversations", &list)
+	i := slices.IndexFunc(list, func(v store.Conversation) bool { return v.ID == filepath.Base(path) })
+	return i >= 0 && list[i].Archived
 }
 
 // heldMeanwhile has the person hold the conversation to less while the judge looks at a file, and leaves it planning.

@@ -2,7 +2,6 @@ package theora
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -83,9 +82,11 @@ func (a *consoleAPI) runFailed(s store.Schedule, why string) {
 	}
 }
 
-// nothingToTell puts the conversation of a turn away at its end. One that something else is open in stays.
+// nothingToTell puts the conversation of a turn away at its end. One that something else is open in, or that the person left
+// something in, stays.
 func (a *consoleAPI) nothingToTell(id string) {
-	if err := a.putAway(a.ctx, id); err != nil && !errors.Is(err, errActive) && a.ctx.Err() == nil {
+	a.attend(id)
+	if err := a.putAway(a.ctx, id); err != nil && !stays(err) && a.ctx.Err() == nil {
 		a.output.report(lang.Textf("%s: 볼 것이 없는 예약의 대화를 보관하지 못함", id), err)
 	}
 	a.settingsChanged()

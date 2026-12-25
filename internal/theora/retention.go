@@ -364,18 +364,17 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	if err != nil {
 		return err
 	}
-	// What still waits for the person stays, however long ago it was opened, and so does what the person put off or
-	// has go at a time.
-	now := a.conversations.Attentions()[item.ID]
-	if after > 0 && time.Since(opened) >= time.Duration(after)*24*time.Hour && now.State != "wait" && now.Until == "" && now.Goes == "" {
-		_, err = a.archiveItem(ctx, item, true)
-		if errors.Is(err, errActive) {
-			return nil
-		}
-		return err
+	if after == 0 || time.Since(opened) < time.Duration(after)*24*time.Hour {
+		return nil
 	}
-	return nil
+	if _, err = a.archiveItem(ctx, item, true); stays(err) {
+		return nil
+	}
+	return err
 }
+
+// stays tells whether an item was not archived by itself because it is in use.
+func stays(err error) bool { return errors.Is(err, errActive) || errors.Is(err, store.ErrPersonLeft) }
 
 // expire deletes nothing while the settings cannot be read, which the settings screen tells.
 func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {

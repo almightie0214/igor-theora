@@ -128,8 +128,25 @@ type Left struct {
 	Changes int    // files that were not committed, which only the archive has now
 }
 
-// ArchiveRows moves the rows of an item into its archive, which save writes.
-func (s *Store) ArchiveRows(item ArchiveItem, left Left, save func(io.WriterTo) (string, error)) error {
+// ErrPersonLeft is that the person left something in an item, which nothing but they themselves may put away.
+var ErrPersonLeft = errors.New("the person left something there")
+
+// CheckLeft finds it: words that nobody answered, that wait for a time or that they have not sent, and a time at which the
+// conversation goes on or comes back.
+func (s *Store) CheckLeft(id string) error { return checkLeft(s.db, id) }
+
+func checkLeft(db queryer, id string) error {
+	left, err := readRows(db, `SELECT 1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later') UNION ALL SELECT 1 FROM timed WHERE conversation_id=?1
+ UNION ALL SELECT 1 FROM drafts WHERE conversation_id=?1 AND place<>'erased' UNION ALL SELECT 1 FROM snoozes WHERE conversation_id=?1 LIMIT 1`, func(r *sql.Rows, one *int) error { return r.Scan(one) }, id)
+	if err == nil && len(left) > 0 {
+		err = ErrPersonLeft
+	}
+	return err
+}
+
+// ArchiveRows moves the rows of an item into its archive, which save writes. Of one that is archived by itself it looks for
+// what the person left until the end.
+func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save func(io.WriterTo) (string, error)) error {
 	snapshot := archiveSnapshot{db: s.db, item: item}
 	packHash, err := save(&snapshot)
 	if err != nil {
@@ -147,6 +164,11 @@ func (s *Store) ArchiveRows(item ArchiveItem, left Left, save func(io.WriterTo) 
 		}
 		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
 			return lang.Errorf("%s 보관 중 자료가 바뀜", item.ID)
+		}
+		if automatic {
+			if err := checkLeft(tx, item.ID); err != nil {
+				return err
+			}
 		}
 		// The list keeps showing an archived Task under its conversation, and an archived
 		// conversation with its Task, so the link stays here once the item's own row is gone.
