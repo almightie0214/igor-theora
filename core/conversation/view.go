@@ -85,7 +85,7 @@ type View struct {
 	// Pulling is a pull that waits for the assistant to merge first, or that failed after.
 	Pulling *Pulling `json:"pulling,omitempty"`
 	// Logins names the MCP servers that its session cannot call before the person logs in.
-	Logins []string `json:"logins,omitempty"`
+	Logins []Login `json:"logins,omitempty"`
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a

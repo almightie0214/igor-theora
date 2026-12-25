@@ -95,8 +95,14 @@ func (e *Engine) MCPWorks(name string) {
 	}
 }
 
-// logins names the servers that the conversation's session cannot call before the person logs in.
-func (e *Engine) logins(id string) []string {
+// Login is a server that a conversation's session cannot call before the person logs in, or puts in a token where the
+// server takes no login of Theora's.
+type Login struct {
+	Name  string `json:"name"`
+	Token bool   `json:"token,omitempty"`
+}
+
+func (e *Engine) logins(id string) []Login {
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -107,7 +113,7 @@ func (e *Engine) logins(id string) []string {
 	opened, lost := l.mcp.servers, maps.Clone(l.mcp.lost)
 	l.mu.Unlock()
 	maps.DeleteFunc(lost, func(_ string, err error) bool {
-		return !errors.Is(err, config.ErrMCPLogin) && !errors.Is(err, config.ErrMCPRelogin)
+		return !errors.Is(err, config.ErrMCPLogin) && !errors.Is(err, config.ErrMCPRelogin) && !errors.Is(err, config.ErrMCPToken)
 	})
 	if len(lost) == 0 {
 		return nil
@@ -117,5 +123,9 @@ func (e *Engine) logins(id string) []string {
 		s, on := servers[name]
 		return !on || s.URL != opened[name].URL || s.Token != "" || s.Login != nil && s.Login.LoggedIn()
 	})
-	return slices.Sorted(maps.Keys(lost))
+	var logins []Login
+	for _, name := range slices.Sorted(maps.Keys(lost)) {
+		logins = append(logins, Login{name, errors.Is(lost[name], config.ErrMCPToken)})
+	}
+	return logins
 }

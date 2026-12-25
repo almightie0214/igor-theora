@@ -3,10 +3,12 @@ import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
-import { logIn } from './McpLogins'
+import { logIn, tokenPath } from './McpLogins'
 import { OtherTools, takeServers, type Tool } from './McpTools'
+import { arrived } from './page'
 import { useRead } from './useRead'
 import './mcp.css'
+import { openOutside } from './open'
 import { say } from './text'
 
 interface Server {
@@ -20,14 +22,14 @@ interface Pasted { name: string; server: Server; problem?: string; taken?: boole
 
 const mask = '••••'
 const states: Record<string, [string, string]> = {ok: ['ok', say('연결됨')], idle: ['neu', say('아직 연결하지 않음')], test: ['run pulse', say('연결하는 중')], err: ['err', say('쓸 수 없는 항목')],
-  fail: ['err', say('연결 실패')], login: ['warn', say('로그인 필요')], logging: ['run pulse', say('로그인 중')], in: ['ok', say('로그인됨')], relogin: ['warn', say('다시 로그인 필요')]}
+  fail: ['err', say('연결 실패')], login: ['warn', say('로그인 필요')], token: ['warn', say('토큰 필요')], logging: ['run pulse', say('로그인 중')], in: ['ok', say('로그인됨')], relogin: ['warn', say('다시 로그인 필요')]}
 const standing = (r: Row): [string, string] => {
   if (!r.on) return ['neu', say('꺼짐')]
   const [dot, word] = states[r.state] || states.idle
   return [dot, r.state === 'ok' ? word + ' · ' + say('도구 {n}개', {n: r.offers?.length ?? 0}) : word]
 }
 const sizeWord = (r: Row) => r.size ? say('모델에게 가는 도구 글 {n}자', {n: r.size.toLocaleString()}) : ''
-const loginWords: Record<string, string> = {login: say('로그인 필요 · 저장한 뒤 목록에서 로그인하세요'), relogin: say('다시 로그인 필요 · 목록에서 로그인하세요')}
+const loginWords: Record<string, string> = {login: say('로그인 필요 · 저장한 뒤 목록에서 로그인하세요'), relogin: say('다시 로그인 필요 · 목록에서 로그인하세요'), token: say('토큰 필요 · 토큰을 넣고 다시 시험하세요')}
 
 const quote = (arg: string) => /[\s"]/.test(arg) || !arg ? JSON.stringify(arg) : arg
 const argv = (line: string) => [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map(m => m[2] ?? JSON.parse('"' + m[1] + '"'))
@@ -52,11 +54,12 @@ const pastedText = (s: Server) => s.command?.length ? s.command.map(quote).join(
 
 interface Form {
   from?: string; name: string; kind: 'cmd' | 'url'; target: string; env: string; token: string; ext: boolean
+  /** Logging in does not work with the server: it takes a token. */ needs?: boolean; /** The person came to put it in. */ asked?: boolean
   saved?: string[]; tools?: {n: string; what: string; on: boolean}[]; err?: string; stderr?: string[]; testing?: boolean
 }
 const blank = (): Form => ({name: '', kind: 'cmd', target: '', env: '', token: '', ext: true})
 const fromRow = (r: Row): Form => ({from: r.name, name: r.name, kind: r.url ? 'url' : 'cmd', target: r.url || (r.command || []).map(quote).join(' '),
-  env: envText(r.env), token: r.token || '', ext: r.external !== false, saved: r.tools})
+  env: envText(r.env), token: r.token || '', needs: r.state === 'token', ext: r.external !== false, saved: r.tools})
 
 function server(f: Form): Server & {from?: string} {
   const s: Server & {from?: string} = {name: f.name.trim(), from: f.from}
@@ -75,8 +78,14 @@ function body({name, ...rest}: Server & {from?: string}) {
   return rest
 }
 
+/** The GitHub whose server an address is, empty for another server. */
+function githubOf(address: string) {
+  const host = URL.canParse(address) ? new URL(address).hostname : ''
+  return host === 'api.githubcopilot.com' ? 'https://github.com' : /^copilot-api\.[^.]+\.ghe\.com$/.test(host) ? 'https://' + host.slice('copilot-api.'.length) : ''
+}
+
 function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () => void}) {
-  const picked = f.tools?.filter(t => t.on).length ?? 0
+  const picked = f.tools?.filter(t => t.on).length ?? 0, github = githubOf(f.target)
   return <>
     <label className="s-field">{say('이름')}<input value={f.name} autoComplete="off" spellCheck={false} onChange={e => set({...f, name: e.target.value})}/></label>
     <div className="s-seg" role="group" aria-label={say('종류')}>{([['cmd', say('명령')], ['url', say('주소')]] as const).map(([k, l]) =>
@@ -85,7 +94,9 @@ function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () =
       onChange={e => set({...f, target: e.target.value})}/></label>
     <div className="xbox">{f.kind === 'cmd'
       ? <label className="s-field">env<textarea spellCheck={false} placeholder={say('키=값')} value={f.env} onChange={e => set({...f, env: e.target.value})}/></label>
-      : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} onChange={e => set({...f, token: e.target.value})}/></label>}</div>
+      : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} data-autofocus={f.asked || undefined} placeholder={github ? 'github_pat_…' : undefined} onChange={e => set({...f, token: e.target.value})}/></label>}</div>
+    {f.kind === 'url' && (f.needs || github) && f.token !== mask && <p className="hint">{say('이 서버는 로그인 단추를 쓸 수 없습니다. 토큰을 만들어 넣으세요.')}
+      {github && <> {say('이 저장소의 내용과 PR에 읽기와 쓰기, 검사에 읽기 권한이 필요합니다.')} <button type="button" className="lnk" onClick={() => openOutside(github + '/settings/personal-access-tokens/new')}>{say('GitHub에서 토큰 만들기')}</button></>}</p>}
     <div className="swrow"><span id="mcp-ext">{say('결과를 읽는 모델을 거쳐 받기')}</span>
       <button type="button" className="sw" role="switch" aria-checked={f.ext} aria-labelledby="mcp-ext" onClick={() => set({...f, ext: !f.ext})}/></div>
     <div className="trow"><button type="button" className="btn" disabled={f.testing} onClick={test}>
@@ -143,7 +154,7 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
       const r = await request<TestResult>('/api/mcp/test', server(f))
       const on = (n: string) => !f.saved?.length || f.saved.includes(n)
       set({...f, testing: false, tools: r.state === 'ok' ? (r.tools || []).map(t => ({n: t.name, what: t.description, on: on(t.name)})) : undefined,
-        err: r.state === 'ok' ? undefined : loginWords[r.state] || r.error, stderr: r.state === 'fail' ? r.stderr || [] : undefined})
+        needs: f.needs || r.state === 'token', err: r.state === 'ok' ? undefined : loginWords[r.state] || r.error, stderr: r.state === 'fail' ? r.stderr || [] : undefined})
     } catch (e) { set({...f, testing: false, err: errorText(e)}) }
   }
   async function save() {
@@ -178,7 +189,7 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
 }
 
 /** What is known of a server from its last connection. */
-function ServerStatus({r, failure, close, connect, login, cancelLogin}: {r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void}) {
+function ServerStatus({r, failure, close, connect, login, cancelLogin, enter}: {r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void; /** Lets the person put in a token. */ enter: () => void}) {
   const [dot, word] = standing(r)
   return <Dialog isOpen width={520} className="mdlg" aria-label={r.name} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{r.name} <small><span className={'dot ' + dot}/>{word}</small></h2></header>
@@ -186,17 +197,19 @@ function ServerStatus({r, failure, close, connect, login, cancelLogin}: {r: Row;
       {failure && <div className="banner err" role="alert">{failure}</div>}
       {r.detail && <><h3>{r.state === 'err' ? say('mcp.json의 문제') : say('마지막 연결의 오류 출력')}</h3><pre className="errt"><span className="e">{r.detail}</span></pre></>}
       {r.on && (r.state === 'login' || r.state === 'relogin') && <p>{say('이 서버는 로그인해야 연결됩니다.')}</p>}
+      {r.on && r.state === 'token' && <p>{say('이 서버는 로그인 단추를 쓸 수 없습니다. 토큰을 만들어 넣으세요.')}</p>}
       {r.state === 'logging' && <p>{say('새로 열린 창에서 로그인하세요.')}</p>}
       {!!r.offers?.length && <ul>{r.offers.map(t => <li key={t.name}>{t.name}{t.description && <small>{t.description}</small>}</li>)}</ul>}
     </div>
     <footer><span className="dim">{sizeWord(r)}</span><button type="button" className="btn" onClick={close}>{say('닫기')}</button>
       {!r.on || r.state === 'err' ? null : r.state === 'login' || r.state === 'relogin' ? <button type="button" className="btn primary" onClick={login}>{say('로그인')}</button>
+        : r.state === 'token' ? <button type="button" className="btn primary" onClick={enter}>{say('토큰 넣기')}</button>
         : r.state === 'logging' ? <><button type="button" className="btn" onClick={login}>{say('다시 로그인')}</button><button type="button" className="btn" onClick={cancelLogin}>{say('로그인 취소')}</button></>
         : <button type="button" className="btn" disabled={r.state === 'test'} onClick={connect}>{say('다시 연결')}</button>}</footer>
   </Dialog>
 }
 
-export function McpSettings({version}: {version: number}) {
+export function McpSettings({version, open}: {version: number; /** The server to put a token in, as in its address. */ open: string}) {
   const [local, setLocal] = useState(0)
   const list = useRead<{servers: Row[]; error?: string}>('/api/mcp', version + local)
   const [form, setForm] = useState<Form>()
@@ -217,6 +230,12 @@ export function McpSettings({version}: {version: number}) {
     setTesting(prev => { const next = new Set(prev); next.delete(name); return next })
   }
   const servers = list?.data?.servers.map(r => testing.has(r.name) ? {...r, state: 'test', detail: undefined} : r), shown = servers?.find(r => r.name === seen)
+  useEffect(() => {
+    const r = servers?.find(r => tokenPath(r.name) === location.pathname + open)
+    if (!open || !r) return
+    setForm({...fromRow(r), asked: true})
+    arrived()
+  })
   const error = list?.error || list?.data?.error || !shown && failure
   return <section aria-label="MCP">
     <div className="s-head" data-setting="servers"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>{say('추가')}</button></span></div>
@@ -230,7 +249,7 @@ export function McpSettings({version}: {version: number}) {
         <button type="button" className="sw" role="switch" aria-checked={r.on} aria-label={r.on ? say('{name} 끄기', {name: r.name}) : say('{name} 켜기', {name: r.name})} onClick={() => void attempt(() => put(r.name, '/on', {on: !r.on}))}/></div>
     })}
     {shown && <ServerStatus r={shown} failure={failure} close={() => { setSeen(undefined); setFailure('') }} connect={() => void connect(shown)} login={() => void attempt(() => logIn(shown.name))}
-      cancelLogin={() => void attempt(() => put(shown.name, '/login', undefined, 'DELETE'))}/>}
+      enter={() => { setSeen(undefined); setForm({...fromRow(shown), asked: true}) }} cancelLogin={() => void attempt(() => put(shown.name, '/login', undefined, 'DELETE'))}/>}
     {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); setLocal(v => v + 1) }}/>}
     {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={async () => { await attempt(() => put(remove, '', undefined, 'DELETE')); setRemove(undefined) }}
       title={say('{name}를 지울까요?', {name: remove})} description={say('적어 둔 키도 함께 지웁니다. 잠시 쓰지 않으려면 끄세요.')}/>}

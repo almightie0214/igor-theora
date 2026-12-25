@@ -40,7 +40,7 @@ type mcpRow struct {
 	Token    string            `json:"token,omitempty"`
 	Tools    []string          `json:"tools,omitempty"`
 	External bool              `json:"external"`
-	// State is idle, ok, fail, login, logging, in, relogin, or err for an entry that cannot be used.
+	// State is idle, ok, fail, login, token, logging, in, relogin, or err for an entry that cannot be used.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	err    error  // what Detail begins with
@@ -144,6 +144,8 @@ func (a *consoleAPI) probeState(p session.MCPProbe) (string, string) {
 		return "relogin", ""
 	case errors.Is(p.Err, config.ErrMCPLogin):
 		return "login", ""
+	case errors.Is(p.Err, config.ErrMCPToken):
+		return "token", ""
 	}
 	return "fail", strings.Join(append([]string{a.language().Error(p.Err)}, p.Stderr...), "\n")
 }

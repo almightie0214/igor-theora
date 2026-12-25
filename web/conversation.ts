@@ -5,6 +5,7 @@ import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
 import type { Shape } from './icons'
+import type { McpLogin } from './McpLogins'
 import type { Schedule } from './schedule'
 import { say } from './text'
 import type { Reviewing } from './useReview'
@@ -165,7 +166,7 @@ export interface View extends LiveConversation {
   /** Waits for the assistant to merge both sides before the worktree comes into the project's folder, or tells why it did not. */
   pulling?: {failed?: string}
   /** The MCP servers that it cannot call before the person logs in. */
-  logins?: string[]
+  logins?: McpLogin[]
   can_reveal?: boolean
   failure?: Failure | null
   /** When the turn that stopped goes on by itself, as the person chose. */

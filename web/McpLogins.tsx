@@ -12,16 +12,20 @@ export async function logIn(name: string) {
   catch (e) { go(); throw e }
 }
 
-const none: string[] = []
-/** The servers a conversation cannot call before the person logs in. */
-export function McpLogins({names = none}: {names?: string[]}) {
+/** A server that a conversation cannot call before the person logs in, or puts in a token where the server takes no login of Theora's. */
+export interface McpLogin { name: string; token?: boolean }
+/** Opens the settings where the token of a server goes. */
+export const tokenPath = (name: string) => '/settings/mcp#token-' + encodeURIComponent(name)
+
+const none: McpLogin[] = []
+export function McpLogins({servers = none, go}: {servers?: McpLogin[]; go: (path: string) => void}) {
   const asked = useRef(new Set<string>())
   useEffect(() => {
-    for (const name of asked.current) if (!names.includes(name)) {
+    for (const name of asked.current) if (!servers.some(s => s.name === name)) {
       asked.current.delete(name)
       toast(say('다음 말부터 {name}에 연결됩니다', {name}))
     }
-  }, [names])
-  return names.map(name => <div className="flow" key={name}><Icon name="alert"/><span>{say('{name}에 로그인해야 합니다', {name})}</span>
-    <button type="button" className="btn" onClick={() => { asked.current.add(name); logIn(name).catch(toastFailure) }}>{say('로그인')}</button></div>)
+  }, [servers])
+  return servers.map(({name, token}) => <div className="flow" key={name}><Icon name="alert"/><span>{token ? say('{name}에 토큰을 넣어야 합니다', {name}) : say('{name}에 로그인해야 합니다', {name})}</span>
+    <button type="button" className="btn" onClick={() => { asked.current.add(name); if (token) go(tokenPath(name)); else logIn(name).catch(toastFailure) }}>{token ? say('토큰 넣기') : say('로그인')}</button></div>)
 }

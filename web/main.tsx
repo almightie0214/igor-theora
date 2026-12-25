@@ -520,7 +520,7 @@ function App({desktop}: {desktop: boolean}) {
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}}/> :
           settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
             talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
-          settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
+          settingsPage === 'mcp' ? <McpSettings version={settingsVersion} open={hash}/> :
           settingsPage === 'skills' ? <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/> :
           settingsPage === 'notify' ? <NotifySettings/> :
           settingsPage === 'state' ? <StateSettings projects={projects?.data || []} problems={problems?.data} archive={archive} go={navigate}/> :

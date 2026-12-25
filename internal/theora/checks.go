@@ -174,7 +174,7 @@ func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 			continue
 		}
 		n++
-		if words := map[string]string{"fail": l.Say("연결 실패"), "err": l.Say("쓸 수 없는 항목"), "login": l.Say("로그인 필요"), "relogin": l.Say("다시 로그인 필요")}[row.State]; words != "" {
+		if words := map[string]string{"fail": l.Say("연결 실패"), "err": l.Say("쓸 수 없는 항목"), "login": l.Say("로그인 필요"), "token": l.Say("토큰 필요"), "relogin": l.Say("다시 로그인 필요")}[row.State]; words != "" {
 			broken = append(broken, row.Name+" "+words)
 			if row.err != nil {
 				c.more = append(c.more, lang.Errorf("%s: %w", ownName(row.Name), row.err))

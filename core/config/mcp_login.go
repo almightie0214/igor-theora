@@ -17,6 +17,8 @@ import (
 var (
 	// ErrMCPLogin means the server asked for OAuth and nobody has logged in.
 	ErrMCPLogin = lang.Errorf("로그인 필요")
+	// ErrMCPToken means the server asked for OAuth, and where one logs in takes no program that it does not know.
+	ErrMCPToken = lang.Errorf("토큰 필요")
 	// ErrMCPRelogin means the saved login stopped working.
 	ErrMCPRelogin = lang.Errorf("다시 로그인 필요")
 )
