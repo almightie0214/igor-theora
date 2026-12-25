@@ -101,7 +101,8 @@ func TestSRTDesktopRunStart(t *testing.T) {
 	testdir.CleanupBinary(t, worker)
 	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags", "-H=windowsgui", "-o", app, "./cmd/theora-app")
 	build.Dir = filepath.Join("..", "..")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	// The app needs modules that these tests do not, so the build may fetch them. Everything else here stays offline.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build app: %v: %s", err, out)
 	}
