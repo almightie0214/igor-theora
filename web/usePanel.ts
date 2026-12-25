@@ -4,8 +4,9 @@ import { conversationEndpoint, panelPath, request } from './api'
 import type { SideQuestion } from './conversation'
 import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
+import { closePage, openPage, pagePath, type PageState } from './pages'
 import { addressFor, itemOf, keyOf, readScreen } from './route'
-import { addTab, change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
+import { addItem, addTab, change, inUse, itemsOf, lower, moveItem, placeOf, show, shownTab, swapItem, sweep, tall, underOf, type Layout, type Look } from './tabs'
 import { openMenu, type Line } from './PointMenu'
 import type { usePreferences } from './preferences'
 import { busy, commandText, typeInto, type Run, type Typed } from './typing'
@@ -30,6 +31,8 @@ export interface Stance {
   /** The number of the pull request of its branch, 0 while one can be made. */
   pull?: number
   shells?: Shells
+  /** Its pages of the browser. */
+  pages?: PageState[]
   /** Its questions on the side, and why no other can be asked. */
   sides: SideQuestion[]; barred: string
 }
@@ -179,6 +182,12 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     if (!last || !shell || shell.end || shell.running) return void openTerminal(true, kind, {command})
     give(last, {command})
   }
+  /** Goes to the page the person was at last, or to one without an address yet. */
+  function toPage() {
+    const isPage = (item: string) => { const {conversation, view} = readScreen(item); return view === 'web' && conversation === conv }
+    if (inFront && isPage(at)) toggle()
+    else turn({open: true, at: [...items, low].findLast(isPage) ?? panelPath(conv, 'web')})
+  }
   const [naming, setNaming] = useState('')
   const shellAt = (item: string, query?: Record<string, string>) => { const {conversation, shell, run} = readScreen(item); return conversationEndpoint(conversation) + '/terminals/' + shell + '?' + new URLSearchParams({run, ...query}) }
   const end = (item: string, anyway = false) => request(shellAt(item, anyway ? {anyway: '1'} : {}), undefined, undefined, 'DELETE')
@@ -193,8 +202,11 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   const endSide = (chat: string, closed: boolean) => request(conversationEndpoint(chat) + '/side', {closed}, undefined, 'PUT')
   /** Opens again what was closed, where it was. */
   async function reopen({address, before}: ShutItem) {
-    const {chat} = readScreen(address)
-    try { if (chat) await endSide(chat, false) } catch (e) { return toastFailure(e) }
+    const {chat, view, url, conversation} = readScreen(address)
+    try {
+      if (chat) await endSide(chat, false)
+      if (view === 'web' && url) address = pagePath(conversation, await openPage(conversation, url))
+    } catch (e) { return toastFailure(e) }
     const next = addTab(held(), address)
     move(before && shownTab(next).panel!.items.includes(before) ? moveItem(next, itemOf(address), before) : next)
     focusPanel()
@@ -203,9 +215,9 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   async function close(...these: string[]) {
     const gone: string[] = []
     await Promise.all(these.map(async item => {
-      const shell = shellOf(item), {chat} = readScreen(item)
+      const shell = shellOf(item), {chat, page, conversation} = readScreen(item)
       // What the person was told runs in it ends with it. Of anything else the server tells first.
-      try { if (shell) await end(item, !!sureOf(item)); if (chat) await endSide(chat, true); gone.push(item) }
+      try { if (shell) await end(item, !!sureOf(item)); if (chat) await endSide(chat, true); if (page) await closePage(conversation, page); gone.push(item) }
       catch (e) { toastFailure(e) }
     }))
     const layout = held(), items = shownTab(layout).panel?.items ?? [], within = !!document.activeElement?.closest('.panel')
@@ -250,7 +262,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   useActions(now ? {} : {
     question: conv && question,
     panel: (conv || own || open || stances[side]?.first) && toggle,
-    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'), pr: view('pr'),
+    agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'), pr: view('pr'), browser: conv && toPage,
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
     terminal: conv && toTerminal, toggleTerminal: conv && toTerminal, newTerminal: conv && (() => void openTerminal(true)),
     renameTerminal: under && lastShell() && (() => { const tab = document.activeElement?.closest<HTMLElement>('.otab.shell'); setNaming(tab ? items[Number(tab.dataset.item)] : lastShell()!) }),
@@ -267,6 +279,13 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     lost: (gone: (item: string) => boolean) => {
       const {layout} = readPage()
       if (layout?.tabs.some(tab => tab.panel?.items.some(gone))) settle(sweep(layout, gone))
+    },
+    /** Puts something else in the place of what is open. */
+    put: (item: string, to: string) => settle(swapItem(held(), item, to)),
+    /** Puts in a page that one which is open here opened: in front if that one is. */
+    follow(conversation: string, page: PageState) {
+      const {layout} = readPage(), {items = [], at: front = '', open} = layout ? shownTab(layout).panel ?? {} : {}, by = items.find(item => readScreen(item).page === page.from)
+      if (by) settle(addItem(held(), pagePath(conversation, page), by, !!open && front === by))
     },
     /** Puts one under what is in front, or back in front. */
     lower(item: string, down: boolean) {

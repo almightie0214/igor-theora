@@ -1,7 +1,9 @@
 interface Watch {
   opened?: () => void
   /** What was printed. first: it starts with the output the console kept, in place of what came before. */
-  data: (bytes: Uint8Array, first: boolean) => void
+  data: (bytes: Uint8Array<ArrayBuffer>, first: boolean) => void
+  /** What the console says of it, but for its end. */
+  told?: (words: object) => void
   /** The command or the shell ended, and why. */
   end: (why: string) => void
   /** The connection dropped, with the reason if it gave one. */
@@ -9,7 +11,7 @@ interface Watch {
 }
 
 /** Follows a screen of the console over its WebSocket, connecting again when it drops until the screen ends. */
-export function connectScreen(url: string, {opened, data, end, lost}: Watch) {
+export function connectScreen(url: string, {opened, data, told, end, lost}: Watch) {
   let socket: WebSocket, stopped = false, ended = false, retry = 0, delay = 250
   const connect = () => {
     let first = true
@@ -19,9 +21,9 @@ export function connectScreen(url: string, {opened, data, end, lost}: Watch) {
     socket.onopen = () => { delay = 250; opened?.() }
     socket.onmessage = e => {
       if (typeof e.data === 'string') {
-        ended = true
-        end(JSON.parse(e.data).end)
-        return
+        const words = JSON.parse(e.data)
+        ended = typeof words.end === 'string'
+        return ended ? end(words.end) : told?.(words)
       }
       data(new Uint8Array(e.data), first)
       first = false

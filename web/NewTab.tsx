@@ -10,6 +10,7 @@ import { base, fileShape } from './files'
 import { Icon, IconButton } from './icons'
 import { Link } from './Link'
 import { Leads } from './open'
+import { pagePath, shortOf, type Pages } from './pages'
 import { ErrorBand } from './Panel'
 import { openUnder, type Line } from './PointMenu'
 import { usePreferences } from './preferences'
@@ -26,13 +27,13 @@ import { WorkTime } from './Working'
 const few = 12, pulse = <i className="dot s6 run pulse"/>
 
 interface NewTabProps {
-  view: View; changed?: Changed; tasks: Task[]; shells?: Shells; live: Attentions; asking: Asking
+  view: View; changed?: Changed; tasks: Task[]; shells?: Shells; pages?: Pages; live: Attentions; asking: Asking
   navigate: (path: string) => void; openFile: (path: string) => void
   shellLines: (open: (kind: string) => void) => Line[]
 }
 
 /** What the panel can open, while nothing stands in front of it. The arrow keys go from one to the next. */
-export function NewTab({view, changed, tasks, shells, live, asking, navigate, openFile, shellLines}: NewTabProps) {
+export function NewTab({view, changed, tasks, shells, pages: open, live, asking, navigate, openFile, shellLines}: NewTabProps) {
   const [all, setAll] = useState(false)
   const read = useMade(view), {made = [], pages = []} = read?.data ?? {}
   const {shell: kind, shells: kinds} = usePreferences(), leads = useContext(Leads).files!
@@ -51,6 +52,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
   const running = [
     ...(shells?.shells ?? []).filter(s => !s.end).map(s => <Row key={'shell' + s.n} mark={s.running ? pulse : <i className="dot s6 ok"/>} name={s.name} about={s.running} run={() => navigate(panelPath(view.id, 'terminal', {shell: s.n, run: shells!.run}))}/>),
     ...view.jobs.map(j => <Row key={'job' + j.n} mark={pulse} name={oneLine(j.command)} about={<WorkTime since={j.started_at}/>} run={() => navigate(panelPath(view.id, 'terminal', {job: j.n, run: view.run}))}/>),
+    ...(open?.pages ?? []).map(p => <Row key={'page' + p.id} mark={<Icon name="globe"/>} priv name={oneLine(p.title) || shortOf(p.address)} about={p.title && <span className="priv">{shortOf(p.address)}</span>} run={() => navigate(pagePath(view.id, p))}/>),
     ...view.reviewing ? [<Row key="review" mark={pulse} name={say('변경 검토')} about={<WorkTime since={view.reviewing.at}/>} run={() => navigate(changesPath(view.id, view.reviewing!.range))}/>] : [],
     ...tasks.filter(isRunning).map(t => <Row key={t.id} mark={<i className={'dot s6 ' + taskDot(t)}/>} priv name={t.id + ' ' + t.title} about={t.started_at && <WorkTime since={t.started_at}/>} run={() => navigate(taskPath(t.id, view.id))}/>),
   ]
@@ -64,6 +66,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
     {row('changes', !!changed?.files && <><Lines changed={changed}/>{' · '}{say('파일 {n}개', {n: changed.files})}</>)}
     <div className="nduo">{row('newTerminal', kinds.find(k => k.id === (kind || kinds[0].id))?.name, say('터미널'))}
       {kinds.length > 0 && <IconButton name="down" label={say('셸 고르기')} aria-haspopup="menu" onClick={e => void choose(e.currentTarget)}/>}</div>
+    {row('browser')}
     {row('todos', todo || undefined)}
     {row('canvas', view.canvas.frames > 0 && say('화면 {n}개', {n: view.canvas.frames}))}
     {row('agents')}

@@ -9,7 +9,9 @@ import { useHere } from './useHere'
 import { useLongPress } from './menu'
 import { SureButton } from './Modal'
 import { NameBox } from './NameBox'
+import { hidden } from './look'
 import { linesForFile } from './open'
+import { shortOf } from './pages'
 import { openMenu, type Line } from './PointMenu'
 import { isShared, readScreen } from './route'
 import { oneLine } from './Secret'
@@ -29,7 +31,7 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
     return {name, title: tip(name, view), mark: <Icon name={icon!}/>,
       count: view === 'changes' ? living(conversations.find(c => conversationPath(c.id) === side))?.changed?.files : view === 'todos' ? stances[side]?.todo : undefined}
   }
-  const at = readScreen(item), {shells, sides} = stances[at.side] ?? {}
+  const at = readScreen(item), {shells, sides, pages} = stances[at.side] ?? {}
   // Of two that stand beside each other, one can be of the conversation that is not in use.
   const of = at.side !== side && conversations.find(c => c.id === at.conversation)?.title
   const look = (name: string, title: string, mark: ReactNode): Look => ({name, title: of ? title + '\n' + oneLine(of) : title, mark})
@@ -45,6 +47,10 @@ function lookOf(item: string, items: string[], {side, stances, conversations, ta
   if (at.view === 'side') {
     const name = oneLine(sides?.find(({id}) => id === at.chat)?.title ?? '') || say('곁질문'), shows = attention[at.chat]
     return look(name, say('곁질문') + (at.chat ? ' · ' + name : ''), shows && shows.state !== 'seen' ? <Dot at={shows}/> : <Icon name="ask"/>)
+  }
+  if (at.view === 'web') {
+    const page = pages?.find(p => p.id === at.page), address = shortOf(page?.address || at.url), name = oneLine(page?.title ?? '') || address || actions.browser.name
+    return look(hidden(name), hidden(address ? name + '\n' + address : tip(name, 'browser')), <Icon name="globe"/>)
   }
   if (at.view === 'plan') return look(say('계획'), say('계획'), <Icon name="plan"/>)
   if (at.view === 'visual') return look(at.name || say('시각화'), at.name || say('시각화'), <Icon name="expand"/>)

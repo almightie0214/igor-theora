@@ -91,6 +91,13 @@ export function show(tab: Tab, how: Partial<Look> | null): Tab {
 /** Shows something in the panel of the tab in sight. */
 export const change = (layout: Layout, how: Partial<Look> | null): Layout => ({...layout, tabs: layout.tabs.with(layout.at, show(shownTab(layout), how))})
 
+/** Puts something in the panel on the right of another, in front or behind what is there. */
+export function addItem(layout: Layout, item: string, by: string, front: boolean): Layout {
+  const {panel} = shownTab(layout)
+  if (front || !panel) return change(layout, {open: true, at: item})
+  return {...layout, tabs: layout.tabs.with(layout.at, {...shownTab(layout), panel: {...panel, items: panel.items.toSpliced(panel.items.indexOf(by) + 1, 0, item)}})}
+}
+
 /** Goes to an address: to where it is open, or else it takes the place of what `from` or the side in use shows. */
 export function go(layout: Layout, address: string, how?: Partial<Look> | null, from = inUse(layout)): Layout {
   const {side} = readScreen(address)

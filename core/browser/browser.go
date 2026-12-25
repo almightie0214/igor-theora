@@ -5,12 +5,14 @@ package browser
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +34,8 @@ type Options struct {
 	Own func(port int) bool
 	// Denied tells whether a web rule keeps a conversation from a host.
 	Denied func(conversation, host string) bool
+	// Changed tells that a conversation has another page open, one less, or one that shows something else.
+	Changed func(conversation string)
 	// Report tells the person of what was left on the disk.
 	Report func(error)
 }
@@ -39,11 +43,14 @@ type Options struct {
 // Browser is on while a page is open.
 type Browser struct {
 	Options
-	starting sync.Mutex // held while it starts
+	starting sync.Mutex     // held while it starts
+	closed   bool           // under starting; the console ends
+	live     sync.WaitGroup // until nothing is left of those that were on
 
-	mu    sync.Mutex
-	run   *run
-	rooms map[string]*room // by conversation
+	mu      sync.Mutex
+	run     *run
+	opening int              // pages on their way
+	rooms   map[string]*room // by conversation
 }
 
 // room is what a conversation has to itself. No other one sees its pages or shares its cookies.
@@ -57,11 +64,13 @@ type room struct {
 type space struct {
 	*part
 	context string
+	opening atomic.Int32 // the pages that somebody but a page opens now
 }
 
 // run is the browser from its start to its end.
 type run struct {
 	*wire
+	id    string
 	relay *relay
 	stop  context.CancelFunc
 	ended chan struct{} // closed when its programs ended and its profile is gone
@@ -76,6 +85,8 @@ func New(o Options) *Browser { return &Browser{Options: o, rooms: map[string]*ro
 
 var flags = []string{
 	"--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--window-size=1280,800",
+	// The pictures of a page have this many pixels for one of the page at most, whatever the page is told.
+	"--force-device-scale-factor=2",
 	"--proxy-bypass-list=<-loopback>",
 	// What does not go through the relay does not go.
 	"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -97,6 +108,9 @@ func (b *Browser) on(ctx context.Context) (*run, error) {
 	if r != nil {
 		return r, nil
 	}
+	if b.closed {
+		return nil, ErrOff
+	}
 	r, err := b.start(ctx)
 	if err != nil {
 		return nil, err
@@ -104,7 +118,7 @@ func (b *Browser) on(ctx context.Context) (*run, error) {
 	b.mu.Lock()
 	b.run = r
 	b.mu.Unlock()
-	go b.watch(r)
+	b.live.Go(func() { b.watch(r) })
 	return r, nil
 }
 
@@ -146,6 +160,8 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 
 	cmd := exec.Command(program, append(slices.Clone(flags), "--user-data-dir="+profile, "--proxy-server=http://"+relay.address())...)
 	cmd.Dir = profile
+	last := &lastWords{}
+	cmd.Stderr = last
 	free, err := lead(cmd, told, says)
 	if err != nil {
 		return nil, err
@@ -156,10 +172,13 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 	busy.Store(true)
 	exit, err := sandbox.StartManaged(life, cmd, stall, &busy, 0)
 	free()
+	// The end of the browser shows as the end of what it says, for which nobody else may hold it.
+	told.Close()
+	says.Close()
 	if err != nil {
 		return nil, err
 	}
-	r := &run{relay: relay, stop: stop, ended: make(chan struct{}), used: time.Now(), pages: map[string]*Page{}, arrived: make(chan struct{})}
+	r := &run{id: rand.Text(), relay: relay, stop: stop, ended: make(chan struct{}), used: time.Now(), pages: map[string]*Page{}, arrived: make(chan struct{})}
 	r.wire = &wire{out: tell, waits: map[int]chan answer{}, told: func(session, method string, params json.RawMessage) { b.told(r, session, method, params) }}
 	go func() {
 		r.read(hear)
@@ -173,16 +192,47 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 		}
 		close(r.ended)
 	}()
-	undo = []func(){func() { stop(); <-r.ended }}
-	if err := r.call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil); err != nil {
-		return nil, lang.Errorf("브라우저를 켜지 못했습니다: %w", err)
+	undo = nil
+	err = r.call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil)
+	if err == nil {
+		// A page that another opens waits until this package looks after it.
+		err = r.call(ctx, "", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
+			"filter": []map[string]any{{"type": "page"}}}, nil)
 	}
-	// A page that another opens waits until this package looks after it.
-	return r, r.call(ctx, "", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
-		"filter": []map[string]any{{"type": "page"}}}, nil)
+	if err == nil {
+		return r, nil
+	}
+	stop()
+	<-r.ended
+	if why := last.String(); why != "" && errors.Is(err, ErrOff) {
+		err = errors.New(why)
+	}
+	return nil, lang.Errorf("브라우저를 켜지 못했습니다: %w", err)
 }
 
-// watch turns the browser off when nobody uses it, and takes note of its end.
+// lastWords keeps the end of what a program prints, which tells why it ended.
+type lastWords struct {
+	mu   sync.Mutex
+	text []byte
+}
+
+func (l *lastWords) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.text = append(l.text, p...)
+	l.text = l.text[max(0, len(l.text)-1<<10):]
+	return len(p), nil
+}
+
+// String gives the last line.
+func (l *lastWords) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	text := strings.TrimSpace(string(l.text))
+	return text[strings.LastIndexByte(text, '\n')+1:]
+}
+
+// watch turns a browser off when nobody uses it, and takes note of its end.
 func (b *Browser) watch(r *run) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -192,36 +242,87 @@ func (b *Browser) watch(r *run) {
 			on = false
 		case <-tick.C:
 			r.mu.Lock()
-			if time.Since(r.used) > idle {
-				r.stop()
+			for _, p := range r.pages {
+				p.mu.Lock()
+				if len(p.views) > 0 {
+					r.used = time.Now()
+				}
+				p.mu.Unlock()
 			}
+			unused := time.Since(r.used) > idle
 			r.mu.Unlock()
+			if unused {
+				b.off(r)
+			}
 		}
 	}
+	b.off(r)
+}
+
+// off ends a browser, and tells its pages.
+func (b *Browser) off(r *run) {
 	b.mu.Lock()
 	var left []*Page
+	if b.run == r {
+		left = b.leave()
+	}
+	b.mu.Unlock()
+	r.stop()
+	for _, p := range left {
+		p.end(ErrOff)
+		b.Changed(p.conversation)
+	}
+}
+
+// spare ends a browser without a page. One that opens while it ends gets another browser.
+func (b *Browser) spare(r *run) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b.run == r && b.opening == 0 && len(r.pages) == 0 {
+		b.leave()
+		r.stop()
+	}
+}
+
+// leave has nobody take the browser any more, and gives the pages that it still had.
+func (b *Browser) leave() (left []*Page) {
 	for _, room := range b.rooms {
 		left = append(left, room.pages...)
 		room.pages, room.parts = nil, map[bool]*space{}
 	}
 	b.run = nil
-	b.mu.Unlock()
-	for _, p := range left {
-		p.end(ErrOff)
+	return left
+}
+
+// Forget closes the pages of a conversation, and takes back what they were let.
+func (b *Browser) Forget(conversation string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	room, r := b.rooms[conversation], b.run
+	delete(b.rooms, conversation)
+	if room == nil || r == nil {
+		return
+	}
+	for _, s := range room.parts {
+		r.relay.remove(s.part)
+		r.send("", "Target.disposeBrowserContext", map[string]any{"browserContextId": s.context})
 	}
 }
 
-// Close turns the browser off and waits until nothing of it is left.
+// Close turns the browser off for good and waits until nothing is left of it, nor of one before it.
 func (b *Browser) Close() {
 	b.starting.Lock()
 	defer b.starting.Unlock()
+	b.closed = true
 	b.mu.Lock()
 	r := b.run
 	b.mu.Unlock()
 	if r != nil {
-		r.stop()
-		<-r.ended
+		b.off(r)
 	}
+	b.live.Wait()
 }
 
 func (b *Browser) room(conversation string) *room {
@@ -252,7 +353,7 @@ func (b *Browser) space(ctx context.Context, r *run, conversation string, local 
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		return b.room(conversation).ports[port]
-	})}
+	}, func(port error) { b.kept(conversation, port) })}
 	var made struct {
 		Context string `json:"browserContextId"`
 	}
@@ -273,6 +374,23 @@ func (b *Browser) space(ctx context.Context, r *run, conversation string, local 
 	}
 	b.room(conversation).parts[local] = s
 	return s, nil
+}
+
+// kept notes at the pages of this computer that a conversation has open that one of them did not reach a port. Which, nobody can tell.
+func (b *Browser) kept(conversation string, port error) {
+	b.mu.Lock()
+	var pages []*Page
+	if r := b.rooms[conversation]; r != nil {
+		pages = slices.DeleteFunc(slices.Clone(r.pages), func(p *Page) bool { return !p.Local })
+	}
+	b.mu.Unlock()
+	for _, p := range pages {
+		p.change(func() {
+			if p.state.Note == nil || p.state.Note.Why != port {
+				p.state.Note = &Note{Why: port}
+			}
+		})
+	}
 }
 
 func (r *relay) address() string { return "127.0.0.1:" + strconv.Itoa(r.port()) }

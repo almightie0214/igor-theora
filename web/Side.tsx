@@ -22,6 +22,7 @@ import { copyLink } from './address'
 import { Icon } from './icons'
 import { LoadingChat } from './Loading'
 import { Leads, openHere, useLeads, type Shells } from './open'
+import { openPage, pagePath, usePages, type PageState } from './pages'
 import { ErrorBand } from './Panel'
 import { waitingPlan } from './Plan'
 import { Pane, type PaneProps } from './Panes'
@@ -75,6 +76,8 @@ export interface Front {
   low?: Screen
   /** The shells and commands of this side that are open in it. */
   shells: string[]
+  /** It shows a page of the browser of this side. */
+  pages: boolean
   /** Shows the folder tree, beside the file opened last. */
   toFiles: () => void
   opens: Shells; shellLines: (open: (kind: string) => void) => Line[]
@@ -98,6 +101,8 @@ interface SideProps {
   swap: (item: string, path: string, line?: number, chosen?: boolean) => void
   /** Goes to an address from this side. */
   navigate: (path: string, how?: Partial<Look>, replace?: boolean) => void
+  /** Puts something else in the place of what is open in the panel, and puts in a page that another there opened. */
+  put: (item: string, to: string) => void; follow: (conversation: string, page: PageState) => void
   /** Takes out of the panel what is gone. */
   lost: (gone: (item: string) => boolean) => void
   tell: (side: string, stance?: Stance) => void
@@ -123,11 +128,11 @@ function Part({slot, open, shown, leads, of, children}: {slot: HTMLElement | nul
 }
 
 /** A conversation, a new one or a Task without one, with all that is read for it and the panel's content. */
-export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, swap, navigate, lost, tell}: SideProps) {
+export function Side({around, route, draft, pane, panel, repo, selectRepo, finding, setFinding, jump, jumpAgain, slot, lowSlot, openCard, swap, put, follow, navigate, lost, tell}: SideProps) {
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.folder ?? '')
+  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, pagesVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.folder ?? '')
   const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
   const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.
@@ -137,6 +142,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const defaultTask = useRef('')
   if (!tasks.some(t => t.id === defaultTask.current && !t.archived)) defaultTask.current = (tasks.find(isRunning) || tasks.findLast(t => !t.archived))?.id ?? ''
   const shells = useShells(conv, panel.open && (choosing || panel.shells.length > 0), version + '/' + terminalsVersion, panel.shells, lost)
+  const pages = usePages(conv, panel.open && (choosing || panel.pages), pagesVersion, closed => lost(item => closed.includes(readScreen(item).page)), page => follow(conv, page))
   const models = useChatModels(around.version), barred = noQuestion(models, view)
   // One closed on another screen leaves this one too. One that was just asked can be missing from a list that was read before.
   const asked = view?.sides.map(({id}) => id).join(), last = useRef<string[]>(undefined)
@@ -150,7 +156,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
   const pr = useKnownPull(view?.folder ?? '')
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: pr?.pull?.number ?? (pr?.new && 0), shells, sides: view?.sides ?? [], barred}
+    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: pr?.pull?.number ?? (pr?.new && 0), shells, pages: pages?.pages, sides: view?.sides ?? [], barred}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))
@@ -171,7 +177,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     } else if (here) void openHere(conv, path, 'folder')
     else toast(say('프로젝트 밖의 폴더라 볼 수 없습니다'))
   }
-  const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, shells: panel.opens}, leads = useLeads({go, write, files})
+  const showPage = (address: string) => void openPage(conv, address, true).then(page => navigate(pagePath(conv, page)), toastFailure)
+  const here = useHere(view?.can_reveal), files = view && {conversation: conv, repo: view.folder, here, open: openFile, openFolder, page: showPage, shells: panel.opens}, leads = useLeads({go, write, files})
   // What a Task says of its files is looked up in the folder of the conversation, so only when that is what the Task changed.
   const filesFor = (task: string) => task && allTasks.find(t => t.id === task)?.repo !== view?.folder ? undefined : files
   const frontLeads = useLeads({go, write, files: filesFor(openTask)}), lowLeads = useLeads({go, write, files: filesFor(lowTask)})
@@ -264,8 +271,8 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const failed = error || detail.error, compared = comparedWith(around.conversations, view).length
   const unknown = around.listed && !(conv ? around.conversations : allTasks).some(i => i.id === (conv || route.id))
   const part = (at: Screen | undefined, {data, error}: Partial<ReturnType<typeof useDetail>>, card?: CardContent) => <SidePanel around={around} view={view} tasks={tasks} front={at} low={!!at && at === low}
-    detail={data} detailError={error} card={card} shells={shells} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
-    navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
+    detail={data} detailError={error} card={card} shells={shells} pages={pages} chatVersion={version} agentsVersion={agentsVersion} filesVersion={filesVersion} reviewVersion={reviewVersion} commented={commented} addComment={addComment} mention={mention}
+    navigate={navigate} openFile={openFile} shellLines={panel.shellLines} swap={swap} put={put} toChat={toChat} jumpToWord={seq => jumpTo('word-' + seq, true)} visual={visualActions}
     archive={() => around.archive('task', at!.id)} archiveChat={() => around.archive('conversation', conv)} refresh={refresh} asking={asking} models={models}/>
   return <Leads value={leads}><PictureComments value={onPicture}><Pane {...pane} ref={root}>
     {canvasError && <ErrorBand stage={say('캔버스에 넣기')} text={canvasError}/>}

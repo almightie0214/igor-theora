@@ -9,7 +9,7 @@ import { useRead } from './useRead'
 export function useChat(id: string) {
   const [version, setVersion] = useState(0)
   const [agentsVersion, setAgentsVersion] = useState(0)
-  const [terminalsVersion, setTerminalsVersion] = useState(0)
+  const [terminalsVersion, setTerminalsVersion] = useState(0), [pagesVersion, setPagesVersion] = useState(0)
   const [reviewVersion, setReviewVersion] = useState(0)
   const [commandOutput, setCommandOutput] = useState('')
   const [live, setLive] = useState<StreamPart[]>()
@@ -34,7 +34,7 @@ export function useChat(id: string) {
   useEffect(() => { tasks.current = view?.tasks.map(t => t.id) || [] }, [view])
   useEffect(() => {
     if (!id) return
-    const terminals = () => setTerminalsVersion(v => v + 1), review = (run: boolean) => { if (run) refresh(); setReviewVersion(v => v + 1) }
+    const terminals = () => setTerminalsVersion(v => v + 1), pages = () => setPagesVersion(v => v + 1), review = (run: boolean) => { if (run) refresh(); setReviewVersion(v => v + 1) }
     const agents = () => setAgentsVersion(v => v + 1)
     const leave = watchChat(id, {
       reread: refresh,
@@ -49,12 +49,12 @@ export function useChat(id: string) {
         setLive((parts = []) => delta ? streamParts(parts, delta) : parts.map(p => ({ended: now, ...p})))
       },
       agents: (changed, background) => { if (background) refresh(); if (background || tasks.current.some(task => changed.has(task))) agents() },
-      terminals, review,
-      back: () => { agents(); terminals(); review(true) },
+      terminals, pages, review,
+      back: () => { agents(); terminals(); pages(); review(true) },
       broken: () => { recoverStream.current = true },
     })
     return () => { clearTimeout(recoveryTimer.current); leave() }
   }, [id])
   const parts = live ?? view?.stream, shown = useMemo(() => parts?.map(p => ({...p, text: withoutNext(p.text)})) ?? [], [parts])
-  return {view, error: chat?.error, live: shown, commandOutput, refresh, version, agentsVersion, terminalsVersion, reviewVersion}
+  return {view, error: chat?.error, live: shown, commandOutput, refresh, version, agentsVersion, terminalsVersion, pagesVersion, reviewVersion}
 }

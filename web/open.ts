@@ -4,6 +4,7 @@ import { inApp, send } from './Desktop'
 import { base, getFile } from './files'
 import { copyLater } from './icons'
 import { copyLink, readLink } from './address'
+import { isLocal } from './pages'
 import { openMenu, type Line } from './PointMenu'
 import { say } from './text'
 import { copyAndSay, toast, toastFailure } from './Toast'
@@ -35,7 +36,7 @@ export function targetOf(text: string): Target | undefined {
 export interface Here { editors: Editor[]; editor?: Editor; programs: string[]; choose: (id: string) => Promise<void> }
 export interface Editor { id: string; name: string }
 /** The conversation the paths on a part of the screen are of, and how one opens in its panel. */
-export interface Files { conversation: string; /** The folder that it works in. */ repo?: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; shells: Shells }
+export interface Files { conversation: string; /** The folder that it works in. */ repo?: string; here?: Here; /** The folder of the text that names them, if it is itself a file. */ folder?: string; open: (path: string, line?: number, to?: number) => void; openFolder: (path: string) => void; /** Shows an address in the browser of the panel. */ page: (address: string) => void; shells: Shells }
 /** What can be done with the shells of the conversation: a new one of a kind opens, a command is put in one, one gets a name, or a new one takes the place of one that ended. */
 export interface Shells { open: (kind: string) => void; put: (command: string) => void; rename: (item: string) => void; restart: (item: string) => void }
 /** Where links lead from a part of the screen, and into which message box what it says for the person goes: write puts words
@@ -48,7 +49,7 @@ export function useLeads(now: Lead): Lead {
   const latest = useRef(now), {conversation, repo, here} = now.files ?? {}
   latest.current = now
   return useMemo(() => ({go: (...to) => latest.current.go(...to), write: (...words) => latest.current.write(...words),
-    files: conversation === undefined ? undefined : {conversation, repo, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path),
+    files: conversation === undefined ? undefined : {conversation, repo, here, open: (...to) => latest.current.files?.open(...to), openFolder: path => latest.current.files?.openFolder(path), page: address => latest.current.files?.page(address),
       shells: {open: kind => latest.current.files?.shells.open(kind), put: command => latest.current.files?.shells.put(command), rename: item => latest.current.files?.shells.rename(item), restart: item => latest.current.files?.shells.restart(item)}}}), [conversation, repo, here])
 }
 
@@ -73,22 +74,26 @@ export const nameOf = (to: Target) => to.kind === 'folder' ? to.path : to.kind =
 
 /** The one place that opens what a link points at. `out` is the other way of the two: a press with Ctrl or the middle button. */
 export function open(to: Target, {go, files}: Lead, out = false) {
-  if (to.kind === 'web') openOutside(to.address)
-  else if (to.kind === 'console') go(to.address, out)
+  if (to.kind === 'web') {
+    if (staysHere(to, files) && !out) files!.page(to.address)
+    else openOutside(to.address)
+  } else if (to.kind === 'console') go(to.address, out)
   else if (out && files?.here) void openHere(files.conversation, to.path, to.kind === 'folder' ? 'folder' : files.here, to.kind === 'file' ? to.line : 0)
   else if (to.kind === 'folder') files?.openFolder(to.path)
   else files?.open(to.path, to.line, to.to)
 }
+/** Whether a page opens in the panel: one of this computer, which another device cannot even reach. */
+export const staysHere = (to: Target, files?: Files) => to.kind === 'web' && !!files && isLocal(to.address)
 /** Whether a press asks for the other way. */
 export const asksOut = (e: {ctrlKey: boolean; metaKey: boolean; button: number}) => e.ctrlKey || e.metaKey || e.button === 1
 
 /** What the menu of a link offers. */
 export function linesFor(to: Target, leads: Lead, /** What opens the page here, if something does. */ within?: Line): Line[][] {
-  if (to.kind === 'web') return [[...within ? [within] : [], {name: inApp() ? say('바깥에서 열기') : say('새 브라우저 탭으로 열기'), icon: 'ext', run: () => openOutside(to.address)},
+  const {files} = leads
+  if (to.kind === 'web') return [[...within ? [within] : files ? [{name: say('패널에서 열기'), icon: 'panel', run: () => files.page(to.address)} satisfies Line] : [], {name: inApp() ? say('바깥에서 열기') : say('새 브라우저 탭으로 열기'), icon: 'ext', run: () => openOutside(to.address)},
     {name: say('주소 복사'), icon: 'copy', run: () => copyAndSay(to.address, undefined, say('주소를 복사했습니다') + ' · ' + to.address)}]]
   if (to.kind === 'console') return [[{name: say('열기'), icon: 'comment', run: () => leads.go(to.address, false)}, {name: say('새 탭으로 열기'), icon: 'plus', run: () => leads.go(to.address, true)},
     {name: say('주소 복사'), icon: 'copy', run: () => copyLink(to.address)}]]
-  const {files} = leads
   if (files && to.kind === 'folder') return [[{name: say('폴더 나무에서 보기'), icon: 'folders', run: () => open(to, leads)}, ...linesForFolder(files, to.path)]]
   return files && to.kind === 'file' ? [[{name: say('패널에서 열기'), icon: 'panel', run: () => open(to, leads)}, ...linesForFile(files.conversation, to.path, files.here, to.line)]] : []
 }

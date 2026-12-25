@@ -1,0 +1,54 @@
+import { useEffect, useEffectEvent, useRef } from 'react'
+import { conversationEndpoint, panelPath, request } from './api'
+import { hideSecrets } from './Secret'
+import { useRead } from './useRead'
+
+/** A page of the browser that a conversation has open. */
+export interface PageState {
+  id: string; /** It is of this computer. */ local: boolean; address: string; title: string
+  loading?: boolean; back?: boolean; forward?: boolean; /** The page that opened it. */ from?: string
+  /** The width that somebody gave it, none for that of the screen. */ width?: number
+  asks?: {kind: string; text: string; answer?: string}
+  /** Why the address could not be shown, and the port that would have to be allowed for it. */ failed?: string; port?: number
+  note?: {text: string; address?: string; port?: number}
+}
+/** GET /api/conversations/{id}/pages. run tells the browser from the one before it, and none is that this computer has no browser. */
+export interface Pages { run: string; pages: PageState[]; none: boolean }
+
+const endpoint = (conversation: string, id = '') => conversationEndpoint(conversation) + '/pages' + (id && '/' + id)
+/** Opens an address in a new page. With `again` one that shows it already will do. */
+export const openPage = (conversation: string, address: string, again = false) => request<PageState>(endpoint(conversation), {address, again})
+export const closePage = (conversation: string, id: string) => request(endpoint(conversation, id), undefined, undefined, 'DELETE')
+/** Does something with a page. An address of the other kind opens another one, which then is the answer. */
+export const turnPage = (conversation: string, id: string, what: string, how: object = {}) => request<PageState>(endpoint(conversation, id), {do: what, ...how})
+export const pageScreen = (conversation: string, id: string) => endpoint(conversation, id) + '/ws'
+
+/** Whether an address is of this computer by its name. */
+export const isLocal = (address: string) => /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(new URL(address).hostname)
+/** An address in few words. */
+export function shortOf(address: string) {
+  if (!URL.canParse(address)) return ''
+  const {host, pathname} = new URL(address)
+  return hideSecrets(host + (pathname === '/' ? '' : pathname))
+}
+/** What the panel keeps of a page: where it was, to open it again. What follows the path on the web can be a login. */
+export function pagePath(conversation: string, {id, address, local}: Pick<PageState, 'id' | 'address' | 'local'>) {
+  const at = URL.canParse(address) ? new URL(address) : undefined
+  return panelPath(conversation, 'web', {page: id, url: at ? local ? at.href : at.origin + at.pathname : ''})
+}
+
+/** Reads the pages of a conversation while the panel shows or lists them, and after one opened or closed. `lost` takes out those that were
+ * closed, and `came` puts in one that a page opened. Those that ended with the browser stay, and can be opened again. */
+export function usePages(conversation: string, wanted: boolean, version: number, lost: (closed: string[]) => void, came: (page: PageState) => void): Pages | undefined {
+  const data = useRead<Pages>(conversation && (wanted || version) ? endpoint(conversation) : '', version)?.data, last = useRef<Pages>(undefined)
+  const take = useEffectEvent((now: Pages) => {
+    const was = last.current
+    last.current = now
+    if (was?.run !== now.run) return
+    const gone = was.pages.filter(({id}) => !now.pages.some(p => p.id === id)).map(({id}) => id)
+    if (gone.length) lost(gone)
+    for (const page of now.pages) if (page.from && !was.pages.some(({id}) => id === page.id)) came(page)
+  })
+  useEffect(() => { if (data) take(data) }, [data])
+  return data
+}

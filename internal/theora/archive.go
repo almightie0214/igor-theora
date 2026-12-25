@@ -349,6 +349,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.
 	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
 	a.conversations.CloseTerminals(p.id)
+	a.conversations.Browser.Forget(p.id)
 	// One that cannot be removed now goes when the console starts next.
 	a.wg.Go(a.conversations.RemoveSides)
 	return len(asked), nil

@@ -36,6 +36,8 @@ export interface ChatHooks {
   agents(taskIds: Set<string>, background: boolean): void
   /** Its shell tabs or background commands changed. */
   terminals(): void
+  /** Its pages of the browser are others, or one shows something else. */
+  pages(): void
   /** What a model or the person made of its changes is another. run: a review of them started or ended. */
   review(run: boolean): void
   reread(): void
@@ -216,6 +218,10 @@ export function connectEvents(hooks: Hooks) {
         }
         return
       }
+      if (event.type === 'page') {
+        shown.get(JSON.parse(event.data).conversation)?.pages()
+        return
+      }
       if (event.type === 'review') {
         const {conversation, run} = JSON.parse(event.data)
         shown.get(conversation)?.review(run)
@@ -270,7 +276,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTasks.size && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'page', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

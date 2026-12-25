@@ -31,12 +31,12 @@ var (
 )
 
 // PortError is a port of this computer that nobody let the pages of the conversation reach.
-type PortError struct {
-	Port int
-	error
-}
+type PortError int
 
-func (e PortError) Unwrap() error { return e.error }
+func (e PortError) Error() string { return e.Unwrap().Error() }
+func (e PortError) Unwrap() error {
+	return lang.Errorf("localhost:%d은 허락하지 않은 포트라 막았습니다", int(e))
+}
 
 // relay is the only way that requests of the browser go. It listens on this computer, where any program could use it to get
 // past the web rules, so it serves only who names a part and knows its password. The browser itself has none: what it asks for
@@ -57,6 +57,7 @@ type part struct {
 	password string
 	denied   func(host string) bool
 	let      func(port int) bool
+	kept     func(port error) // is told of a PortError
 	relay    *relay
 	forward  httputil.ReverseProxy
 
@@ -77,8 +78,8 @@ func openRelay(own func(int) bool) (*relay, error) {
 
 func (r *relay) port() int { return r.listener.Addr().(*net.TCPAddr).Port }
 
-func (r *relay) add(local bool, denied func(string) bool, let func(int) bool) *part {
-	p := &part{local: local, password: rand.Text(), denied: denied, let: let, relay: r, failed: map[string]error{}}
+func (r *relay) add(local bool, denied func(string) bool, let func(int) bool, kept func(error)) *part {
+	p := &part{local: local, password: rand.Text(), denied: denied, let: let, kept: kept, relay: r, failed: map[string]error{}}
 	p.forward = httputil.ReverseProxy{
 		Rewrite: func(*httputil.ProxyRequest) {},
 		// Each part has its own connections, or one would go on over what another was let open.
@@ -151,6 +152,9 @@ func (p *part) tunnel(w http.ResponseWriter, req *http.Request) {
 // dial looks the name up itself and goes to the address that it judged, so that a name cannot lead elsewhere afterwards.
 func (p *part) dial(ctx context.Context, _, address string) (net.Conn, error) {
 	c, err := p.connect(ctx, address)
+	if _, port := err.(PortError); port {
+		p.kept(err)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.failed) > 200 { // A page can think up any number of them.
@@ -221,7 +225,7 @@ func (p *part) judge(ip netip.Addr, port int) error {
 	case !p.local:
 		return ErrPrivate
 	case !p.let(port):
-		return PortError{port, lang.Errorf("localhost:%d은 허락하지 않은 포트라 막았습니다", port)}
+		return PortError(port)
 	}
 	return nil
 }

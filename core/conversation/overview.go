@@ -27,6 +27,8 @@ type Made struct {
 type Overview struct {
 	Made  []Made   `json:"made"`
 	Pages []string `json:"pages"` // of the web, that a model read
+	// Servers are the addresses of this computer that what runs in the conversation printed.
+	Servers []string `json:"servers"`
 }
 
 // The most of each that a person is shown.
@@ -37,7 +39,7 @@ const (
 
 // Overview reads what the conversation made and read. Nothing of it is kept.
 func (e *Engine) Overview(ctx context.Context, id string) (Overview, error) {
-	out := Overview{Made: []Made{}, Pages: []string{}}
+	out := Overview{Made: []Made{}, Pages: []string{}, Servers: e.servers(id)}
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return out, err

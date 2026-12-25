@@ -3,9 +3,10 @@ import { conversationEndpoint } from './api'
 import type { View } from './conversation'
 import { useRead } from './useRead'
 
-/** GET /api/conversations/{id}/overview: what the conversation made and the pages of the web it read, the newest first. */
+/** GET /api/conversations/{id}/overview: what the conversation made, the pages of the web it read and the addresses of this computer that
+ * its shells and commands printed, the newest first. */
 export interface Made { kind: 'file' | 'visual' | 'canvas'; name: string; id?: number }
-interface Overview { made: Made[]; pages: string[] }
+interface Overview { made: Made[]; pages: string[]; servers: string[] }
 
 /** Reads it once, and again when a turn has ended. */
 export function useMade(view: View) {

@@ -86,6 +86,7 @@ const table = {
   todos: {name: say('할 일'), group: 'panel', key: 'Alt+5', icon: 'todo', view: true, terminal: true},
   files: {name: say('파일'), group: 'panel', key: 'Alt+6', icon: 'file', view: true, terminal: true},
   time: {name: say('걸린 시간'), group: 'panel', icon: 'record', view: true},
+  browser: {name: say('브라우저'), group: 'panel', key: 'Alt+7', icon: 'globe', view: true, terminal: true},
   pr: {name: 'PR', group: 'panel', icon: 'pr', view: true},
   question: {name: say('곁질문'), group: 'panel', key: 'Alt+Q', icon: 'ask', terminal: true},
   findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
@@ -258,7 +259,7 @@ export function listenKeys() {
     // A control that names the key as its own gets it, as a reorder handle does.
     if (!id || at.getAttribute?.('aria-keyshortcuts')?.replaceAll('Arrow', '').split(' ').includes(key)) return
     const action = actions[id]
-    if (at.closest?.('.term') && !(action.terminal && action.app !== key || action.terminal === 'both') || !action.window && covered() || id === 'findHere' && !running.has(id)) return
+    if (at.closest?.('.term,.page-screen') && !(action.terminal && action.app !== key || action.terminal === 'both') || !action.window && covered() || id === 'findHere' && !running.has(id)) return
     // One the screen cannot do now still keeps the browser from printing or opening its own list. Only its search helps where no conversation is open.
     e.preventDefault()
     e.stopPropagation()
@@ -274,7 +275,7 @@ export function listenKeys() {
   // Escape comes last: whatever floats over the page closes on it first and says so.
   function escape(e: KeyboardEvent) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat || covered()) return
-    if ((e.target as Element).closest?.('.term,select') || forCard(e) || !running.has('stop')) return
+    if ((e.target as Element).closest?.('.term,.page-screen,select') || forCard(e) || !running.has('stop')) return
     e.preventDefault()
     act('stop')
   }

@@ -47,6 +47,12 @@ func (a *consoleAPI) publishTerminals(id string) {
 	a.publish("event: terminal\ndata: " + string(data) + "\n\n")
 }
 
+// publishPages tells the panel of a conversation that it has other pages open, or that one shows something else.
+func (a *consoleAPI) publishPages(id string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id})
+	a.publish("event: page\ndata: " + string(data) + "\n\n")
+}
+
 // publishReview tells the change view of a conversation that its review or what the person has seen is another one.
 // run: a review started or ended, which the conversation counts among what runs.
 func (a *consoleAPI) publishReview(id string, run bool) {

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/browser"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/judge"
@@ -41,6 +42,10 @@ type Options struct {
 	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
+	// PagesChanged tells that a conversation has other pages of the browser open, or one shows something else.
+	PagesChanged func(id string)
+	// OwnPort tells whether a port of this computer is the console's.
+	OwnPort func(port int) bool
 	// FilesChanged tells that a person changed files of a project here, or what is staged of them.
 	FilesChanged func(repo string)
 	// GitLine tells the last line that the commit or push under way in a folder printed.
@@ -111,6 +116,7 @@ type Engine struct {
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
 	terms       terminals
+	Browser     *browser.Browser
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // see setAlarm
@@ -253,6 +259,9 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	e.reviews.runs = make(map[string]*reviewRun)
 	e.pulls.waiting = make(map[string]*waitingPull)
 	var err error
+	if e.Browser, err = e.newBrowser(); err != nil {
+		return nil, err
+	}
 	if e.attention, err = e.readAttention(nil); err != nil {
 		return nil, err
 	}
@@ -266,6 +275,7 @@ func (e *Engine) Close() {
 	e.mu.Unlock()
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
+	e.Browser.Close()
 	e.wg.Wait()
 	e.boxMu.Lock()
 	for id := range e.retained {
