@@ -347,8 +347,8 @@ func (b *budget) close(result *Result) error {
 
 var ErrLimitInput = lang.Errorf("잘못된 상한 설정")
 
-func ChangeLimits(db *store.Store, home, id string, raw json.RawMessage) (err error) {
-	release, err := db.StartTask(id)
+func ChangeLimits(ctx context.Context, db *store.Store, home, id string, raw json.RawMessage) (err error) {
+	release, err := db.StartTask(ctx, id)
 	if err != nil {
 		return err
 	}

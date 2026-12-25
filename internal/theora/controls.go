@@ -43,13 +43,13 @@ func controlCLI(ctx context.Context, args []string, home, profile string, db *st
 		}
 		return json.NewEncoder(out).Encode(view)
 	case "discard":
-		return taskloop.Discard(db, id, args[3])
+		return taskloop.Discard(ctx, db, id, args[3])
 	case "limits":
 		raw, err := limitFlags(args[3:])
 		if err != nil {
 			return err
 		}
-		return taskloop.ChangeLimits(db, home, id, raw)
+		return taskloop.ChangeLimits(ctx, db, home, id, raw)
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -90,7 +90,7 @@ func (a *consoleAPI) control(r *http.Request, action string) (any, error) {
 		if err := decode(r, &raw, 4096); err != nil {
 			return nil, err
 		}
-		return controlled(taskloop.ChangeLimits(a.db, a.home, id, raw))
+		return controlled(taskloop.ChangeLimits(r.Context(), a.db, a.home, id, raw))
 	}
 	var body struct {
 		ID string `json:"review_id"`
@@ -102,7 +102,7 @@ func (a *consoleAPI) control(r *http.Request, action string) (any, error) {
 		return nil, &apiError{400, lang.Errorf("검토 번호가 필요합니다")}
 	}
 	if action == "discard" {
-		return controlled(taskloop.Discard(a.db, id, body.ID))
+		return controlled(taskloop.Discard(r.Context(), a.db, id, body.ID))
 	}
 	opts := taskloop.Options{Approval: body.ID, Home: a.home, Profile: a.profile, Store: a.db, WorkerExe: filepath.Join(filepath.Dir(a.executable), workerName), Client: a.providerClient, Progress: io.Discard}
 	return controlled(taskloop.Run(r.Context(), id, opts))

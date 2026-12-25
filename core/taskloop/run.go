@@ -127,7 +127,7 @@ func jsonFile(path string, v any) error {
 }
 
 func Run(ctx context.Context, id string, opts Options) (err error) {
-	release, err := opts.Store.StartTask(id)
+	release, err := opts.Store.StartTask(ctx, id)
 	if err != nil {
 		return err
 	}

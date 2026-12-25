@@ -149,8 +149,8 @@ func ReviewDiff(ctx context.Context, db *store.Store, id string) (result map[str
 	return r.reviewPatches(ctx)
 }
 
-func Discard(db *store.Store, id, number string) (err error) {
-	release, err := db.StartTask(id)
+func Discard(ctx context.Context, db *store.Store, id, number string) (err error) {
+	release, err := db.StartTask(ctx, id)
 	if err != nil {
 		return err
 	}
