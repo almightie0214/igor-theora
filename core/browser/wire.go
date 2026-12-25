@@ -53,7 +53,6 @@ func (w *wire) read(in io.Reader) {
 		if err != nil {
 			break
 		}
-		note("< %s", line)
 		var m struct {
 			ID      int             `json:"id"`
 			Session string          `json:"sessionId"`
@@ -112,7 +111,6 @@ func (w *wire) write(session, method string, params any, wait chan answer) (int,
 	if wait != nil {
 		w.waits[w.last] = wait
 	}
-	note("> %s", line)
 	if _, err := w.out.Write(append(line, 0)); err != nil {
 		delete(w.waits, w.last)
 		return 0, errors.Join(ErrOff, err)
@@ -132,7 +130,6 @@ func (w *wire) call(ctx context.Context, session, method string, params, result 
 	if err != nil {
 		return err
 	}
-	defer time.AfterFunc(8*time.Second, func() { stuck(method) }).Stop()
 	select {
 	case a, ok := <-wait:
 		if !ok {

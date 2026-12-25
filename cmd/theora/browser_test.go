@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -83,21 +82,7 @@ func strangeSite(t *testing.T, came chan<- string) string {
 // gets the login of Windows.
 func TestConsoleBrowser(t *testing.T) {
 	t.Parallel()
-	for n := range 8 {
-		t.Run(fmt.Sprint(n), checkBrowser)
-	}
-}
-
-func checkBrowser(t *testing.T) {
-	t.Parallel()
-	traced := filepath.Join(os.TempDir(), strings.ReplaceAll(fmt.Sprintf("theora-browser-trace-%d-%s", os.Getpid(), t.Name()), "/", "-"))
-	t.Cleanup(func() {
-		text, _ := os.ReadFile(traced)
-		if err := os.Remove(traced); t.Failed() {
-			t.Logf("%v\n%s", err, text)
-		}
-	})
-	c := actionConsole(t, nil, "THEORA_BROWSER_TRACE="+traced)
+	c := actionConsole(t, nil)
 	// Edge looks for this folder of the person's profile before it starts.
 	if err := os.MkdirAll(filepath.Join(c.profile, "AppData", "Local"), 0o755); err != nil {
 		t.Fatal(err)
@@ -123,13 +108,10 @@ func checkBrowser(t *testing.T) {
 	c.takesOver(other, came)
 	c.staysOut(named, came)
 	c.stop() // It dies.
-	startConsole(t, c.home, c.profile, "", "THEORA_BROWSER_TRACE="+traced).waitCleanup()
-	time.Sleep(3 * time.Second) // temporary: what ends late may bring the folder back
+	startConsole(t, c.home, c.profile, "").waitCleanup()
 	if left, err := os.ReadDir(profiles); err != nil || len(left) > 0 {
 		t.Fatalf("logins are left of the browser: %v %v", left, err)
 	}
-	text, _ := os.ReadFile(traced) // temporary: CI shows this only of a test that fails
-	t.Errorf("the sweep waited %d times for a browser", strings.Count(string(text), "held: lock"))
 }
 
 // reachesLet shows a page that tries to reach another program of this computer and a host elsewhere, before and after the person lets it.
