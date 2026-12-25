@@ -4,6 +4,7 @@ export function listenBehind(hear: (type: string, data: string) => void) {
   const others = new BroadcastChannel('theora-behind'), left = new AbortController(), {locks} = navigator
   others.onmessage = ({data: {type, data}}) => hear(type, data)
   const listen = () => new Promise<void>(done => {
+    if (left.signal.aborted) return done() // The page may have left before its turn came, and gets it all the same.
     const source = new EventSource('/api/events?only=attention')
     for (const kind of ['attention', 'sound']) source.addEventListener(kind, ({type, data}) => {
       hear(type, data)
