@@ -21,7 +21,7 @@ const probe = `(async()=>{
  window.theoraMeasuring=true
  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
  const paths=['tasks','conversations','projects','accounts','health']
- while (!document.querySelector('main.main textarea') || !paths.every(p=>
+ while (!document.querySelector('main textarea') || !paths.every(p=>
    performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname==='/api/'+p && r.responseStatus===200))) await frame()
  await document.fonts.ready
  await frame()
