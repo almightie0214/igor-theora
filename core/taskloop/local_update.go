@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
@@ -30,7 +31,7 @@ func (f localFolder) read(ctx context.Context) (index, files string, err error) 
 		return "", "", err
 	}
 	own := filepath.Join(f.scratch, "read-index")
-	if err := copyIndex(place, own); err != nil {
+	if err := gitops.CopyIndex(place, own); err != nil {
 		return "", "", err
 	}
 	tree := func() (string, error) {
@@ -55,23 +56,6 @@ func (f localFolder) read(ctx context.Context) (index, files string, err error) 
 	}
 	files, err = tree()
 	return index, files, err
-}
-
-// copyIndex copies an index with its time. Git reads a file again when it is as new as the index, for its size and time
-// alone do not tell whether it changed since. A newer copy would have such a change pass for none.
-func copyIndex(from, to string) error {
-	info, err := os.Stat(from)
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, data, 0o600); err != nil {
-		return err
-	}
-	return os.Chtimes(to, info.ModTime(), info.ModTime())
 }
 
 // result gives the snapshot of what the folder holds once it has the files of another tree. It looks at no more than those that

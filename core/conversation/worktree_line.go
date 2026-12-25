@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -214,6 +216,11 @@ func (e *Engine) takes(ctx context.Context, project, folder string) (s snapshot.
 // onlyThere names the other repositories in a worktree that have something which nothing else has: they go with its folder or
 // its Git folder, and no copy takes them. It finds those in the folders that Git ignores too, of which a copy takes nothing.
 func onlyThere(ctx context.Context, git, folder string, scope snapshot.Scope) (names []string, err error) {
+	tmp, err := os.MkdirTemp("", "theora-index-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 	repositories, err := permission.Modules(git)
 	if err != nil {
 		return nil, err
@@ -241,15 +248,15 @@ func onlyThere(ctx context.Context, git, folder string, scope snapshot.Scope) (n
 		}
 		// What lies about where Git ignores all goes without a word, as it does without a repository there. Changes to what
 		// a repository holds do not.
-		files := "--untracked-files=no"
+		files := []string{"--untracked-files=no"}
 		if among(scope.Modules, dir) { // Its files are the project's, and are taken.
-			files = ""
+			files = nil
 		} else if slices.ContainsFunc(apart, func(top string) bool { return within(top, dir) }) {
-			files = "--ignored"
+			files = []string{"--untracked-files=normal", "--ignored"} // The person may have set that new ones are not told of.
 		}
 		room <- struct{}{}
 		all.Go(func() {
-			if !elsewhere(ctx, folder, dir, files) {
+			if !elsewhere(ctx, folder, dir, filepath.Join(tmp, strconv.Itoa(i)), files) {
 				lost[i] = dir
 			}
 			<-room
@@ -265,10 +272,11 @@ func within(folder, path string) bool {
 }
 
 // elsewhere tells that all of the repository in a folder of a worktree is somewhere else too: its commits and, unless files is
-// empty, what status finds with that option but for the folders that it ignores. Of one that Git does not read nobody knows.
-func elsewhere(ctx context.Context, worktree, dir, files string) bool {
+// empty, what status finds with these options but for the folders that it ignores. index is a free name for a copy of its
+// index. Of one that Git does not read nobody knows.
+func elsewhere(ctx context.Context, worktree, dir, index string, files []string) bool {
 	git := filepath.Join(dir, ".git")
-	read := func(args ...string) (string, error) { return readGitFolder(ctx, git, dir, args...) }
+	its, command := filepath.Join(git, "index"), func(args ...string) (*exec.Cmd, error) { return gitops.FolderCommand(ctx, git, dir, args...) }
 	switch info, err := os.Lstat(git); {
 	case errors.Is(err, os.ErrNotExist):
 		return true
@@ -283,38 +291,58 @@ func elsewhere(ctx context.Context, worktree, dir, files string) bool {
 		if err != nil || within(worktree, link.Own) && !pushed(ctx, cmp.Or(link.Shared, link.Own)) {
 			return false
 		}
-		read = func(args ...string) (string, error) {
-			out, err := readProjectGit(ctx, dir, nil, args...)
-			return string(out), err
-		}
+		its, command = filepath.Join(link.Own, "index"), func(args ...string) (*exec.Cmd, error) { return gitops.ProjectCommand(ctx, dir, args...) }
 	}
-	if files == "" {
+	if len(files) == 0 {
 		return true
 	}
-	status, err := read("status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", files)
-	return err == nil && !slices.ContainsFunc(strings.Split(status, "\x00"), func(line string) bool {
+	cmd, err := command(append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty"}, files...)...)
+	if err != nil {
+		return false
+	}
+	status, err := cmd.Output()
+	if err != nil || slices.ContainsFunc(strings.Split(string(status), "\x00"), func(line string) bool {
 		return line != "" && !(strings.HasPrefix(line, "!! ") && strings.HasSuffix(line, "/"))
-	})
+	}) {
+		return false
+	}
+	// status says nothing of changes to files that Git was told not to look at, one by one or by core.ignoreStat. Git looks
+	// at them all the same when it renews an index, and takes the files that are there for looked at in a sparse checkout.
+	if err := gitops.CopyIndex(its, index); err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	cmd, err = command("-c", "core.fsmonitor=false", "-c", "core.sparseCheckout=true", "-c", "sparse.expectFilesOutsideOfPatterns=false", "update-index", "--ignore-missing", "--really-refresh")
+	if err != nil {
+		return false
+	}
+	cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	return cmd.Run() == nil
 }
 
 // pushed tells that a remote has all commits of a repository, as far as is known here. A tag may have come from one without
 // its commits being on a branch there, and so may the commit that the repository is on.
 func pushed(ctx context.Context, git string) bool {
 	none := func(refs string) bool {
-		count, err := readGitFolder(ctx, git, git, "rev-list", "--count", "--exclude=refs/tags/*", refs, "--not", "--remotes")
-		return err == nil && strings.TrimSpace(count) == "0"
+		cmd, err := gitops.FolderCommand(ctx, git, git, "rev-list", "--count", "--exclude=refs/tags/*", refs, "--not", "--remotes")
+		if err != nil {
+			return false
+		}
+		count, err := cmd.Output()
+		return err == nil && strings.TrimSpace(string(count)) == "0"
 	}
 	return none("--all") || none("--glob=refs/*") && received(git)
 }
 
 // received tells that the commit a repository is on came from elsewhere: Git took it without those before it, which it does of
-// no commit made here, or the repository was cloned and has only gone from one commit to another since.
+// no commit made here, or the repository was cloned and has only gone from one commit to another since. Its log may have been
+// turned off after that, and then does not end where the repository is.
 func received(git string) bool {
 	head, err := os.ReadFile(filepath.Join(git, "HEAD"))
 	if err != nil {
 		return false
 	}
-	if cut, err := os.ReadFile(filepath.Join(git, "shallow")); err == nil && slices.Contains(strings.Fields(string(cut)), strings.TrimSpace(string(head))) {
+	at := strings.TrimSpace(string(head))
+	if cut, err := os.ReadFile(filepath.Join(git, "shallow")); err == nil && slices.Contains(strings.Fields(string(cut)), at) {
 		return true
 	}
 	if _, err := os.Lstat(filepath.Join(git, "worktrees")); !errors.Is(err, os.ErrNotExist) { // Each has a log of its own.
@@ -324,22 +352,14 @@ func received(git string) bool {
 	if err != nil || len(log) == 0 {
 		return false
 	}
-	at := 0
+	last := ""
 	for line := range strings.Lines(string(log)) {
-		_, did, _ := strings.Cut(line, "\t")
-		if !strings.HasPrefix(did, "clone: ") && (at == 0 || !strings.HasPrefix(did, "checkout: ")) {
+		who, did, _ := strings.Cut(line, "\t")
+		if !strings.HasPrefix(did, "clone: ") && (last == "" || !strings.HasPrefix(did, "checkout: ")) {
 			return false
 		}
-		at++
+		_, who, _ = strings.Cut(who, " ")
+		last, _, _ = strings.Cut(who, " ")
 	}
-	return true
-}
-
-func readGitFolder(ctx context.Context, git, work string, args ...string) (string, error) {
-	cmd, err := gitops.FolderCommand(ctx, git, work, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
-	if err != nil {
-		return "", err
-	}
-	out, err := cmd.Output()
-	return string(out), err
+	return last == at
 }

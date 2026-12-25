@@ -266,6 +266,34 @@ func checkWorktreeStays(t *testing.T, c *testConsole, events consoleEvents, path
 			t.Fatal(err)
 		}
 	}
+	// What the person has Git say nothing of is only there too. One with nothing of its own keeps nothing from going.
+	inner := filepath.Join(folder, "inner")
+	git("clone", "--quiet", git("rev-parse", "--path-format=absolute", "--git-common-dir"), inner)
+	mustGit(t, inner, "config", "status.showUntrackedFiles", "no")
+	stays := func(what, file, text, mark, back string) {
+		t.Helper()
+		if mark != "" {
+			mustGit(t, inner, "update-index", mark, file)
+			defer mustGit(t, inner, "update-index", back, file)
+		}
+		file = filepath.Join(inner, file)
+		was, _ := os.ReadFile(file)
+		testdir.Write(t, file, text)
+		c.call("POST", path+"/archive", nil, 400)
+		c.call("POST", path+"/clear-worktree", nil, 400)
+		if got, err := os.ReadFile(file); err != nil || string(got) != text {
+			t.Errorf("%s: %q %v", what, got, err)
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if was != nil {
+			testdir.Write(t, file, string(was))
+		}
+	}
+	stays("a new file", "note.txt", "note\n", "", "")
+	stays("a file skipped", "price.txt", "mine\n", "--skip-worktree", "--no-skip-worktree")
+	stays("a file taken for unchanged", "price.txt", "mine\n", "--assume-unchanged", "--no-assume-unchanged")
 }
 
 // Archiving a conversation removes its worktree. Its next words bring back what was not committed there, and take nothing that
