@@ -172,11 +172,13 @@ var pageEvents = map[string]func(*Page, json.RawMessage){
 		}
 	}),
 	"Page.javascriptDialogOpening": event(func(p *Page, e struct {
+		URL     string `json:"url"` // of the frame that asks
 		Message string `json:"message"`
 		Type    string `json:"type"`
 		Prompt  string `json:"defaultPrompt"`
 	}) {
-		if q := (Question{e.Type, e.Message, e.Prompt}); !p.answered(q) {
+		by, err := url.Parse(e.URL)
+		if q := (Question{e.Type, e.Message, e.Prompt, err == nil && Local(by.Hostname())}); !p.answered(q) {
 			p.state.Asks = &q
 		}
 	}),

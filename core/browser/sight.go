@@ -328,7 +328,7 @@ func (p *Page) Look(ctx context.Context, picture bool) (*Sight, error) {
 // clearest is how many pixels the longer side of a picture for the model has at most. It would be made smaller anyway.
 const clearest = 1568
 
-// picture gives what shows of the page.
+// picture gives what shows of the page, but no stranger.
 func (p *Page) picture(ctx context.Context) ([]byte, error) {
 	var at struct{ X, Y, Width, Height, Scale float64 }
 	if err := p.do(ctx, p.target, "", shown, &at); err != nil {
@@ -350,8 +350,10 @@ func (p *Page) picture(ctx context.Context) ([]byte, error) {
 			p.fit()
 		}
 	}()
-	err := p.call(ctx, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 80,
-		"clip": map[string]any{"x": at.X, "y": at.Y, "width": at.Width, "height": at.Height, "scale": scale}}, &taken)
+	err := p.without(ctx, func() error {
+		return p.call(ctx, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 80,
+			"clip": map[string]any{"x": at.X, "y": at.Y, "width": at.Width, "height": at.Height, "scale": scale}}, &taken)
+	})
 	return taken.Data, err
 }
 
@@ -383,8 +385,11 @@ func (p *Page) Thing(ctx context.Context, number int) (Thing, error) {
 	return t, nil
 }
 
-// Focused gives what takes the keys, without a name if nothing does.
+// Focused gives what of the page takes the keys, without a name if nothing does.
 func (p *Page) Focused(ctx context.Context) (Thing, error) {
+	if err := p.astray(ctx); err != nil {
+		return Thing{}, err
+	}
 	world, err := p.world(ctx, p.target)
 	if err != nil {
 		return Thing{}, err

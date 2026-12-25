@@ -90,7 +90,7 @@ func (p *Page) Write(ctx context.Context, t Thing, text string, enter bool) (Don
 			if text == "" {
 				err = p.key(ctx, "Delete", 46)
 			} else {
-				err = p.call(ctx, "Input.insertText", map[string]any{"text": text}, nil)
+				err = p.give(ctx, "Input.insertText", map[string]any{"text": text})
 			}
 		}
 		if err == nil && enter {
@@ -105,12 +105,20 @@ func (p *Page) Key(ctx context.Context, name string) (Done, error) {
 	return p.act(ctx, func() error { return p.key(ctx, name, Keys[name]) })
 }
 
+// give sends what goes to whatever has the focus.
+func (p *Page) give(ctx context.Context, method string, what any) error {
+	if err := p.astray(ctx); err != nil {
+		return err
+	}
+	return p.call(ctx, method, what, nil)
+}
+
 func (p *Page) key(ctx context.Context, name string, number int) error {
 	in := Input{Do: "key", Key: name, Code: name, Number: number}
 	if name == "Enter" {
 		in.Text = "\r"
 	}
-	err := p.call(ctx, "Input.dispatchKeyEvent", in.press(), nil)
+	err := p.give(ctx, "Input.dispatchKeyEvent", in.press())
 	if err == nil {
 		in.Do = "keyup"
 		err = p.call(ctx, "Input.dispatchKeyEvent", in.press(), nil)

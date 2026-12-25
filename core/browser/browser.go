@@ -69,6 +69,7 @@ type space struct {
 	context string
 	opening atomic.Int32 // the pages that somebody but a page opens now
 	typed   sync.Map     // the sites where a person may have logged in
+	frames  sync.Map     // where each stranger in the pages is
 }
 
 // run is the browser from its start to its end.

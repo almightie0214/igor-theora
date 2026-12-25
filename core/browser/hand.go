@@ -324,10 +324,15 @@ func (p *Page) wrote() {
 	}
 }
 
-// mark notes the site of the page as one where a person may have logged in, if they wrote something.
+// mark notes the site of the page as one where a person may have logged in, if they wrote something. That may have been in a
+// stranger, and nobody can tell in which.
 func (p *Page) mark() {
-	if site := Site(p.state.Address); site != "" && p.typed {
-		p.space.typed.Store(site, true)
+	if !p.typed {
+		return
+	}
+	p.space.logged(p.state.Address)
+	for _, address := range p.space.frames.Range {
+		p.space.logged(address.(string))
 	}
 }
 

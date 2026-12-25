@@ -120,6 +120,9 @@ func (w *wire) write(session, method string, params any, wait chan answer) (int,
 
 // call has the browser do something and reads into result what it answers.
 func (w *wire) call(ctx context.Context, session, method string, params, result any) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	ctx, cancel := context.WithTimeoutCause(ctx, stall, errSilent)
 	defer cancel()
 	wait := make(chan answer, 1)

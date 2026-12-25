@@ -93,6 +93,8 @@ type Question struct {
 	Text string `json:"text"`
 	// Answer is what a prompt begins with.
 	Answer string `json:"answer,omitempty"`
+	// Ours tells that what asks is of this computer. A frame of another site can ask too.
+	Ours bool `json:"-"`
 }
 
 // Note is something that a page was kept from.
@@ -428,6 +430,18 @@ func (b *Browser) told(r *run, session, method string, params json.RawMessage) {
 		return
 	}
 	switch method {
+	case "Target.targetCreated", "Target.targetInfoChanged":
+		var is struct {
+			Target struct {
+				ID      string `json:"targetId"`
+				Type    string `json:"type"`
+				URL     string `json:"url"`
+				Context string `json:"browserContextId"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(params, &is) == nil && is.Target.Type == "iframe" {
+			b.framed(is.Target.ID, is.Target.Context, is.Target.URL)
+		}
 	case "Target.attachedToTarget":
 		var a struct {
 			Session string `json:"sessionId"`
@@ -447,6 +461,8 @@ func (b *Browser) told(r *run, session, method string, params json.RawMessage) {
 		if json.Unmarshal(params, &gone) == nil {
 			if p, _ := r.byTarget(gone.Target); p != nil {
 				b.gone(r, p)
+			} else {
+				b.unframed(gone.Target)
 			}
 		}
 	}

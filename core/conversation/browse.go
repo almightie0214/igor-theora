@@ -347,7 +347,6 @@ func (l *live) browsed(a browsing, done browser.Done, did string, err error) (st
 		return did + ". 페이지가 스스로 닫혔다.", nil, nil
 	}
 	s := done.Page.State()
-	u, _ := url.Parse(s.Address)
 	var out strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
 	if s.Failed != nil {
@@ -362,7 +361,7 @@ func (l *live) browsed(a browsing, done browser.Done, did string, err error) (st
 		line("다른 사이트로 가려 해 멈췄다: %s\n가려면 open으로 연다.", withoutKeys(done.Elsewhere))
 	}
 	for _, q := range done.Asked {
-		if browser.Local(u.Hostname()) {
+		if q.Ours {
 			line("페이지가 물었다(%s). 취소로 답했다: %q", q.Kind, store.Cut(q.Text, 500))
 		} else {
 			line("페이지가 물었다(%s). 취소로 답했다.", q.Kind)
