@@ -16,6 +16,9 @@ function allowedEffects(action: string) {
   return Object.entries(ruleEffects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
 }
 
+/** What a rule about MCP does not reach. */
+const onlyModels = () => <p className="s-note">{say('MCP 규칙은 모델이 부르는 도구에만 듣습니다. 화면에 보이는 PR도 끄려면 MCP에서 GitHub 서버를 끄세요.')}</p>
+
 function AddRule({projects, close, saved}: {projects: Project[]; close: () => void; saved: () => void}) {
   const [draft, setDraft] = useState({action:'read', target:'', effect:'ask', project:''})
   const [busy, setBusy] = useState(false)
@@ -45,6 +48,7 @@ function AddRule({projects, close, saved}: {projects: Project[]; close: () => vo
     <label className="s-field">{say('범위')}<select className={draft.project ? 'rule-input priv' : 'rule-input'} value={draft.project} onChange={e => {const project = e.target.value; setDraft(d => ({...d, project}))}}>
       <option value="">{say('모든 프로젝트')}</option>{projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
     </select></label>
+    {draft.action === 'mcp' && onlyModels()}
     {error && <p role="alert">{error}</p>}
   </SettingsDialog>
 }
@@ -84,7 +88,7 @@ export function PermissionSettings({projects, at}: {projects: Project[]; at: Sta
             <td className="rule-target" title={rule.target}><code><bdi dir="ltr">{rule.target}</bdi></code></td>
             <td className="rule-scope" title={rule.project}>{rule.project && <span className="priv">{projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop()}</span>}</td>
             <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={say('{target} 규칙 지우기', {target: rule.target})} onClick={() => setRemove({rule,index})}/>}</td>
-          </tr>)}</tbody></table></section>
+          </tr>)}</tbody></table>{rows.some(({rule}) => rule.action === 'mcp') && onlyModels()}</section>
       })}
       {!!data.invalid?.length && <section className="s-group"><div className="s-head"><h2>{say('쓰지 않는 규칙')}</h2></div><ul className="rules-invalid">{data.invalid.map(row =>
         <li key={row.entry}><code>{JSON.stringify(row.raw)}</code> · {row.reason}</li>

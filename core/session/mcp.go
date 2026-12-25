@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -130,7 +129,7 @@ func (c *mcpServer) close() error {
 func (c *mcpServer) open(server config.MCPServer, e Executor, list func() error) (err error) {
 	c.watch.start("")
 	defer func() {
-		c.watch.stop()
+		c.watch.stop("")
 		if err != nil {
 			err = cmp.Or(context.Cause(c.ctx), errors.Join(err, c.pipeError()))
 			err = errors.Join(err, c.close())
@@ -152,30 +151,6 @@ func (c *mcpServer) open(server config.MCPServer, e Executor, list func() error)
 		return err
 	}
 	return list()
-}
-
-// ProbeMCP connects the way a conversation does, lists every tool the server offers and disconnects.
-func ProbeMCP(ctx context.Context, name string, server config.MCPServer, e Executor, stall time.Duration) MCPProbe {
-	life, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	c := &mcpServer{name: name, opened: server, external: server.External == nil || *server.External, ctx: life, watch: mcpWatch{stall: stall, cancel: cancel}}
-	err := c.open(server, e, func() error {
-		for t, err := range c.client.Tools(c.ctx, nil) {
-			if err != nil {
-				return err
-			}
-			if !c.picked(t.Name) {
-				c.learned.Tools = append(c.learned.Tools, MCPTool{t.Name, t.Description})
-			} else if _, _, err := c.learn(t); err != nil {
-				return err
-			}
-		}
-		return context.Cause(c.ctx)
-	})
-	if err == nil {
-		err = c.close()
-	}
-	return c.status(err).MCPProbe
 }
 
 func (c *mcpServer) status(err error) MCPStatus {
@@ -245,16 +220,7 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 	if refused := c.refusal(s); refused != "" {
 		return refused
 	}
-	params := &mcp.CallToolParams{Name: name, Arguments: args}
-	token := rand.Text()
-	params.SetProgressToken(token)
-	c.watch.start(token)
-	op, cancel := context.WithCancel(c.ctx)
-	stop := context.AfterFunc(ctx, cancel)
-	result, err := c.client.CallTool(op, params)
-	stop()
-	cancel()
-	c.watch.stop()
+	result, err := c.ask(ctx, name, args)
 	if cause := context.Cause(c.ctx); cause != nil {
 		return c.exited(c.failure(s, cause))
 	}
@@ -271,6 +237,19 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 		return externalOutput(result)
 	}
 	return s.mcpResult(name, result)
+}
+
+// ask calls a tool until it answers, ctx ends or the server stays silent.
+func (c *mcpServer) ask(ctx context.Context, name string, args any) (*mcp.CallToolResult, error) {
+	params := &mcp.CallToolParams{Name: name, Arguments: args}
+	token := rand.Text()
+	params.SetProgressToken(token)
+	c.watch.start(token)
+	defer c.watch.stop(token)
+	op, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	return c.client.CallTool(op, params)
 }
 
 // refusal tells why the server cannot be called now, empty while it can. The connection to one that the person took away

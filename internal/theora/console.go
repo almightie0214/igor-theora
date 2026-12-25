@@ -63,6 +63,7 @@ type consoleAPI struct {
 	touched                time.Time                     // when the person last touched a screen
 	moveMu                 sync.Mutex
 	moved                  movedImport
+	github                 gitHub
 	workChanged            chan struct{} // work may have begun or ended, or how long the PC stays awake was chosen
 }
 

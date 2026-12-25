@@ -1,0 +1,286 @@
+// Package github reads and changes the pull requests of a repository for a person who looks at them in the console. It calls
+// the tools of GitHub's own MCP server, and no model takes part.
+package github
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Repository is one at GitHub.
+type Repository struct {
+	Owner, Name string
+	// Ask calls a tool of the server and gives its words, or a *Failure.
+	Ask func(ctx context.Context, tool string, args map[string]any) (string, error)
+}
+
+// The tools that the console calls. No others.
+const (
+	listPulls = "list_pull_requests"
+	readPull  = "pull_request_read"
+)
+
+// Pull is a pull request as the console shows it.
+type Pull struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	State  string `json:"state"` // open, draft, merged or closed
+	By     string `json:"by"`
+	Base   string `json:"base"` // the branch that it goes into
+	// Commit is the last one of its branch at GitHub.
+	Commit  string `json:"commit"`
+	Commits int    `json:"commits"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+	Body    string `json:"body,omitempty"`
+	// Merging is how GitHub stands to merging it: clean, blocked, behind, dirty, unstable, has_hooks, draft or unknown.
+	Merging string   `json:"merging,omitempty"`
+	Checks  []Check  `json:"checks"`
+	Reviews []Review `json:"reviews"`
+}
+
+// Check is what a program found about the last commit.
+type Check struct {
+	Name    string `json:"name"`
+	State   string `json:"state"` // ok, failed or running
+	URL     string `json:"url,omitempty"`
+	Seconds int    `json:"seconds,omitempty"` // how long it took
+}
+
+// Review is the last judgement of a person.
+type Review struct {
+	By      string `json:"by"`
+	Approve bool   `json:"approve"` // otherwise changes are requested
+	URL     string `json:"url,omitempty"`
+}
+
+// Settling tells that GitHub is still finding something out about it.
+func (p *Pull) Settling() bool {
+	return p.State == "open" && (p.Merging == "" || p.Merging == "unknown")
+}
+
+func (p *Pull) Running() bool {
+	return (p.State == "open" || p.State == "draft") && slices.ContainsFunc(p.Checks, func(c Check) bool { return c.State == "running" })
+}
+
+// answer is a pull request as the server gives it.
+type answer struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	State     string    `json:"state"`
+	Draft     bool      `json:"draft"`
+	Merged    bool      `json:"merged"`
+	MergedAt  time.Time `json:"merged_at"`
+	Merging   string    `json:"mergeable_state"`
+	URL       string    `json:"html_url"`
+	User      login     `json:"user"`
+	Head      side      `json:"head"`
+	Base      side      `json:"base"`
+	Additions int       `json:"additions"`
+	Deletions int       `json:"deletions"`
+	Commits   int       `json:"commits"`
+}
+type login struct {
+	Login string `json:"login"`
+}
+type side struct {
+	Ref  string `json:"ref"`
+	SHA  string `json:"sha"`
+	Repo struct {
+		Name string `json:"full_name"`
+	} `json:"repo"`
+}
+
+// angles are what the server puts for the signs of a tag in a title.
+var angles = strings.NewReplacer("&lt;", "<", "&gt;", ">")
+
+func (a answer) pull() *Pull {
+	p := &Pull{Number: a.Number, Title: angles.Replace(a.Title), URL: a.URL, State: a.State, By: a.User.Login, Base: a.Base.Ref, Commit: a.Head.SHA,
+		Commits: a.Commits, Added: a.Additions, Removed: a.Deletions, Body: a.Body, Merging: a.Merging}
+	if a.Merged || !a.MergedAt.IsZero() {
+		p.State = "merged"
+	} else if a.State == "open" && a.Draft {
+		p.State = "draft"
+	}
+	return p
+}
+
+// ask calls a tool and reads its answer.
+func (r Repository) ask(ctx context.Context, tool string, args map[string]any, out any) error {
+	all := map[string]any{"owner": r.Owner, "repo": r.Name}
+	maps.Copy(all, args)
+	words, err := r.Ask(ctx, tool, all)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(words), out); err != nil {
+		return &Failure{Why: Refused, Said: err.Error()}
+	}
+	return nil
+}
+
+// Of finds the pull request of a branch of the repository, nil for none: the open one, or else the last one that was closed
+// or merged with the commit that the branch has at origin. After newer commits, or for an older branch of the same name,
+// that is none of it.
+func (r Repository) Of(ctx context.Context, branch, commit string) (*Pull, error) {
+	var list []answer
+	if err := r.ask(ctx, listPulls, map[string]any{"head": r.Owner + ":" + branch, "state": "all", "sort": "created", "direction": "desc", "perPage": 20}, &list); err != nil {
+		return nil, err
+	}
+	list = slices.DeleteFunc(list, func(a answer) bool {
+		return a.Head.Ref != branch || !strings.EqualFold(a.Head.Repo.Name, a.Base.Repo.Name) // The fork of somebody else may have such a branch too.
+	})
+	i := slices.IndexFunc(list, func(a answer) bool { return a.State == "open" })
+	if i < 0 {
+		i = slices.IndexFunc(list, func(a answer) bool { return a.Head.SHA == commit })
+	}
+	if i < 0 {
+		return nil, nil
+	}
+	return r.Read(ctx, list[i].Number)
+}
+
+// Read reads all that the console shows of a pull request, at once.
+func (r Repository) Read(ctx context.Context, number int) (*Pull, error) {
+	var (
+		a            answer
+		runs, others []Check
+		reviews      []Review
+		group        sync.WaitGroup
+		mu           sync.Mutex
+		first        error
+	)
+	for _, read := range []func() error{
+		func() error { return r.read(ctx, number, "get", nil, &a) },
+		func() (err error) { runs, err = r.runs(ctx, number); return err },
+		func() (err error) { others, err = r.statuses(ctx, number); return err },
+		func() (err error) { reviews, err = r.reviews(ctx, number); return err },
+	} {
+		group.Go(func() {
+			err := read()
+			mu.Lock()
+			defer mu.Unlock()
+			first = cmp.Or(first, err)
+		})
+	}
+	group.Wait()
+	if first != nil {
+		return nil, first
+	}
+	p := a.pull()
+	p.Checks, p.Reviews = append(runs, others...), reviews
+	return p, nil
+}
+
+func (r Repository) read(ctx context.Context, number int, method string, more map[string]any, out any) error {
+	args := map[string]any{"method": method, "pullNumber": number}
+	maps.Copy(args, more)
+	return r.ask(ctx, readPull, args, out)
+}
+
+const perPage = 100
+
+// pages reads one page after the other, until one is not full. read gives how many it held.
+func pages(read func(page map[string]any) (int, error)) error {
+	for n := 1; ; n++ {
+		held, err := read(map[string]any{"page": n, "perPage": perPage})
+		if err != nil || held < perPage {
+			return err
+		}
+	}
+}
+
+// runs are the checks of programs that work with GitHub's own checks, such as its Actions.
+func (r Repository) runs(ctx context.Context, number int) ([]Check, error) {
+	list := []Check{}
+	return list, pages(func(page map[string]any) (int, error) {
+		var got struct {
+			Runs []struct {
+				Name       string    `json:"name"`
+				Status     string    `json:"status"`
+				Conclusion string    `json:"conclusion"`
+				URL        string    `json:"html_url"`
+				Started    time.Time `json:"started_at"`
+				Completed  time.Time `json:"completed_at"`
+			} `json:"check_runs"`
+		}
+		err := r.read(ctx, number, "get_check_runs", page, &got)
+		for _, run := range got.Runs {
+			c := Check{Name: run.Name, State: "running", URL: run.URL}
+			if run.Status == "completed" {
+				c.State = "failed"
+				if slices.Contains([]string{"success", "neutral", "skipped"}, run.Conclusion) {
+					c.State = "ok"
+				}
+				if !run.Started.IsZero() && run.Completed.After(run.Started) {
+					c.Seconds = int(run.Completed.Sub(run.Started).Seconds())
+				}
+			}
+			list = append(list, c)
+		}
+		return len(got.Runs), err
+	})
+}
+
+// statuses are the checks of programs that only leave their result at the commit.
+func (r Repository) statuses(ctx context.Context, number int) ([]Check, error) {
+	var got struct {
+		Statuses []struct {
+			State   string `json:"state"`
+			Context string `json:"context"`
+			URL     string `json:"target_url"`
+		} `json:"statuses"`
+	}
+	err := r.read(ctx, number, "get_status", nil, &got)
+	var list []Check
+	for _, s := range got.Statuses {
+		c := Check{Name: s.Context, State: "failed", URL: s.URL}
+		switch s.State {
+		case "success":
+			c.State = "ok"
+		case "pending":
+			c.State = "running"
+		}
+		list = append(list, c)
+	}
+	return list, err
+}
+
+// reviews are the last judgement of each person, in the order they first gave one. A comment alone judges nothing.
+func (r Repository) reviews(ctx context.Context, number int) ([]Review, error) {
+	list := []Review{}
+	err := pages(func(page map[string]any) (int, error) {
+		var got []struct {
+			State string `json:"state"`
+			URL   string `json:"html_url"`
+			User  login  `json:"user"`
+		}
+		err := r.read(ctx, number, "get_reviews", page, &got)
+		for _, given := range got {
+			i := slices.IndexFunc(list, func(v Review) bool { return v.By == given.User.Login })
+			now := Review{given.User.Login, given.State == "APPROVED", given.URL}
+			switch given.State {
+			case "APPROVED", "CHANGES_REQUESTED":
+				if i < 0 {
+					list = append(list, now)
+				} else {
+					list[i] = now
+				}
+			case "DISMISSED":
+				if i >= 0 {
+					list = slices.Delete(list, i, i+1)
+				}
+			}
+		}
+		return len(got), err
+	})
+	return list, err
+}

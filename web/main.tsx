@@ -49,6 +49,7 @@ import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
 import { ProblemBanners, type Problems } from './Problems'
+import { rereadPulls } from './pulls'
 import { SettingsModal } from './Settings'
 import { MemorySettings } from './MemorySettings'
 import { McpSettings } from './McpSettings'
@@ -162,7 +163,7 @@ function App({desktop}: {desktop: boolean}) {
     refreshState: refresh,
     attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
     sound: ring,
-    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); rereadChats(); refreshDetail()},
+    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); rereadChats(); rereadPulls(); refreshDetail()},
     schedules: () => setScheduleVersion(v => v + 1),
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refreshAll(); rereadChats() },

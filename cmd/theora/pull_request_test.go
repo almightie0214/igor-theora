@@ -1,0 +1,91 @@
+package main_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/github"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+// fakeGitHub plays GitHub's own MCP server.
+type fakeGitHub struct {
+	sync.Mutex
+	command []string // starts it
+	calls   []string
+	// says is what each tool, or method of the tool that reads a pull request, answers with. A string is why it refuses.
+	says map[string]any
+}
+
+func newGitHub(t *testing.T, home, profile string) *fakeGitHub {
+	t.Helper()
+	g := &fakeGitHub{says: map[string]any{}}
+	g.command = mcpCommand(t, "github-mcp-server.mjs", mcpRPC(t, nil, func(tool string, args map[string]any) (string, bool) {
+		g.Lock()
+		defer g.Unlock()
+		g.calls = append(g.calls, tool)
+		if method, ok := args["method"].(string); ok {
+			tool = method
+		}
+		if why, ok := g.says[tool].(string); ok {
+			return why, true
+		}
+		data, _ := json.Marshal(g.says[tool])
+		return string(data), false
+	}))
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"github": {Command: g.command}})
+	return g
+}
+
+// pull puts a pull request there, with nothing found about it yet.
+func (g *fakeGitHub) pull(number int, branch, commit string) {
+	side := func(ref, sha string) map[string]any {
+		return map[string]any{"ref": ref, "sha": sha, "repo": map[string]string{"full_name": "almond-lab/demo-kit"}}
+	}
+	pull := map[string]any{"number": number, "title": "세션을 만료 전에 새로 받기", "state": "open", "mergeable_state": "clean", "commits": 3, "additions": 64, "deletions": 18,
+		"html_url": "https://github.com/almond-lab/demo-kit/pull/128", "user": map[string]string{"login": "haneul-p"}, "head": side(branch, commit), "base": side("main", commit)}
+	g.Lock()
+	defer g.Unlock()
+	g.says = map[string]any{"list_pull_requests": []any{pull}, "get": pull, "get_check_runs": map[string]any{"check_runs": []any{}}, "get_status": map[string]any{"statuses": []any{}}, "get_reviews": []any{}}
+}
+
+func (g *fakeGitHub) called() []string {
+	g.Lock()
+	defer g.Unlock()
+	return slices.Clone(g.calls)
+}
+
+// A screen that shows a pull request only reads at GitHub, and a server that the person turned off hears nothing more.
+func TestConsolePullRequest(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	g := newGitHub(t, home, profile)
+	repo := projectRepo(t)
+	git := func(args ...string) string { return mustGit(t, repo, args...) }
+	git("remote", "add", "origin", "git@github.com:almond-lab/demo-kit.git")
+	git("switch", "-c", "fix/session")
+	commit := git("rev-parse", "HEAD")
+	git("update-ref", "refs/remotes/origin/fix/session", commit)
+	g.pull(128, "fix/session", commit)
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("Ready."))))
+	line := "/api/projects/pull-request?age=0&repo=" + url.QueryEscape(repo)
+	var state struct{ Pull *github.Pull }
+	c.get(line, &state)
+	if state.Pull == nil || state.Pull.Number != 128 || state.Pull.Commits != 3 {
+		t.Fatalf("pull request: %+v", state.Pull)
+	}
+	if i := slices.IndexFunc(g.called(), func(tool string) bool { return !github.Reads(tool) }); i >= 0 {
+		t.Fatalf("a screen that shows a pull request called %s", g.called()[i])
+	}
+	heard := len(g.called())
+	c.call("PUT", "/api/mcp/github/on", map[string]bool{"on": false}, 200)
+	state.Pull = nil
+	c.get(line, &state)
+	if state.Pull != nil || len(g.called()) != heard {
+		t.Fatalf("with the server off: %+v, calls %v", state.Pull, g.called()[heard:])
+	}
+}

@@ -1,0 +1,21 @@
+/* The pull request of a branch, in one line. */
+.pr { display: flex; align-items: center; gap: 4px; flex: none; min-height: 34px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); font-size: 13px }
+.newin .pr { margin: 0 0 6px; padding: 0; border: 0 }
+.pr .go { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; cursor: pointer }
+.pr .go:hover { background: var(--hover) }
+.pr b { flex: none; font-weight: 600 }
+.pr .ell { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pr .go > :is(span:not(.ell)) { flex: none; color: var(--soft); font-size: 12px }
+/* What was read some time ago is not shown as if it were so now. */
+.pr.old .go { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 30px; padding: 4px 8px }
+.pr.old .go > :not(.when) { opacity: .6 }
+.pr.old .ell { flex: 1 1 120px }
+.pr.told { gap: 8px; padding: 0 6px 0 12px; color: var(--soft) }
+.newin .pr.told { padding: 0 0 0 8px }
+.pr.told > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 1.45; overflow-wrap: anywhere }
+
+@media (max-width: 759.98px) {
+  .pr { min-height: 48px }
+  .pr .go { height: 44px }
+  .pr:not(.old) .go > :is(span:not(.ell)) { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+}

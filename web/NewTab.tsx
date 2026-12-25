@@ -13,6 +13,7 @@ import { Leads } from './open'
 import { ErrorBand } from './Panel'
 import { openUnder, type Line } from './PointMenu'
 import { usePreferences } from './preferences'
+import { PullLine } from './PullLine'
 import { hideSecrets, oneLine } from './Secret'
 import { commandLines } from './shellMenu'
 import { Lines } from './Summary'
@@ -57,6 +58,7 @@ export function NewTab({view, changed, tasks, shells, live, asking, navigate, op
     : kind === 'visual' ? <Row key={'visual' + id} mark={<Icon name="expand"/>} name={name} about={say('시각화')} run={() => navigate(panelPath(view.id, 'visual', {id: id!, name}))}/>
     : <Row key={'canvas' + name} mark={<Icon name="canvas"/>} name={name} about={say('캔버스')} run={() => navigate(panelPath(view.id, 'canvas', {frame: name}))}/>
   return <div className="newpage" onKeyDown={step}><div className="newin">
+    <PullLine repo={view.folder}/>
     <h4>{say('열기')}</h4>
     {row('files')}
     {row('changes', !!changed?.files && <><Lines changed={changed}/>{' · '}{say('파일 {n}개', {n: changed.files})}</>)}

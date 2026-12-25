@@ -3,7 +3,6 @@ package theora
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -401,21 +400,16 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 	return res, nil
 }
 
-// probeMCP launches a command server through a host worker, as a conversation does.
-// The worker's folder holds the server's stderr log and goes when the test ends.
 func (a *consoleAPI) probeMCP(r *http.Request, name string, s config.MCPServer) (session.MCPProbe, error) {
+	if s.URL == "" {
+		if err := a.checkCleanup(r); err != nil {
+			return session.MCPProbe{}, err
+		}
+	}
+	return a.mcpHost().Probe(r.Context(), name, s)
+}
+
+func (a *consoleAPI) mcpHost() session.MCPHost {
 	settings, _ := config.ReadSettings(a.home, sandbox.DefaultStall)
-	if s.URL != "" {
-		return session.ProbeMCP(r.Context(), name, s, nil, settings.Stall), nil
-	}
-	if err := a.checkCleanup(r); err != nil {
-		return session.MCPProbe{}, err
-	}
-	state := filepath.Join(a.home, config.MCPTests, rand.Text())
-	worker, err := sandbox.StartHost(r.Context(), filepath.Join(filepath.Dir(a.executable), workerName), a.home, state, settings.Stall)
-	if err != nil {
-		return session.MCPProbe{}, errors.Join(err, fileio.RemoveAll(state))
-	}
-	p := session.ProbeMCP(r.Context(), name, s, worker, settings.Stall)
-	return p, errors.Join(worker.Close(), fileio.RemoveAll(state))
+	return session.MCPHost{Worker: filepath.Join(filepath.Dir(a.executable), workerName), Home: a.home, Stall: settings.Stall}
 }

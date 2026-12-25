@@ -11,7 +11,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
@@ -41,7 +40,6 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 	if s.URL == "" || s.Token != "" {
 		return nil, &apiError{400, lang.Errorf("토큰 없는 주소 서버만 로그인함")}
 	}
-	settings, _ := config.ReadSettings(a.home, sandbox.DefaultStall)
 	redirect := consoleOrigin(r) + mcpCallback
 	ctx, cancel := context.WithCancel(a.ctx)
 	w := &mcpLoginWait{cancel: cancel, answer: make(chan url.Values, 1), done: make(chan struct{})}
@@ -78,7 +76,7 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 	a.wg.Go(func() {
 		p := session.MCPProbe{Err: authorize(ctx, s.URL, handler)}
 		if p.Err == nil {
-			p = session.ProbeMCP(ctx, name, s, nil, settings.Stall)
+			p, _ = a.mcpHost().Probe(ctx, name, s) // An address leaves nothing behind.
 		}
 		cancel()
 		a.mcpMu.Lock()

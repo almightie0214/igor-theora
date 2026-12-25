@@ -74,6 +74,7 @@ func (a *consoleAPI) publishList(id string) {
 }
 
 func (a *consoleAPI) settingsChanged() {
+	a.checkGitHub()
 	a.publish("event: settings\ndata: {}\n\n")
 }
 

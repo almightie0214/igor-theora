@@ -119,15 +119,21 @@ func TestSRTChatExternalMCP(t *testing.T) {
 func installDeskHTTP(t *testing.T, home, profile string) <-chan string {
 	t.Helper()
 	calls := make(chan string, 32)
-	server := testdir.Server(t, deskRPC(t, calls))
-	script := filepath.Join(testdir.New(t), "bridge.mjs")
+	command := mcpCommand(t, "bridge.mjs", deskRPC(t, calls))
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: command}})
+	return calls
+}
+
+// mcpCommand gives the command of a server whose program of that name forwards each stdio MCP message to answer.
+func mcpCommand(t *testing.T, name string, answer http.HandlerFunc) []string {
+	t.Helper()
+	script := filepath.Join(testdir.New(t), name)
 	testdir.Write(t, script, `import {createInterface} from 'node:readline';
 for await (const line of createInterface({input:process.stdin})) {
  const r=await fetch(process.argv[2],{method:'POST',body:line});
  if(r.status!==204) process.stdout.write(await r.text());
 }`)
-	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: []string{"node", script, server}}})
-	return calls
+	return []string{"node", script, testdir.Server(t, answer)}
 }
 
 // Behavior F7: an explicitly requested MCP action reaches the server without a card.
@@ -269,11 +275,22 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 
 // deskRPC answers the desk's MCP requests over plain JSON-RPC and reports each tool call.
 func deskRPC(t *testing.T, calls chan<- string) http.HandlerFunc {
+	return mcpRPC(t, []string{"lookup", "reserve"}, func(tool string, _ map[string]any) (string, bool) {
+		calls <- tool
+		return "desk received " + tool, false
+	})
+}
+
+// mcpRPC plays an MCP server over plain JSON-RPC. call gives the words that a tool answers with, and whether it refuses.
+func mcpRPC(t *testing.T, offers []string, call func(tool string, args map[string]any) (string, bool)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage
 			Method string
-			Params struct{ Name string }
+			Params struct {
+				Name      string
+				Arguments map[string]any
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -289,13 +306,13 @@ func deskRPC(t *testing.T, calls chan<- string) http.HandlerFunc {
 			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "desk", "version": "1"}}
 		case "tools/list":
 			var tools []any
-			for _, name := range []string{"lookup", "reserve"} {
+			for _, name := range offers {
 				tools = append(tools, map[string]any{"name": name, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"subject": map[string]string{"type": "string"}}}})
 			}
 			result = map[string]any{"tools": tools}
 		case "tools/call":
-			calls <- req.Params.Name
-			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": "desk received " + req.Params.Name}}}
+			words, refused := call(req.Params.Name, req.Params.Arguments)
+			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": words}}, "isError": refused}
 		default:
 			result = map[string]any{}
 		}
