@@ -22,6 +22,7 @@ type CheckResult struct {
 	Command string        `json:"command"`
 	Exit    int           `json:"exit"`
 	Stopped string        `json:"stopped,omitempty"`
+	Start   time.Time     `json:"started_at,omitzero"`
 	Elapsed time.Duration `json:"elapsed_ns"`
 	Tail    string        `json:"tail"`
 	Keys    []string      `json:"failure_keys,omitempty"`
@@ -63,9 +64,9 @@ func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult
 		return c, err
 	}
 	defer capture.Close()
-	start := time.Now()
+	c.Start = time.Now().UTC()
 	res, _, err := w.Run(ctx, sandbox.Command{Line: c.Command, Stall: d.Stall, OutputFile: filepath.Join(cache, name)})
-	c.Elapsed, c.Exit, c.Stopped = time.Since(start), res.Exit, res.Stopped
+	c.Elapsed, c.Exit, c.Stopped = time.Since(c.Start), res.Exit, res.Stopped
 	if err != nil {
 		return c, err
 	}

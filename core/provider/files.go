@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type accountFile struct {
@@ -69,15 +70,12 @@ type orderDoc struct {
 }
 
 // A broken order can still be displayed numerically, but cannot be used as the basis for a write.
-func readOrder(dir string) (orderDoc, string, error) {
-	order, err := readOrderForUpdate(dir)
-	if err == nil {
-		return order, "", nil
+func readOrder(dir string) (order orderDoc, warning, err error) {
+	order, err = readOrderForUpdate(dir)
+	if _, ok := errors.AsType[*os.PathError](err); ok || err == nil {
+		return order, nil, err
 	}
-	if _, ok := errors.AsType[*os.PathError](err); ok {
-		return orderDoc{}, "", err
-	}
-	return orderDoc{}, err.Error(), nil
+	return orderDoc{}, err, nil
 }
 
 func readOrderForUpdate(dir string) (orderDoc, error) {
@@ -95,27 +93,27 @@ func readOrderForUpdate(dir string) (orderDoc, error) {
 		}
 		err = fmt.Errorf("%s: %w", path, err)
 	}
-	return orderDoc{}, fmt.Errorf("%w · 계정 순서와 이름을 보존하려면 accounts.json 파일을 고치세요. 초기화하려면 파일을 지우세요", err)
+	return orderDoc{}, lang.Errorf("%w · 계정 순서와 이름을 보존하려면 accounts.json 파일을 고치세요. 초기화하려면 파일을 지우세요", err)
 }
 
 func parseOrder(raw map[string]json.RawMessage) (orderDoc, error) {
 	if raw == nil {
-		return orderDoc{}, errors.New("계정 순서와 이름을 담은 객체가 필요합니다")
+		return orderDoc{}, lang.Errorf("계정 순서와 이름을 담은 객체가 필요합니다")
 	}
 	doc := orderDoc{keys: map[string][]string{}}
 	for provider, data := range raw {
 		if provider == "display_names" {
 			if err := json.Unmarshal(data, &doc.names); err != nil {
-				return orderDoc{}, fmt.Errorf("계정 이름을 읽지 못했습니다: %w", err)
+				return orderDoc{}, lang.Errorf("계정 이름을 읽지 못했습니다: %w", err)
 			}
 			if doc.names == nil {
-				return orderDoc{}, errors.New("display_names에 계정 이름 목록이 필요합니다")
+				return orderDoc{}, lang.Errorf("display_names에 계정 이름 목록이 필요합니다")
 			}
 			continue
 		}
 		var keys []string
 		if json.Unmarshal(data, &keys) != nil || keys == nil {
-			return orderDoc{}, fmt.Errorf("%q의 계정 키 목록이 필요합니다", provider)
+			return orderDoc{}, lang.Errorf("%q의 계정 키 목록이 필요합니다", provider)
 		}
 		if codex.GroupOf(provider) != provider {
 			// A provider inside a company orders with the company; its own list is not read and the next write drops it.
@@ -124,7 +122,7 @@ func parseOrder(raw map[string]json.RawMessage) (orderDoc, error) {
 		seen := map[string]bool{}
 		for _, key := range keys {
 			if !groupKey(provider, key) || seen[key] {
-				return orderDoc{}, fmt.Errorf("%q의 계정 키 %q가 올바르지 않거나 중복됩니다", provider, key)
+				return orderDoc{}, lang.Errorf("%q의 계정 키 %q가 올바르지 않거나 중복됩니다", provider, key)
 			}
 			seen[key] = true
 		}
@@ -258,7 +256,7 @@ func AccountName(dir, key string) string {
 	return cmp.Or(order.names[key], key)
 }
 
-var ErrInvalidOrder = errors.New("이 묶음의 현재 계정을 중복 없이 모두 지정하세요")
+var ErrInvalidOrder = lang.Errorf("이 묶음의 현재 계정을 중복 없이 모두 지정하세요")
 
 func editAccounts(ctx context.Context, dir string, p codex.Provider, edit func(*orderDoc, []accountFile) error) (err error) {
 	release, err := fileio.LockFile(ctx, filepath.Join(dir, "accounts.lock"), true)
@@ -348,8 +346,8 @@ func appendAccount(dir string, p codex.Provider, order orderDoc, key string) err
 	return nil
 }
 
-var ErrReservedName = errors.New("제공자 이름과 계정 키 형식은 계정 이름으로 쓸 수 없습니다")
-var ErrDuplicateName = errors.New("같은 제공자의 다른 계정이 이미 쓰는 이름입니다")
+var ErrReservedName = lang.Errorf("제공자 이름과 계정 키 형식은 계정 이름으로 쓸 수 없습니다")
+var ErrDuplicateName = lang.Errorf("같은 제공자의 다른 계정이 이미 쓰는 이름입니다")
 
 func (list Registry) RenameAccount(ctx context.Context, dir, provider, key, name string) error {
 	p, ok := list.Find(provider)

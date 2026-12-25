@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // harness is another agent tool whose skills and plugins the console offers to copy.
@@ -61,7 +61,7 @@ func (a *consoleAPI) externalSkills(*http.Request) (any, error) {
 				continue
 			}
 			seen[real] = true
-			item := externalItemAt(h, dir, kind)
+			item := externalItemAt(a.language(), h, dir, kind)
 			if taken(entries[item.Kind], item.Name) == "" {
 				items = append(items, item)
 			}
@@ -84,19 +84,19 @@ func (a *consoleAPI) externalSkills(*http.Request) (any, error) {
 	}
 	list := map[string]any{"items": items}
 	if err := errors.Join(problems...); err != nil {
-		list["error"] = err.Error()
+		list["error"] = a.language().Error(err)
 	}
 	return list, nil
 }
 
 // externalItemAt describes the source independently of installed items.
-func externalItemAt(h, dir string, kind config.ItemKind) externalItem {
+func externalItemAt(l lang.Language, h, dir string, kind config.ItemKind) externalItem {
 	item := externalItem{Harness: h, Path: dir, Kind: kind, Name: filepath.Base(dir)}
 	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
 		item.Kind = config.SkillKind
 		s, err := config.ReadSkill(dir)
 		item.Name, item.Description = cmp.Or(s.Name, item.Name), s.Description
-		item.Problem = errorText(err)
+		item.Problem = l.Error(err)
 	} else {
 		p, err := config.ReadPlugin(dir)
 		if config.IsPlugin(dir) {
@@ -104,20 +104,13 @@ func externalItemAt(h, dir string, kind config.ItemKind) externalItem {
 		}
 		item.Name, item.Description = cmp.Or(p.Name, item.Name), p.Description
 		if !p.Usable() {
-			item.Problem = errorText(err)
+			item.Problem = l.Error(err)
 		}
 	}
 	if item.Problem == "" {
-		item.Problem = errorText(config.ValidItemName(item.Name))
+		item.Problem = l.Error(config.ValidItemName(item.Name))
 	}
 	return item
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // subfolders lists the folders, or links to folders, directly in dir. Dot folders hold a tool's own
@@ -147,7 +140,7 @@ func claudePlugins(profile string) ([]string, error) {
 		err = json.Unmarshal(data, &doc)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Claude Code 플러그인 목록을 읽지 못함 (%s): %w", path, err)
+		return nil, lang.Errorf("Claude Code 플러그인 목록을 읽지 못함 (%s): %w", path, err)
 	}
 	var dirs []string
 	var walk func(any)

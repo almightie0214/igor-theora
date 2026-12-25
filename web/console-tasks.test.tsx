@@ -3,7 +3,7 @@ import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDet
 
 it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
   const switched = 'openai/unlisted · 건너뜀 → openai/first · 계정 한도에 도달함 → openai-2/second'
-  reply('/api/accounts',{accounts:[{account:'openai',name:'계정 A',provider:'openai',logged_in:true},{account:'openai-2',name:'계정 B',provider:'openai',logged_in:true}]})
+  reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[{account:'openai',name:'계정 A',provider:'openai',logged_in:true},{account:'openai-2',name:'계정 B',provider:'openai',logged_in:true}]})
   const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
     provider_switches: [{id: 21, recorded_at: stamp, summary: switched, attempt_accounts:['','openai']}]})
   await open(path)
@@ -11,7 +11,7 @@ it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
   taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
     decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', choice: 'canceled',
-      recorded_at: stamp, read: false}]})
+      recorded_at: stamp}]})
   await open(path)
   await element('.now', '멈춤')
   expect(document.querySelector('.now .source-text')).toBeNull()
@@ -27,7 +27,7 @@ it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 �
   const reason = '인증 만료 · 다시 로그인 필요'
   const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'error'},
     decisions: [{id: 1, task: task.id, round: 1, kind: 'stop', actor: 'provider', choice: 'error',
-      reason: reason + '\n로그인 후 이어서 실행하세요.', situation: raw, recorded_at: stamp, read: false}]})
+      reason: reason + '\n로그인 후 이어서 실행하세요.', situation: raw, recorded_at: stamp}]})
   await open(path)
   const now = await element('.now summary', reason)
   expect(now.textContent).toBe(reason)
@@ -82,7 +82,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   const active = {...task, id: 'T-14', title: '실행 중 Task', status: 'running', display_status: 'running'}
   const passed = {...retry, id: 'T-15', title: '착륙한 Task', end_reason: 'passed'}
   const rows = [task, retry, active, passed, other].map(row => ({...row}))
-  const update = () => reply('/api/tasks', rows)
+  const update = () => reply('/api/tasks', rows.map(row => ({...row, attention: {state: row.display_status === 'running' ? 'work' : 'seen'}})))
   update()
   const requests: string[] = []
   for (const row of rows) for (const action of ['run', 'stop']) {
@@ -99,9 +99,8 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   await open('/')
   await element('nav button', task.title)
   expect(document.querySelector('nav [aria-label="Task 전체 시작"], nav [aria-label="Task 전체 정지"]')).toBeNull()
-  const project = await element('select[aria-label="프로젝트 고르기"]') as HTMLSelectElement
-  project.value = task.repo
-  project.dispatchEvent(new Event('change', {bubbles: true}))
+  ;(await button('모든 프로젝트')).click()
+  ;(await element('[role=option]', task.repo)).click()
   ;(await button('Task 전체 시작')).click()
   let dialog = await element('dialog', retry.id)
   expect(dialog.textContent).toContain(task.title)
@@ -112,7 +111,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   expect(error.closest('li')?.textContent).toContain(retry.id)
   expect(requests.toSorted()).toEqual([task.id, retry.id].map(id => 'POST /api/tasks/' + id + '/run').toSorted())
   ;(await button('닫기')).click()
-  await element('nav button[title="' + task.id + ' ' + task.title + '"]', '회차')
+  await element('nav button[title="' + task.id + ' ' + task.title + '"]:has(.dot.run)')
   ;(await button('Task 전체 정지')).click()
   dialog = await element('dialog', active.id)
   expect(dialog.textContent).toContain(task.id)
@@ -157,7 +156,7 @@ it.each([390, 1280])('폭 %i에서 승인할 후보와 원격 전송 대상을 �
 })
 
 it('승인 뒤 중단된 반영은 재전송이나 폐기 대신 복구를 시작한다', async () => {
-  const path = taskDetails({summary:{...task, status:'landing',display_status:'끊김',end_reason:'',needs_approval:true,landing_pending:true},
+  const path = taskDetails({summary:{...task, status:'landing',display_status:'interrupted',end_reason:'',needs_approval:true,landing_pending:true},
     landing_pending:true, review:{id:'already-approved',stale:false,target:{ref:'refs/heads/main', local:'local',expected:'remote'},Verdict:{proposal:'수정',conflict_accepted:false}},
     controls:{landing_mode:'review',on_check_conflict:'auto',max_cost_usd:'0',max_tokens:0,max_seconds:0}})
   const recover = vi.fn(()=>Response.json({ok:true}))

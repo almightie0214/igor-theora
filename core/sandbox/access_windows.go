@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
 
@@ -82,8 +83,8 @@ func grantID(h windows.Handle) (string, error) {
 	return fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(id[:8]), id[8:]), nil
 }
 
-var errPartialGrant = errors.New("하위 일부에 권리를 주지 못함")
-var errTargetChanged = errors.New("알림 뒤 대상이 바뀌어 권한을 주지 않음")
+var errPartialGrant = lang.Errorf("하위 일부에 권리를 주지 못함")
+var errTargetChanged = lang.Errorf("알림 뒤 대상이 바뀌어 권한을 주지 않음")
 
 // Compare the full FILE_ID_INFO and final path on the very handle we use.
 // No write to a link, a hard-linked file, or a redirected ancestor.
@@ -205,7 +206,7 @@ func runGrant(program string, args []string, system, path string) error {
 	nonce := rand.Text()
 	pipe, err := newGrantPipe(nonce)
 	if err != nil {
-		return fmt.Errorf("권한 변경 결과 통로 준비 실패: %w", err)
+		return lang.Errorf("권한 변경 결과 통로 준비 실패: %w", err)
 	}
 	defer windows.CloseHandle(pipe)
 	args = append(args, nonce)
@@ -220,14 +221,14 @@ func runGrant(program string, args []string, system, path string) error {
 		var buf [grantBuffer]byte
 		var n uint32
 		if err := windows.ReadFile(pipe, buf[:], &n, nil); err != nil {
-			return fmt.Errorf("%s 권한 변경 결과 읽기 실패: %w", path, err)
+			return lang.Errorf("%s 권한 변경 결과 읽기 실패: %w", path, err)
 		}
-		return fmt.Errorf("%s 권한 변경 실패 · %s", path, buf[:n])
+		return lang.Errorf("%s 권한 변경 실패 · %s", path, buf[:n])
 	}
 	if exit == grantReplyFailed {
-		return fmt.Errorf("%s 권한 변경 결과를 전달하지 못했습니다", path)
+		return lang.Errorf("%s 권한 변경 결과를 전달하지 못했습니다", path)
 	}
-	return fmt.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
+	return lang.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
 }
 
 func runElevated(program string, args []string, system string) (uint32, error) {
@@ -239,9 +240,9 @@ func runElevated(program string, args []string, system string) (uint32, error) {
 	ok, _, err := proc.Call(uintptr(unsafe.Pointer(&s)))
 	if ok == 0 {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return 0, errors.New("관리자 승인을 취소함")
+			return 0, lang.Errorf("관리자 승인을 취소함")
 		}
-		return 0, fmt.Errorf("%s 관리자 실행 실패 · %w", program, err)
+		return 0, lang.Errorf("%s 관리자 실행 실패 · %w", program, err)
 	}
 	defer windows.CloseHandle(s.process)
 	if _, err = windows.WaitForSingleObject(s.process, windows.INFINITE); err != nil {

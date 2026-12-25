@@ -22,16 +22,19 @@ import (
 type mcpListRow struct {
 	Name   string
 	Env    map[string]string
+	On     bool
 	State  string
-	Count  *int
 	Detail string
+	Offers []mcpOffer
 }
+
+type mcpOffer struct{ Name string }
 
 // summary is what a person reads in a row: its state, tool count and detail.
 func (r mcpListRow) summary() string {
 	count := "-"
-	if r.Count != nil {
-		count = fmt.Sprint(*r.Count)
+	if r.Offers != nil {
+		count = fmt.Sprint(len(r.Offers))
 	}
 	return strings.TrimSpace(r.State + " " + count + " " + r.Detail)
 }
@@ -49,7 +52,7 @@ func (c *testConsole) mcpRows() map[string]mcpListRow {
 
 type mcpTestResult struct {
 	State  string
-	Tools  []string
+	Tools  []mcpOffer
 	Stderr []string
 	Error  string
 }
@@ -61,6 +64,24 @@ func (c *testConsole) mcpTest(server map[string]any) mcpTestResult {
 		c.t.Fatal(err)
 	}
 	return res
+}
+
+// pasted reads the preview of pasted servers: each with its address and what keeps it out.
+func (c *testConsole) pasted(text string) (said string) {
+	c.t.Helper()
+	var preview struct {
+		Servers []struct {
+			Name, Problem string
+			Server        struct{ URL string }
+		}
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": text}, 200), &preview); err != nil {
+		c.t.Fatal(err)
+	}
+	for _, s := range preview.Servers {
+		said += fmt.Sprintf("%s(%s%s) ", s.Name, s.Server.URL, s.Problem)
+	}
+	return said
 }
 
 func readMCPFile(t *testing.T, path string) map[string]map[string]any {
@@ -84,7 +105,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	c := startConsole(t, home, profile, "")
 	c.waitCleanup()
 
-	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[lookup reserve]" {
+	if res := c.mcpTest(map[string]any{"name": "desk", "url": desk}); fmt.Sprint(res.State, res.Tools) != "ok[{lookup} {reserve}]" {
 		t.Fatalf("desk test: %+v", res)
 	}
 	failed := c.mcpTest(map[string]any{"name": "bad", "command": []string{"node", "-e", "console.error('cannot start: missing key'); process.exit(3)"}})
@@ -125,30 +146,85 @@ func TestConsoleMCPSettings(t *testing.T) {
 		t.Fatalf("edit: %v", servers)
 	}
 
-	var preview struct {
-		Servers []struct {
-			Name, Problem string
-			Server        struct{ URL string }
-		}
-	}
 	pasted := `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"github":{"command":"npx","args":["x"]},"notes":{"type":"http"}}}`
-	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": pasted}, 200), &preview); err != nil {
-		t.Fatal(err)
-	}
-	got := ""
-	for _, s := range preview.Servers {
-		got += fmt.Sprintf("%s(%s%s) ", s.Name, s.Server.URL, s.Problem)
-	}
-	if got != "linear(https://mcp.linear.app/mcp) github(이름 겹침) notes(url 없음) " {
-		t.Fatalf("preview: %+v", preview)
+	if got := c.pasted(pasted); got != "linear(https://mcp.linear.app/mcp) github(이름 겹침) notes(url 없음) " {
+		t.Fatalf("preview: %s", got)
 	}
 	c.call("POST", "/api/mcp/import", map[string]string{"text": "{"}, 400)
 
+	c.expectServersOff(profile, path)
 	c.call("DELETE", "/api/mcp/desk", nil, 200)
 	c.call("DELETE", "/api/mcp/broken", nil, 200)
 	if servers := readMCPFile(t, path); fmt.Sprint(slices.Sorted(maps.Keys(servers))) != "[github]" {
 		t.Fatalf("after delete: %v", servers)
 	}
+}
+
+// expectServersOff brings a server in from another tool.
+func (c *testConsole) expectServersOff(profile, path string) {
+	t := c.t
+	t.Helper()
+	// A server of another tool comes in with its keys, turned off until the person has seen its command.
+	testdir.Write(t, filepath.Join(profile, ".claude.json"), `{"mcpServers":{"figma":{"command":"npx","args":["figma-mcp","secret 3"],"env":{"FIGMA_KEY":"secret-2"}}}}`)
+	c.call("POST", "/api/mcp/external", map[string]any{"tool": "Claude Code", "names": []string{"figma"}}, 200)
+	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:secret-2]" {
+		t.Fatalf("server of another tool: %+v, saved %v", r, s)
+	}
+	c.call("PUT", "/api/mcp/figma/on", map[string]any{"on": true}, 200)
+	file := c.expectNoSecrets()
+	c.call("DELETE", "/api/mcp/figma", nil, 200)
+	c.expectImport(path, file)
+}
+
+// expectNoSecrets gives the file of settings for another computer. Neither it nor the report has what may hold a key.
+func (c *testConsole) expectNoSecrets() string {
+	c.t.Helper()
+	failing := map[string]any{"name": "failing", "from": "failing", "command": []string{"node", "-e", "console.error('secret 4'); process.exit(3)"}}
+	c.call("PUT", "/api/mcp/failing", map[string]any{"command": failing["command"]}, 200)
+	c.mcpTest(failing)
+	c.call("PUT", "/api/mcp/wiki", map[string]any{"url": "https://wiki.example.com/secret-5/mcp?secret=6"}, 200)
+	c.call("PUT", "/api/settings/providers", map[string]any{"custom_providers": []any{map[string]any{"id": "acp:whole", "command": "my-agent --key secret-7"}}}, 200)
+	c.call("PUT", "/api/mcp/pieces", map[string]any{"command": []string{"npx"}, "env": map[string]string{"KEY": "-----BEGIN KEY-----", "secret/8+": ""}}, 400)
+	file := string(c.call("GET", "/api/settings/moved", nil, 200))
+	if report := string(c.call("GET", "/api/report", nil, 200)); strings.Contains(file+report, "secret") ||
+		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(file, "acp:whole") || !strings.Contains(report, "failing 연결 실패") {
+		c.t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
+	}
+	c.call("DELETE", "/api/mcp/wiki", nil, 200)
+	c.call("DELETE", "/api/mcp/failing", nil, 200)
+	c.call("PUT", "/api/settings/providers", map[string]any{"custom_providers": []any{}}, 200)
+	return file
+}
+
+// expectImport brings in the settings of another computer, with a server that was on there, and takes them back.
+func (c *testConsole) expectImport(path, file string) {
+	t := c.t
+	t.Helper()
+	c.call("PUT", "/api/settings/console", map[string]any{"rows": []string{"line"}}, 200)
+	file = strings.NewReplacer(`"rows":[]`, `"rows":["stat"]`, `"theme":"system"`, `"theme":"dark"`).Replace(file)
+	price := `{"date":"2026-12-01","input":"1","cached_input":"1","cache_write":"1","output":"1"}`
+	file = strings.Replace(file, `{`, `{"prices":{"openai/m":`+price+`,"openai/n":`+price+`},`, 1)
+	var brought struct {
+		Done   int
+		Import string
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{"console", "mcp:figma", "price:openai/m", "price:openai/n"}}, 200), &brought); err != nil {
+		t.Fatal(err)
+	}
+	if r, s := c.mcpRows()["figma"], readMCPFile(t, path)["figma"]; r.On || fmt.Sprint(s["env"]) != "map[FIGMA_KEY:]" || brought.Done != 4 {
+		t.Fatalf("settings of another computer: %+v, server %+v, saved %v", brought, r, s)
+	}
+	// What the person wrote since then is not taken back with the rest.
+	c.call("PUT", "/api/mcp/figma", map[string]any{"from": "figma", "command": []string{"npx"}, "env": map[string]string{"FIGMA_KEY": "mine"}}, 200)
+	c.call("PUT", "/api/settings/prices", map[string]any{"provider": "openai", "model": "m", "price": map[string]string{"input": "7", "cached_input": "1", "cache_write": "1", "output": "1"}}, 200)
+	c.call("POST", "/api/settings/moved", map[string]any{"text": file, "take": []string{}}, 200) // It puts nothing in, so the way back stays.
+	left := string(c.call("POST", "/api/settings/moved/return", map[string]any{"import": brought.Import}, 200))
+	now := string(c.call("GET", "/api/settings/moved", nil, 200))
+	if s := readMCPFile(t, path)["figma"]; fmt.Sprint(s["env"]) != "map[FIGMA_KEY:mine]" || !strings.Contains(now, `"input":"7"`) || strings.Contains(now, "openai/n") || !strings.Contains(now, `"rows":["line"]`) ||
+		!strings.Contains(left, "figma") || !strings.Contains(left, "openai/m") {
+		t.Fatalf("after taking the import back: figma %v, settings %s, left %s", s, now, left)
+	}
+	c.call("DELETE", "/api/mcp/figma", nil, 200)
 }
 
 // authDesk serves the desk behind OAuth: protected resource and authorization server metadata,
@@ -333,7 +409,8 @@ func TestConsoleMCPLogin(t *testing.T) {
 	desk, other := newAuthDesk(t), newAuthDesk(t)
 	c := startConsole(t, home, profile, "")
 	c.waitCleanup()
-	c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk.url}, 200)
+	var brought struct{ Import string }
+	json.Unmarshal(c.call("POST", "/api/settings/moved", map[string]any{"text": `{"theora_settings":1,"mcp":{"desk":{"url":"` + desk.url + `"}}}`, "take": []string{"mcp:desk"}}, 200), &brought)
 	c.expectRowTest("desk", desk.url, "login")
 
 	// A login waits for the person without a limit, and a cancel or a new login replaces the wait.
@@ -346,11 +423,14 @@ func TestConsoleMCPLogin(t *testing.T) {
 	c.expectNoLogin(c.base + "/mcp/oauth/callback?code=code-1&state=guess")
 
 	link := c.mcpLogin("desk")
+	// The server came in with settings of another computer, and taking them back leaves it once someone logged in.
+	c.call("POST", "/api/settings/moved/return", map[string]any{"import": brought.Import}, 200)
+	c.call("PUT", "/api/mcp/desk/on", map[string]any{"on": true}, 200)
 	tokens := filepath.Join(profile, ".theora", "secrets", "mcp-oauth", "desk.json")
 	if data, err := os.ReadFile(tokens); err != nil || !strings.Contains(string(data), "access-1") || !strings.Contains(string(data), desk.url) {
 		t.Fatalf("saved login: %s %v", data, err)
 	}
-	if r := c.mcpRows()["desk"]; r.summary() != "in 2" {
+	if r := c.mcpRows()["desk"]; r.summary() != "ok 2" {
 		t.Fatalf("row after login: %+v", r)
 	}
 	c.expectNoLogin(link)
@@ -402,12 +482,14 @@ func TestConsoleMCPLogin(t *testing.T) {
 }
 
 // Behavior M3: a server added, edited and removed in the MCP settings changes the tools of the next
-// conversation; a server whose login refresh was refused leaves only itself out.
+// conversation; a server whose login refresh was refused leaves only itself out. A conversation that has the
+// removed server open cannot call it.
 func TestSRTChatMCPSettings(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	desk := testdir.Server(t, deskRPC(t, make(chan string, 8)))
+	calls := make(chan string, 8)
+	desk := testdir.Server(t, deskRPC(t, calls))
 	repo := projectRepo(t) // removed after the console stops
 	offered := func(lookup, reserve bool) testdir.Answer {
 		return testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
@@ -416,7 +498,10 @@ func TestSRTChatMCPSettings(t *testing.T) {
 			}
 		})
 	}
-	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false))))
+	lookup, again := testdir.Call("mcp__desk__lookup"), testdir.Call("mcp__desk__lookup")
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Steps(offered(true, false), offered(true, true), offered(false, false),
+		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Gone."), "끄거나 지우거나"),
+		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Back.")), offered(false, false), offered(false, false))))
 	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
@@ -427,17 +512,63 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		token["expiry"] = time.Now().Add(-time.Hour).Format(time.RFC3339)
 	})
 	vault.set(func() { vault.refusal = 400 })
+	var open string
 	for i, change := range []func(){
-		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk, "tools": []string{"lookup"}}, 200) },
-		func() { c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk}, 200) },
-		func() { c.call("DELETE", "/api/mcp/desk", nil, 200) },
+		func() {
+			c.call("PUT", "/api/mcp/desk", map[string]any{"url": desk, "external": false, "tools": []string{"lookup"}}, 200)
+		},
+		func() {
+			c.call("PUT", "/api/mcp/desk", map[string]any{"from": "desk", "url": desk, "external": false}, 200)
+		},
+		func() { c.call("PUT", "/api/mcp/desk/on", map[string]bool{"on": false}, 200) },
 	} {
 		change()
-		if servers := readMCPFile(t, path); (servers["desk"] != nil) != (i < 2) || i == 0 && servers["desk"]["tools"] == nil || i == 1 && servers["desk"]["tools"] != nil {
+		if servers := readMCPFile(t, path); servers["desk"] == nil || i == 0 && servers["desk"]["tools"] == nil || i == 1 && servers["desk"]["tools"] != nil {
 			t.Fatalf("mcp.json after change %d: %v", i, servers)
 		}
 		question := fmt.Sprintf("Hello %d", i)
 		s.path = c.createConversation(repo, question)
 		s.chatFinish(question)
+		if i == 1 {
+			open = s.path
+		}
 	}
+	s.path = open
+	s.sendMessage(open, "Look up")
+	s.chatFinish("Look up")
+	select {
+	case name := <-calls:
+		t.Fatalf("the server that is off got %s", name)
+	default:
+	}
+	// The conversation that has it open calls it again from the next word on.
+	c.call("PUT", "/api/mcp/desk/on", map[string]bool{"on": true}, 200)
+	s.sendMessage(open, "Look up again")
+	var card string
+	waitConsole(t, s.events, "MCP permission", func() bool {
+		if p := s.view(open).Pending; p != nil {
+			card = p.ID
+		}
+		return card != ""
+	})
+	s.call("POST", open+"/asks/"+card, map[string]string{"decision": "allow_once"}, 200)
+	s.chatFinish("Look up again")
+	select {
+	case <-calls:
+	default:
+		t.Fatal("the server that is on again got no call")
+	}
+	// A conversation begun without the server never has it, and neither has one that forks off.
+	var made struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"project": repo, "text": "Without", "model": modelTarget("openai", "chat"), "left_out": []string{"mcp:desk"}}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	s.path = "/api/conversations/" + made.ID
+	s.chatFinish("Without")
+	if err := json.Unmarshal(c.call("POST", s.path+"/fork", map[string]int64{"answer": lines(s.view(s.path), "assistant")[0].ID}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	s.path = "/api/conversations/" + made.ID
+	s.sendMessage(s.path, "Still without")
+	s.chatFinish("Still without")
 }

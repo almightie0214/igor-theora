@@ -38,6 +38,8 @@ Remove-DesktopKey "$base\Notifications\Settings\$id"
 Remove-DesktopKey "$base\PushNotifications\Backup\$id"
 $run = $hk.OpenSubKey("$base\Run",$true)
 if ($run -and $run.GetValue($id) -eq ('"' + $exe + '"')) { $run.DeleteValue($id) }
+$scheme = 'Software\Classes\theora'
+if ([Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$scheme\shell\open\command",'','') -eq ('"' + $exe + '" "%1"')) { Remove-DesktopKey $scheme }
 $tray = 'Control Panel\NotifyIconSettings'
 $icons = $hk.OpenSubKey($tray)
 if ($icons) {

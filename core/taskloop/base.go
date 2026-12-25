@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"os/exec"
 	"slices"
@@ -24,6 +25,9 @@ func (h baseHeads) parents() []string {
 
 // validateBase returns the commit the local base branch names.
 func validateBase(ctx context.Context, g Task) (string, error) {
+	if err := gitops.CheckPrograms(ctx, g.Repo); err != nil {
+		return "", err
+	}
 	ref := "refs/heads/" + g.Base
 	if _, err := userGit(ctx, g.Repo, nil, nil, "check-ref-format", ref); err != nil {
 		return "", err
@@ -31,9 +35,9 @@ func validateBase(ctx context.Context, g Task) (string, error) {
 	out, err := userGit(ctx, g.Repo, nil, nil, "show-ref", "--verify", ref)
 	if err != nil {
 		if gitops.NotRepository(err) {
-			return "", fmt.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
+			return "", lang.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
 		}
-		return "", fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
+		return "", lang.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
 	}
 	oid, _, _ := strings.Cut(string(out), " ")
 	if err := g.checkExclusions(ctx, oid); err != nil {
@@ -120,7 +124,7 @@ func refuseLFS(ctx context.Context, repo, commit string) error {
 		_, path, _ := strings.Cut(match, ":")
 		paths = append(paths, path)
 	}
-	return fmt.Errorf("이 base는 Git LFS를 써서(%s) Theora가 지원하지 않음", strings.Join(paths, ", "))
+	return lang.Errorf("이 base는 Git LFS를 써서(%s) Theora가 지원하지 않음", strings.Join(paths, ", "))
 }
 
 func (g localGit) value(ctx context.Context, dir string, args ...string) (string, error) {
@@ -135,6 +139,33 @@ type targetBase struct {
 	address       string
 }
 
+const originRef = "refs/remotes/origin/"
+
+func hasOrigin(ctx context.Context, repo string) (bool, error) {
+	remotes, err := userGit(ctx, repo, nil, nil, "remote")
+	return slices.Contains(strings.Split(strings.TrimSpace(string(remotes)), "\n"), "origin"), err
+}
+
+func fetchBase(ctx context.Context, repo, base string) error {
+	_, err := userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+base+":"+originRef+base)
+	return err
+}
+
+// onOrigin refuses a branch that the origin does not have, for a Task lands there too. One seen there before is taken as there.
+func onOrigin(ctx context.Context, repo, base string) error {
+	origin, err := hasOrigin(ctx, repo)
+	if err != nil || !origin {
+		return err
+	}
+	if _, err := userGit(ctx, repo, nil, nil, "show-ref", "--verify", "--quiet", originRef+base); err == nil {
+		return nil
+	}
+	if err := fetchBase(ctx, repo, base); err != nil {
+		return lang.Errorf("origin에서 %s 브랜치를 가져올 수 없어 Task를 등록할 수 없음. 먼저 push하거나 다른 브랜치를 고른다: %w", base, err)
+	}
+	return nil
+}
+
 func (r *run) target(ctx context.Context) (targetBase, error) {
 	var t targetBase
 	repo := r.task.Repo
@@ -144,20 +175,14 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	}
 	t.local = local
 	t.heads.Local = local
-	remotes, err := userGit(ctx, repo, nil, nil, "remote")
-	if err != nil {
+	t.origin, err = hasOrigin(ctx, repo)
+	if err != nil || !t.origin {
 		return t, err
 	}
-	t.origin = slices.Contains(strings.Split(strings.TrimSpace(string(remotes)), "\n"), "origin")
-	if !t.origin {
-		return t, nil
+	if err := fetchBase(ctx, repo, r.task.Base); err != nil {
+		return t, lang.Errorf("origin의 대상 브랜치를 가져올 수 없습니다")
 	}
-	remoteRef := "refs/remotes/origin/" + r.task.Base
-	_, err = userGit(ctx, repo, nil, nil, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--refmap=", "origin", "+refs/heads/"+r.task.Base+":"+remoteRef)
-	if err != nil {
-		return t, errors.New("origin의 대상 브랜치를 가져올 수 없습니다")
-	}
-	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", remoteRef)
+	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", originRef+r.task.Base)
 	if err == nil {
 		t.address, err = r.destination(ctx, t.remote)
 	}
@@ -210,7 +235,7 @@ func (g localGit) commitTree(ctx context.Context, dir, tree, message string, par
 func checkTracked(paths []byte, excludes []string) error {
 	for path := range strings.SplitSeq(string(paths), "\x00") {
 		if path != "" && !snapshot.Covers(excludes, path) {
-			return fmt.Errorf("Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다", path)
+			return lang.Errorf("Git이 추적하는 %q 파일이나 상위 폴더는 exclude로 제외할 수 없습니다", path)
 		}
 	}
 	return nil

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,12 +11,13 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // pluginRules reads rules/ the way Antigravity does: rules/AGENTS.md is always on, and any other
 // Markdown file applies to every conversation only when its front matter says trigger: always_on.
 // The rest (model_decision, glob, manual, or no front matter) are named as parts Theora does not use.
-func pluginRules(dir string) (rules, unused []string, err error) {
+func pluginRules(dir string) (rules []string, unused []error, err error) {
 	entries, err := os.ReadDir(filepath.Join(dir, "rules"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
@@ -32,26 +32,29 @@ func pluginRules(dir string) (rules, unused []string, err error) {
 			rules = append(rules, path)
 			continue
 		}
-		trigger := "앞머리 없음"
+		trigger := lang.Errorf("앞머리 없음")
 		data, readErr := fileio.ReadFile(path)
 		if readErr != nil {
 			return rules, unused, fmt.Errorf("rules/%s: %w", name, readErr)
 		}
 		if fields, fmErr := frontMatter(string(data)); fmErr == nil {
-			trigger = cmp.Or(fields["trigger"], "trigger 없음")
+			trigger = lang.Errorf("trigger 없음")
+			if fields["trigger"] != "" {
+				trigger = errors.New(fields["trigger"])
+			}
+			if fields["trigger"] == "always_on" {
+				rules = append(rules, path)
+				continue
+			}
 		}
-		if trigger == "always_on" {
-			rules = append(rules, path)
-		} else {
-			unused = append(unused, "규칙 "+name+"("+trigger+")")
-		}
+		unused = append(unused, lang.Errorf("규칙 %s(%w)", name, trigger))
 	}
 	return rules, unused, err
 }
 
 // pluginHooks reads hooks/hooks.json in the Claude Code format. It returns the command lines
 // that run when a conversation starts and names the hooks Theora does not run.
-func pluginHooks(dir string) (start, unused []string, err error) {
+func pluginHooks(dir string) (start []string, unused []error, err error) {
 	var file struct {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
@@ -74,16 +77,16 @@ func pluginHooks(dir string) (start, unused []string, err error) {
 			for _, h := range group.Hooks {
 				switch {
 				case event != "SessionStart":
-					unused = append(unused, "훅 "+event)
+					unused = append(unused, lang.Errorf("훅 %s", event))
 				case h.Type != "command" || h.Command == "" || len(h.Args) > 0:
-					unused = append(unused, "훅 SessionStart("+cmpType(h.Type, len(h.Args))+")")
+					unused = append(unused, lang.Errorf("훅 SessionStart(%s)", cmpType(h.Type, len(h.Args))))
 				case startsHere(group.Matcher):
 					start = append(start, h.Command)
 				}
 			}
 		}
 	}
-	return start, slices.Compact(unused), nil
+	return start, slices.CompactFunc(unused, func(a, b error) bool { return a.Error() == b.Error() }), nil
 }
 
 func cmpType(kind string, args int) string {

@@ -14,12 +14,16 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 var payload, programs, home, helper, record string
+
+// The program that starts this one names the person's language last.
+var language = lang.Language(os.Args[len(os.Args)-1])
 
 type installation struct {
 	Private []string `json:"private,omitempty"`
@@ -32,7 +36,7 @@ type plan struct {
 
 func main() {
 	if err := dispatch(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, language.Error(err))
 		os.Exit(1)
 	}
 }
@@ -176,7 +180,7 @@ func inspect() error {
 	// during apply and report failure without blocking unrelated tools.
 	before, err := status()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, language.Error(err))
 	}
 	p := plan{Installation: i}
 	p.Tools.Node = find("node.exe", filepath.Join(programs, "nodejs", "node.exe"), filepath.Join(filepath.Dir(home), "nodejs", "node.exe"))
@@ -236,7 +240,7 @@ func apply(grant, attempted bool) error {
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
 	}
-	errs = append(errs, p.configure())
+	errs = append(errs, config.FirstLanguage(home, language), p.configure())
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
 		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}
@@ -246,7 +250,7 @@ func apply(grant, attempted bool) error {
 func (p *plan) configure() error {
 	gitErr := p.tool("git", &p.Tools.Git, gitZip, filepath.Join("cmd", "git.exe"), gitSetup)
 	if gitErr != nil {
-		p.Tools.GitError = "Git을 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · " + gitErr.Error()
+		p.Tools.GitError = language.Error(gitErr)
 	}
 	nodeErr := p.tool("node", &p.Tools.Node, nodeZip, "node.exe", nodeMSI)
 	if nodeErr == nil {
@@ -258,7 +262,7 @@ func (p *plan) configure() error {
 	}
 	if nodeErr != nil {
 		p.Tools.SRT = ""
-		p.Tools.SandboxError = "샌드박스를 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · " + nodeErr.Error()
+		p.Tools.SandboxError = language.Error(nodeErr)
 	}
 	return errors.Join(gitErr, nodeErr, write(record, p.Installation), write(filepath.Join(home, "config", "tools.json"), p.Tools))
 }
@@ -311,7 +315,7 @@ func (p *plan) reserve(name string) (string, error) {
 	}
 	dir := filepath.Join(home, name)
 	if _, err := os.Lstat(dir); err == nil {
-		return "", fmt.Errorf("%s · 기존 폴더를 덮어쓸 수 없습니다", dir)
+		return "", lang.Errorf("%s · 기존 폴더를 덮어쓸 수 없습니다", dir)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -322,7 +326,7 @@ func (p *plan) reserve(name string) (string, error) {
 func (p *plan) installSRT() error {
 	npm := filepath.Join(filepath.Dir(p.Tools.Node), "node_modules", "npm", "bin", "npm-cli.js")
 	if _, err := os.Stat(npm); err != nil {
-		return fmt.Errorf("npm이 포함된 Node.js가 필요합니다 · %s · %w", nodeMSI, err)
+		return lang.Errorf("npm이 포함된 Node.js가 필요합니다 · %s · %w", nodeMSI, err)
 	}
 	dir, err := p.reserve("npm")
 	if err != nil {

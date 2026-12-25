@@ -90,11 +90,17 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	c := startConsole(t, j.home, j.profile, model)
 	path, _ := archiveChat(t, c, j.repo)
 	chat := filepath.Base(path)
+	// Nobody has looked at what this one answers, so it stays however old it is.
 	other := c.createConversation(j.repo, "Keep this conversation open")
+	// What the person asked on the side of this one would go with it.
+	asked, _ := archiveChat(t, c, j.repo)
+	c.call("POST", asked+"/side", map[string]any{"text": "Aside", "model": modelTarget("openai", "chat")}, 200)
+	asked = filepath.Base(asked)
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{chat, asked, j.id, second.id}}, 200)
 	c.stop()
 	holdPolicyTask(t, active)
 	db := policyDB(t, j.home)
-	for _, id := range []string{chat, j.id, second.id, active.id} {
+	for _, id := range []string{chat, asked, j.id, second.id, active.id, filepath.Base(other)} {
 		policyAge(t, db, "opened_at", id, 8)
 	}
 	repo := oneArchivePath(t, j.home, "projects", "*", "internal.git")
@@ -123,10 +129,10 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	}
 	c = restartDuringArchive(t, j, model, repo, other, recent, run, oneArchivePath(t, j.home, "projects", "*", "runs", second.id+"-*"))
 	c.waitResult("automatic archive and Git cleanup", func() bool {
-		var state struct{ Items []struct{ ID string } }
-		c.get("/api/archives", &state)
+		var items []struct{ ID string }
+		c.get("/api/archives", &items)
 		var archived []string
-		for _, item := range state.Items {
+		for _, item := range items {
 			archived = append(archived, item.ID)
 		}
 		if !slices.Contains(archived, second.id) || !slices.Contains(archived, chat) {
@@ -147,7 +153,7 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	checkArchiveGitCalls(t, trace, 2)
 	checkArchivePacks(t, j.home, j.id, second.id, chat)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{j.id: true, second.id: true, active.id: false, recent: false})
-	checkPolicyList(t, c, "/api/conversations", map[string]bool{chat: true, filepath.Base(other): false})
+	checkPolicyList(t, c, "/api/conversations", map[string]bool{chat: true, asked: false, filepath.Base(other): false})
 	for _, pattern := range []string{filepath.Join("runs", j.id+"-*"), filepath.Join("conversations", chat)} {
 		files, err := filepath.Glob(filepath.Join(j.home, "projects", "*", pattern))
 		if err != nil || len(files) != 0 {
@@ -158,6 +164,42 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	+(SELECT count(*) FROM human_words WHERE conversation_id=?1)+(SELECT count(*) FROM sessions WHERE task_id=?2)
 	+(SELECT count(*) FROM events WHERE conversation_id=?1 OR task_id=?2)`, chat, j.id); n != 0 {
 		t.Fatalf("%d live records left", n)
+	}
+}
+
+// checkUnreadableExpiry checks that a settings file with a part that means nothing deletes no archive, whatever the rest of
+// it says, and puts nothing away that nobody opened for long, and that the first choices take the place of no file that can be read.
+func checkUnreadableExpiry(t *testing.T, home, profile, idle string, ids []string) {
+	t.Helper()
+	settings := filepath.Join(home, "config", "console.json")
+	saved, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sweep drops this one last.
+	last := filepath.Join(filepath.Dir(oneArchivePath(t, home, "archive", "*", ids[0]+".tar.gz")), "T-999.tar.gz.delete")
+	for path, text := range map[string]string{settings: `{"delete_after":30,"theme":"dusk"}`, last: ""} {
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := startConsole(t, home, profile, "")
+	defer c.stop()
+	c.waitResult("sweep without settings", func() bool { _, err := os.Stat(last); return os.IsNotExist(err) })
+	checkArchivePacks(t, home, ids...)
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{idle: false, ids[0]: true, ids[1]: true, ids[2]: true, ids[3]: true})
+	c.call("PUT", "/api/settings/console", map[string]int{"delete_after": 30}, 409)
+	checkArchivePacks(t, home, ids...)
+	var problems struct{ Files []struct{ Name string } }
+	if c.get("/api/problems", &problems); len(problems.Files) != 1 || problems.Files[0].Name != "console.json" {
+		t.Fatalf("unreadable files: %+v", problems)
+	}
+	if err := os.WriteFile(settings, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.call("POST", "/api/settings/console/rewrite", map[string]any{}, 409)
+	if now, err := os.ReadFile(settings); err != nil || !slices.Equal(now, saved) {
+		t.Fatalf("settings after a refused rewrite: %s, %v", now, err)
 	}
 }
 
@@ -302,10 +344,10 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]bool) {
 	t.Helper()
 	var rows []struct {
-		ID, Title, Repo, Status string
-		CreatedAt               string `json:"created_at"`
-		OpenedAt                string `json:"opened_at"`
-		Archived                bool
+		ID, Title, Repo, Project, Status string
+		CreatedAt                        string `json:"created_at"`
+		OpenedAt                         string `json:"opened_at"`
+		Archived                         bool
 	}
 	c.get(url, &rows)
 	if len(rows) != len(want) {
@@ -313,7 +355,7 @@ func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]b
 	}
 	for _, row := range rows {
 		archived, ok := want[row.ID]
-		if !ok || archived != row.Archived || row.Repo == "" || row.Title == "" || row.Status == "" || row.CreatedAt == "" || row.OpenedAt == "" {
+		if !ok || archived != row.Archived || row.Repo+row.Project == "" || row.Title == "" || row.Status == "" || row.CreatedAt == "" || row.OpenedAt == "" {
 			t.Errorf("unexpected item in %s: %+v", url, row)
 		}
 	}
@@ -334,48 +376,45 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	for _, id := range ids {
 		c.call("POST", "/api/tasks/"+id+"/archive", nil, 200)
 	}
-	policyAge(t, db, "archived_at", ids[0], 8)
+	policyAge(t, db, "archived_at", ids[0], 31)
 	policyAge(t, db, "archived_at", ids[1], 3)
 	c.stop()
 	c = startConsole(t, home, profile, "")
-	var settings struct {
-		Days  int
-		Items []struct {
-			ID         string
-			Size       int64
-			ArchivedAt string `json:"archived_at"`
-		}
+	type item struct {
+		ID         string
+		ArchivedAt string `json:"archived_at"`
 	}
-	c.get("/api/archives", &settings)
-	if settings.Days != 0 || len(settings.Items) != 5 {
-		t.Fatalf("default archive settings: %+v", settings)
+	var items []item
+	c.get("/api/archives", &items)
+	if len(items) != 5 {
+		t.Fatalf("archives kept by default: %+v", items)
 	}
-	for _, item := range settings.Items {
+	for _, item := range items {
 		at, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
-		if item.Size <= 0 || err != nil || (item.ID == ids[0]) != (time.Since(at) > 7*24*time.Hour) {
-			t.Fatalf("archive %s: size %d, archived at %q", item.ID, item.Size, item.ArchivedAt)
+		if err != nil || (item.ID == ids[0]) != (time.Since(at) > 30*24*time.Hour) {
+			t.Fatalf("archive %s: archived at %q", item.ID, item.ArchivedAt)
 		}
 	}
 	checkArchivePacks(t, home, ids...)
-	c.call("PUT", "/api/archives/settings", map[string]int{"days": 7}, 200)
+	c.call("PUT", "/api/settings/console", map[string]int{"delete_after": 30}, 200)
 	checkArchivePacks(t, home, ids[1:]...)
 	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[1]: true, ids[2]: true, ids[3]: true, ids[4]: true})
-	policyAge(t, db, "archived_at", ids[1], 8)
+	policyAge(t, db, "archived_at", ids[1], 31)
 	c.stop()
+	idle := registerTask(t, home, profile, repo, "Edition note", "The note is ready")
+	policyAge(t, db, "opened_at", idle, 8)
+	checkUnreadableExpiry(t, home, profile, idle, ids[1:])
 	c = startConsole(t, home, profile, "")
 	c.waitResult("expired archive removal", func() bool {
-		var state struct{ Items []struct{ ID string } }
-		c.get("/api/archives", &state)
-		return len(state.Items) == 3
+		c.get("/api/archives", &items)
+		return len(items) == 4 && !slices.ContainsFunc(items, func(i item) bool { return i.ID == ids[1] })
 	})
+	// With settings that can be read again, the idle one is put away too.
+	ids = append(ids, idle)
 	checkArchivePacks(t, home, ids[2:]...)
-	c.get("/api/archives", &settings)
-	if settings.Days != 7 {
-		t.Fatalf("saved archive age: %d", settings.Days)
-	}
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
 	checkArchivePacks(t, home, ids[3:]...)
-	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true})
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true, idle: true})
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": ids[3:]}, 200)
 	checkArchivePacks(t, home)
 	checkPolicyList(t, c, "/api/tasks", nil)

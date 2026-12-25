@@ -1,29 +1,90 @@
 package agentcli
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 type ToolCall struct {
 	ToolCallID, Title, Kind, Status string
 	// Only a driver handling a Theora MCP approval can set this, not an ACP title.
-	HostTool            string `json:"-"`
+	HostTool string `json:"-"`
+	// Started is when the driver first heard of the call, and Change what its edit does to its files.
+	Started             time.Time        `json:"-"`
+	Change              *linediff.Change `json:"-"`
 	RawInput, RawOutput json.RawMessage
 	Locations           []struct{ Path string }
 	Content             []struct {
 		Type, Path, OldText, NewText string
 		Content                      struct{ Text string }
 	}
+	// asked is the call as the CLI last asked permission for it: what was judged, whatever the CLI says of it later.
+	asked *ToolCall
+	// refused says that the call asked for was not let run, which the conversation has already.
+	refused bool
+	// remote says that the command runs in another environment of Codex, which no permission covers.
+	remote bool
+}
+
+// give adds to the arguments of the call. A CLI tells them in parts: as it announces the call, asks permission and tells its
+// end. A part adds to the ones before or corrects them, and takes none away. Arguments that are no object cannot be put
+// together with others: they stay, and as nothing can tell what would run, no permission covers them.
+func (t *ToolCall) give(args json.RawMessage) {
+	if len(args) == 0 || string(args) == "null" {
+		return
+	}
+	known, more := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	if len(t.RawInput) > 0 && json.Unmarshal(t.RawInput, &known) != nil {
+		return
+	}
+	if json.Unmarshal(args, &more) != nil {
+		t.RawInput = args
+		return
+	}
+	for name, value := range more {
+		if string(value) != "null" {
+			known[name] = value
+		}
+	}
+	t.RawInput, _ = json.Marshal(known) // it was JSON before, and has one form now
+}
+
+// told is the call with what one more ACP message says of it, which may be only a part.
+func (t ToolCall) told(data json.RawMessage) (ToolCall, error) {
+	next := t
+	// Unmarshal writes into the memory of what it finds, which t still names.
+	next.RawInput, next.RawOutput, next.Locations, next.Content = nil, nil, nil, nil
+	if err := json.Unmarshal(data, &next); err != nil {
+		return t, err
+	}
+	args := next.RawInput
+	next.RawInput = t.RawInput
+	next.give(args)
+	if next.RawOutput == nil {
+		next.RawOutput = t.RawOutput
+	}
+	if next.Locations == nil {
+		next.Locations = t.Locations
+	}
+	if next.Content == nil {
+		next.Content = t.Content
+	}
+	return next, nil
 }
 
 type params struct {
 	SessionID       string
-	ToolCall        ToolCall
+	ToolCall        json.RawMessage
 	Options         []struct{ OptionID, Kind string }
 	Update          json.RawMessage
 	Event, ToolName string
@@ -47,13 +108,8 @@ func (c *client) incoming(msg packet) error {
 	reply := object{"id": msg.ID}
 	switch msg.Method {
 	case "session/request_permission":
-		// ACP permissions may carry only a patch to the announced tool call.
-		call := c.pending[p.ToolCall.ToolCallID]
-		patch := struct{ ToolCall ToolCall }{call}
-		if json.Unmarshal(msg.Params, &patch) != nil {
-			active = false
-		}
-		allow, err := c.permit(active, patch.ToolCall)
+		call, known := c.asking(p.ToolCall)
+		allow, err := c.ask(active && known, call)
 		if err != nil {
 			return err
 		}
@@ -81,13 +137,23 @@ func (p params) permissionOutcome(allow bool) object {
 	return object{"outcome": outcome}
 }
 
-func (c *client) hook(active bool, msg packet, p params) (object, error) {
-	tool := p.ToolCall
-	if tool.Kind == "" {
-		tool.Kind = strings.ToLower(p.ToolName)
-		tool.RawInput = p.ToolInput
+// asking is the call an ACP permission request is about. The request may carry only a patch to the announced call.
+func (c *client) asking(patch json.RawMessage) (ToolCall, bool) {
+	var key struct{ ToolCallID string }
+	if json.Unmarshal(patch, &key) != nil {
+		return ToolCall{}, false
 	}
-	allow, err := c.permit(active && (p.Event == "pre_tool_use" || msg.Method == "_x.ai/hooks/pre_tool_use"), tool)
+	call, err := c.pending[key.ToolCallID].told(patch)
+	call.Change = call.edited(c.ctx)
+	return call, err == nil
+}
+
+func (c *client) hook(active bool, msg packet, p params) (object, error) {
+	tool, known := c.asking(p.ToolCall)
+	if active = active && (known || len(p.ToolCall) == 0); tool.Kind == "" {
+		tool.Kind, tool.RawInput = strings.ToLower(p.ToolName), p.ToolInput
+	}
+	allow, err := c.ask(active && (p.Event == "pre_tool_use" || msg.Method == "_x.ai/hooks/pre_tool_use"), tool)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +163,63 @@ func (c *client) hook(active bool, msg packet, p params) (object, error) {
 	}
 	return result, nil
 }
+
+// ask asks permission for a call of the CLI's own tool. One that is not let run ends there. So does one let run when the CLI
+// asks for something else under its id: what was judged and what ran are the same in every line of the conversation.
+func (c *client) ask(active bool, t ToolCall) (bool, error) {
+	if !active || t.ToolCallID == "" {
+		return c.permit(active, t)
+	}
+	if before := t.asked; before != nil && (t.refused || before.Kind != t.Kind || !bytes.Equal(before.RawInput, t.RawInput)) {
+		if err := c.lost(c.pending[t.ToolCallID]); err != nil {
+			return false, err
+		}
+		if !t.Started.IsZero() {
+			t.Started = time.Now().UTC()
+		}
+	}
+	t.asked, t.refused = nil, false
+	asked := t
+	t.asked = &asked
+	c.pending[t.ToolCallID] = t
+	allow, err := c.permit(active, t)
+	if err != nil || allow {
+		return allow, err
+	}
+	t.refused = true
+	c.pending[t.ToolCallID] = t
+	return false, c.turn.Observe(asked, "error: 허용되지 않아 실행하지 않음")
+}
+
+// announced keeps a call the CLI told of until it tells its end.
+func (c *client) announced(t ToolCall) {
+	if t.Started.IsZero() {
+		t.Started = time.Now().UTC()
+	}
+	c.pending[t.ToolCallID] = t
+}
+
+// ended records how a call came out. A refused call is in the conversation already, unless the CLI ran it all the same.
+func (c *client) ended(t ToolCall, out string) error {
+	delete(c.pending, t.ToolCallID)
+	if t.refused && t.Status != "completed" {
+		return nil
+	}
+	if t.asked != nil {
+		t.Kind, t.RawInput = t.asked.Kind, t.asked.RawInput
+	}
+	return c.turn.Observe(t, out)
+}
+
+// lost records a call whose end the CLI does not tell. Theora's own tools, which a CLI may ask for without announcing them,
+// are recorded where they run.
+func (c *client) lost(t ToolCall) error {
+	if t.Started.IsZero() && (t.Kind == "other" || t.Kind == "mcp") {
+		return nil
+	}
+	return c.ended(t, "결과 확인 불가")
+}
+
 func (c *client) permit(active bool, t ToolCall) (bool, error) {
 	if !active || c.turn.Permit == nil {
 		return false, nil
@@ -107,7 +230,11 @@ func (c *client) permit(active bool, t ToolCall) (bool, error) {
 	}
 	c.busy.Store(true)
 	defer c.busy.Store(false)
-	return c.turn.Permit(t)
+	allow, err := c.turn.Permit(c.alive, t)
+	if c.alive.Err() != nil && c.ctx.Err() == nil {
+		return false, io.EOF
+	}
+	return allow, err
 }
 func (c *client) update(data json.RawMessage) error {
 	var u struct {
@@ -119,9 +246,14 @@ func (c *client) update(data json.RawMessage) error {
 		return nil
 	}
 	switch u.SessionUpdate {
-	case "agent_message_chunk":
+	case "agent_message_chunk", "agent_thought_chunk":
 		var block struct{ Type, Text string }
-		if json.Unmarshal(u.Content, &block) == nil && block.Type == "text" && block.Text != "" {
+		if json.Unmarshal(u.Content, &block) != nil || block.Type != "text" || block.Text == "" {
+			return nil
+		}
+		if u.SessionUpdate == "agent_thought_chunk" {
+			c.thinking.Add(c.turn.Request.Stream, block.Text)
+		} else {
 			c.say(block.Text)
 		}
 	case "usage_update":
@@ -136,6 +268,7 @@ func (c *client) update(data json.RawMessage) error {
 // say adds the agent's words to the turn's text and its live stream. Several messages the agent writes
 // between two tool calls each start their own paragraph instead of running into the last.
 func (c *client) say(text string) {
+	c.thinking.End(c.turn.Request.Stream)
 	if c.resp.Timing.FirstOutput.IsZero() {
 		c.resp.Timing.FirstOutput = time.Now().UTC()
 	}
@@ -151,6 +284,7 @@ func (c *client) say(text string) {
 
 // toolBegins notes a tool call of the agent starting.
 func (c *client) toolBegins() error {
+	c.thinking.End(c.turn.Request.Stream)
 	if c.resp.Timing.FirstTool.IsZero() {
 		c.resp.Timing.FirstTool = time.Now().UTC()
 	}
@@ -172,6 +306,7 @@ func (c *client) flush() error {
 // closing is the turn's last message: the words after its last tool call. own is the agent's
 // copy of its last message, used when those words did not stream and were not handed over already.
 func (c *client) closing(own string) []codex.Item {
+	c.thinking.End(c.turn.Request.Stream)
 	text := c.text.String()
 	if text == "" && !strings.HasSuffix(c.said, own) {
 		text = own
@@ -192,15 +327,15 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 	if json.Unmarshal(data, &key) != nil || key.ToolCallID == "" {
 		return nil
 	}
-	call := c.pending[key.ToolCallID]
-	if json.Unmarshal(data, &call) != nil {
+	call, err := c.pending[key.ToolCallID].told(data)
+	if err != nil {
 		return nil
 	}
 	if call.Status != "completed" && call.Status != "failed" {
-		c.pending[call.ToolCallID] = call
+		c.announced(call)
 		return nil
 	}
-	delete(c.pending, call.ToolCallID)
+	call.Change = call.edited(c.ctx)
 	out := string(call.RawOutput)
 	if out == "" {
 		for _, part := range call.Content {
@@ -214,7 +349,37 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 	if call.Status == "failed" {
 		out = "error: " + out
 	}
-	return c.turn.Observe(call, out)
+	return c.ended(call, out)
+}
+
+var hunkRange = regexp.MustCompile(`(?m)^@@ .*$`)
+
+// edited compares the texts an ACP agent says it replaced. They can be parts of a file, so the lines have no numbers.
+func (t ToolCall) edited(ctx context.Context) *linediff.Change {
+	var all linediff.Change
+	for _, part := range t.Content {
+		if part.Type != "diff" {
+			continue
+		}
+		change, err := linediff.Diff(ctx, []byte(part.OldText), []byte(part.NewText), true)
+		if err != nil {
+			return nil
+		}
+		change.Patch = hunkRange.ReplaceAllString(change.Patch, "@@")
+		all.Join(change)
+	}
+	if all.Patch == "" {
+		return nil
+	}
+	return &all
+}
+
+// unfinished records the calls whose end the CLI did not tell before the turn's.
+func (c *client) unfinished(err error) error {
+	for _, call := range c.pending {
+		err = errors.Join(err, c.lost(call))
+	}
+	return err
 }
 
 // ACP's used/size are window occupancy, not a per-turn token receipt.

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -32,17 +34,24 @@ const (
 	canvasLimit = 4 << 20
 	frameW      = 420
 	frameH      = 280
+	// A frame stays large enough to be taken hold of, and on a board that can be shown whole.
+	frameLeastW, frameLeastH, boardEdge = 120, 80, 20000
 )
 
 // Frame is one screen on the board. Name is what people and the assistant call it; File is
-// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board; X, Y, W, H place it.
+// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board.
 type Frame struct {
-	Name string  `json:"name"`
-	File string  `json:"file"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
-	W    float64 `json:"w"`
-	H    float64 `json:"h"`
+	Name string `json:"name"`
+	File string `json:"file"`
+	Place
+}
+
+// Place is where a frame lies on the board and how large it is, in pixels.
+type Place struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
 }
 
 // CanvasFrame is a frame as the console draws it: markup for html and svg, a data URL for
@@ -65,7 +74,7 @@ type board struct {
 func frameName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
-		return "", fmt.Errorf("캔버스 화면 이름은 120자 이하의 한 줄 글이어야 함: %q", name)
+		return "", lang.Errorf("캔버스 화면 이름은 120자 이하의 한 줄 글이어야 함: %q", name)
 	}
 	return name, nil
 }
@@ -179,7 +188,7 @@ func (e *Engine) Canvas(id string) ([]CanvasFrame, error) {
 			data, err := root.ReadFile(canvasDir + "/" + f.File)
 			switch {
 			case err != nil:
-				frame.Error = "화면 파일을 읽지 못함: " + err.Error()
+				frame.Error = e.language().Say("화면 파일을 읽지 못함: %w", err)
 			case frame.Kind == "png":
 				frame.Image = "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 			default:
@@ -199,10 +208,10 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 		return "", err
 	}
 	if len(data) > canvasLimit {
-		return "", errors.New("캔버스 화면은 4MiB 이하여야 함")
+		return "", lang.Errorf("캔버스 화면은 4MiB 이하여야 함")
 	}
 	if kind == "png" && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
-		return "", errors.New("PNG 파일이 아님")
+		return "", lang.Errorf("PNG 파일이 아님")
 	}
 	var path string
 	return path, e.withBoard(id, func(c store.Conversation, root *os.Root, b *board) error {
@@ -212,8 +221,7 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 		old := ""
 		i := frameIndex(b, name)
 		if i < 0 {
-			x, y := freeSlot(b.Frames)
-			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind, X: x, Y: y, W: frameW, H: frameH})
+			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind, Place: freeSlot(b.Frames)})
 			i = len(b.Frames) - 1
 		} else if f := &b.Frames[i]; kindOf(f.File) != kind {
 			old, f.File = f.File, strings.TrimSuffix(f.File, filepath.Ext(f.File))+"."+kind
@@ -229,20 +237,42 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 			return nil
 		}
 		if err := root.Remove(canvasDir + "/" + old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("옛 화면 파일 %s을 지우지 못함: %w", old, err)
+			return lang.Errorf("옛 화면 파일 %s을 지우지 못함: %w", old, err)
 		}
 		return nil
 	})
 }
 
-// freeSlot is the first cell of a two-column grid that no frame starts at.
-func freeSlot(frames []Frame) (float64, float64) {
+// freeSlot is the first cell of a two-column grid that no frame reaches into, wherever the person put them.
+func freeSlot(frames []Frame) Place {
 	for n := 0; ; n++ {
-		x, y := float64(n%2*(frameW+60)), float64(n/2*(frameH+70))
-		if !slices.ContainsFunc(frames, func(f Frame) bool { return f.X == x && f.Y == y }) {
-			return x, y
+		at := Place{X: float64(n % 2 * (frameW + 60)), Y: float64(n / 2 * (frameH + 70)), W: frameW, H: frameH}
+		if !slices.ContainsFunc(frames, func(f Frame) bool {
+			return f.X < at.X+at.W && at.X < f.X+f.W && f.Y < at.Y+at.H && at.Y < f.Y+f.H
+		}) {
+			return at
 		}
 	}
+}
+
+// PlaceFrame puts a frame where the person dropped it, in the size they gave it. Every frame has a place of its own,
+// so this holds whatever else happened to the board meanwhile.
+func (e *Engine) PlaceFrame(id, name string, at Place) error {
+	if at.W < frameLeastW || at.H < frameLeastH || max(math.Abs(at.X), math.Abs(at.Y), at.W, at.H) > boardEdge {
+		return lang.Errorf("캔버스 화면을 둘 수 없는 자리나 크기임")
+	}
+	err := e.withBoard(id, func(_ store.Conversation, root *os.Root, b *board) error {
+		i := frameIndex(b, name)
+		if i < 0 {
+			return lang.Errorf("캔버스에 %q 화면이 없음", name)
+		}
+		b.Frames[i].Place = at
+		return writeBoard(root, b)
+	})
+	if err == nil && e.CanvasChanged != nil {
+		e.CanvasChanged(id)
+	}
+	return err
 }
 
 // RemoveCanvas drops a frame and its file.
@@ -251,7 +281,7 @@ func (e *Engine) RemoveCanvas(id, name string) error {
 	return e.withBoard(id, func(_ store.Conversation, root *os.Root, b *board) error {
 		i := frameIndex(b, name)
 		if i < 0 {
-			return fmt.Errorf("캔버스에 %q 화면이 없음", name)
+			return lang.Errorf("캔버스에 %q 화면이 없음", name)
 		}
 		file := b.Frames[i].File
 		b.Frames = slices.Delete(b.Frames, i, i+1)
@@ -279,10 +309,10 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 	out := CanvasSave{Saved: []string{}, Existing: []string{}}
 	rel := filepath.Clean(filepath.FromSlash(strings.TrimSpace(folder)))
 	if !filepath.IsLocal(rel) {
-		return out, fmt.Errorf("프로젝트 안 폴더여야 함: %q", folder)
+		return out, lang.Errorf("프로젝트 안 폴더여야 함: %q", folder)
 	}
 	err := e.withBoard(id, func(c store.Conversation, root *os.Root, b *board) error {
-		project, err := os.OpenRoot(c.Repo)
+		project, err := os.OpenRoot(c.Folder)
 		if err != nil {
 			return err
 		}
@@ -306,18 +336,18 @@ func (e *Engine) SaveCanvas(id, folder string, names []string, overwrite bool) (
 				return err
 			}
 			if !written {
-				out.Existing = append(out.Existing, filepath.Join(c.Repo, target))
+				out.Existing = append(out.Existing, filepath.Join(c.Folder, target))
 				continue
 			}
-			out.Saved = append(out.Saved, filepath.Join(c.Repo, target))
+			out.Saved = append(out.Saved, filepath.Join(c.Folder, target))
 		}
 		if chosen == 0 {
-			return errors.New("저장할 캔버스 화면이 없음")
+			return lang.Errorf("저장할 캔버스 화면이 없음")
 		}
 		return nil
 	})
 	if err != nil && len(out.Saved) > 0 {
-		err = fmt.Errorf("%w (이미 저장함: %s)", err, strings.Join(out.Saved, ", "))
+		err = lang.Errorf("%w (이미 저장함: %s)", err, strings.Join(out.Saved, ", "))
 	}
 	return out, err
 }
@@ -349,7 +379,7 @@ func writeProjectFile(project *os.Root, name string, data []byte, overwrite bool
 	}
 	if err != nil {
 		if removeErr := project.Remove(target); removeErr != nil {
-			err = fmt.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, target, removeErr)
+			err = lang.Errorf("%w; 쓰다 만 %s을 지우지 못함: %v", err, target, removeErr)
 		}
 	}
 	return err == nil, err
@@ -361,7 +391,7 @@ func canvasSource(project, profile, path string) (string, []byte, error) {
 	path = permission.Absolute(project, profile, path)
 	kind := kindOf(path)
 	if kind == "" {
-		return "", nil, errors.New("html·svg·png 파일만 넣을 수 있음")
+		return "", nil, lang.Errorf("html·svg·png 파일만 넣을 수 있음")
 	}
 	f, _, err := fileio.OpenRegular(path)
 	if err != nil {
@@ -375,28 +405,14 @@ func canvasSource(project, profile, path string) (string, []byte, error) {
 // Visual reads a show_visual drawing of the conversation by its event id, from the call's
 // arguments in the transcript.
 func (e *Engine) Visual(ctx context.Context, id string, event int64) (Visual, error) {
-	c, err := e.Store.Conversation(id)
+	path, step, err := e.step(id, event)
 	if err != nil {
 		return Visual{}, err
 	}
-	rows, err := e.Store.ConversationEvents(id, event+1, 1)
-	if err != nil {
-		return Visual{}, err
+	if step.Visual == "" {
+		return Visual{}, errNoVisual
 	}
-	var call struct {
-		Name   string
-		Visual *struct{ Offset int64 }
-	}
-	if len(rows) == 1 && rows[0].ID == event {
-		err = json.Unmarshal(rows[0].Data, &call)
-	}
-	if err != nil {
-		return Visual{}, err
-	}
-	if call.Name != "show_visual" || call.Visual == nil {
-		return Visual{}, ErrNoVisual
-	}
-	item, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), call.Visual.Offset)
+	item, err := session.ReadItemAt(ctx, path, step.Call)
 	if err != nil {
 		return Visual{}, err
 	}
@@ -404,8 +420,7 @@ func (e *Engine) Visual(ctx context.Context, id string, event int64) (Visual, er
 	return v, json.Unmarshal([]byte(item.Arguments), &v)
 }
 
-// ErrNoVisual is the answer for an event id that is not a drawing of the conversation.
-var ErrNoVisual = fmt.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
+var errNoVisual = lang.Errorf("이 대화에 그런 그림이 없음: %w", fs.ErrNotExist)
 
 // PutVisual places a drawing of the chat on the canvas under its title, replacing a frame of
 // that name, and notes in the conversation that the person did it.
@@ -417,6 +432,5 @@ func (e *Engine) PutVisual(ctx context.Context, id string, event int64) error {
 	if _, err := e.PutCanvas(id, v.Title, "html", []byte(v.HTML)); err != nil {
 		return err
 	}
-	line := fmt.Sprintf("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title))
-	return e.Store.ConversationEvent(id, "notice", "turn", line, map[string]string{"text": line})
+	return e.notice(id, lang.Textf("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title)), nil)
 }

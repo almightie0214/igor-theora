@@ -1,0 +1,27 @@
+/* The steps a Task goes through, in the panel and under its line in a conversation. */
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:2px 0 12px;font-size:13px;color:var(--muted)}
+.strip ol{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;padding:0;list-style:none}
+.strip li{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.strip li+li::before{content:"";width:5px;height:5px;margin:0 3px 0 1px;border:solid var(--muted);border-width:1px 1px 0 0;transform:rotate(45deg);opacity:.7}
+.strip li.at{color:var(--ink);font-weight:600}
+.strip li.over{color:var(--soft)}
+.strip li.over svg.i{width:12px;height:12px;color:var(--ok)}
+.strip .facts{font-size:12px;font-variant-numeric:tabular-nums}
+.strip .facts>span+span::before{content:" · "}
+.strip .token-usage{font:inherit}
+.strip .token-usage>span{width:auto}
+.task-card{margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+.task-card .tline-row{display:flex;align-items:center}
+.task-card .tline-row>.ib{flex:none;margin-left:2px}
+.task-card .tline{flex:1;min-width:0;height:30px;margin:0;padding-left:4px;border:0;border-radius:0 7px 7px 0;background:none}
+.task-card .tline:hover{background:var(--hover)}
+.task-card:has(.tline[aria-current=true]){border-color:color-mix(in oklab,var(--accent-fg) 45%,transparent);background:var(--sel)}
+.task-stages{padding:8px 12px 6px;border-top:1px solid var(--line)}
+.task-stages p{margin:0 0 6px}
+.task-stages .strip{margin-bottom:8px}
+.stage-pieces button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:0 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:13px;text-align:left;white-space:nowrap;cursor:pointer}
+.stage-pieces button:hover{background:var(--hover)}
+.stage-pieces b{flex:none;font-weight:500}
+.stage-pieces .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
+.stage-pieces small{flex:none;color:var(--muted);font-size:12px}
+@media (pointer:coarse),(max-width:759.98px){.task-card .tline{height:44px}.stage-pieces button{min-height:44px}.stage-pieces small:not(:last-child){display:none}}

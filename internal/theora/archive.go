@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -58,7 +58,7 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, deferPrune bool) (err error) {
+func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, left store.Left, automatic bool) (err error) {
 	dirs, err := p.sources()
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 			return err
 		}
 	}
-	err = db.ArchiveRows(item, func(rows io.WriterTo) (string, error) {
+	err = db.ArchiveRows(item, left, automatic, func(rows io.WriterTo) (string, error) {
 		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
 		if err != nil {
 			return "", err
@@ -103,7 +103,7 @@ func (p archivePaths) save(ctx context.Context, db *store.Store, item store.Arch
 		}
 		return errors.Join(err, readErr)
 	}
-	return p.cleanup(ctx, deferPrune)
+	return p.cleanup(ctx, automatic)
 }
 
 func (p archivePaths) resetStage() error {
@@ -272,8 +272,9 @@ func (p archivePaths) discard(db *store.Store) error {
 	return removeFile(dead)
 }
 
-// discard deletes an archived item for good. A conversation started without a project takes its own folder along;
-// the folder goes after the archive, so a failure leaves no conversation without its files, and names the folder left.
+// discard deletes an archived item for good. A conversation started without a project takes its own folder along, unless
+// one that forked off goes on in it. The folder goes after the archive, so a failure leaves no conversation without its
+// files, and names the folder left.
 func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 	if err := p.discard(a.db); err != nil {
 		return err
@@ -281,60 +282,108 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 	if !config.IsPlayground(a.profile, item.Repo) {
 		return nil
 	}
+	if used, err := a.db.HasConversations(item.Repo); err != nil || used {
+		return err
+	}
 	if err := fileio.RemoveAll(item.Repo); err != nil {
-		return fmt.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)
+		return lang.Errorf("%s를 지웠지만 플레이그라운드 폴더 %s를 지우지 못했습니다: %w", item.ID, item.Repo, err)
 	}
 	return nil
 }
 
-var errActive = errors.New("실행 중인 항목은 보관할 수 없습니다")
+var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
-func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (err error) {
+// checkLeft keeps an item from being archived by itself, whatever asks for that, while it waits for the person or has something
+// in it that they left. Questions on the side would go with it, and nobody is there to be told.
+func (a *consoleAPI) checkLeft(id string, asked []store.SideQuestion) error {
+	if len(asked) > 0 || a.conversations.Attentions()[id].State == "wait" {
+		return errActive
+	}
+	return a.db.CheckLeft(id)
+}
+
+// archiveItem tells how many questions on the side go with the conversation: those are not kept.
+func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (sides int, err error) {
 	p, err := itemPaths(a.home, item)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if p.isTask() {
-		release, ok, e := a.db.TryLockTask(p.id)
-		if e != nil {
-			return e
-		}
-		if !ok {
-			return errActive
-		}
-		defer func() { err = errors.Join(err, release()) }()
-	} else {
-		finish := a.conversations.PrepareArchive(p.id, automatic)
-		if finish == nil {
-			return errActive
-		}
-		defer func() {
-			// A failed wake cannot undo an already published archive.
-			if wakeErr := finish(); wakeErr != nil {
-				if err != nil {
-					err = errors.Join(err, wakeErr)
-				} else {
-					a.output.report(p.id+" 보관 후 미뤄 둔 Task 결과 보고 시작 실패", wakeErr)
-				}
-			}
-		}()
+	finish, err := a.reserve(p, automatic)
+	if err != nil {
+		return 0, err
 	}
+	defer func() { err = finish(err) }()
 	if err = checkPending(a.db, p.id); err != nil {
-		return err
+		return 0, err
 	}
 	if item.ArchivedAt != "" {
-		return fmt.Errorf("%s 이미 보관됨", p.id)
+		return 0, lang.Errorf("%s 이미 보관됨", p.id)
 	}
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
-		return err
+		return 0, err
 	}
-	if err = p.save(ctx, a.db, item, automatic); err != nil || p.isTask() {
-		return err
+	asked, err := a.db.SideQuestions(p.id)
+	if err != nil {
+		return 0, err
+	}
+	if !automatic {
+		a.takenUp(p.id)
+	} else if err := a.checkLeft(p.id, asked); err != nil {
+		return 0, err
+	}
+	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
+	if err != nil {
+		return 0, err
+	}
+	done, files, err := a.clearFolder(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	err = p.save(ctx, a.db, item, store.Left{Said: said, Changes: files}, automatic)
+	now, readErr := a.db.ArchiveItem(p.id)
+	err = errors.Join(err, done(readErr != nil || now.ArchivedAt != ""))
+	a.attend(p.id)
+	if err != nil || p.isTask() {
+		return 0, err
 	}
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.
 	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
 	a.conversations.CloseTerminals(p.id)
-	return nil
+	a.conversations.Browser.Forget(p.id)
+	// One that cannot be removed now goes when the console starts next.
+	a.wg.Go(a.conversations.RemoveSides)
+	return len(asked), nil
+}
+
+// reserve keeps an item at rest until finish, which is given what came of it.
+func (a *consoleAPI) reserve(p archivePaths, automatic bool) (finish func(error) error, err error) {
+	if p.isTask() {
+		release, ok, err := a.db.TryLockTask(p.id)
+		if err == nil && !ok {
+			err = errActive
+		}
+		return func(err error) error { return errors.Join(err, release()) }, err
+	}
+	wake := a.conversations.Reserve(p.id, automatic)
+	if wake == nil {
+		return nil, errActive
+	}
+	return func(err error) error {
+		wakeErr := wake()
+		if wakeErr != nil && err == nil { // A failed wake cannot undo an already published archive.
+			a.output.report(lang.Textf("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
+			return nil
+		}
+		return errors.Join(err, wakeErr)
+	}, nil
+}
+
+// clearFolder takes the worktree of a conversation out of the way. The caller tells whether it was archived.
+func (a *consoleAPI) clearFolder(ctx context.Context, p archivePaths) (done func(archived bool) error, files int, err error) {
+	if p.isTask() {
+		return func(bool) error { return nil }, 0, nil
+	}
+	return a.conversations.ArchiveWorktree(ctx, p.id)
 }
 
 func archiveKind(id string) string {
@@ -347,7 +396,7 @@ func archiveKind(id string) string {
 func checkPending(db *store.Store, id string) error {
 	item, err := db.ArchiveItem(id)
 	if err == nil && item.LandingPending {
-		return &apiError{409, fmt.Sprintf("%s 반영 결과가 미확정이라 보관하거나 삭제할 수 없습니다", id)}
+		return &apiError{409, lang.Errorf("%s 반영 결과가 미확정이라 보관하거나 삭제할 수 없습니다", id)}
 	}
 	return err
 }

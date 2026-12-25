@@ -3,14 +3,14 @@ package theora
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type consoleConnection struct{ origin, token, lock string }
@@ -27,7 +27,7 @@ func consoleCredentials(home string, port uint16) (consoleConnection, error) {
 func printLogin(ctx context.Context, home string, out io.Writer) error {
 	port, err := readPort(filepath.Join(home, "data", "console.lock"))
 	if err != nil {
-		return fmt.Errorf("이 홈의 콘솔을 먼저 시작하세요 · %w", err)
+		return lang.Errorf("이 홈의 콘솔을 먼저 시작하세요 · %w", err)
 	}
 	c, err := consoleCredentials(home, port)
 	if err != nil {
@@ -41,11 +41,11 @@ func printLogin(ctx context.Context, home string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return writeLoginAddresses(out, pc, strings.TrimPrefix(phone, c.origin))
+	return writeLoginAddresses(out, config.Language(home), pc, strings.TrimPrefix(phone, c.origin))
 }
 
-func writeLoginAddresses(out io.Writer, pc, phone string) error {
-	_, err := fmt.Fprintf(out, "%s\n이 PC에 Tailscale이 없으면 폰에서 접속할 수 없습니다. Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone)
+func writeLoginAddresses(out io.Writer, l lang.Language, pc, phone string) error {
+	_, err := io.WriteString(out, l.Say("%s\n이 PC에 Tailscale이 없으면 폰에서 접속할 수 없습니다. Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone))
 	return err
 }
 
@@ -60,7 +60,7 @@ func (s *consoleConnection) login(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !strings.HasPrefix(path, "/login?code=") {
-		return "", errors.New("로그인 주소를 받지 못했습니다")
+		return "", lang.Errorf("로그인 주소를 받지 못했습니다")
 	}
 	return s.origin + path, nil
 }
@@ -88,7 +88,7 @@ func (s *consoleConnection) request(ctx context.Context, method, path string) (*
 		return nil, err
 	}
 	if !alive {
-		return nil, errors.New("콘솔 서버가 종료되었습니다")
+		return nil, lang.Errorf("콘솔 서버가 종료되었습니다")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, s.origin+"/api/desktop/"+path, nil)
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *consoleConnection) request(ctx context.Context, method, path string) (*
 	resp, err := client.Do(req)
 	if err == nil && resp.StatusCode/100 != 2 {
 		resp.Body.Close()
-		return nil, fmt.Errorf("콘솔 %s: %s", path, resp.Status)
+		return nil, lang.Errorf("콘솔 %s: %s", path, resp.Status)
 	}
 	return resp, err
 }

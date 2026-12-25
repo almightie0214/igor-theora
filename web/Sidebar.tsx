@@ -1,240 +1,139 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { Account, AccountProvider, Project, Task } from './api'
-import { taskDot, type Conversation } from './conversation'
-import { accountName, errorText, isRunning, isStopped, request, taskPath, conversationPath } from './api'
-import { useContextMenu } from './menu'
-import { readPreference, savePreference } from './layout'
-import { ErrorBand } from './Panel'
-import { relative } from './detail'
-import { ProjectTaskActions } from './ProjectTaskActions'
+import { Fragment, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { conversationPath, projectName, request, taskPath, type Account, type AccountProvider, type Project } from './api'
+import { byState, listed as latest, shows, states, type Attentions, type Item } from './attention'
+import { act, keyOf, tip, useActions } from './actions'
+import { comparePath, folded, membersOf } from './compared'
+import { startOf, type Unsent } from './draft'
 import { Icon, IconButton } from './icons'
-import { sections, type Section } from './route'
-import { QuotaBars, useNow } from './Quota'
+import { setLook, useLook } from './look'
+import { usePreferences } from './preferences'
+import { PickBar } from './PickBar'
+import { ProjectTaskActions } from './ProjectTaskActions'
+import type { Problems } from './Problems'
+import { QuotaMenu } from './QuotaMenu'
+import { LabelMark } from './RowMenu'
+import { Rows } from './rows'
+import { sections, type Section } from './sections'
+import { ComparedRow, ConversationRow, ModelRow, TaskRow, UnsentRow } from './SideRow'
+import './sidebar.css'
+import { say } from './text'
+import { toast, toastFailure } from './Toast'
+import { useDragging, useFileDrop } from './useDragging'
+import { useStored } from './useStored'
+import { ViewMenu } from './ViewMenu'
 
 interface Props {
-  archive: (id: string) => Promise<void>
-  conversations: Conversation[]; conversation: string; inbox: boolean
-  project: string; projects: Project[]; selectProject: (project: string) => void
-  tasks: Task[]; accounts: Account[]; providers: AccountProvider[]; current: string; unread: number
+  /** Those of the project, and those of every project. */
+  items: Item[]; all: Item[]
+  live: Attentions; conversation: string; /** The number of those that are being compared. */ compare: string; now: boolean; archive: boolean
+  /** Rows are picked here, not in the overview over the screen. */
+  picks: boolean
+  /** How many of the latest are listed. */
+  listing: number; more: () => void
+  project: string; projects: Project[]
+  accounts: Account[]; providers: AccountProvider[]; problems?: Problems; current: string; unread: number
+  /** Opens a new conversation, in the project if one is given. */
+  start: (repo?: string) => void
+  /** The new conversations not sent yet, and the number of the one on the screen: 0 is an empty box, -1 none of them. */
+  unsent: Unsent[]; written: number
+  /** Puts files dropped on a conversation in its message box, or with an empty id in one for a new conversation. */
+  attach: (id: string, files: File[]) => void
   navigate: (path: string) => void; collapse?: () => void; find?: () => void
 }
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', mcp:'plug', skills:'book', tokens:'chart', general:'sliders'}
-
-/** The quota panel shares the settings menu's lifetime but scrolls independently. */
-function QuotaMenu({accounts, providers, navigate}: {accounts: Account[]; providers: AccountProvider[]; navigate: (path: string) => void}) {
-  const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const now = useNow()
-  const [checking, setChecking] = useState(false)
-  const [failure, setFailure] = useState('')
-  const [failures, setFailures] = useState<Record<string, string>>({})
-  // The new limits arrive through the settings event the server sends after asking the providers.
-  async function recheck() {
-    setChecking(true); setFailure('')
-    try { setFailures((await request<{errors: Record<string, string>}>('/api/accounts/refresh', {})).errors || {}) }
-    catch (e) { setFailure(errorText(e)) }
-    finally { setChecking(false) }
-  }
-  useEffect(() => {
-    if (!open) return
-    menu.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
-    function outside(e: PointerEvent) { if (!button.current?.parentElement?.contains(e.target as Node)) setOpen(false) }
-    function key(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); button.current?.focus() } }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key, true) }
-  }, [open])
-  const limited = accounts.flatMap(a => {
-    const windows = a.logged_in && !a.auth_error ? (a.windows || []).filter(w => w.remaining_percent !== null) : []
-    return windows.length ? [{a, windows, left: Math.min(...windows.map(w => w.remaining_percent!))}] : []
-  })
-  const names = Object.fromEntries(providers.map(p => [p.id, p.name]))
-  const groups = [...new Set(limited.map(q => q.a.provider))]
-  // The button marks only what a person must fix; a spent limit needs nothing, as roles move to their next model.
-  const problems = accounts.flatMap(a => a.auth_error ? [accountName(a)+' 인증 파일 오류'] : !a.logged_in ? [(names[a.provider] || a.provider)+' 로그인 없음'] : [])
-  return <div className="quota-menu">
-    <button ref={button} className="srow quota" aria-haspopup="menu" aria-expanded={open} title={problems.join(' · ') || '설정'} onClick={() => setOpen(!open)}>
-      <Icon name="gear"/>설정
-      {!!problems.length && <Icon name="alert" className="quota-alert"/>}
-    </button>
-    {open && <div ref={menu} className="menu-pop">
-      <div role="menu" aria-label="설정">
-        {Object.entries(sections).map(([id, label]) => <button key={id} className="item" role="menuitem" onClick={() => {
-          setOpen(false)
-          button.current?.focus()
-          navigate('/settings/' + id)
-        }}><Icon name={sectionIcons[id as Section]}/>{label}</button>)}
-      </div>
-      {!!groups.length && <section className="quota-panel" aria-label="사용량" tabIndex={0}>
-        <h3>사용량<IconButton name="refresh" className={checking ? 'spin' : ''} label="한도 다시 조회" disabled={checking} onClick={() => void recheck()}/></h3>
-        {failure && <p className="quota-error" role="alert">{failure}</p>}
-        {groups.map(p => <Fragment key={p}><h4>{names[p] || p}</h4>{limited.filter(q => q.a.provider === p).map(q =>
-          <div className="acct" key={q.a.account}><div className="acct-name">{accountName(q.a)}</div><QuotaBars windows={q.windows} now={now} short/>
-            {failures[q.a.account] && <p className="quota-error" role="alert">{failures[q.a.account]}</p>}</div>)}</Fragment>)}
-      </section>}
-    </div>}
-  </div>
-}
-
-const isWaiting = (t: Task) => t.display_status === 'waiting'
-const needsLook = (t: Task) => isStopped(t) || isRunning(t) || isWaiting(t)
-const taskNumber = (t: Task) => Number(t.id.slice(2))
-
-export function conversationState(c: Conversation, stopped = false, running: Task[] = []) {
-  return c.sandbox_pending ? ['run pulse','샌드박스 준비 중'] : c.status === 'working' ? ['run pulse','작업 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'asking' ? ['warn',c.ask_kind === 'question' ? '답 기다림' : '허락 기다림'] :
-    c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : stopped ? ['ring err','Task 멈춤'] :
-    running.length ? [taskDot(running[0]),running.length > 1 ? 'Task ' + running.length + '개 진행 중' : '회차 ' + running[0].round] : ['','']
-}
-
-export function taskState(t: Task) {
-  return t.archived ? '보관' : isRunning(t) ? (t.intervention_stage ? '무진전 신호' : '진행 중') : isStopped(t) ? '멈춤' : isWaiting(t) ? '대기' : '착륙'
-}
-
-function TaskRow({task: t, current, sub, open}: {task: Task; current: string; sub?: boolean; open: () => void}) {
-  return <button className={'srow ' + (sub ? 'sub ' : '') + (t.id === current ? 'cur' : '')} title={t.id + ' ' + t.title}
-    aria-current={t.id === current ? 'page' : undefined} onClick={open}>
-    <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
-    <span className="r">{t.archived ? '보관됨' : isRunning(t) ? '회차 ' + t.round : relative(isWaiting(t) ? t.registered_at : t.ended_at || t.last_event_at)}</span>
-    <span className={'dot ' + taskDot(t)} title={taskState(t)}/>
-  </button>
-}
-
-const activeChat = (c: Conversation) => ['working','preparing','asking'].includes(c.status)
-
-function ConversationRow({c, current, dot, label, navigate, archive, pinned, togglePin, children}: Pick<Props, 'navigate' | 'archive'> & {
-  c: Conversation; current: boolean; dot: string; label: string; pinned: boolean; togglePin: () => void; children: ReactNode
-}) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const pin = pinned ? '고정 해제' : '상단 고정'
-  const {show, box, trigger, onKeyDown, choose} = useContextMenu<HTMLDivElement>(() => navigate(conversationPath(c.id)), !activeChat(c) && !busy)
-  const status = busy ? '보관 중' : label
-  async function archiveChat() {
-    setBusy(true)
-    setError('')
-    try { await archive(c.id) }
-    catch (e) { setError(errorText(e)) }
-    finally { setBusy(false) }
-  }
-  return <>
-    <div className="conv" ref={box} onKeyDown={onKeyDown}>
-      {children}
-      <button className={'srow ' + (current ? 'cur' : '')} aria-current={current ? 'page' : undefined} {...trigger}>
-        <span className="t">{c.title || c.id}</span>
-        {status && <span className="r">{status}</span>}
-        {dot && <span className={'dot ' + dot}/>}
-      </button>
-      <IconButton className="pin" name={pinned ? 'unpin' : 'pin'} label={(c.title || c.id) + ' ' + pin} title={pin} aria-pressed={pinned} disabled={busy} onClick={togglePin}/>
-      {show && <span className="menu on card archive-menu" role="menu" aria-label={c.title || c.id}>
-        <button role="menuitem" onClick={() => choose(togglePin)}>{pin}</button>
-        <button role="menuitem" onClick={() => choose(archiveChat)}>대화 보관</button>
-      </span>}
-    </div>
-    {error && <ErrorBand stage="보관" text={error}/>}
-  </>
-}
-
-function readPins(): Set<string> {
-  try {
-    const value = JSON.parse(readPreference('theora.pinned') || '[]')
-    if (Array.isArray(value)) return new Set(value.filter(id => typeof id === 'string'))
-  } catch { /* Ignore malformed preferences. */ }
-  return new Set()
-}
-
-const filters = {all:'전체', active:'진행 중', attention:'확인 필요'} as const
-
-/** Keep linked Tasks under their conversation even when a filter hides it. */
 export function Sidebar(props: Props) {
-  const {tasks, project, current, navigate} = props
+  const {live, project, current, conversation, compare, written, navigate} = props
+  // Those that got the same words are one row.
+  const items = useMemo(() => folded(props.items), [props.items]), all = useMemo(() => folded(props.all), [props.all])
   const [folds, setFolds] = useState<Record<string, boolean>>({})
-  const [pins, setPins] = useState(readPins)
-  const [filter, setFilter] = useState<keyof typeof filters>('all')
-  const [grouped, setGrouped] = useState(() => readPreference('theora.sidebar.grouped') === 'true')
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
-  function togglePin(id: string) {
-    const next = new Set(pins)
-    if (!next.delete(id)) next.add(id)
-    setPins(next)
-    savePreference('theora.pinned', JSON.stringify([...next]))
+  const [filter, setFilter] = useState<'' | 'wait' | 'work'>('')
+  const {group} = usePreferences()
+  // What was put off is out of the way until the person looks for it.
+  const [closed, setClosed] = useStored<Record<string, boolean>>('theora.side.folded', {later: true})
+  // While the pointer is over the list its rows keep the places of the states it had then: a row must not move away under a click.
+  const [held, setHeld] = useState<Attentions>()
+  const place = (i: Item) => held?.[i.id] ?? i.at
+  /** Whether it, or one of those it stands for, is on the screen. */
+  const isAt = (i: Item) => i.members ? i.id === 'compare-' + compare || i.members.some(m => m.id === conversation) : i.id === conversation
+  const pathOf = (i: Item) => i.members ? comparePath(i.chat!.worktree!.compared!) : conversationPath(i.id)
+  const passing = items.filter(i => !filter || place(i).state === filter).sort((a, b) => byState(place(a), place(b)))
+  const recent = new Set(latest(items, props.listing))
+  const shown = passing.filter(i => filter || recent.has(i) || place(i).state !== 'seen' || i.at.until || i.at.goes || isAt(i) || i.id === current)
+  const chats = shown.filter(i => i.chat), loose = shown.filter(i => i.task)
+  const later: Section = {key: 'later', name: say('나중에'), items: chats.filter(i => i.at.until)}
+  const parts = sections(chats.filter(i => !i.at.until), group, props.projects, place)
+  const {put} = useContext(Rows)
+  const whole = (key: string) => sections(all.filter(i => i.chat).sort((a, b) => byState(place(a), place(b))), group, props.projects, place).find(p => p.key === key)!.items.map(i => i.id)
+  // What moves one row moves all that it stands for.
+  const every = (ids: string[]) => ids.flatMap(id => membersOf(all.find(i => i.id === id)!).map(m => m.id))
+  const drag = useDragging(parts, whole, (ids, to) => void put(every(ids), {...to, order: to.order && every(to.order)}).catch(toastFailure), () => setHeld(undefined))
+  const files = useFileDrop(props.attach)
+  const [removed, setRemoved] = useState<number[]>([])
+  const unsent = filter ? [] : props.unsent.filter(u => (!project || u.project === project) && !removed.includes(u.id))
+  // The words go for good once the way back has passed.
+  function remove({id, task}: Unsent) {
+    const back = () => setRemoved(ids => ids.filter(other => other !== id))
+    setRemoved(ids => [...ids, id])
+    if (written === id) props.start()
+    toast(say('쓰다 만 글을 지웠습니다'), back, () => request('/api/drafts', {input: {id}}, undefined, 'PUT')
+      .then(() => { if (task) startOf(0, task).load() }, e => { back(); toastFailure(e) }))
   }
-  function toggleGroups() {
-    setGrouped(!grouped)
-    savePreference('theora.sidebar.grouped', String(!grouped))
+  const listed = [...parts, later].flatMap(p => closed[p.key] ? [] : p.items)
+  function step(by: number) {
+    const at = listed.findIndex(isAt)
+    navigate(pathOf(listed[((at < 0 && by < 0 ? 0 : at) + by + listed.length) % listed.length]))
   }
-  const scoped = project ? tasks.filter(t => t.repo === project) : tasks
-  // The same link the conversation's own Task list uses, so a Task for another project still sits under the conversation that registered it.
-  const rows = props.conversations.filter(c => !c.archived).map(c => ({c, kids: tasks.filter(t => t.origin_conversation === c.id || t.id === c.task).sort((a,b) => taskNumber(a) - taskNumber(b))}))
-  const held = new Set(rows.flatMap(r => r.kids.map(t => t.id)))
-  const alone = scoped.filter(t => !held.has(t.id))
-  const live = alone.filter(t => !t.archived)
-  const landed = live.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
-    .sort((a,b) => (b.ended_at || '').localeCompare(a.ended_at || '')).slice(0, 5)
-  const loose = [...live.filter(isStopped), ...live.filter(isRunning), ...live.filter(isWaiting), ...landed, ...alone.filter(t => t.archived)]
-  // Conversations started without a project group together, whatever folder each has.
-  const groupOf = (c: Conversation) => c.playground ? '' : c.repo
-  const canGroup = !project && new Set(rows.map(r => groupOf(r.c))).size > 1
-  const attention = rows.filter(({c,kids}) => c.unread || c.status === 'asking' || c.status === 'error' || kids.some(isStopped))
-  const shown = filter === 'attention' ? attention : filter === 'active' ? rows.filter(({c,kids}) => activeChat(c) || kids.some(isRunning)) :
-    rows.filter(({c,kids}, i) => i < 20 || pins.has(c.id) || c.id === props.conversation || kids.some(needsLook))
-  const pinned = shown.filter(r => pins.has(r.c.id))
-  const regular = shown.filter(r => !pins.has(r.c.id))
-  const groups = new Map<string, typeof rows>()
-  if (grouped && canGroup) for (const row of regular) {
-    const repo = groupOf(row.c)
-    if (!groups.has(repo)) groups.set(repo, [])
-    groups.get(repo)!.push(row)
-  }
-  const actions = project && <ProjectTaskActions key={project} tasks={scoped}/>
+  useActions({prevChat: listed.length > 0 && (() => step(-1)), nextChat: listed.length > 0 && (() => step(1))})
   // One row is selected: the page the main area shows. A Task opened inside its conversation sits in the panel, so the conversation's row stands for both.
-  const page = shown.some(r => r.c.id === props.conversation) ? '' : current
-  const idWidth = tasks.reduce((width, t) => Math.max(width, t.id.length), 3)
-  function row({c, kids}: typeof rows[number]) {
-    const name = c.title || c.id
-    const open = folds[c.id] ?? (props.conversation === c.id || kids.some(needsLook))
-    // A folded conversation with nothing of its own to say shows what its Tasks are doing.
-    const [dot, label] = conversationState(c, !open && kids.some(isStopped), open ? [] : kids.filter(isRunning))
-    return <Fragment key={c.id}>
-      <ConversationRow c={c} current={props.conversation === c.id} dot={dot} label={label} navigate={navigate} archive={props.archive}
-        pinned={pins.has(c.id)} togglePin={() => togglePin(c.id)}>
-        {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={name + ' Task ' + (open ? '접기' : '펴기')}
-          onClick={() => setFolds({...folds, [c.id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
+  const page = shown.some(i => membersOf(i).some(m => m.id === conversation)) ? '' : current
+  const idWidth = items.reduce((width, i) => Math.max(width, ...[...i.kids, ...i.task ? [i.task] : []].map(t => t.id.length)), 3)
+  const taskRow = (t: Item['kids'][number], id: string) => <TaskRow key={t.id} task={t} at={shows(live, t)} current={t.id === page} sub open={() => navigate(taskPath(t.id, id))}/>
+  function row(item: Item) {
+    const {id, title, kids, members} = item, open = folds[id] ?? isAt(item)
+    if (members) return <Fragment key={id}>
+      <ComparedRow item={item} path={pathOf(item)} current={id === 'compare-' + compare} mark={drag.mark(id)} navigate={navigate}><button className="fold" aria-expanded={open} aria-label={open ? say('{name} 대화 접기', {name: title}) : say('{name} 대화 펴기', {name: title})}
+        onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button></ComparedRow>
+      {open && members.flatMap(m => [<ModelRow key={m.id} item={m} current={m.id === conversation} navigate={navigate}/>, ...m.kids.map(t => taskRow(t, m.id))])}
+    </Fragment>
+    return <Fragment key={id}>
+      <ConversationRow item={item} chat={item.chat!} project={projectName(props.projects, item.chat!.playground ? '' : item.repo)} current={conversation === id} mark={drag.mark(id) + (files.over === id ? ' over' : '')} navigate={navigate}>
+        {kids.length > 0 && <button className="fold" aria-expanded={open} aria-label={open ? say('{name} Task 접기', {name: title}) : say('{name} Task 펴기', {name: title})}
+          onClick={() => setFolds({...folds, [id]: !open})}><Icon name={open ? 'down' : 'chev'}/></button>}
       </ConversationRow>
-      {open && kids.map(t => <TaskRow key={t.id} task={t} current={page} sub open={() => navigate(taskPath(t.id,c.id))}/>)}
+      {open && kids.map(t => taskRow(t, id))}
     </Fragment>
   }
-  return <nav className="side" aria-label="옆 막대">
-    <div className="proj">{props.collapse && <IconButton name="side" label="옆 막대 접기" onClick={props.collapse} />}
-      <label className="pick"><select aria-label="프로젝트 고르기" value={project} onChange={e => props.selectProject(e.target.value)}>
-        <option value="">전체</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
-      </select></label>
-      {canGroup && <IconButton name="folders" label="프로젝트별 묶기" aria-pressed={grouped} onClick={toggleGroups}/>}
+  const section = ({key, name, items, repo, label}: Pick<Section, 'key' | 'name' | 'repo' | 'label'> & {items: unknown[]}, rows: ReactNode) => items.length > 0 && <section key={key} data-part={key} className={drag.takes(key) ? 'takes' : undefined}>
+    <div className="shead section"><button type="button" className="sfold" aria-expanded={!closed[key]} onClick={() => setClosed({...closed, [key]: !closed[key]})}>
+      <span>{label && <LabelMark id={label}/>}<span className={repo || label ? 'priv' : undefined}>{name}</span></span>{closed[key] && <span className="n">{items.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
+      {repo !== undefined && <IconButton name="plus" label={say('{name}에서 새 대화', {name})} onClick={() => props.start(repo)}/>}</div>
+    {!closed[key] && rows}</section>
+  const hiding = useLook().hide
+  return <nav className="side" aria-label={say('옆 막대')} {...files.handlers}>
+    <div className="proj">{props.collapse && <IconButton name="sideOn" label={say('옆 막대 접기')} title={tip(say('옆 막대 접기'), 'side')} onClick={props.collapse} />}
+      <button type="button" className="projbtn" aria-haspopup="dialog" title={tip(say('프로젝트 고르기'), 'project')} onClick={() => act('project')}>
+        <Icon name="folder"/><span className={project ? 'priv' : undefined}>{project ? projectName(props.projects, project) : say('모든 프로젝트')}</span></button>
+      {project && <ProjectTaskActions key={project} tasks={items.flatMap(i => i.task ?? i.kids).filter(t => t.repo === project)}/>}
+      <ViewMenu/>
     </div>
-    <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
-    {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>}
-    <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
-    <div className="chat-filters" role="group" aria-label="대화 거르기">
-      {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <button key={key} className={'fchip' + (filter === key ? ' cur' : '')}
-        aria-pressed={filter === key} onClick={() => setFilter(key)}>{filters[key]}
-        {key === 'attention' && attention.length > 0 && <span className="n">{attention.length}</span>}</button>)}
+    <button className={'srow big ' + (written === 0 ? 'cur' : '') + (files.over === '' ? ' over' : '')} data-files="" onClick={() => props.start()}><Icon name="newc"/><span className="t">{say('새 대화')}</span></button>
+    {props.find && <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">{say('찾기')}</span><kbd className="kbd">{keyOf('find', ' ')}</kbd></button>}
+    <button className={'srow ' + (props.now ? 'cur' : '')} aria-current={props.now ? 'page' : undefined} onClick={() => act('now')}><Icon name="canvas"/><span className="t">{say('현황')}</span><kbd className="kbd">{keyOf('now', ' ')}</kbd>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
+    <div className="chat-filters" role="group" aria-label={say('대화 거르기')}>
+      {(['', 'wait', 'work'] as const).map(key => <button key={key} className={'fchip' + (filter === key ? ' cur' : '')} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+        {key && <i className={'dot s6 ' + (key === 'wait' ? 'wait' : 'run')}/>}{key ? states[key] : say('전체')}</button>)}
     </div>
-    <div className="task-scroll" style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}>
-      {/* Keep project actions mounted on the first title as conversations and Tasks move. */}
-      {(loose.length > 0 || shown.length > 0 || !!actions) && <div className="shead section">{loose.length ? '대화 없는 Task' : pinned.length ? '고정됨' : '대화'}{actions}</div>}
-      {loose.map(t => <TaskRow key={t.id} task={t} current={page} open={() => navigate(taskPath(t.id))}/>)}
-      {loose.length > 0 && pinned.length > 0 && <div className="shead section">고정됨</div>}
-      {pinned.map(row)}
-      {(loose.length > 0 || pinned.length > 0) && regular.length > 0 && <div className="shead section">대화</div>}
-      {groups.size ? [...groups].map(([repo, list]) => <Fragment key={repo}>
-        <button className="project-fold" aria-expanded={!closed[repo]} title={repo} onClick={() => setClosed({...closed, [repo]: !closed[repo]})}>
-          <Icon name={closed[repo] ? 'chev' : 'down'}/><span>{props.projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || '플레이그라운드'}</span>
-        </button>
-        {!closed[repo] && list.map(row)}
-      </Fragment>) : regular.map(row)}
-      {!shown.length && filter !== 'all' && <p className="dim" role="status">조건에 맞는 대화가 없습니다</p>}
+    <div className={'task-scroll' + (drag.held ? ' moving' : '')} {...drag.handlers} style={{'--task-id-width': idWidth + 'ch'} as CSSProperties}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') setHeld(Object.fromEntries(items.map(i => [i.id, i.at]))) }} onPointerLeave={() => { if (!drag.held) setHeld(undefined) }}>
+      {section({key: 'unsent', name: say('쓰다 만 글'), items: unsent}, unsent.map(u => <UnsentRow key={u.id} words={u} project={projectName(props.projects, u.project)} current={written === u.id} remove={() => remove(u)} navigate={navigate}/>))}
+      {parts.map(p => section(p, p.items.map(row)))}
+      {section({key: 'tasks', name: 'Task', items: loose}, loose.map(i => <TaskRow key={i.id} task={i.task!} at={i.at} current={i.id === page} open={() => navigate(taskPath(i.id))}/>))}
+      {section(later, later.items.map(row))}
+      {!filter && shown.length < items.length && items.length > props.listing && <button className="srow older" onClick={props.more}>{say('이전 대화 더 보기')}</button>}
+      {!filter && <button className={'srow older' + (props.archive ? ' cur' : '')} aria-current={props.archive ? 'page' : undefined} onClick={() => navigate('/archive')}>{say('보관함')}</button>}
+      {!chats.length && !loose.length && filter && <p className="dim" role="status">{say('조건에 맞는 대화가 없습니다')}</p>}
     </div>
-    <div className="sfoot"><QuotaMenu accounts={props.accounts} providers={props.providers} navigate={navigate}/></div>
+    <div className="sfoot">{props.picks ? <PickBar/> : <><QuotaMenu accounts={props.accounts} providers={props.providers} problems={props.problems} navigate={navigate}/>
+      {hiding && <IconButton name="eyeOff" label={say('가리기 끄기')} onClick={() => setLook({hide: false})}/>}</>}</div>
   </nav>
 }

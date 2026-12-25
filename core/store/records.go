@@ -19,7 +19,7 @@ type Decision struct {
 }
 
 const insertDecision = `INSERT INTO decisions(task_id, kind, round, actor, situation, choice, reason, recorded_at, notified)
-	VALUES(?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, 0)`
+	VALUES(?, ?, NULLIF(?, 0), ?, ?, ?, ?, ?, ?)`
 
 func (s *Store) Decision(task string, d Decision) error {
 	return s.write(func(tx *sql.Tx) error { return d.insert(tx, task) })
@@ -35,27 +35,35 @@ func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
 	return passed, err
 }
 
+// insert records the decision. A landing or a stop is news for the conversations of its Task to report. Without any it waits
+// for the person to look, unless the person stopped the Task and knows.
 func (d Decision) insert(tx *sql.Tx, task string) error {
-	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt)); err != nil {
+	canceled, ends := d.Kind == "stop" && d.Choice == "canceled", d.Kind == "landing" || d.Kind == "stop"
+	var conversations []string
+	if ends {
+		var err error
+		if conversations, err = readRows(tx, `SELECT id FROM conversations
+ WHERE (task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)) AND id`+notOnSide, func(r *sql.Rows, id *string) error {
+			return r.Scan(id)
+		}, task); err != nil {
+			return err
+		}
+	}
+	notified, err := d.quiet(tx, task)
+	if err != nil {
+		return err
+	}
+	notified = notified || !ends || canceled || len(conversations) > 0
+	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, notified)); err != nil {
 		return err
 	}
 	summary := d.Situation + " → " + d.Choice
-	if d.Kind == "stop" && d.Choice == "canceled" {
+	if canceled {
 		summary = "멈춤"
 	} else if d.Actor == "provider" {
 		summary = d.Reason + " → " + d.Choice
 	}
 	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {
-		return err
-	}
-	if d.Kind != "landing" && d.Kind != "stop" {
-		return nil
-	}
-	conversations, err := readRows(tx, `SELECT id FROM conversations
- WHERE task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)`, func(r *sql.Rows, id *string) error {
-		return r.Scan(id)
-	}, task)
-	if err != nil {
 		return err
 	}
 	for _, id := range conversations {
@@ -64,6 +72,14 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 		}
 	}
 	return nil
+}
+
+// quiet tells that a Task which a schedule began had nothing to change. Nobody is told of a turn like that.
+func (d Decision) quiet(tx *sql.Tx, task string) (began bool, err error) {
+	if d.Choice == NothingToChange {
+		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schedule_runs WHERE item=?)", task).Scan(&began)
+	}
+	return began, err
 }
 
 func (s *Store) Event(task string, round int, piece, role, kind, summary, transcript string, data any) error {

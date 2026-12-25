@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -34,30 +35,30 @@ func removalPlan() error {
 
 // Inspect both when explaining removal and immediately before requesting it.
 // An inaccessible or unrecognized registration must never be removed.
-func removableRegistration(s sandbox.Registration) (bool, string) {
+func removableRegistration(s sandbox.Registration) (bool, error) {
 	if s.User.SID == "" && s.User.User.SID == "" && !s.User.User.Group {
-		return false, ""
+		return false, nil
 	}
 	if err := s.CheckVersion(); err != nil {
-		return false, err.Error()
+		return false, err
 	}
 	other, err := otherDesktop()
 	if err != nil {
-		return false, err.Error()
+		return false, err
 	}
 	if other {
-		return false, "다른 Windows 사용자의 Theora가 있습니다."
+		return false, lang.Errorf("다른 Windows 사용자의 Theora가 있습니다.")
 	}
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineKey, registry.QUERY_VALUE)
 	if err != nil {
-		return false, err.Error()
+		return false, err
 	}
 	defer key.Close()
 	sid, _, err := key.GetStringValue(desktopAccount)
 	if err != nil || sid == "" || sid != s.User.SID || sid != s.User.User.SID {
-		return false, "현재 등록은 이 데스크톱 설치가 만든 것으로 확인되지 않습니다."
+		return false, lang.Errorf("현재 등록은 이 데스크톱 설치가 만든 것으로 확인되지 않습니다.")
 	}
-	return true, ""
+	return true, nil
 }
 
 func otherDesktop() (bool, error) {
@@ -91,20 +92,20 @@ func revoke(requested bool) error {
 		if err == nil {
 			return nil
 		}
-		reason = err.Error()
+		reason = err
 		// Uninstall may already have removed the account and some grants.
 		s, err = status()
 		if err != nil {
 			return err
 		}
 		if s.User.SID == "" && s.User.User.SID == "" {
-			reason = ""
+			reason = nil
 		}
 	} else if allowed {
-		reason = "PC 전체 등록을 제거하지 않았습니다."
+		reason = lang.Errorf("PC 전체 등록을 제거하지 않았습니다.")
 	}
-	if reason != "" {
-		fmt.Println(strings.Join(strings.Fields(reason), " "))
+	if reason != nil {
+		fmt.Println(strings.Join(strings.Fields(language.Error(reason)), " "))
 	}
 	return revokeUser(s)
 }
@@ -123,7 +124,7 @@ func revokeUser(s sandbox.Registration) error {
 	err := errors.Join(writeErr, profileErr)
 	for _, cause := range []error{writeErr, profileErr} {
 		if exit, ok := errors.AsType[*exec.ExitError](cause); ok && exit.ExitCode() == 22 {
-			return fmt.Errorf("같은 Windows 계정에서 실행 중인 다른 Theora 세션을 닫고 권한 회수를 다시 시도하세요 · %w", err)
+			return lang.Errorf("같은 Windows 계정에서 실행 중인 다른 Theora 세션을 닫고 권한 회수를 다시 시도하세요 · %w", err)
 		}
 	}
 	return err
@@ -179,7 +180,7 @@ func clean(data bool, i installation) error {
 	err := errors.Join(os.RemoveAll(filepath.Join(home, "bin")), removeFile(filepath.Join(home, "config", "tools.json")))
 	for _, name := range i.Private {
 		if !slices.Contains([]string{"node", "git", "npm"}, name) {
-			err = errors.Join(err, fmt.Errorf("%s · 잘못된 폴더 %q", record, name))
+			err = errors.Join(err, lang.Errorf("%s · 잘못된 폴더 %q", record, name))
 			continue
 		}
 		err = errors.Join(err, os.RemoveAll(filepath.Join(home, name)))
@@ -193,7 +194,7 @@ func deleteData() error {
 		return err
 	}
 	if info.Mode().Type() != os.ModeDir {
-		return fmt.Errorf("%s · 실제 설치 폴더가 아닙니다", home)
+		return lang.Errorf("%s · 실제 설치 폴더가 아닙니다", home)
 	}
 	entries, err := os.ReadDir(home)
 	for _, e := range entries {

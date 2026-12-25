@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -25,16 +26,33 @@ func (l *live) leftover(err error) {
 	if err == nil {
 		return
 	}
-	line := "세션 정리 실패: " + err.Error()
-	l.sandboxNotice(line, l.access.cleanupTickets(err)...)
+	l.cleanupNotice(l.c.ID, err)
 }
 
-func (l *live) sandboxNotice(line string, tickets ...string) {
+// cleanupNotice tells the conversation what could not be cleaned up after a model's session.
+func (e *Engine) cleanupNotice(id string, err error) {
+	e.recordSandboxNotice(id, lang.Textf("세션 정리 실패: %w", err), e.access.cleanupTickets(err)...)
+}
+
+// language is the person's. The model's text stays Korean whatever it is.
+func (e *Engine) language() lang.Language { return config.Language(e.Home) }
+
+// notice adds a line to the conversation. The model reads its Korean with the next request.
+func (e *Engine) notice(id string, line *lang.Text, data map[string]any) error {
+	row := map[string]any{"text": line.Error()}
+	if shown := line.In(e.language()); shown != line.Error() {
+		row["shown"] = shown
+	}
+	maps.Copy(row, data)
+	return e.Store.ConversationEvent(id, "notice", "turn", line.Error(), row)
+}
+
+func (l *live) sandboxNotice(line *lang.Text, tickets ...string) {
 	l.recordSandboxNotice(l.c.ID, line, tickets...)
 }
 
-func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
-	if record := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"text": line, "grants": tickets}); record != nil {
+func (e *Engine) recordSandboxNotice(id string, line *lang.Text, tickets ...string) {
+	if record := e.notice(id, line, map[string]any{"grants": tickets}); record != nil {
 		e.Report(line, record)
 	}
 }
@@ -43,7 +61,8 @@ func (e *Engine) recordSandboxNotice(id, line string, tickets ...string) {
 // are clear, host workers can serve the model while grants are reclaimed.
 func (e *Engine) Sweep(ctx context.Context, other error) {
 	projects := filepath.Join(e.Home, "projects")
-	folders := e.sweepWorkers(projects)
+	folders := errors.Join(sweepDrafts(e.newDrafts(), e.Store), e.removeSides(time.Now()), e.sweepFolders(projects))
+	e.resumePulls(ctx)
 	close(e.foldersReady)
 	stale, err := taskloop.Sweep(e.Home, e.Store)
 	startup := errors.Join(other, folders, err, snapshot.Sweep(ctx, projects))
@@ -54,13 +73,9 @@ func (e *Engine) Sweep(ctx context.Context, other error) {
 	e.boxMu.Lock()
 	defer e.boxMu.Unlock()
 	e.staleTasks = stale
-	settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
-	if err != nil {
-		e.cleanupResult(e.records(), err)
-	} else {
-		e.releaseTaskGrants(ctx, settings.Stall)
-		e.scanBoxes(ctx, settings.Stall)
-	}
+	settings, _ := config.ReadSettings(e.Home, sandbox.DefaultStall)
+	e.releaseTaskGrants(ctx, settings.Stall)
+	e.scanBoxes(ctx, settings.Stall)
 	// Only a finished sweep admits new sandboxes. On shutdown, waiters
 	// are canceled and the watcher must still recover unfinished work.
 	if ctx.Err() == nil {
@@ -139,11 +154,7 @@ func (e *Engine) scanBoxes(ctx context.Context, stall time.Duration) {
 func (e *Engine) retryCleanup(ctx context.Context, stall time.Duration) {
 	e.retryFolders()
 	if stall == 0 {
-		settings, err := config.ReadSettings(e.Home, sandbox.DefaultStall)
-		if err != nil {
-			e.cleanupResult(e.records(), err)
-			return
-		}
+		settings, _ := config.ReadSettings(e.Home, sandbox.DefaultStall)
 		stall = settings.Stall
 	}
 	e.releaseTaskGrants(ctx, stall)
@@ -192,7 +203,7 @@ func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration)
 		err = json.Unmarshal(data, &r)
 	}
 	if err == nil && (!filepath.IsAbs(r.Dir) || filepath.Base(r.Dir)+".json" != filepath.Base(name) || !strings.HasPrefix(filepath.Base(r.Dir), "theora-sandbox-")) {
-		err = errors.New("잘못된 샌드박스 상태 경로")
+		err = lang.Errorf("잘못된 샌드박스 상태 경로")
 	}
 	if err != nil {
 		e.cleanupResult(name, fmt.Errorf("%s: %w", name, err))
@@ -201,7 +212,8 @@ func (e *Engine) sweepBox(ctx context.Context, name string, stall time.Duration)
 	e.cleanupBox(ctx, name, r, false, stall)
 }
 
-func (e *Engine) sweepWorkers(root string) error {
+// sweepFolders clears what a stopped console left in the conversation folders.
+func (e *Engine) sweepFolders(root string) error {
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -210,7 +222,7 @@ func (e *Engine) sweepWorkers(root string) error {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("잘못된 프로젝트 폴더: %s", root)
+		return lang.Errorf("잘못된 프로젝트 폴더: %s", root)
 	}
 	// Walk only projects/<project>/conversations/<id>. Glob would suppress
 	// permission errors, and a linked intermediate directory must not be followed.
@@ -231,9 +243,14 @@ func (e *Engine) sweepWorkers(root string) error {
 			}
 		case 2:
 			dir := filepath.Join(root, filepath.FromSlash(path))
-			for _, kind := range []string{"workers", "readers"} {
+			if strings.HasPrefix(d.Name(), forkFolder) {
+				e.removeStaleFolder(dir)
+				return fs.SkipDir
+			}
+			for _, kind := range []string{"workers", "readers", reviewFolder} {
 				e.removeStaleFolder(filepath.Join(dir, kind))
 			}
+			err = errors.Join(err, sweepDrafts(filepath.Join(dir, draftFolder), e.Store))
 			return fs.SkipDir
 		}
 		return nil
@@ -289,6 +306,9 @@ func (l *live) reserveFolders() func() {
 		l.folderMu.Lock()
 		defer l.folderMu.Unlock()
 		for _, path := range pending {
+			if _, left := l.staleFolders[path]; !left {
+				continue // another one uses its folder by now
+			}
 			l.removeStaleFolder(path)
 			if l.CleanupChanged != nil {
 				l.CleanupChanged()

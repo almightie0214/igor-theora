@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -29,6 +30,8 @@ type usedModel struct {
 	GroupName string `json:"group_name"`
 	// Via is how the accounts that answer the model connect (direct, cli), as the order tries them.
 	Via []string `json:"via"`
+	// Price is what the person wrote down for it.
+	Price *config.Price `json:"price,omitempty"`
 }
 
 type usedCatalog struct {
@@ -39,6 +42,7 @@ type usedCatalog struct {
 	EffortCandidates []string `json:"effort_candidates"`
 	unused           []config.ModelName
 	usedBy           map[config.ModelName][]string
+	language         lang.Language
 }
 
 type lookup int
@@ -54,7 +58,7 @@ func (a *consoleAPI) usedModels(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) refreshUsedModels(r *http.Request) (any, error) {
-	jobs, err := a.usedProviders(r.Context(), &usedCatalog{}, fullLookup)
+	jobs, err := a.usedProviders(r.Context(), &usedCatalog{language: a.language()}, fullLookup)
 	if err != nil {
 		return nil, err
 	}
@@ -77,12 +81,21 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if err != nil {
 		return nil, err
 	}
-	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
+	c := &usedCatalog{language: a.language(), Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
 	c.usedBy = rolesUsing(roles)
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
 	}
 	c.serve()
+	prices, _, err := config.ReadPrices(a.home)
+	if err != nil {
+		return nil, err
+	}
+	for i, m := range c.Models {
+		if price, ok := prices[m.Provider+"/"+m.Model]; ok && provider.Payable(m.Provider) {
+			c.Models[i].Price = &price
+		}
+	}
 	return c, nil
 }
 
@@ -127,7 +140,7 @@ func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 // Reading the catalog here must not start a network request or replace a working conversation's model.
 func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) error {
 	if t.Provider == "" || t.Model == "" {
-		return &apiError{400, "대화 모델을 고르세요"}
+		return &apiError{400, lang.Errorf("대화 모델을 고르세요")}
 	}
 	catalog, err := a.readUsedModels(ctx, noLookup)
 	if err != nil {
@@ -138,21 +151,21 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 			continue
 		}
 		if t.Endpoint != "" && t.Endpoint != m.Endpoint {
-			return &apiError{400, "주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요"}
+			return &apiError{400, lang.Errorf("주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요")}
 		}
 		t.Endpoint = m.Endpoint
 		if !m.Used {
-			return &apiError{400, "사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요"}
+			return &apiError{400, lang.Errorf("사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요")}
 		}
 		if err := m.checkTier(t.ServiceTier); err != nil || m.Transport == "cli" {
 			return err
 		}
 		if m.ContextWindow <= 0 {
-			return &apiError{400, "컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다"}
+			return &apiError{400, lang.Errorf("컨텍스트 크기를 모르는 모델은 대화에 쓸 수 없습니다")}
 		}
 		return m.checkEffort(t.Effort)
 	}
-	return &apiError{400, "사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요"}
+	return &apiError{400, lang.Errorf("사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요")}
 }
 
 func (m usedModel) checkTier(tier string) error {
@@ -161,7 +174,7 @@ func (m usedModel) checkTier(tier string) error {
 	}
 	p, _ := codex.ProviderByID(m.Provider)
 	if !p.SupportsServiceTier() || tier != "default" && m.Tiers != nil && !slices.Contains(m.Tiers, tier) {
-		return &apiError{400, "선택한 모델이 지원하지 않는 서비스 등급입니다"}
+		return &apiError{400, lang.Errorf("선택한 모델이 지원하지 않는 서비스 등급입니다")}
 	}
 	return nil
 }
@@ -169,13 +182,13 @@ func (m usedModel) checkTier(tier string) error {
 func (m usedModel) checkEffort(effort string) error {
 	if m.Efforts != nil && len(m.Efforts) == 0 {
 		if effort != "" {
-			return &apiError{400, "선택한 모델은 추론 수준을 받지 않습니다"}
+			return &apiError{400, lang.Errorf("선택한 모델은 추론 수준을 받지 않습니다")}
 		}
 		return nil
 	}
 	optional := m.Efforts == nil && strings.HasPrefix(m.Provider, "custom:") || slices.Contains(m.Efforts, "")
 	if effort == "" && !optional {
-		return &apiError{400, "대화 모델의 추론 수준을 고르세요"}
+		return &apiError{400, lang.Errorf("대화 모델의 추론 수준을 고르세요")}
 	}
 	return nil
 }
@@ -208,7 +221,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	var jobs []*catalogJob
 	for _, id := range slices.Sorted(maps.Keys(byProvider)) {
 		group := byProvider[id]
-		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == "" }) {
+		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == nil }) {
 			continue
 		}
 		p, ok := registry.Find(id)
@@ -234,7 +247,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) {
 	id, endpoint := p.ID, p.EndpointKey()
 	if snapshot.Problem != nil {
-		c.Problems[id] = snapshot.Problem.Error()
+		c.Problems[id] = c.language.Error(snapshot.Problem)
 	}
 	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
 		info := snapshot.Models[model]
@@ -261,7 +274,7 @@ func (a *consoleAPI) saveUsedModels(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if len(body.Models) == 0 || body.Used == nil {
-		return nil, &apiError{400, "모델 목록과 사용 여부가 필요합니다"}
+		return nil, &apiError{400, lang.Errorf("모델 목록과 사용 여부가 필요합니다")}
 	}
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
@@ -272,10 +285,10 @@ func (a *consoleAPI) saveUsedModels(r *http.Request) (any, error) {
 	changed := []config.ModelName{}
 	for _, name := range body.Models {
 		if !c.listed(name) {
-			return nil, &apiError{400, "사용 모델 후보가 아닙니다"}
+			return nil, &apiError{400, lang.Errorf("사용 모델 후보가 아닙니다")}
 		}
 		if !*body.Used && len(c.usedBy[name]) > 0 {
-			return nil, &apiError{400, "역할이 쓰는 모델이라 끌 수 없습니다. 역할에서 빼야 끌 수 있습니다"}
+			return nil, &apiError{400, lang.Errorf("역할이 쓰는 모델이라 끌 수 없습니다. 역할에서 빼야 끌 수 있습니다")}
 		}
 		if !slices.Contains(changed, name) {
 			changed = append(changed, name)

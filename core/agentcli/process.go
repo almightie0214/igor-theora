@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -124,7 +125,9 @@ func (e *failure) classify() error {
 }
 
 type client struct {
-	ctx       context.Context
+	ctx context.Context
+	// alive also ends with the CLI's process: whatever it asked has nobody to read the answer then.
+	alive     context.Context
 	writer    *json.Encoder
 	reader    *bufio.Scanner
 	sendMu    sync.Mutex
@@ -138,6 +141,7 @@ type client struct {
 	pending   map[string]ToolCall
 	resp      codex.Response
 	text      strings.Builder
+	thinking  codex.Thinking
 	// The agent began another message since the last words; the next words start a new paragraph.
 	split bool
 	// The words last handed over before a tool call.
@@ -204,23 +208,27 @@ func (c *client) connect(cmd Command, dir string, stall time.Duration, fn func(*
 	c.reader.Buffer(nil, 32<<20)
 	life, stop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stop()
-	exit, err := sandbox.StartManaged(life, proc, cmp.Or(stall, 30*time.Second), &c.busy)
+	exit, err := sandbox.StartManaged(life, proc, cmp.Or(stall, 30*time.Second), &c.busy, 0)
 	r.Close()
 	w.Close()
 	if err != nil {
-		return fmt.Errorf("%w: %s 실행 실패: %w", codex.ErrProviderUnavailable, cmd.Provider.ID, err)
+		return lang.Errorf("%w: %s 실행 실패: %w", codex.ErrProviderUnavailable, cmd.Provider.ID, err)
 	}
-	finished, watched := make(chan struct{}), make(chan struct{})
+	alive, gone := context.WithCancel(ctx)
+	c.alive = alive
+	var result sandbox.ManagedExit
+	finished, watched, exited := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { defer close(watched); c.watch(stop, finished) }()
+	go func() { defer close(exited); defer gone(); result = <-exit }()
 	err = fn(c)
 	close(finished)
 	stop()
-	result := <-exit
+	<-exited
 	<-watched
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	} else if errors.Is(err, io.EOF) {
-		err = fmt.Errorf("%s 응답 도중 종료: %w", cmd.Provider.ID, errors.Join(err, result.Err))
+		err = lang.Errorf("%s 응답 도중 종료: %w", cmd.Provider.ID, errors.Join(err, result.Err))
 	}
 	return errors.Join(err, result.Cleanup)
 }
@@ -264,7 +272,7 @@ func (c *client) next() (packet, error) {
 	}
 	// Codex app-server omits the version field on its JSON-RPC packets.
 	if json.Unmarshal(c.reader.Bytes(), &msg) != nil || msg.JSONRPC != "2.0" && (c.codex == nil || msg.JSONRPC != "") {
-		return msg, errors.New("잘못된 CLI 응답")
+		return msg, lang.Errorf("잘못된 CLI 응답")
 	}
 	if msg.Method == "" {
 		return msg, nil

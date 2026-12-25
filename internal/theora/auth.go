@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-func (a *consoleAPI) loginHelp() string {
+func (a *consoleAPI) loginHelp() error {
 	if a.inApp {
-		return "PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰 접속 QR 코드’를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요."
+		return lang.Errorf("PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰에서 접속’의 QR 코드를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요.")
 	}
-	return "개발용 터미널에서 같은 홈으로 theora console link를 실행하세요. PC에서는 새 주소를 열고, 폰에서는 Tailscale Serve 주소 뒤에 새 폰용 경로를 붙이세요."
+	return lang.Errorf("개발용 터미널에서 같은 홈으로 theora console link를 실행하세요. PC에서는 새 주소를 열고, 폰에서는 Tailscale Serve 주소 뒤에 새 폰용 경로를 붙이세요.")
 }
 
 func consoleToken(home string) (string, error) {
@@ -51,7 +52,7 @@ func consoleToken(home string) (string, error) {
 
 func validateToken(data []byte) (string, error) {
 	if decoded, err := hex.DecodeString(string(data)); err != nil || len(decoded) != 32 {
-		return "", errors.New("콘솔 토큰 파일에 32바이트의 16진수가 필요합니다")
+		return "", lang.Errorf("콘솔 토큰 파일에 32바이트의 16진수가 필요합니다")
 	}
 	return string(data), nil
 }
@@ -107,13 +108,13 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 	matches := func(value string) bool { return subtle.ConstantTimeCompare([]byte(value), []byte(token)) == 1 }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.allowed(r) {
-			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
+			a.respond(w, nil, &apiError{403, lang.Errorf("허용되지 않은 요청 출처")})
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/desktop/") {
 			secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if r.Host != a.addr || !ok || !matches(secret) {
-				respond(w, nil, &apiError{403, "앱 인증이 필요합니다"})
+				a.respond(w, nil, &apiError{403, lang.Errorf("앱 인증이 필요합니다")})
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -133,16 +134,18 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 				return
 			}
 		} else if c, err := r.Cookie("theora_console"); err == nil && matches(c.Value) {
+			a.touch(r)
 			next.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			respond(w, nil, &apiError{401, a.loginHelp()})
+			a.respond(w, nil, &apiError{401, a.loginHelp()})
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>콘솔 연결</title><main><h1>연결</h1><p>`+a.loginHelp()+`</p></main></html>`)
+		l := a.language()
+		io.WriteString(w, `<!doctype html><html lang="`+string(l)+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+l.Say("콘솔 연결")+`</title><main><h1>`+l.Say("연결")+`</h1><p>`+l.Error(a.loginHelp())+`</p></main></html>`)
 	})
 }

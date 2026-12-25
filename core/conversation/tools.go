@@ -4,28 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
-
-type taskArgs struct {
-	taskloop.Task
-	Words []int `json:"human_words"`
-}
-
-func parseTask(raw json.RawMessage) (taskArgs, error) {
-	var a taskArgs
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	err := d.Decode(&a)
-	return a, err
-}
 
 type toolArgs struct {
 	ID, Text string
@@ -68,14 +54,7 @@ func object(props map[string]any, required ...string) map[string]any {
 func (l *live) tools() []session.HarnessTool {
 	str := map[string]string{"type": "string"}
 	withID := map[string]any{"id": str}
-	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
-	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
-	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 시작 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 시작 폴더 기준이다."}
-	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "design"} {
-		props[k] = array(str)
-	}
-	props["exclude"] = map[string]any{"type": "array", "items": str, "description": "작업 폴더 맨 위부터의 경로. `.gitignore`가 무시하는 경로는 이미 빠지므로 적지 않는다."}
-	ts := []session.HarnessTool{l.questionTool(), harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.\nGit 저장소가 아니면 base는 만들 브랜치 이름(보통 main)이다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
+	ts := []session.HarnessTool{l.questionTool(), l.planTool(), l.pastTool(), l.taskTool(), l.scheduleTool()}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string
@@ -100,7 +79,7 @@ func (l *live) tools() []session.HarnessTool {
 			return t.run(ctx, a)
 		}))
 	}
-	ts = append(ts, l.visualTools()...)
+	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), l.browseTools()...)
 	return append(ts, l.webTool("web_read", "url", "주소와 질문을 읽는 모델에 보내 자료를 읽는다."), l.webTool("web_search", "query", "검색어와 질문으로 외부 자료를 찾는다."))
 }
 
@@ -114,20 +93,20 @@ func (l *live) visualTools() []session.HarnessTool {
 		return json.Unmarshal(raw, &a)
 	}
 	return []session.HarnessTool{
-		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다.",
+		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다. 사람이 만져 보고 고르게 하려면 단추나 입력이 부르는 스크립트에서 theora.pick('글')을 부른다. 그 글(2,000자까지)이 사람의 입력창에 붙고, 사람이 보내야 온다. 다시 부르면 앞의 것과 바뀐다.",
 			map[string]any{"title": str, "html": str}, []string{"title", "html"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err
 				}
 				// The title becomes the frame's name when the person puts the drawing on the canvas.
 				if _, err := frameName(a.Title); err != nil {
-					return "", fmt.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
+					return "", lang.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
 				}
 				if strings.TrimSpace(a.HTML) == "" {
-					return "", errors.New("html이 필요함")
+					return "", lang.Errorf("html이 필요함")
 				}
 				if len(a.HTML) > canvasLimit {
-					return "", errors.New("html은 4MiB 이하여야 함")
+					return "", lang.Errorf("html은 4MiB 이하여야 함")
 				}
 				return "채팅에 그림을 보임", nil
 			}),
@@ -139,10 +118,10 @@ func (l *live) visualTools() []session.HarnessTool {
 				kind, data := "html", []byte(a.HTML)
 				switch {
 				case (a.HTML == "") == (a.Path == ""):
-					return "", errors.New("html과 path 중 하나만 줌")
+					return "", lang.Errorf("html과 path 중 하나만 줌")
 				case a.Path != "":
 					var err error
-					if kind, data, err = canvasSource(l.c.Repo, l.Profile, a.Path); err != nil {
+					if kind, data, err = canvasSource(l.c.Folder, l.Profile, a.Path); err != nil {
 						return "", err
 					}
 				}
@@ -163,24 +142,9 @@ func (l *live) visualTools() []session.HarnessTool {
 func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
 	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
 }
-func (l *live) addTask(ctx context.Context, _ json.RawMessage) (string, error) {
-	a := l.approvedTask
-	l.approvedTask = nil
-	if a == nil {
-		return "", errors.New("승인된 Task가 없음")
-	}
-	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.StoredSpec(), a.Words)
-	if err != nil {
-		return "", err
-	}
-	if err = l.RunTask(ctx, id); err != nil {
-		return "", fmt.Errorf("%s 등록, 실행 실패: %w", id, err)
-	}
-	return id + " 등록, 실행 시작", nil
-}
 func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
 	if strings.TrimSpace(a.Text) == "" {
-		return "", errors.New("전할 말이 비어 있음")
+		return "", lang.Errorf("전할 말이 비어 있음")
 	}
 	mid, err := l.Store.TellFrom(l.c.ID, a.ID, a.Text)
 	return fmt.Sprintf("%s 메시지 %d 등록", a.ID, mid), err

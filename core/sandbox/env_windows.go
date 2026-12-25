@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +10,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
 
@@ -62,7 +62,7 @@ func findBash() (string, error) {
 	if bash, err := exec.LookPath("bash.exe"); err == nil && (sysDir == "" || !strings.EqualFold(filepath.Dir(bash), sysDir)) {
 		return bash, nil
 	}
-	return "", errors.New("Git Bash(bash.exe)를 찾지 못함")
+	return "", lang.Errorf("Git Bash(bash.exe)를 찾지 못함")
 }
 
 func childVariables(vars map[string]string) (map[string]string, error) {
@@ -115,7 +115,7 @@ func stateParentID(f *os.File) (string, error) {
 		return "", err
 	}
 	if !owner.Equals(user.User.Sid) {
-		return "", fmt.Errorf("폴더 소유자와 실행 계정이 다름 (소유자 %s · 실행 계정 %s): %w", owner, user.User.Sid, os.ErrPermission)
+		return "", lang.Errorf("폴더 소유자와 실행 계정이 다름 (소유자 %s · 실행 계정 %s): %w", owner, user.User.Sid, os.ErrPermission)
 	}
 	var id windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &id); err != nil {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"iter"
 	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // ReadJSON keeps the source available for diagnostics on individually validated members.
@@ -48,7 +50,7 @@ func DecodeJSON(name string, data []byte, dst any, strict bool) error {
 		err = json.Unmarshal(data, dst)
 	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", JSONLocation(name, data, err), err)
+		return lang.Errorf("%s: %w", JSONLocation(name, data, err), err)
 	}
 	return nil
 }

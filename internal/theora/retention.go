@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,7 +14,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -21,10 +25,10 @@ import (
 type archivedEntry struct {
 	ID         string `json:"id"`
 	Title      string `json:"title"`
-	Project    string `json:"project"`
+	Project    string `json:"project"` // empty without one
 	Kind       string `json:"kind"`
-	Size       int64  `json:"size"`
 	ArchivedAt string `json:"archived_at"`
+	Changes    int    `json:"changes,omitempty"` // files that were not committed, which go with it
 }
 
 // itemLock orders the operations on one conversation or Task: reads that only look
@@ -61,11 +65,72 @@ func (a *consoleAPI) holdItem(id string, shared bool) func() {
 	}
 }
 
-func (a *consoleAPI) archives(r *http.Request) (any, error) {
-	days, err := a.db.ArchiveDays()
-	if err != nil {
-		return nil, err
+// holdInTurn shares an item with a turn that reads it. It does not outwait the turn, for what holds the item may be waiting
+// for that very turn to end.
+func (a *consoleAPI) holdInTurn(ctx context.Context, id string) (func(), error) {
+	held := make(chan func(), 1)
+	a.wg.Go(func() { held <- a.holdItem(id, true) })
+	select {
+	case release := <-held:
+		return release, nil
+	case <-ctx.Done():
+		a.wg.Go(func() { (<-held)() })
+		return nil, ctx.Err()
 	}
+}
+
+func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
+	for route, fn := range map[string]endpoint{
+		"POST /api/tasks/{id}/archive":         a.whenReady(a.archiveRequest),
+		"POST /api/conversations/{id}/archive": a.whenReady(a.archiveRequest),
+		"GET /api/archives":                    a.archives,
+		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
+			return a.archiveItem(ctx, item, false)
+		})),
+		"POST /api/archives/restore": a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
+			return 0, a.restoreItem(ctx, item)
+		}),
+		"POST /api/archives/delete": a.deleteArchives,
+	} {
+		mux.HandleFunc(route, a.jsonHandler(fn))
+	}
+}
+
+// changeArchives archives or restores several items and says which ones it did, and how many questions on the side went.
+// One at work or waiting for an answer stays as it is, and a failure of one does not keep the others from going.
+func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) (int, error)) endpoint {
+	one := func(ctx context.Context, id string) (int, error) {
+		defer a.lockItem(id)()
+		item, err := a.db.ArchiveItem(id)
+		if err != nil {
+			return 0, err
+		}
+		return change(ctx, item)
+	}
+	return func(r *http.Request) (any, error) {
+		var body itemList
+		if err := decode(r, &body, 1<<20); err != nil {
+			return nil, err
+		}
+		var failed lang.List
+		done, sides := []string{}, 0
+		for _, id := range body.IDs {
+			if gone, err := one(r.Context(), id); err == nil {
+				done, sides = append(done, id), sides+gone
+			} else if !inUse(err) {
+				failed = append(failed, err)
+			}
+		}
+		a.settingsChanged()
+		result := map[string]any{"done": done, "sides": sides}
+		if len(failed) > 0 {
+			result["error"] = a.language().Error(failed)
+		}
+		return result, nil
+	}
+}
+
+func (a *consoleAPI) archives(r *http.Request) (any, error) {
 	rows, err := a.db.RetentionItems()
 	if err != nil {
 		return nil, err
@@ -75,19 +140,12 @@ func (a *consoleAPI) archives(r *http.Request) (any, error) {
 		if row.ArchivedAt == "" {
 			continue
 		}
-		p, err := itemPaths(a.home, row)
-		if err != nil {
-			return nil, err
+		if config.IsPlayground(a.profile, row.Repo) {
+			row.Repo = ""
 		}
-		var size int64
-		if info, err := os.Stat(p.pack); err == nil {
-			size = info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), size, row.ArchivedAt})
+		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), row.ArchivedAt, row.Changes})
 	}
-	return map[string]any{"items": items, "days": days}, nil
+	return items, nil
 }
 
 func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
@@ -100,15 +158,15 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 		return nil, sql.ErrNoRows
 	}
-	err = a.archiveItem(r.Context(), item, false)
+	sides, err := a.archiveItem(r.Context(), item, false)
 	a.settingsChanged()
 	if _, ok := errors.AsType[*apiError](err); ok {
 		return nil, err
 	}
 	if errors.Is(err, errActive) {
-		return nil, &apiError{409, err.Error()}
+		return nil, &apiError{409, err}
 	}
-	return okResult(err)
+	return map[string]int{"sides": sides}, clientError(err)
 }
 
 // Called with the item locked through the subsequent detail read or message write.
@@ -120,24 +178,29 @@ func (a *consoleAPI) openItem(r *http.Request) error {
 	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 		return sql.ErrNoRows
 	}
-	refresh := r.URL.Query().Get("refresh") == "1"
 	if item.ArchivedAt == "" {
-		if refresh || r.Method != http.MethodGet {
-			return nil
-		}
-		return a.db.TouchItem(item.ID)
+		a.takenUp(item.ID)
+		return nil
 	}
-	if refresh {
-		return &apiError{409, "보관된 항목"}
+	err = a.restoreItem(r.Context(), item)
+	if err == nil {
+		a.settingsChanged()
+	}
+	return err
+}
+
+func (a *consoleAPI) restoreItem(ctx context.Context, item store.ArchiveItem) error {
+	if item.ArchivedAt == "" {
+		return nil
 	}
 	p, err := itemPaths(a.home, item)
 	if err != nil {
 		return err
 	}
-	if err = p.restore(r.Context(), a.db, item.PackHash); err != nil {
-		return fmt.Errorf("%s 되살리기 실패: %w", item.ID, err)
+	if err = p.restore(ctx, a.db, item.PackHash); err != nil {
+		return lang.Errorf("%s 되살리기 실패: %w", item.ID, err)
 	}
-	a.settingsChanged()
+	a.attended(a.conversations.Restored(item.ID))
 	return nil
 }
 
@@ -163,9 +226,32 @@ func (a *consoleAPI) checkLive(r *http.Request) error {
 		return sql.ErrNoRows
 	}
 	if item.ArchivedAt != "" {
-		return &apiError{409, "보관된 항목"}
+		return errArchived
 	}
 	return nil
+}
+
+var errArchived = &apiError{409, lang.Errorf("보관된 항목")}
+
+// visit serves an item that a person opens. One in the archive is restored for them, but a live one is only read: it opens
+// while a pull goes on. The page asks with refresh to keep up with what it shows already.
+func (a *consoleAPI) visit(fn endpoint) endpoint {
+	return func(r *http.Request) (any, error) {
+		if r.URL.Query().Get("refresh") == "1" {
+			return a.look(fn)(r)
+		}
+		seen, err := a.look(func(r *http.Request) (any, error) {
+			if err := a.db.TouchItem(r.PathValue("id")); err != nil {
+				return nil, err
+			}
+			a.takenUp(r.PathValue("id"))
+			return fn(r)
+		})(r)
+		if errors.Is(err, errArchived) {
+			return a.open(fn)(r)
+		}
+		return seen, err
+	}
 }
 
 func (a *consoleAPI) open(fn endpoint) endpoint {
@@ -178,25 +264,6 @@ func (a *consoleAPI) open(fn endpoint) endpoint {
 		return fn(r)
 	}
 }
-func (a *consoleAPI) archiveSettings(r *http.Request) (any, error) {
-	var body struct {
-		Days *int `json:"days"`
-	}
-	if err := decode(r, &body, 1024); err != nil {
-		return nil, err
-	}
-	if body.Days == nil || *body.Days < 0 {
-		return nil, &apiError{400, "0 이상의 보관 일수가 필요합니다"}
-	}
-	a.archivePolicyMu.Lock()
-	err := a.db.SetArchiveDays(*body.Days)
-	a.archivePolicyMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	defer a.settingsChanged()
-	return okResult(a.sweepItems(r.Context(), false))
-}
 
 func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 	var body struct {
@@ -206,7 +273,7 @@ func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if len(body.IDs) == 0 {
-		return nil, &apiError{400, "지울 항목을 지정하세요"}
+		return nil, &apiError{400, lang.Errorf("지울 항목을 지정하세요")}
 	}
 	items, err := a.db.RetentionItems()
 	if err != nil {
@@ -277,7 +344,7 @@ func (p archivePaths) reconcile(ctx context.Context, item store.ArchiveItem, def
 	}
 	return nil
 }
-func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error {
+func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool, after int) error {
 	unlock := a.lockItem(id)
 	defer unlock()
 	item, err := a.db.ArchiveItem(id)
@@ -294,9 +361,12 @@ func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error 
 	if item.LandingPending {
 		return checkPending(a.db, item.ID)
 	}
-	return a.retain(ctx, p, item, sweep)
+	return a.retain(ctx, p, item, sweep, after)
 }
-func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool) (err error) {
+
+// retain archives what was not opened for so many days, and deletes an archive whose time is up. Zero days archive nothing.
+func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.ArchiveItem, sweep bool, after int) (err error) {
+	a.takenUp(item.ID)
 	if sweep || item.ArchivedAt != "" {
 		if err = p.reconcile(ctx, item, sweep); err != nil {
 			return err
@@ -314,31 +384,52 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 	if err != nil {
 		return err
 	}
-	if sweep && time.Since(opened) >= 7*24*time.Hour {
-		err = a.archiveItem(ctx, item, true)
-		if errors.Is(err, errActive) {
-			return nil
-		}
-		return err
-	}
-	return nil
-}
-func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
-	at := item.ArchivedAt
-	a.archivePolicyMu.Lock()
-	defer a.archivePolicyMu.Unlock()
-	days, err := a.db.ArchiveDays()
-	if err != nil {
-		return err
-	}
-	if days == 0 {
+	if after == 0 || time.Since(opened) < time.Duration(after)*24*time.Hour {
 		return nil
 	}
-	archived, err := time.Parse(time.RFC3339Nano, at)
+	_, err = a.archiveItem(ctx, item, true)
+	if stays(err) {
+		err = nil
+	}
+	if conversation.Stays(err) {
+		a.mu.Lock()
+		a.unarchived[item.ID] = lang.Errorf("‘%s’ 대화를 저절로 보관하지 않고 두었습니다: %w", cmp.Or(item.Title, item.ID), err)
+		a.mu.Unlock()
+		err = nil
+	}
+	return err
+}
+
+// stays tells whether an item was not archived by itself because it is in use.
+func stays(err error) bool { return inUse(err) || errors.Is(err, store.ErrPersonLeft) }
+
+// inUse tells whether something is at work on an item for now: a turn, or a commit or push in its worktree.
+func inUse(err error) bool { return errors.Is(err, errActive) || conversation.InUse(err) }
+
+// takenUp stops telling why an item was not archived by itself, for the person has it now or it is looked at again.
+func (a *consoleAPI) takenUp(id string) {
+	a.mu.Lock()
+	_, told := a.unarchived[id]
+	delete(a.unarchived, id)
+	a.mu.Unlock()
+	if told {
+		a.settingsChanged()
+	}
+}
+
+// expire deletes nothing while the settings cannot be read, which the settings screen tells.
+func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
+	a.consoleSettingsMu.Lock()
+	defer a.consoleSettingsMu.Unlock()
+	console, err := config.ReadConsole(a.home)
+	if err != nil || console.DeleteAfter == 0 {
+		return nil
+	}
+	archived, err := time.Parse(time.RFC3339Nano, item.ArchivedAt)
 	if err != nil {
 		return err
 	}
-	if int(time.Since(archived)/(24*time.Hour)) >= days {
+	if int(time.Since(archived)/(24*time.Hour)) >= console.DeleteAfter {
 		return a.discard(p, item)
 	}
 	return nil
@@ -349,6 +440,12 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		return err
 	}
 	var errs []error
+	after := 0
+	if sweep {
+		if console, err := config.ReadConsole(a.home); err == nil {
+			after = console.ArchiveAfter
+		}
+	}
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -356,12 +453,12 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		if !sweep && item.ArchivedAt == "" {
 			continue
 		}
-		if err := a.sweepOne(ctx, item.ID, sweep); err != nil {
+		if err := a.sweepOne(ctx, item.ID, sweep, after); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", item.ID, err))
 		}
 	}
 	if sweep {
-		errs = append(errs, a.sweepDeleted(), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
+		errs = append(errs, a.sweepRuns(ctx), a.sweepDeleted(), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
 	}
 	return errors.Join(errs...)
 }

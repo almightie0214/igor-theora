@@ -165,7 +165,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		// A persistent 429 has used this account's retry budget. Let the role try its next account.
 		giveUp = &ErrQuotaReached{Body: "rate limit retries exhausted"}
 	}
-	return c.backoff(ctx, req, resp, known, retries, giveUp)
+	return c.backoff(ctx, req, resp, known, retries, resp != nil, giveUp)
 }
 
 // ErrRetryStatus preserves the HTTP cause after transient retries run out.
@@ -176,15 +176,20 @@ func (e *ErrRetryStatus) Error() string {
 }
 func (e *ErrRetryStatus) Unwrap() error { return ErrProviderUnavailable }
 
+const maxRetries = 5
+
 // backoff waits before the next try, or returns giveUp once the retry budget is spent.
-func (c *Client) backoff(ctx context.Context, req Request, resp *http.Response, known []string, retries int, giveUp error) (bool, Response, error) {
+func (c *Client) backoff(ctx context.Context, req Request, resp *http.Response, known []string, retries int, busy bool, giveUp error) (bool, Response, error) {
 	delay := time.Duration(2<<retries) * time.Second
 	if resp != nil {
 		delay = c.retryDelay(resp, req.RunID, delay, known)
 		closeResponse(resp)
 	}
-	if retries == 5 || req.Once {
+	if retries == maxRetries || req.Once {
 		return false, Response{}, giveUp
+	}
+	if req.Stream != nil {
+		req.Stream(StreamEvent{Retry: &Retry{Busy: busy, At: time.Now().UTC().Add(delay), Try: retries + 1, Of: maxRetries}})
 	}
 	if err := wait(ctx, delay); err != nil {
 		return false, Response{}, err
@@ -328,15 +333,15 @@ func (c *Client) readAttempt(ctx context.Context, req Request, resp *http.Respon
 		if ctx.Err() != nil {
 			return false, Response{}, ctx.Err()
 		}
-		if retries < 5 {
+		if retries < maxRetries {
 			slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "cause", err.Error())
 		}
 		// The server's Retry-After on the broken response still sets the delay.
-		return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
+		return c.backoff(ctx, req, resp, known, retries, false, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
 	}
 	// Status, items, and usage are discarded so a later observer cannot treat them as auth.
 	if code, message, ok := overloadedFailed(result, err); ok {
-		return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable))
+		return c.backoff(ctx, req, resp, known, retries, true, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable))
 	}
 	return false, result, err
 }

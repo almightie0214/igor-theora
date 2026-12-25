@@ -1,6 +1,6 @@
 import type { GrantRequest } from './conversation'
 import { GrantAccess } from './Sandbox'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -12,104 +12,145 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
-import { Chat, type CardContent, type VisualActions } from './Chat'
-import { Composer, pageDragType } from './Composer'
-import { Todos } from './Todos'
-import { conversationViews, fileChoice, PanelQuick, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
-import { Canvas } from './Canvas'
-import { VisualView, type Visual } from './Render'
-import { FileView } from './FileView'
-import { AgentPanel } from './Agents'
-// The terminal brings xterm, so it loads when it first shows.
-const TerminalView = lazy(() => import('./Terminal').then(m => ({default: m.TerminalView})))
-import { ConversationChanges } from './Changes'
-import { commentKey, type PanelComment } from './Code'
-import { writes, type Conversation, type View } from './conversation'
-import { readRoute, screenKey, type Section } from './route'
-import { errorText, loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
-import { theme, type Mode } from './theme'
-import { connectEvents, streamParts, type StreamPart } from './events'
+import './steps.css'
+import './markdown.css'
+import { act, listenKeys, tip, Under, useActions, useKeys } from './actions'
+import { Busy, listed, listItems, queueOf, Standing, type Attentions } from './attention'
+import { pageDragType } from './Attachments'
+import { living, type Conversation } from './conversation'
+import { readOver, readScreen, type Screen } from './route'
+import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
+import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
+import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
+import { theme } from './theme'
+import { useZoom } from './useZoom'
+import { Tips } from './Tips'
+import { Toast, toast, toastFailure } from './Toast'
+import { ring } from './sound'
+import { connectEvents, rereadChats } from './events'
+import { Side, type Around } from './Side'
+import { PanelBox } from './PanelBox'
+import { focusPanel, usePanel, type Stance } from './usePanel'
 import { Sidebar } from './Sidebar'
-import { Panel, ErrorBand } from './Panel'
+import { ErrorBand } from './Panel'
+import { LoadingChat } from './Loading'
+import { Leads, useLeads } from './open'
+import { Going } from './GoingBack'
+import { PointMenu } from './PointMenu'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
-import { DesktopStatus, useDesktop } from './Desktop'
-import { TitleBar } from './TitleBar'
+import { showWaiting } from './badge'
+import { DesktopStatus, inApp, useDesktop } from './Desktop'
+import { useOwnPages } from './ownPages'
+import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
+import { PreferencesContext, useSavedPreferences } from './preferences'
+import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
+import { PaneHead, Pane, Panes } from './Panes'
+import { ProblemBanners, type Problems } from './Problems'
+import { rereadPulls } from './pulls'
 import { SettingsModal } from './Settings'
+import { MemorySettings } from './MemorySettings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
-import { Inbox } from './Inbox'
+import { StateSettings } from './StateSettings'
+import { NotifySettings } from './NotifySettings'
+import { Overview } from './Overview'
+import { newSchedulePath, schedulesPath } from './schedule'
+import { Schedules } from './Schedules'
+import { Archive, withSides } from './Archive'
+import { Compare } from './Compare'
+import { comparedIn, comparedWith, folded, modelOf } from './compared'
+import { Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
-import type { Detail } from './detail'
 import { IconButton } from './icons'
-import { mainMin, panelMin, panelWidth, readPreference, savePreference, sideClamp, sideMax, sideMin } from './layout'
+import { oneLine } from './Secret'
+import { Recent } from './Recent'
+import { TabBar, type About } from './TabBar'
+import { useTabs } from './useTabs'
+import { pairFits, readPreference, savePreference } from './layout'
+import { hidden, lookNow, setLook } from './look'
+import { useColumns, useViewWidth } from './useColumns'
 import { useRead } from './useRead'
+import { useSeen } from './useSeen'
+import { Guard } from './Guard'
+import { locale, say } from './text'
+import type { Finding } from './ChatFind'
+import type { FindKind } from './Find'
+import type { HelpTab } from './Help'
 
 const Find = lazy(() => import('./Find'))
-// While the panel slides shut it keeps showing what it showed when it was last open.
-const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
+const Help = lazy(() => import('./Help'))
+const Projects = lazy(() => import('./Projects'))
+
+// Goes round the parts of the screen in sight and gives the focus to where a person would start in each.
+function moveArea(by: number) {
+  const areas = [...document.querySelectorAll<HTMLElement>('.side, .chat, .cbox textarea, .panel')].filter(a => !a.closest('[inert]'))
+  const at = areas.findIndex(a => a.contains(document.activeElement))
+  const area = areas[((at < 0 && by < 0 ? 0 : at) + by + areas.length) % areas.length]
+  const first = area?.matches('.panel') ? area.querySelector<HTMLElement>('.panel-view:not([hidden]) :is(.term textarea, .page-hole)') || area.querySelector<HTMLElement>('.panel-view:not([hidden])')
+    : area?.matches('.side') && (area.querySelector<HTMLElement>('[aria-current=page]') || area.querySelector<HTMLElement>('button, input, textarea, select'))
+  ;(first || area)?.focus({preventScroll: true})
+}
+
+function onVisibility(update: () => void) {
+  document.addEventListener('visibilitychange', update)
+  return () => document.removeEventListener('visibilitychange', update)
+}
+
+const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(conversation) : startOf(start, id)
+/** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
+const sideKey = (route: Screen) => route.conversation || route.id || (route.archive || route.compare ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
-  const [route, setRoute] = useState(() => readRoute())
-  const settingsPage = route.settings
-  // Settings open over the screen shown last, here or on the next visit.
-  useEffect(() => { if (route.screen) savePreference(screenKey, route.screen) }, [route.screen])
+  const {layout, now, schedules, settings: settingsPage, hash} = usePage()
+  const tab = shownTab(layout ?? blank), routes = tab.sides.map((side, j) => ({...readScreen(side), hash: j === tab.on ? hash : ''})), route = routes[tab.on]
   const [project, setProject] = useState('')
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
-  const [viewWidth, setViewWidth] = useState(window.innerWidth)
-  const [collapsed, setCollapsed] = useState(false)
-  const [drawer, setDrawer] = useState(false)
-  const [finding, setFinding] = useState(false)
-  const [dragging, setDragging] = useState<'' | 'side' | 'panel'>('')
-  const [preferred, setPreferred] = useState(() => Number(readPreference('theora.panel.width')) || 500)
-  const [sideWidth, setSideWidth] = useState(() => sideClamp(Number(readPreference('theora.side.width')) || 288))
-  const [mode, setMode] = useState<Mode>(() => {
-    const value = readPreference('theora.theme')
-    return value === 'light' || value === 'dark' ? value : 'system'
-  })
-  function changeTheme(value: Mode) { setMode(value); savePreference('theora.theme', value) }
+  const viewWidth = useViewWidth(), phone = viewWidth < 760
+  // The conversation alone, or the panel over it. Neither changes what the tab holds.
+  const [alone, setAlone] = useState(false), [wide, setWide] = useState(false)
+  const plain = () => {setAlone(false); setWide(false)}
+  // What the sides on the screen tell of themselves.
+  const [stances, setStances] = useState<Record<string, Stance>>({})
+  const zen = alone && !phone
+  const [settingsVersion, setSettingsVersion] = useState(0)
+  const [scheduleVersion, setScheduleVersion] = useState(0)
+  const preferences = useSavedPreferences(settingsVersion)
+  useKeys(preferences.keys)
+  const mode = preferences.theme
+  const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
+  useOwnPages(layout, panel, desktop)
+  const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))
+  useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
+  const big = wide && panelOpen && !zen && !phone && !now, panelShown = panelOpen && !zen
+  /** Two conversations stand beside each other, unless the person keeps to one for a while. */
+  const roomy = !!tab.sides[1] && !phone && !big && pairFits(viewWidth, panelOpen || holdsPanel(tab)), pair = roomy && !zen
+  const visible = useSyncExternalStore(onVisibility, () => !document.hidden)
+  // The window over the screen: a kind of finding, or a part of the help.
+  const [over, setOver] = useState<'' | 'projects' | FindKind | HelpTab>('')
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
-  const [settingsVersion, setSettingsVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [disconnected, setDisconnected] = useState(false)
+  // What every conversation and Task shows, as the server tells it.
+  const [attention, setAttention] = useState<Attentions>({})
   const [listVersion,setListVersion] = useState(0)
-  const [chatVersion,setChatVersion] = useState(0)
-  const refreshChat = () => setChatVersion(v => v+1)
-  const currentChat = useRef(route.conversation)
-  const revision = useRef(0)
-  const outputRevision = useRef(0)
-  const [commandOutput,setCommandOutput] = useState('')
-  const recoverStream = useRef(true)
-  const recoveryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [live,setLive] = useState<{id:string; parts:StreamPart[]}>({id:'',parts:[]})
-  useLayoutEffect(() => {currentChat.current=route.conversation; revision.current++; setCommandOutput(''); recoverStream.current=true; clearTimeout(recoveryTimer.current); setLive({id:route.conversation,parts:[]})},[route.conversation])
-  const readChat = useCallback(async (path:string, body?:unknown, signal?:AbortSignal) => {
-    const stamp = revision.current, outputStamp = outputRevision.current
-    const data = await request<View>(path,body,signal)
-    if (!signal?.aborted && currentChat.current === data.id && outputStamp === outputRevision.current) setCommandOutput(data.command_output ?? '')
-    if (!signal?.aborted && currentChat.current === data.id && stamp === revision.current) {
-      setLive({id:data.id,parts:data.stream}); recoverStream.current=false
-    }
-    return data
-  },[])
-  const chat = useRead<View>(route.conversation ? conversationEndpoint(route.conversation) : '',chatVersion,readChat,true)
-  const view = chat?.error ? undefined : chat?.data
-  const openTask = route.panel !== false ? route.id : ''
-  const currentTask = useRef(openTask)
-  useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
-  // The agent graph reads again only for this conversation's own events and those of its Tasks.
-  const [agentsVersion, setAgentsVersion] = useState(0)
-  const [terminalsVersion, setTerminalsVersion] = useState(0)
+  // How many of the latest the lists show, and the row that is open in the overview.
+  const [listing,setListing] = useState(20)
+  const [peek,setPeek] = useState('')
+  const [finding, setFinding] = useState<Finding>()
   const [jump, setJump] = useState(0)
-  const chatTaskIds = useRef<string[]>([])
-  useLayoutEffect(() => { chatTaskIds.current = view?.tasks.map(t => t.id) || [] }, [view])
+  const unsent = useRead<Unsent[]>('/api/unsent', listVersion)
+  const conv = route.conversation
+  useLayoutEffect(() => setFinding(was => was?.chat === conv ? was : undefined), [conv])
+  const openTask = fronts[tab.on]?.id ?? '', shownTasks = [...fronts, ...lows].flatMap(part => part?.id || []), currentTasks = useRef(shownTasks)
+  useLayoutEffect(() => { currentTasks.current = shownTasks })
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
   const refreshArchives = () => {
@@ -117,42 +158,20 @@ function App({desktop}: {desktop: boolean}) {
     setListVersion(v => v+1)
     setArchiveVersion(v => v+1)
   }
+  const refreshAll = () => {refresh(); refreshDetail(); setListVersion(v=>v+1)}
   useEffect(() => connectEvents({
-    currentTask: () => currentTask.current,
-    currentConversation: () => currentChat.current,
-    conversations: affected => {setListVersion(v => v+1); if (affected.has(currentChat.current)) refreshChat()},
-    commandOutput: line => {outputRevision.current++; setCommandOutput(line)},
-    stream: delta => {
-      revision.current++
-      if (recoverStream.current) {
-        clearTimeout(recoveryTimer.current)
-        recoveryTimer.current=setTimeout(refreshChat,120)
-      }
-      const id = currentChat.current
-      setLive(prev => ({id,parts:streamParts(prev.id === id ? prev.parts : [],delta)}))
-    },
+    currentTasks: () => currentTasks.current,
+    conversations: () => setListVersion(v => v+1),
     refreshState: refresh,
-    agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
-    terminals: () => setTerminalsVersion(v => v + 1),
-    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
+    attention: (items, whole) => setAttention(last => Object.fromEntries(Object.entries({...whole ? {} : last, ...items}).filter(([, at]) => at)) as Attentions),
+    sound: ring,
+    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); rereadChats(); rereadPulls(); refreshDetail()},
+    schedules: () => setScheduleVersion(v => v + 1),
     refreshDetail,
-    reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
-    connection: state => {if (state !== 'open') recoverStream.current=true; setDisconnected(state === 'error')},
+    reset: () => { setResetVersion(v => v + 1); refreshAll(); rereadChats() },
+    connection: state => setDisconnected(state === 'error'),
   }), [])
-  useEffect(() => {
-    function resize() { setViewWidth(window.innerWidth) }
-    function key(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault(); setFinding(v => !v); setDrawer(false)
-      } else if (e.key === 'Escape') setDrawer(false)
-    }
-    window.addEventListener('resize', resize)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('resize', resize)
-      window.removeEventListener('keydown', key)
-    }
-  }, [])
+  useEffect(listenKeys, [])
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const update = () => {
@@ -164,63 +183,240 @@ function App({desktop}: {desktop: boolean}) {
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [mode])
+  useLayoutEffect(() => { Object.assign(document.documentElement.dataset, {accent: preferences.accent, diff: preferences.diff}) }, [preferences.accent, preferences.diff])
+  useZoom()
   const tasks = useRead<Task[]>('/api/tasks', version)
   const allTasks = tasks?.data || []
-  const conversations = useRead<Conversation[]>('/api/conversations?project='+encodeURIComponent(project),listVersion)
-  const allConversations = useRead<Conversation[]>(project ? '/api/conversations' : '',listVersion)
+  const conversations = useRead<Conversation[]>('/api/conversations',listVersion)
   const convList = conversations?.data || []
-  const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
+  const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.project)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<AccountList>('/api/accounts', version)
-  const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
-  const listedState = allTasks.find(t => t.id === openTask)?.display_status
-  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
-  const lastDetail = useRef<Detail | undefined>(undefined)
-  useLayoutEffect(() => { if (detail?.data) lastDetail.current = detail.data }, [detail?.data])
-  const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
-  const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
+  const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
+  // A file mended by hand tells nobody, so opening its section looks again.
+  const problems = useRead<Problems>('/api/problems', JSON.stringify([resetVersion, settingsVersion, settingsPage]))
+  const chat = convList.find(c => c.id === conv), task = allTasks.find(t => t.id === (openTask || route.id))
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
-  const appUnread = useDesktop()?.errors?.filter(e => !e.read).length ?? 0
-  const unread = appUnread + scoped.reduce((n, t) => n + (t.unread || 0), 0)
+  const appErrors = useDesktop()?.errors
+  // Errors of the app that were settled and can still be brought back.
+  const [settledErrors, setSettledErrors] = useState<string[]>([])
+  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !settledErrors.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, settledErrors])
+  const groups = useMemo(() => folded(items), [items])
+  const scopedItems = project ? items.filter(i => i.repo === project) : items
+  const unread = scopedItems.filter(i => i.at.state === 'wait').length
+  // Every project counts here: a browser tab or the app's button in the taskbar stands for the whole console.
+  const count = items.filter(i => i.at.state === 'wait').length
   useEffect(() => {
-    const count = appUnread + allTasks.reduce((n, t) => n + (t.unread || 0), 0)
-    document.title = [(allConversations?.data || convList).some(c => c.status === 'asking') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
-  }, [appUnread,tasks?.data,conversations?.data,allConversations?.data])
-  const phone = viewWidth < 760
-  const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
-  // An archived Task opens only when the person picks it: opening restores it.
-  const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
-  const [card, setCard] = useState<CardContent>()
-  // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
-  const [dismissed, setDismissed] = useState(() => new Set<string>())
-  const cardOpen = !!card && (route.card === card.id || !phone && !dismissed.has(card.id))
-  const routeOpen = route.panel !== false && (!!route.id || !!route.view || !phone && !!view?.todos.length && !chatTasks.length)
-  const panelOpen = cardOpen || routeOpen
-  const waiting = view?.pending?.id
-  // Every route change by the person passes here: moving to any entry that does not open the waiting card dismisses it,
-  // whether or not the card has content to show at that moment.
-  function applyRoute() {
-    const next = readRoute()
-    if (waiting && next.card !== waiting) setDismissed(prev => new Set(prev).add(waiting))
-    setRoute(next); setDrawer(false)
+    document.title = [items.some(i => i.at.state === 'work') && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
+  }, [items])
+  useEffect(() => showWaiting(count), [count])
+  /** The person goes somewhere. */
+  function move(next: Layout, hash = '', replace = false) {
+    panel.left(next)
+    visit(next, hash, replace)
+    // A place in the conversation is not to be seen under the panel.
+    if (hash) setWide(false)
+    setOver(''); setPeek(''); columns.setDrawer(false)
   }
+  /** A Task shows beside the conversation it came from, as long as that one is not archived. */
+  function beside(address: string) {
+    const {conversation, id, compare} = readScreen(address), [one, other] = comparedIn(convList, compare)
+    // Nothing is left to compare the last one with.
+    if (one && !other) return conversationPath(one.id)
+    const origin = !conversation && id && convList.find(c => c.id === allTasks.find(t => t.id === id)?.origin_conversation)
+    return origin && !origin.archived ? conversationPath(origin.id) + address : address
+  }
+  /** Whether all that an address names is there. */
+  const exists = (address: string) => {
+    const {conversation, id, start, compare} = readScreen(address)
+    return (!compare || comparedIn(convList, compare).length > 0) && (!conversation || convList.some(c => c.id === conversation && !c.archived)) && (!id || allTasks.some(t => t.id === id && !t.archived)) && (!start || !!unsent?.data?.some(u => u.id === start))
+  }
+  const names = (address: string, ids: string[]) => { const {conversation, id, compare} = readScreen(address); return ids.includes(conversation) || ids.includes(id) || !!compare && comparedIn(convList, compare).every(c => ids.includes(c.id)) }
+  const last = useRead<unknown>(leftAt, 0)
+  const read = !!conversations?.data && !!tasks?.data && !!unsent?.data && (!leftAt || !!last)
+  useLayoutEffect(() => {
+    if (layout || !read) return
+    const called = history.state?.tab
+    begin(exists, last?.data)
+    if (called) void openNew(undefined, true)
+  }, [read])
+  const pop = useEffectEvent(() => {
+    setOver('')
+    columns.setDrawer(false)
+    // The person pressed the key that opens a new conversation from any program.
+    if (layout && history.state?.tab) return void openNew(undefined, true, true)
+    const last = history.state?.panel as Look | null | undefined, over = readOver()
+    if (over.now || over.settings || !layout) return look()
+    const {path, side} = readScreen(location.pathname + location.search)
+    // Going back must not bring back what was archived. What the app or a notice asked for the person chose.
+    const archived = [...convList, ...allTasks].filter(i => i.archived).map(i => i.id), stored = (address: string) => names(address, archived)
+    if (last !== undefined && stored(side)) { toast(side.startsWith('/task/') ? say('보관한 Task입니다') : say('보관한 대화입니다')); return settle(layout) }
+    const {shell, chat: asked, side: of} = readScreen(last?.at ?? ''), {shells, sides} = stances[of] ?? {}
+    if (shell && shells && !shells.shells.some(s => s.n === shell)) { toast(say('끝난 터미널입니다')); return settle(layout) }
+    if (asked && sides && !sides.some(({id}) => id === asked)) { toast(say('닫은 곁질문입니다')); return settle(layout) }
+    move(go(layout, beside(path), last === undefined ? lookOf(beside(path)) : last && barring(last, stored)), location.hash, true)
+  })
   useEffect(() => {
-    function pop() { applyRoute(); setFinding(false) }
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
-  }, [waiting])
-  function navigate(path: string, state: {panel?:boolean; card?:string} = {}) {
-    const previous = history.state
-    if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.card !== state.card)
-      history.pushState(state,'',path)
-    applyRoute()
+  }, [])
+  /** Goes to an address, or changes what the panel shows beside it. */
+  function navigate(address: string, change?: Partial<Look>, replace = false, from?: string) {
+    const {layout} = readPage(), over = readOver(address)
+    if (over.now || over.settings || !layout) { cover(address); return columns.setDrawer(false) }
+    const to = beside(address), how = change ?? lookOf(to), {side, hash} = readScreen(to)
+    move(go(how && shownTab(layout).sides.includes(side) ? panel.held() : layout, to, how, from), hash, replace)
+    if (how && (how.open || how.card)) setAlone(false)
+    if (how?.open) focusPanel(how.at)
   }
-  const opener = useRef<HTMLElement | null>(null)
-  const cardClose = useRef<HTMLButtonElement>(null)
-  function openCard(id: string) {
-    if (cardOpen && card.id === id) return
+  // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
+  const before = useRef<Element | null>(null)
+  const uncover = () => { const {layout} = readPage(); if (layout) visit(layout) }
+  function toggleNow() {
+    if (now && phone && columns.drawer) return columns.setDrawer(false)
+    if (!now) {
+      before.current = document.activeElement
+      return navigate('/now')
+    }
+    uncover()
+    setPeek('')
+    requestAnimationFrame(() => (before.current as HTMLElement | null)?.focus({preventScroll:true}))
+  }
+  const plainPage = route.archive || !!route.compare, starting = !conv && !route.id && !plainPage
+  const draft = draftFor(route)
+  const start = useSyncExternalStore(draft.subscribe, () => draft.read().start)
+  /** Opens an empty box for a new conversation, in a tab of its own when it is asked to. */
+  async function openNew(repo?: string, add = false, replace = false) {
+    const next = await emptyStart(repo)
+    const {layout} = readPage()
+    if (add && layout) move(addTab(layout, '/'), '', replace)
+    else navigate('/')
+    if (!matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => act('box'))
+    return next
+  }
+  /** Files dropped on a row wait in that conversation's box, or with an empty id in one for a new conversation. */
+  async function attachTo(id: string, files: File[]) {
+    if (id) navigate(conversationPath(id))
+    ;(id ? draftOf(id) : await openNew()).take(files)
+  }
+  useEffect(() => {
+    for (const side of layout?.tabs.flatMap(tab => tab.sides) ?? []) renamed(side, readScreen(beside(side)).side)
+  }, [layout, tasks?.data, conversations?.data])
+  // One that was archived or deleted, here or elsewhere, leaves with its row. One just brought back stays, though the list at hand does not have it yet.
+  const alive = useRef<string[]>([])
+  useEffect(() => {
+    const live = [...convList, ...allTasks].filter(i => !i.archived).map(i => i.id), gone = alive.current.filter(id => !live.includes(id))
+    alive.current = live
+    if (layout && gone.length) leave(gone)
+  }, [tasks?.data, conversations?.data])
+  const columns = useColumns(viewWidth, phone, panelOpen && !big, roomy, zen)
+  const [seenError,setSeenError] = useState('')
+  useSeen(visible && now ? [peek] : [], attention, setSeenError)
+  const {drawer, sideVisible, collapse} = columns
+  const openSidebar = () => {setAlone(false); columns.openSidebar()}
+  const toggle = (next: 'projects' | FindKind | HelpTab) => { columns.setDrawer(false); setOver(v => v === next ? '' : next) }
+  const find = () => toggle('all')
+  function selectProject(repo: string) {
+    setOver(''); setProject(repo)
+    if (repo) chooseRepo(repo)
+    if (!repo || now || plainPage) return
+    if (!starting) { if (repo !== (chat?.project || task?.repo)) navigate('/') }
+    else if (!hasWords(draft.read().words)) draft.choose({project: repo})
+  }
+  const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
+  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || last?.error || seenError || preferences.error
+  const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
+  const compared = comparedIn(convList, route.compare)[0], repo = (chat ?? compared)?.project || task?.repo || (start.project ?? newRepo)
+  const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
+  const repoName = living(chat)?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
+  /** Closes what shows one of these, also under the overview. Returns the way back. */
+  function leave(ids: string[]) {
+    const {layout, closed} = shut(readPage().layout!, address => names(address, ids))
+    settle(layout)
+    return () => settle(closed.reduce(reopen, readPage().layout!))
+  }
+  async function archive(kind: 'task' | 'conversation', id: string) {
+    const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
+    const {sides} = await request<{sides: number}>(endpoint + '/archive', {})
+    const back = leave([id])
+    refreshArchives()
+    toast(withSides(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: hidden(convList.find(c => c.id === id)?.title || id)}), sides), async () => {
+      // Opening an archived one brings it back.
+      await request(endpoint)
+      refreshArchives()
+      back()
+    })
+  }
+  function about(side: string): About {
+    const screen = readScreen(side), {conversation, id, archive, compare} = screen, chat = convList.find(c => c.id === conversation)
+    if (compare) return {id: side, name: say('비교: {name}', {name: oneLine(comparedIn(convList, compare)[0]?.title ?? '')}), at: groups.find(i => i.id === 'compare-' + compare)?.at}
+    return {id: sideKey(screen), label: living(chat)?.label?.id, at: attention[conversation || id], model: comparedWith(convList, chat).length > 0 ? modelOf(living(chat)!) : undefined,
+      name: conversation ? oneLine(chat?.title || conversation) : id ? oneLine(allTasks.find(t => t.id === id)?.title || id) : archive ? say('보관함') : say('새 대화')}
+  }
+  const tabs = useTabs({layout: layout ?? blank, now, phone, zen, big, plain, held: panel.held, reopenItem: panel.reopen, move, left: panel.left, beside, uncover, openNew: () => void openNew(undefined, true), exists, about})
+  const leads = useLeads({go: (address, apart) => { if (apart && tabs.open) tabs.open(address); else navigate(address) },
+    write: (words, project) => void openNew(project).then(box => box.add(words))})
+  // One tab tells the name of a side that has no room.
+  const tabBar = !phone && layout && (layout.tabs.length > 1 || !!tab.sides[1] && !pair && !now && !zen) && <Guard name={say('탭')} of={JSON.stringify(layout)}><TabBar {...tabs.bar} pair={pair && !now}/></Guard>
+  function projectOf(side: string) {
+    const {conversation, id, start, compare} = readScreen(side), repo = (comparedIn(convList, compare)[0] ?? convList.find(c => c.id === conversation) ?? unsent?.data?.find(u => u.id === start))?.project ?? allTasks.find(t => t.id === id)?.repo
+    return projects?.data?.find(p => p.repo === repo)?.name ?? ''
+  }
+  const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
+    archive: id => archive('conversation', id), hideErrors: (ids, hide) => setSettledErrors(now => hide ? [...now, ...ids] : now.filter(id => !ids.includes(id)))})
+  const queue = queueOf(scopedItems).filter(i => now || i.id !== (conv || openTask))
+  function next() {
+    const to = queue[0]
+    if (to) navigate(to.chat ? conversationPath(to.id) : taskPath(to.id))
+    else toast(say('확인할 대화가 없습니다'))
+  }
+  function answered(side: string) {
+    const to = side === inUse(readPage().layout!) && preferences.after_answer === 'next' && queue.find(i => i.chat)
+    if (to) navigate(conversationPath(to.id))
+  }
+  const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
+  // What a question on the side came to is told where the way to it is.
+  const sideNews = !panelShown && panel.items.some(item => attention[readScreen(item).chat]?.state === 'wait')
+  const panelLabel = panelShown ? say('패널 닫기') : say('패널 열기') + (sideNews ? ' · ' + say('확인할 곁질문이 있습니다') : '')
+  const inPanel = () => panelShown && !!document.activeElement?.closest('.panel')
+  function widen() {
+    setWide(!big)
+    setAlone(false)
+    if (!panelOpen) act('panel')
+  }
+  useActions({
+    find, findAction: () => toggle('actions'), stars: () => toggle('stars'), findFile: !!chat && !now && (() => toggle('files')),
+    project: () => toggle('projects'),
+    newChat: () => void openNew(), now: toggleNow,
+    next,
+    prevArea: () => moveArea(-1), nextArea: () => moveArea(1),
+    side: sideVisible ? collapse : openSidebar,
+    closeTab: !phone && (() => { if (now) uncover(); else if (inPanel()) panel.closeFront(); else tabs.close() }),
+    focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
+    archived: () => navigate('/archive'), schedules: () => navigate(schedulesPath), newSchedule: () => navigate(newSchedulePath), settings: () => navigate('/settings/general'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+  })
+  // A question for the assistant goes in the message box, after what is there; the person sends it.
+  function ask(question: string, about: File) {
+    if (now) toggleNow()
+    draft.add(question, about)
+    setOver('')
+    requestAnimationFrame(() => act('box'))
+  }
+  /** Opens a conversation at a message. With words it opens the search of the conversation at them. */
+  function openAt(id: string, event: number, query = '') {
+    setFinding(was => query ? {chat: id, query, event, n: (was?.n ?? 0) + 1} : undefined)
+    setJump(j => j + 1)
+    setWide(false)
+    navigate(conversationPath(id) + (query ? '' : '#item-' + event))
+  }
+  const around: Around = {desktop, phone, drawer, visible, now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
+    listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered, openNew}
+  const [slot, setSlot] = useState<HTMLElement | null>(null), [lowSlot, setLowSlot] = useState<HTMLElement | null>(null)
+  const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
+  function openCard(side: string, id: string) {
+    if (panel.card?.id === id && !zen) return
     if (phone) opener.current = document.activeElement as HTMLElement
-    navigate(location.pathname + location.search + location.hash, {panel:route.panel, card:id})
+    navigate(side, {card: side + '#' + id}, false, side)
   }
   // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus
   // returns to the button that opened it. Leaving phone width forgets that button.
@@ -229,291 +425,128 @@ function App({desktop}: {desktop: boolean}) {
     else if (cardOpen) cardClose.current?.focus()
     else opener.current?.focus()
   }, [cardOpen, phone])
-  const conv = route.conversation
-  function chooseTask(id: string) {
-    navigate(id ? taskPath(id,conv) : panelPath(conv,'todos'))
+  // Keys go to the side in use: the box on the other lets go of them.
+  useLayoutEffect(() => {
+    const at = document.activeElement as HTMLElement | null
+    if (at?.closest('.panes > :not(.on)')) at.blur()
+  }, [route.side])
+  function use(j: number) {
+    const layout = readPage().layout!
+    if (shownTab(layout).on !== j) move(pick(layout, layout.at, j))
   }
-  // key: a view name, task:<id> or file:<path>, as ViewPicker gives it.
-  function chooseView(key: string) {
-    if (key.startsWith('task:')) chooseTask(key.slice(5))
-    else if (key.startsWith('visual:')) navigate(panelPath(conv,'visual',{id:key.slice(7)}))
-    else if (key.startsWith('file:')) openFile(key.slice(5))
-    else navigate(panelPath(conv,key))
-  }
-  function openFile(path: string, line = 0) { navigate(panelPath(conv,'file',{path,line})) }
-  function openComment(c: PanelComment) {
-    if (c.canvas) return navigate(panelPath(conv,'canvas',{frame:c.canvas}))
-    if (c.turn) navigate(panelPath(conv,'changes',{turn:c.turn === 'all' ? '' : c.turn,path:c.path,line:c.line,old:c.deleted ? 1 : 0}))
-    else openFile(c.path,c.line)
-  }
-  function togglePanel() {
-    const id = route.id || defaultTask?.id || ''
-    const here = location.pathname + location.search
-    // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
-    if (panelOpen) navigate(route.view ? here : conv ? conversationPath(conv) : location.pathname, {panel:false})
-    else if (route.view) navigate(here, {panel:true})
-    else if (!id && card && !view?.todos.length) openCard(card.id)
-    else chooseTask(id)
-  }
-  // Files opened from the chat, per conversation, while this tab lives.
-  const [opened, setOpened] = useState<Record<string,string[]>>({})
-  useEffect(() => {
-    const file = route.view === 'file' && route.file
-    if (file) setOpened(prev => prev[conv]?.includes(file) ? prev : {...prev, [conv]: [...prev[conv] || [], file]})
-  }, [conv, route.view, route.file])
-  // Drawings opened big, per conversation, while this tab lives.
-  const [visuals, setVisuals] = useState<Record<string,Visual[]>>({})
-  const [canvasError, setCanvasError] = useState('')
-  const visualActions: VisualActions = {
-    open: v => {
-      setVisuals(prev => prev[conv]?.some(o => o.id === v.id) ? prev : {...prev, [conv]: [...prev[conv] || [], v]})
-      navigate(panelPath(conv,'visual',{id:v.id}))
-    },
-    toCanvas: async v => {
-      setCanvasError('')
-      try { await request(conversationEndpoint(conv)+'/canvas',{visual:v.id}) }
-      catch (err) { setCanvasError(errorText(err)); return }
-      navigate(panelPath(conv,'canvas',{frame:v.title.trim()}))
-    },
-  }
-  // Line comments wait above the composer until the next words carry them; kept per conversation like the draft.
-  const [comments, setComments] = useState<Record<string,PanelComment[]>>({})
-  const chatComments = comments[conv] || []
-  const commented = useMemo(() => new Set(chatComments.map(commentKey)), [chatComments])
-  const setChatComments = (change: (list: PanelComment[]) => PanelComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
-  const addComment = (c: PanelComment) => setChatComments(list => [...list, c])
-  useEffect(() => {
-    if (!route.screen) return
-    const origin = !route.conversation && selected?.origin_conversation
-    const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
-    let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
-    if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.view && defaultTask)
-      path = taskPath(defaultTask.id,view.id)
-    if (path) {history.replaceState(history.state,'',path); setRoute(readRoute())}
-  },[view,selected,route,phone,conversations?.data,allConversations?.data])
-  const [seenError,setSeenError] = useState('')
-  useEffect(() => {
-    if (!view || document.hidden || phone && (panelOpen || drawer)) return
-    let active = true
-    request(conversationEndpoint(view.id)+'/seen',{}).then(() => {
-      if (active) {setSeenError(''); if (view.unread) setListVersion(v=>v+1)}
-    }).catch(err => {if (active) setSeenError(errorText(err))})
-    return () => {active=false}
-  },[view?.id,view?.active_at,chatVersion,phone,panelOpen,drawer])
-  // The sidebar turns into a drawer when it would squeeze the conversation below its minimum beside the panel,
-  // and dragging it stops where it would.
-  const sideRoom = panelOpen ? viewWidth - panelMin - mainMin : sideMax
-  const fitSide = (value: number) => sideClamp(Math.min(value, sideRoom))
-  const overlaySide = phone || panelOpen && viewWidth < sideWidth + panelMin + mainMin
-  const sidebarWidth = collapsed || overlaySide ? 0 : sideWidth
-  const width = panelWidth(preferred, viewWidth, sidebarWidth)
-  const [panelMounted, setPanelMounted] = useState(panelOpen)
-  useEffect(() => {
-    if (panelOpen) { setPanelMounted(true); return }
-    const timer = setTimeout(() => setPanelMounted(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240)
-    return () => clearTimeout(timer)
-  }, [panelOpen])
-  const sideVisible = overlaySide ? drawer : !collapsed
-  const openSidebar = () => { if (overlaySide) setDrawer(true); else setCollapsed(false) }
-  const collapse = () => overlaySide ? setDrawer(false) : setCollapsed(true)
-  const find = () => { setDrawer(false); setFinding(true) }
-  const drag = useRef({ x: 0, width: 0, pointer: -1 })
-  function resize(value: number) {
-    const next = panelWidth(value, viewWidth, sidebarWidth)
-    setPreferred(next)
-    savePreference('theora.panel.width', String(next))
-  }
-  function resizeSide(value: number) {
-    const next = fitSide(value)
-    setSideWidth(next)
-    savePreference('theora.side.width', String(next))
-  }
-  function startDrag(which: 'side' | 'panel', e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 || !e.isPrimary) return
-    drag.current = {x: e.clientX, width: which === 'side' ? sideWidth : width, pointer: e.pointerId}
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setDragging(which)
-  }
-  useEffect(() => {
-    if (!dragging) return
-    const start = drag.current
-    let next = start.width
-    function move(event: PointerEvent) {
-      if (event.pointerId !== start.pointer) return
-      if (dragging === 'side') setSideWidth(next = fitSide(start.width + event.clientX - start.x))
-      else setPreferred(next = panelWidth(start.width + start.x - event.clientX, viewWidth, sidebarWidth))
-    }
-    function finish() {
-      savePreference(dragging === 'side' ? 'theora.side.width' : 'theora.panel.width', String(next))
-      setDragging('')
-    }
-    function release(event: PointerEvent) {
-      if (event.pointerId !== start.pointer) return
-      if (event.type === 'pointerup') move(event)
-      finish()
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
-    window.addEventListener('blur', finish)
-    return () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
-      window.removeEventListener('blur', finish)
-    }
-  }, [dragging, viewWidth, sidebarWidth])
-  const connectionError = disconnected ? '다시 연결 중… (놓친 사건만 받음)' : ''
-  const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || chat?.error
-  const repo = view?.repo || selected?.repo || project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
-  const repoName = view?.playground ? '플레이그라운드' : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
-  const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : '새 대화')
-  const titleTask = !conv || (phone && routeOpen && !cardOpen) ? selected : undefined
-  const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
-  async function archive(kind: 'task' | 'conversation', id: string) {
-    await request((kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)) + '/archive', {})
-    const current = readRoute()
-    if ((kind === 'task' ? current.id : current.conversation) === id) navigate('/')
-    refreshArchives()
-  }
-  const cleanupError = health?.data?.cleanup_error && <div><ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>
+  const title = (chat ?? compared)?.title
+  const standing = now ? undefined : route.compare ? groups.find(i => i.id === 'compare-' + route.compare)?.at : attention[conv || route.id]
+  const renaming = rows.value.renaming?.place === 'title' && rows.value.renaming.id === conv && <Rename id={conv} title={title || ''} place="title"/>
+  const titleTask = !conv || phone && panelOpen && !cardOpen ? task : undefined
+  const chatTitle = route.archive ? say('보관함') : title || conv || (route.id ? route.id+' '+(task?.title || '') : say('새 대화'))
+  const taskCount = items.find(i => i.id === conv)?.kids.length || 0
+  const sideButton = !desktop && !sideVisible && <IconButton name="side" label={say('옆 막대 열기')} title={tip(say('옆 막대 열기'), 'side')} onClick={openSidebar}/>
+  // A browser has no title bar for them.
+  const headTabs = !desktop && tabBar, tabDrop = phone ? undefined : tabs.bar.drop.handlers
   const notices = <>
     <DesktopStatus/>
-    {health?.data?.port_error && <ErrorBand stage="콘솔 포트" text={health.data.port_error}/>}
+    {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
+    {health?.data?.notification_error && <ErrorBand stage={say('상태 갱신')} text={health.data.notification_error}/>}
   </>
-  const closePanel = !desktop && <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const views = useMemo(() => conversationViews(conv, view), [conv, view])
-  const choices = [views, chatTasks.map(taskChoice), [...(opened[conv] || []).map(fileChoice), ...(visuals[conv] || []).map(visualChoice)]].filter(group => group.length)
-  const quick = conv && !cardOpen && <PanelQuick views={views} current={route.id ? '' : route.view || 'todos'} choose={chooseView}/>
-  const panelToggle = !route.inbox && (conv || route.id || panelOpen) ? togglePanel : undefined
-  const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
-  const head = (current: PanelChoice, extra?: ReactNode) => <><header className="phead">{picker(current)}{extra}{closePanel}</header>{quick}</>
-  // A file or the changes are read again only when the conversation may have changed files:
-  // a tool call that can write, a turn ending, or the turn backups changing (a restore).
-  const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
-  // The canvas is read again whenever its board changes, here or in another tab.
-  const canvasVersion = view?.canvas.rev ?? 0
-  function jumpToWord(seq: number, fromTodos = false) {
-    setJump(j => j + 1)
-    const path = fromTodos ? conversationPath(conv) : location.pathname + location.search
-    navigate(path + '#word-' + seq, fromTodos ? {panel:false} : {panel:route.panel, card:route.card})
-  }
-  // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
-  function toChat(call?: number) {
-    if (call) setJump(j => j + 1)
-    navigate(location.pathname + location.search + (call ? '#call-' + call : ''), {panel: phone ? false : history.state?.panel})
-    const box = document.querySelector('.chat')
-    if (!call && box) box.scrollTop = box.scrollHeight
-  }
-  const routePanel = route.view === 'terminal' ? <>{head(viewChoice('terminal'))}
-      <Suspense><TerminalView key={conv} conversation={conv} version={chatVersion + '/' + terminalsVersion} phone={phone} choice={{shell: route.shell, job: route.job}}
-        choose={({shell, job}) => navigate(panelPath(conv,'terminal',{shell, job}))}/></Suspense></> :
-    route.view === 'agents' ? <>{head(viewChoice('agents'))}
-      {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
-    route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}
-      head={extra => head(viewChoice('canvas'), extra)}/> :
-    route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual}
-      head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={visualActions.toCanvas}/> :
-    route.view === 'file' ? <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
-      canReveal={view?.can_reveal} head={extra => head(fileChoice(route.file), extra)}/> :
-    route.view === 'changes' ? <>{head(viewChoice('changes'))}
-      <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
-        choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
-    route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
-      <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => jumpToWord(seq,true)}/></> :
-    panelDetail ? <Panel accounts={accounts?.data?.accounts || []} key={route.id} quick={quick} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
-      navigate={navigate} archive={() => archive('task',route.id)} close={desktop ? undefined : togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
-    <><header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>{quick}</>
-  return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
+  const cleaning = health?.data?.cleaning && <span className="cleaning" role="status"><Busy/>{say('샌드박스 정리 중')}</span>
+  const errors = <>
+    {health?.data?.cleanup_error && <div><ErrorBand stage={say('자료 정리')} text={health.data.cleanup_error}/>{health.data.grants?.map(g => <div key={g.ticket} className="cleanup-grant source-text"><code>{g.path}</code><GrantAccess {...g}/></div>)}</div>}
+    {error && <div className="banner err" role="alert">{error}</div>}
+  </>
+  const tell = (side: string, stance?: Stance) => setStances(({[side]: _, ...rest}) => stance ? {...rest, [side]: stance} : rest)
+  const sides = tab.sides.map((side, j) => {
+    const r = routes[j], on = j === tab.on, {conversation} = r
+    const own = [panel.low, ...panel.items].filter(item => readScreen(item).side === side)
+    // A side without room is still there while the panel has something of it.
+    if (!on && !pair && !(panelOpen && own.length) && panel.card?.side !== side) return undefined
+    const pane = {on, use: () => use(j), hidden: !on && !pair, head: pair && <PaneHead of={about(side)} close={() => tabs.closeSide(j)}>{!j && cleaning}</PaneHead>}
+    const to = (address: string, how?: Partial<Look>, replace?: boolean) => navigate(address, how, replace, side)
+    return <Under key={sideKey(r)} value={now || !on}><Guard name={say('대화')}>{r.archive ? <Pane {...pane}><Archive project={project} projects={projects?.data || []} version={resetVersion+archiveVersion} navigate={to} refresh={refreshArchives}/></Pane>
+      : r.compare ? <Pane {...pane}><Compare first={r.compare} around={around} shown={visible && !now && !drawer && !pane.hidden} navigate={to} pair={tabs.pair}/></Pane>
+      : <Side pane={pane} panel={{open: panelOpen, front: fronts[j], low: lows[j], choosing: on && panel.under && !panel.at, card: panel.card?.side === side, shells: own.filter(item => readScreen(item).view === 'terminal'), pages: own.some(item => { const {view, own} = readScreen(item); return view === 'web' && !own }), toFiles: panel.toFiles, opens: panel.shells, shellLines: panel.shellLines, runCommand: panel.runCommand}}
+        around={around} route={r} draft={draftFor(r)} repo={newRepo} selectRepo={selectRepo}
+        finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
+        slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} swap={panel.swap} put={panel.put} follow={panel.follow} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
+  })
+  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
-      panelOpen, togglePanel:panelToggle,
-      panelButton:cardClose, conversation:view, task:titleTask,
+      panelOpen: panelShown, togglePanel, panelLabel, panelNews: sideNews,
+      panelButton:cardClose, tabs:tabBar, drop:tabDrop,
+      ...!tabBar && (now || !pair) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
     }}/>}
-    <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
-      style={{'--sw': sidebarWidth + 'px', '--side-w': sideWidth + 'px', '--pw': width + 'px'} as CSSProperties}
+    <div className={['frame', panelShown ? '' : 'closed', big ? 'big' : '', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
+      style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
-      {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
+      {drawer && <div className="drawer-shade" onClick={collapse}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar archive={id => archive('conversation', id)} conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={allTasks}
-          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} current={route.id} unread={unread}
-          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
-          navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} />
+        <Guard name={say('옆 막대')}><Sidebar items={scopedItems} all={items} live={attention} conversation={now ? '' : conv} now={now} archive={!now && route.archive} compare={now ? '' : route.compare} picks={rows.value.picks.picking && (!now || drawer)} listing={listing} more={() => setListing(listing + 20)} project={project} projects={projects?.data || []}
+          accounts={accounts?.data?.accounts || []} providers={accounts?.data?.providers || []} problems={problems?.data} current={now ? '' : route.id} unread={unread}
+          start={repo => { if (repo !== undefined) chooseRepo(repo); void openNew(repo) }} unsent={unsent?.data ?? []} written={starting && !now ? exists(route.side) ? route.start : 0 : -1} attach={(id, files) => void attachTo(id, files)} navigate={navigate} collapse={desktop ? undefined : collapse} find={desktop ? undefined : find} /></Guard>
       </div>
-      {sideVisible && !overlaySide && <div className="side-grip" role="separator" aria-label="옆 막대 폭 (끌거나 ←/→)" aria-orientation="vertical"
-        aria-valuemin={sideMin} aria-valuemax={fitSide(sideMax)} aria-valuenow={sideWidth} tabIndex={0}
-        title="끌어서 옆 막대 폭 바꾸기 · 두 번 누르면 288" onDoubleClick={() => resizeSide(288)}
-        onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resizeSide(sideWidth + (e.key === 'ArrowLeft' ? -16 : 16)) } }}
-        onPointerDown={e => startDrag('side', e)}/>}
-      {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
-        <header className={phone ? 'ptop' : 'head'}>{!desktop && !sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
-          {(!phone || desktop) && repoName && <span className="crumb">{repoName}</span>}
-          <h1 className={desktop && (titleTask ?? view)?.title ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>
-          {health?.data?.cleaning && <span className="cleaning" role="status"><i className="dot run pulse"/>샌드박스 정리 중</span>}
-          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
-            {!desktop && (phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
-        </header>
+      {sideVisible && !columns.overlay && <div {...columns.sideGrip}/>}
+      <main className="mid" inert={drawer || now || phone && panelOpen}>
+        {/* Over the archive the app's title bar says everything this row would, and beside each other the sides tell their names themselves. */}
+        {!(desktop && !phone && (plainPage || pair)) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}
+          {!now && headTabs}
+          {(!phone || desktop) && !headTabs && !pair && repoName && !route.archive && <span className={living(chat)?.playground ? 'crumb' : 'crumb priv'}>{repoName}</span>}
+          {!desktop && !headTabs && !pair && renaming || <h1 className={headTabs || pair || desktop && (route.archive || titleTask?.title || title) ? 'visually-hidden' : 'ttl'}>{chatTitle}</h1>}
+          {!desktop && !phone && !headTabs && !pair && <Standing at={standing}/>}
+          {!pair && cleaning}
+          <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}{!chat.archived && <TokenUsage usage={chat.usage}/>}</>}
+            {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
+            {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
+            {!desktop && !plainPage && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} className={sideNews ? 'news' : ''} label={panelLabel} title={tip(panelLabel, 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
+        </header>}
         {!(phone && panelOpen) && notices}
-        {cleanupError}
-        {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
-        {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
-        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
-          setCard={setCard} openCard={openCard} filesVersion={filesVersion} navigate={navigate} jumpToWord={jumpToWord}
-          commandOutput={commandOutput} stream={live.id === view.id ? live.parts : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
-        {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
-        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
-          conversations={allConversations?.data || convList} views={views} comments={chatComments} setComments={setChatComments} openComment={openComment}
-          projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
-      </main> : <div className="main" inert={overlaySide && drawer}>
-        {notices}
-        {cleanupError}
-        {error && <div className="banner err" role="alert">{error}</div>}
-        <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={desktop ? undefined : openSidebar}/>
-      </div>}
-      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
+        {errors}
+        {!layout ? <LoadingChat/> : <Panes pair={pair} drop={tabs.dropBeside}>{sides}</Panes>}
+      </main>
+      <aside className={phone ? 'panel sheet' : 'panel'} aria-label={say('패널')} inert={!panelShown || drawer || now}>
         <div className="grab"/>
         {phone && panelOpen && notices}
-        {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
-          aria-valuemin={panelMin} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
-          title="끌어서 패널 폭 바꾸기 · 두 번 누르면 500" onDoubleClick={() => { setPreferred(500); savePreference('theora.panel.width', '500') }}
-          onKeyDown={e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); resize(width + (e.key === 'ArrowLeft' ? 16 : -16)) } }}
-          onPointerDown={e => startDrag('panel', e)}/>}
-        {(panelOpen || panelMounted) && <Keep open={panelOpen}>
-          {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
-            {!desktop && <IconButton ref={cardClose} name="close" label="패널 닫기" onClick={togglePanel}/>}</header>
-            {conv && <PanelQuick views={views} current="" choose={chooseView}/>}
-            <div className="pbody" key={card.id}>{card.body}</div></>}
-          {/* The route's panel stays mounted under the card view so its state survives. */}
-          {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
-        </Keep>}
-      </aside>}
-      {settingsPage && <SettingsModal section={settingsPage} choose={(s: Section) => navigate('/settings/'+s)} close={() => navigate(readPreference(screenKey) || '/')}>
+        {panelShown && !big && !phone && <div {...columns.panelGrip}/>}
+        <PanelBox panel={panel} known={{side: route.side, stances, conversations: convList, tasks: allTasks, attention}} phone={phone} big={big} widen={widen} hide={!desktop && cardClose} front={setSlot} under={setLowSlot}/>
+      </aside>
+      {now && <Guard name={say('현황')} close={uncover}><Overview items={listed(folded(scopedItems), listing).filter(i => !i.at.until)} live={attention} open={peek} setOpen={setPeek} inert={drawer} projects={projects?.data || []} repo={newRepo} selectRepo={selectRepo} write={async text => { (await openNew()).add(text) }}
+        settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
+        schedules={schedules && <Schedules project={project} repo={newRepo} projects={projects?.data || []} version={scheduleVersion + settingsVersion + resetVersion} navigate={navigate}/>}
+        accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
+        {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1></header>}
+        {notices}
+        {errors}
+      </Overview></Guard>}
+      {settingsPage && <SettingsModal section={settingsPage} line={hash.slice(1)} go={navigate} close={uncover}><ProblemBanners section={settingsPage} problems={problems?.data}/><Guard name={say('설정')} of={settingsPage}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
-          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
-          settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
-          settingsPage === 'skills' ? <SkillSettings version={settingsVersion}/> :
-          <GeneralSettings mode={mode} setMode={changeTheme} version={resetVersion+archiveVersion} refresh={refreshArchives}/>}
-      </SettingsModal>}
-      {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}
-        conv={conv} views={views} sideVisible={sideVisible} toggleSide={sideVisible ? collapse : openSidebar}
-        panelOpen={panelOpen} togglePanel={panelToggle} changeTheme={changeTheme}/></Suspense>}
+          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}}/> :
+          settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
+            talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
+          settingsPage === 'mcp' ? <McpSettings version={settingsVersion} open={hash}/> :
+          settingsPage === 'skills' ? <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/> :
+          settingsPage === 'notify' ? <NotifySettings/> :
+          settingsPage === 'state' ? <StateSettings projects={projects?.data || []} problems={problems?.data} archive={archive} go={navigate}/> :
+          <GeneralSettings/>}
+      </Guard></SettingsModal>}
+      {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
+        over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
+        <Find start={over} conversations={convList} live={attention} here={living(chat)?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={living(chat)?.folder ?? chat?.project ?? ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
+      {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
+      <Tips/>
+      {rows.over}
+      <PointMenu/>
+      <Going/>
     </div>
-  </Theme></InternationalizationProvider>
-}
-// Only the main window's login carries this fragment. Keep it in that top-level
-// browsing context across reloads, never in shared storage or subsequent links.
-const consoleWindow = 'theora-console'
-if (window === window.top && window.chrome?.webview && location.hash === '#' + consoleWindow) {
-  window.name = consoleWindow
-  history.replaceState(history.state, '', location.pathname + location.search)
+    <Toast/>
+  </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>
 }
 
 function Console() {
   const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
-  const desktop = !!useDesktop() || (window === window.top && window.name === consoleWindow && !!window.chrome?.webview)
-  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main></>
-  return <App desktop={desktop}/>
+  useDesktop()
+  const desktop = inApp()
+  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결')}</b><span>{loginMessage}</span></div></main></>
+  return <Guard name="Theora" page={words => <>{desktop && <TitleBar/>}<main className="login-required">{words}</main></>}><App desktop={desktop}/></Guard>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

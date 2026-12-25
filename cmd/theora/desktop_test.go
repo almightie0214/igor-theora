@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -52,13 +53,12 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	first := registerTask(t, home, profile, repo, "First", "First complete")
 	second := registerTask(t, home, profile, projectRepo(t), "Second", "Second complete")
 	started := make(chan struct{}, 2)
-	model, pushed := shutdownModel(t, first, started)
+	model := shutdownModel(t, first, started)
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
-	c.call("POST", "/api/push/subscribe", map[string]string{"endpoint": "https://push.example.test/phone"}, 200)
 	var chat struct{ ID string }
 	c.listChatModels("openai")
-	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
 		t.Fatal(err)
 	}
 	chatPath := "/api/conversations/" + chat.ID
@@ -90,11 +90,6 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	waitTree()
 	c.terminate = nil
 	c.stop()
-	select {
-	case <-pushed:
-	default:
-		t.Fatal("no phone notification on stop")
-	}
 	restarted := startConsole(t, home, profile, model)
 	restarted.waitCleanup()
 	restarted.waitReply(restarted.events(t.Context(), ""), chatPath, "Stopped.")
@@ -108,10 +103,9 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	}
 }
 
-func shutdownModel(t *testing.T, first string, started chan<- struct{}) (string, <-chan struct{}) {
+func shutdownModel(t *testing.T, first string, started chan<- struct{}) string {
 	t.Helper()
-	pushed := make(chan struct{}, 2)
-	model := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
+	return testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
 		"chat": func(_ *http.Request, q codex.Request) (codex.Response, error) {
 			for _, item := range q.Items {
 				if item.Role == "user" && strings.Contains(item.Text, first+" 멈춤") {
@@ -132,45 +126,6 @@ func shutdownModel(t *testing.T, first string, started chan<- struct{}) (string,
 			return codex.Response{}, r.Context().Err()
 		},
 	}))
-	endpoint := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/phone" {
-			pushed <- struct{}{}
-			w.WriteHeader(http.StatusCreated)
-			return
-		}
-		model(w, r)
-	})
-	return endpoint, pushed
-}
-
-func TestDesktopQuestion(t *testing.T) {
-	t.Parallel()
-	home, profile := configuredHome(t)
-	model := testdir.ModelServer(t, testdir.Turns(testdir.CallReply("ask_human", "questions", cardQuestions())))
-	c := startConsole(t, home, profile, model)
-	c.waitCleanup()
-	resp := c.desktopRequest("GET", "events")
-	path := c.createConversation(projectRepo(t), "Ask first")
-	input := json.NewDecoder(resp.Body)
-	messages := make(chan string, 1)
-	go func() {
-		defer close(messages)
-		for {
-			var event struct {
-				Kind, Conversation string
-			}
-			if input.Decode(&event) != nil {
-				return
-			}
-			if event.Kind != "" {
-				messages <- event.Kind + " " + event.Conversation
-				return
-			}
-		}
-	}()
-	if got := receive(t, messages, consoleEvents{activity: c.activity}, "desktop question"); got != "question "+strings.TrimPrefix(path, "/api/conversations/") {
-		t.Fatal(got)
-	}
 }
 
 // A shared run lock models the interval after Start and before the stop
@@ -179,9 +134,12 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	id := registerTask(t, home, profile, projectRepo(t), "Finish", "Done")
-	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Turns()))
+	repo := projectRepo(t)
+	id := registerTask(t, home, profile, repo, "Finish", "Done")
+	c := startConsole(t, home, profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": testdir.Turns(testdir.Text("First."), testdir.Text("Again."))})))
 	c.waitCleanup()
+	events, chat := c.events(t.Context(), ""), c.createConversation(repo, "Hello")
+	c.waitReply(events, chat, "First.")
 	release, ok, err := fileio.TrySharedLockFile(filepath.Join(home, "data", "runs.lock"))
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -205,6 +163,10 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), "끝내는 중") {
 		t.Fatalf("terminal run: %s, %v", out, err)
 	}
+	// What a person asks for meanwhile begins as ever.
+	word := c.view(chat).Words[0].Seq
+	c.call("POST", chat+"/rewind", conversation.RewindWish{Seq: word, What: "talk", Last: word, Again: true}, 200)
+	c.waitReply(events, chat, "Again.")
 	cancel()
 	first.Body.Close()
 	// No watcher left on the disconnected request. The gate reopens.

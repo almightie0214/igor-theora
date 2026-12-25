@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 const readConcurrency = 4
@@ -20,7 +21,9 @@ type toolRun struct {
 	err    error
 	work   *WorkFact
 	image  *codex.Item
+	change *linediff.Change
 	timing *toolTiming
+	cut    bool // nobody waited for its end
 }
 
 func (s *conversation) runTools(ctx context.Context, resp codex.Response, ids []int, last int) (*Report, Reason, error) {
@@ -77,16 +80,15 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 		s.record(Event{RunningTools: calls[:n]})
 		defer s.record(Event{RunningTools: []codex.Item{}})
 	}
-	batch := make([]toolRun, n)
-	for i := range batch {
-		text, err := s.permitTool(ctx, calls[i])
-		batch[i].result.Text, batch[i].err = text, err
-		if err != nil {
-			batch = batch[:i+1]
-			break
-		}
+	refused, err := s.permitTools(ctx, calls[:n])
+	if err != nil {
+		return []toolRun{{err: err}}
 	}
-	if n == 1 {
+	batch := make([]toolRun, len(refused))
+	for i, text := range refused {
+		batch[i].result.Text = text
+	}
+	if len(batch) == 1 {
 		batch[0].run(ctx, s, calls[0])
 		return batch
 	}
@@ -108,5 +110,6 @@ func (r *toolRun) run(ctx context.Context, s *conversation, call codex.Item) {
 	r.timing = &toolTiming{Start: time.Now().UTC()}
 	r.result, r.report, r.err = s.execute(ctx, call)
 	r.timing.End = time.Now().UTC()
-	r.work, r.image = s.work, s.toolImage
+	r.work, r.image, r.change = s.work, s.toolImage, s.change
+	s.change = nil
 }

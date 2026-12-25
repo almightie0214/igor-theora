@@ -32,6 +32,7 @@ type LoginOptions struct {
 	Provider string
 	Client   *http.Client
 	Show     func(url, code string) error
+	Language lang.Language
 }
 
 type loginResult struct {
@@ -77,12 +78,12 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		done = true
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
-			http.Error(w, lang.Text(lang.Current(), "로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
+			http.Error(w, opts.Language.Say("로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
 		} else if config.SuccessURL != "" {
 			http.Redirect(w, r, config.SuccessURL, http.StatusFound)
 		} else {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprintln(w, lang.Text(lang.Current(), "로그인 완료, 이 창을 닫으세요"))
+			fmt.Fprintln(w, opts.Language.Say("로그인 완료, 이 창을 닫으세요"))
 		}
 		if flush, ok := w.(http.Flusher); ok {
 			flush.Flush()
@@ -121,7 +122,7 @@ func listenLogin(address string) (net.Listener, error) {
 		return nil, fmt.Errorf("login listener: %w", err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("login listener: %s", lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라"))
+		return nil, lang.Errorf("1455 포트를 쓰는 프로세스를 종료하라")
 	}
 	return listener, nil
 }

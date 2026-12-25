@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -108,7 +110,7 @@ var start = sync.OnceValues(func() (lockErr, sweepErr error) {
 	var ok bool
 	heldLock, ok, lockErr = fileio.TryLockFile(lock)
 	if lockErr == nil && !ok {
-		lockErr = fmt.Errorf("시험 폴더 잠금을 다른 프로세스가 쥐고 있음: %s", lock)
+		lockErr = fmt.Errorf("another process holds the test folder lock: %s", lock)
 	}
 	if lockErr == nil {
 		sweepErr = sweep(root)
@@ -229,8 +231,11 @@ func Home(t *testing.T) (home, profile string) {
 	if err := createProfile(profile); err != nil {
 		t.Fatal(err)
 	}
-	// Wait before checking grants and removing this test's directories.
-	t.Cleanup(func() { waitHomeProcesses(t, home) })
+	// Wait before checking the home and the grants and removing this test's directories.
+	t.Cleanup(func() {
+		waitHomeProcesses(t, home)
+		checkOwnPlaces(t, home, profile)
+	})
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +247,32 @@ func Home(t *testing.T) (home, profile string) {
 		}
 	}
 	return home, profile
+}
+
+// checkOwnPlaces fails for whatever Theora made in its home that a conversation's tools may write, other than what
+// conversations are to keep there. A new place belongs in config.OwnPlaces.
+func checkOwnPlaces(t *testing.T, home, profile string) {
+	t.Helper()
+	rules, err := permission.Load(home, profile)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, pattern := range []string{"*", "projects/*/*"} {
+		places, err := filepath.Glob(filepath.Join(home, pattern))
+		if err != nil {
+			t.Error(err)
+		}
+		for _, place := range places {
+			switch filepath.Base(place) {
+			case "memory", "memory.md", "plugins", "projects", "skills", "theora-work":
+				continue
+			}
+			if got := rules.Decide(permission.Place{}, "full", "write", place).Effect; got != "deny" {
+				t.Errorf("a conversation's tools may write %s: %s", place, got)
+			}
+		}
+	}
 }
 
 // Write creates the parent directories and writes a text fixture with private permissions.
@@ -264,9 +295,11 @@ func WriteJSON(t *testing.T, path string, v any) {
 	Write(t, path, string(data))
 }
 
-func WriteMCPServers(t *testing.T, profile string, servers map[string]config.MCPServer) {
+// WriteMCPServers saves servers that the person has turned on.
+func WriteMCPServers(t *testing.T, home, profile string, servers map[string]config.MCPServer) {
 	t.Helper()
 	WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "mcp.json"), map[string]any{"servers": servers})
+	WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string]any{"mcp": slices.Sorted(maps.Keys(servers))})
 }
 
 // RemoveInstallation unlinks the built files by name before removing the seed repository.

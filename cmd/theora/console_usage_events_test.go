@@ -28,6 +28,16 @@ func consoleChat(t *testing.T) *testConsole {
 	return startConsole(t, home, profile, model)
 }
 
+// lastAnswer is the newest answer a conversation shows.
+func lastAnswer(v conversation.View) string {
+	for _, i := range slices.Backward(v.Items) {
+		if i.Kind == "assistant" {
+			return i.Text
+		}
+	}
+	return ""
+}
+
 func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	c.t.Helper()
 	ctx, cancel := context.WithCancel(c.t.Context())
@@ -37,7 +47,7 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	var view conversation.View
 	waitConsole(c.t, events, "edition reply", func() bool {
 		view = c.view(path)
-		return view.Status == "idle" && len(view.Items) > 0 && view.Items[len(view.Items)-1].Text == "Edition ready."
+		return view.Status == "idle" && lastAnswer(view) == "Edition ready."
 	})
 	return view
 }
@@ -58,7 +68,7 @@ func TestSRTConsoleUsageScope(t *testing.T) {
 	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	usageReply(c, other, "anthropic", "Another project")
 	current := usageReply(c, repo, "anthropic", "Current edition")
-	stored := c.view("/api/conversations/" + current).Repo
+	stored := c.view("/api/conversations/" + current).Project
 	claude := store.UsageTotals{Input: 92, NewInput: 50, CachedInput: 30, CacheWrite: 12, Output: 7}
 	codexUse := store.UsageTotals{Input: 93, NewInput: 73, CachedInput: 20, Output: 11, CacheWriteUnknown: 1}
 	both, twice, once := usageFigures(claude, claude, codexUse), usageFigures(claude, claude), usageFigures(codexUse)
@@ -110,7 +120,7 @@ func usageReply(c *testConsole, repo, provider, title string) string {
 	defer cancel()
 	events := c.events(ctx, "")
 	var created struct{ ID string }
-	body := map[string]any{"repo": repo, "text": title, "model": modelTarget(provider, "chat")}
+	body := map[string]any{"project": repo, "text": title, "model": modelTarget(provider, "chat")}
 	c.listChatModels(provider)
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &created); err != nil {
 		c.t.Fatal(err)
@@ -169,10 +179,18 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 	todo := func(title string) {
 		c.call("PUT", path, map[string]any{"items": []store.Todo{{Body: title, Status: "todo"}}}, 200)
 	}
+	// Every connection first tells the states of all conversations and Tasks.
+	next := func(s consoleEvents) consoleEvent {
+		for {
+			if e := s.next(t, "console event"); e.Kind != "attention" {
+				return e
+			}
+		}
+	}
 	live, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
 	stream := c.events(live, "")
-	if e := stream.next(t, "console event"); e.Kind != "ready" {
+	if e := next(stream); e.Kind != "ready" {
 		t.Fatalf("stream opened with %+v", e)
 	}
 	todo("Select a title")
@@ -185,19 +203,19 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 	reconnected, disconnectAgain := context.WithCancel(t.Context())
 	defer disconnectAgain()
 	stream = c.events(reconnected, last.ID)
-	replay := stream.next(t, "console event")
+	replay := next(stream)
 	var change store.Event
 	if replay.Kind != "todo" || replay.ID == last.ID || json.Unmarshal([]byte(replay.Data), &change) != nil || change.Conversation != chat.ID || !strings.Contains(change.Summary, "0") {
 		t.Fatalf("unexpected replay after %s: %+v", last.ID, replay)
 	}
-	if e := stream.next(t, "console event"); e.Kind != "ready" {
+	if e := next(stream); e.Kind != "ready" {
 		t.Fatalf("unexpected replayed event: %+v", e)
 	}
 	disconnectAgain()
 	for i := range 501 {
 		todo(fmt.Sprintf("Review section %d", i+1))
 	}
-	reset := c.events(t.Context(), replay.ID).next(t, "console event")
+	reset := next(c.events(t.Context(), replay.ID))
 	if reset.Kind != "reset" {
 		t.Fatalf("expected a full refresh, received %+v", reset)
 	}

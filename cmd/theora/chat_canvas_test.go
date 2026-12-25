@@ -106,7 +106,7 @@ func canvasModel(t *testing.T) string {
 		testdir.Fixed(put("a-b", "<p>a-b</p>")),
 		testdir.Fixed(testdir.Text("Drawn.")),
 		testdir.Check(testdir.CallReply("canvas_remove", "name", "참고 사진"), func(q codex.Request) {
-			if !testdir.ContainsText(q, "[댓글] 캔버스 관계도 초안\n선을 굵게\n\nRemove the photo") {
+			if !testdir.ContainsText(q, "[댓글] 캔버스 관계도 초안\n\n선을 굵게\n\nRemove the photo") {
 				t.Errorf("the canvas comment did not reach the assistant: %+v", q.Items)
 			}
 		}),
@@ -120,15 +120,9 @@ func putVisuals(t *testing.T, c *testConsole, path string) {
 	t.Helper()
 	before := c.view(path)
 	var ids []int64
-	for _, item := range before.Items {
-		for _, raw := range item.Calls {
-			var call struct{ Visual *struct{ ID int64 } }
-			if err := json.Unmarshal(raw, &call); err != nil {
-				t.Fatal(err)
-			}
-			if call.Visual != nil {
-				ids = append(ids, call.Visual.ID)
-			}
+	for _, call := range toolSteps(before) {
+		if call.Visual != "" {
+			ids = append(ids, call.ID)
 		}
 	}
 	if len(ids) != 2 {

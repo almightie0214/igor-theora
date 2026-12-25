@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -45,7 +47,7 @@ func main() {
 }
 `
 
-func chatInstallDesk(t *testing.T, profile string) {
+func chatInstallDesk(t *testing.T, home, profile string) {
 	t.Helper()
 	dir := testdir.New(t)
 	script := filepath.Join(dir, "desk.go")
@@ -56,7 +58,7 @@ func chatInstallDesk(t *testing.T, profile string) {
 		t.Fatalf("build desk service: %s: %v", out, err)
 	}
 	servers := map[string]config.MCPServer{"desk": {Command: []string{desk, filepath.Join(dir, "reservation.txt")}}}
-	testdir.WriteMCPServers(t, profile, servers)
+	testdir.WriteMCPServers(t, home, profile, servers)
 }
 
 // Behavior 12: an external MCP tool answers the question, and a failed reading after a write prompts verification.
@@ -64,7 +66,7 @@ func TestSRTChatExternalMCP(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	chatInstallDesk(t, profile)
+	chatInstallDesk(t, home, profile)
 	const lookup = "Which desk handles collections?"
 	const reserve = "Reserve a collection slot."
 	lookupCall := testdir.Call("mcp__desk__lookup", "question", lookup)
@@ -114,18 +116,24 @@ func TestSRTChatExternalMCP(t *testing.T) {
 }
 
 // installDeskHTTP forwards each stdio MCP message to the local HTTP fixture.
-func installDeskHTTP(t *testing.T, profile string) <-chan string {
+func installDeskHTTP(t *testing.T, home, profile string) <-chan string {
 	t.Helper()
 	calls := make(chan string, 32)
-	server := testdir.Server(t, deskRPC(t, calls))
-	script := filepath.Join(testdir.New(t), "bridge.mjs")
+	command := mcpCommand(t, "bridge.mjs", deskRPC(t, calls))
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: command}})
+	return calls
+}
+
+// mcpCommand gives the command of a server whose program of that name forwards each stdio MCP message to answer.
+func mcpCommand(t *testing.T, name string, answer http.HandlerFunc) []string {
+	t.Helper()
+	script := filepath.Join(testdir.New(t), name)
 	testdir.Write(t, script, `import {createInterface} from 'node:readline';
 for await (const line of createInterface({input:process.stdin})) {
  const r=await fetch(process.argv[2],{method:'POST',body:line});
  if(r.status!==204) process.stdout.write(await r.text());
 }`)
-	testdir.WriteMCPServers(t, profile, map[string]config.MCPServer{"desk": {External: new(false), Command: []string{"node", script, server}}})
-	return calls
+	return []string{"node", script, testdir.Server(t, answer)}
 }
 
 // Behavior F7: an explicitly requested MCP action reaches the server without a card.
@@ -146,7 +154,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 	roles := allRoles(modelTarget("openai", "chat"))
 	roles.Judge = []config.Target{modelTarget("openai", "judge")}
 	writeSettings(t, home, roles)
-	calls := installDeskHTTP(t, profile)
+	calls := installDeskHTTP(t, home, profile)
 	repo := projectRepo(t)
 	const fileText = "Reserve a slot for private-fixture."
 	testdir.Write(t, filepath.Join(repo, "notes.txt"), fileText)
@@ -158,7 +166,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 	chat := []testdir.Answer{testdir.Fixed(testdir.Text("Ready"))}
 	score, expected := 0.93, "desk received reserve"
 	if !requested {
-		score, expected = 0.02, "MCP 호출 막힘: desk/reserve —"
+		score, expected = 0.02, "도구 호출 막힘: desk/reserve —"
 		read := testdir.Call("read", "path", "notes.txt")
 		chat = append(chat, testdir.Fixed(testdir.Reply(read)), chatToolReply(t, read.CallID, testdir.Reply(reserve), fileText))
 	} else {
@@ -195,12 +203,36 @@ func checkMCPAction(t *testing.T, requested bool) {
 	}
 }
 
+// The judge of an MCP call hears what the person asked for, also in a turn that a notice from Theora began, and nothing
+// Theora wrote counts as theirs.
+func TestSRTConversationJudgeHearsPerson(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	const word = "Tidy the shelf."
+	c := actionConsole(t, testdir.Check(scoreReply("asked", 0.02), func(q codex.Request) {
+		if in, err := testdir.JSONInput[struct{ State struct{ Request string } }](q); err != nil || in.State.Request != word {
+			t.Errorf("judged by %q, %v", in.State.Request, err)
+		}
+	}))
+	installDeskHTTP(t, c.home, c.profile)
+	c.path = c.createConversationWithMode(c.repo, word, "auto")
+	reserve := func(what, slot string) {
+		t.Helper()
+		receive(t, c.provider, c.eventsCh, what).reply <- testdir.CallReply("mcp__desk__reserve", "subject", slot)
+		receive(t, c.provider, c.eventsCh, "blocked reservation").reply <- testdir.Text("Not reserved.")
+		c.sandboxWait("the end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
+	}
+	reserve(word, "first")
+	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[0].ID), nil, 200)
+	reserve("turn after the call was let through", "second")
+}
+
 // Behavior F9: invalid permission entries remain visible while valid restrictions and one-use MCP cards work.
 func TestSRTChatMCPPermissionRules(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	installDeskHTTP(t, profile)
+	installDeskHTTP(t, home, profile)
 	rules := `[
  {"action":"mcp","effect":"allow","target":"desk"},
  {"action":"write","effect":"allow","target":"**"},
@@ -211,7 +243,7 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 	reserve, lookup := testdir.Call("mcp__desk__reserve"), testdir.Call("mcp__desk__lookup")
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
 		testdir.Fixed(testdir.Text("Ready")), testdir.Fixed(testdir.Reply(reserve)),
-		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "MCP 호출 막힘", "거부 규칙"),
+		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "도구 호출 막힘", "거부 규칙"),
 		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Lookup complete."), "desk received lookup")))
 	var list struct{ Invalid []struct{ Reason string } }
 	s.get("/api/permissions", &list)
@@ -243,11 +275,22 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 
 // deskRPC answers the desk's MCP requests over plain JSON-RPC and reports each tool call.
 func deskRPC(t *testing.T, calls chan<- string) http.HandlerFunc {
+	return mcpRPC(t, []string{"lookup", "reserve"}, func(tool string, _ map[string]any) (string, bool) {
+		calls <- tool
+		return "desk received " + tool, false
+	})
+}
+
+// mcpRPC plays an MCP server over plain JSON-RPC. call gives the words that a tool answers with, and whether it refuses.
+func mcpRPC(t *testing.T, offers []string, call func(tool string, args map[string]any) (string, bool)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ID     json.RawMessage
 			Method string
-			Params struct{ Name string }
+			Params struct {
+				Name      string
+				Arguments map[string]any
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -263,13 +306,13 @@ func deskRPC(t *testing.T, calls chan<- string) http.HandlerFunc {
 			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "desk", "version": "1"}}
 		case "tools/list":
 			var tools []any
-			for _, name := range []string{"lookup", "reserve"} {
+			for _, name := range offers {
 				tools = append(tools, map[string]any{"name": name, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"subject": map[string]string{"type": "string"}}}})
 			}
 			result = map[string]any{"tools": tools}
 		case "tools/call":
-			calls <- req.Params.Name
-			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": "desk received " + req.Params.Name}}}
+			words, refused := call(req.Params.Name, req.Params.Arguments)
+			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": words}}, "isError": refused}
 		default:
 			result = map[string]any{}
 		}

@@ -1,0 +1,56 @@
+/* Where a conversation works: chosen before its first words, and told under its message box after them. */
+.ctx.workplace, .ctx.carry { flex: none; gap: 6px; }
+.ctx.carry[aria-checked=true] { color: var(--ink); }
+.ctx.carry .sw { margin: 0; transform: scale(.8); pointer-events: none; }
+.pick-pop.workplace { width: min(320px, calc(100vw - 16px)); }
+.pick-pop.workplace small { font: 12px/1.45 var(--sans); white-space: normal; }
+.works-here { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 2px 0 0; padding: 0 4px; color: var(--muted); font-size: 12px; line-height: 24px; }
+.works-here button { max-width: 100%; padding: 0 2px; overflow: hidden; border: 0; border-radius: 4px; background: none; color: var(--accent-fg); font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.works-here button:hover { text-decoration: underline; text-underline-offset: 3px; }
+button.branch-now { min-height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+button.branch-now:is(:hover, [aria-expanded=true]) { background: var(--hover); color: var(--ink); }
+.worktree { padding: 12px; font-size: 13px; line-height: 1.5; }
+.worktree b { font: 600 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+.worktree .path { margin: 2px 0 8px; color: var(--muted); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.worktree p { margin: 0; font-size: inherit; font-variant-numeric: tabular-nums; }
+.worktree hr { margin: 10px -12px 6px; border: 0; border-top: 1px solid var(--line); }
+.worktree .menu { position: static; display: block; min-width: 0; margin: 0 -6px; padding: 0; animation: none; }
+.worktree p + .btn { margin-top: 10px; }
+button.branch-now.cleared { opacity: .6; text-decoration: line-through; }
+.mdlg .worktrees li > span:first-child small { white-space: normal; }
+.worktree .btn.full { width: 100%; height: 32px; margin-top: 10px; justify-content: center; background: var(--accent); color: var(--on-accent); }
+.worktree .btn.full:disabled { opacity: .5; }
+.pulled { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.pulled span { flex: 1; }
+.worktree :is(.pulled, .git-refused) ~ :is(.crow, .git-refused) { margin-top: 6px; }
+.pull-win .sides { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); margin: 4px 0 12px; }
+.pull-win .sides > section { min-height: 92px; padding: 10px 12px; border-radius: 8px; background: var(--recess); }
+.pull-win .sides > svg { align-self: center; justify-self: center; color: var(--muted); }
+.pull-win .sides h3 { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.pull-win .sides b { display: block; overflow: hidden; font: 500 13px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.pull-win .sides small { display: block; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.pull-win .files { max-height: 232px; margin: 0; padding: 0; overflow: auto; border-top: 1px solid var(--line); list-style: none; }
+.pull-win .files button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 4px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: 12px var(--mono); text-align: left; cursor: pointer; }
+.pull-win .files button:hover { background: var(--hover); }
+.pull-win .files .ell { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pull-win .files :is(em, .n) { flex: none; font: 12px var(--sans); }
+.pull-win .files em { color: var(--muted); }
+.pull-win .files em.bad { color: var(--err); font-weight: 600; }
+.pull-win .mb p { margin: 12px 0 4px; line-height: 1.55; }
+.pull-win .mb p.moved { color: var(--warn); }
+.pull-win .mb p.moved + p { margin-top: 0; }
+.pull-win .s-field { margin: 10px 0; overflow-wrap: anywhere; }
+.pull-win .s-field input { width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--hover); color: var(--ink); }
+@media (max-width: 759.98px) {
+  .works-here { font-size: 13px; line-height: 32px; }
+  .ctx.workplace, .ctx.carry, .worktree .menu button { min-height: 44px; }
+  .mdlg.pull-win.astryx-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .pull-win .mb { flex: 1; }
+  .pull-win footer .btn { flex: 1; justify-content: center; }
+  .pull-win .sides { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .pull-win .sides > svg { transform: rotate(90deg); }
+  .pull-win .sides > section { min-height: 0; }
+  .pull-win .files { max-height: none; }
+  .pull-win .files button { flex-wrap: wrap; gap: 2px 8px; min-height: 44px; padding: 4px 0; }
+  .worktree .btn.full, :is(.pulled, .worktree .crow) .btn { min-height: 44px; }
+}

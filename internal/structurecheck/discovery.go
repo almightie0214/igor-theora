@@ -30,30 +30,33 @@ func (e *DiscoveryError) Unwrap() error {
 	return e.Err
 }
 
-// Discover reads worktree paths in list order. The list excludes descendants of directory symlinks.
+// Discover reads the Go sources, and the screens and language tables, in list order. The list excludes descendants of directory symlinks.
 // Reads go through an os.Root so that no folder above root is opened: a
 // sandbox account may not list the drive root, and a source link must not
 // leave root anyway.
-func Discover(root string, paths []string) ([]Source, error) {
+func Discover(root string, paths []string) (sources, texts []Source, err error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, &DiscoveryError{Op: "open root", Err: err}
+		return nil, nil, &DiscoveryError{Op: "open root", Err: err}
 	}
 	defer dir.Close()
-	var sources []Source
 	for _, path := range paths {
-		if filepath.Ext(path) != ".go" {
+		isGo := filepath.Ext(path) == ".go"
+		if !isGo && !isScreenSource(path) && !isTextTable(path) {
 			continue
 		}
 		contents, regular, err := readRegularSource(dir, path)
 		if err != nil {
-			return sources, err
+			return sources, texts, err
 		}
-		if regular {
-			sources = append(sources, Source{Path: path, Test: strings.HasSuffix(path, "_test.go"), Bytes: contents})
+		source := Source{Path: path, Test: strings.HasSuffix(path, "_test.go"), Bytes: contents}
+		if regular && isGo {
+			sources = append(sources, source)
+		} else if regular {
+			texts = append(texts, source)
 		}
 	}
-	return sources, nil
+	return sources, texts, nil
 }
 
 func readRegularSource(root *os.Root, relative string) ([]byte, bool, error) {

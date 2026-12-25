@@ -126,7 +126,7 @@ func TestTaskTokenLimit(t *testing.T) {
 		t.Fatalf("%+v %s", got, f.log.String())
 	}
 	price := `{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}`
-	config := strings.Replace(settings, "{", `{"task_prices":{"openai/planner":`+price+`,"openai/review":`+price+`},`, 1)
+	config := strings.Replace(settings, "{", `{"prices":{"openai/planner":`+price+`,"openai/review":`+price+`},`, 1)
 	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), config)
 	f.command(true, "task", "limits", f.task.ID, "--max-tokens", "100", "--max-cost-usd", "1")
 	f.coord = turns(respond(call("propose_done", "reason", "done")))
@@ -185,7 +185,7 @@ func TestReviewMovement(t *testing.T) {
 func TestTaskCostLimit(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	config := strings.Replace(settings, "{", `{"task_defaults":{"max_cost_usd":"0.000015","max_tokens":1},"task_prices":{"openai/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}},`, 1)
+	config := strings.Replace(settings, "{", `{"task_defaults":{"max_cost_usd":"0.000015","max_tokens":1},"prices":{"openai/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}},`, 1)
 	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), config)
 	f.task.Controls = json.RawMessage(`{"max_tokens":0}`)
 	reply := respond(call("propose_done", "reason", "done"))

@@ -1,11 +1,13 @@
 package permission
 
 import (
-	"errors"
 	"net"
 	"strings"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func NormalizeHost(name string) (string, error) {
@@ -15,12 +17,24 @@ func NormalizeHost(name string) (string, error) {
 	host, err := idna.Lookup.ToASCII(name)
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if err != nil || host == "" || strings.Contains(host, "..") || strings.HasPrefix(host, ".") {
-		return "", errors.New("잘못된 호스트 이름")
+		return "", lang.Errorf("잘못된 호스트 이름")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), nil
 	}
 	return host, nil
+}
+
+// Site is the part of a host whose owner has all of it, such as example.com of www.example.com.
+func Site(host string) string {
+	host, err := NormalizeHost(host)
+	if err != nil || net.ParseIP(host) != nil {
+		return host
+	}
+	if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return domain
+	}
+	return host
 }
 
 func (r *Rule) normalizeHost() error {
@@ -51,7 +65,7 @@ func HostWithin(host, parent string) bool {
 
 // Network applies domain rules before an interactive or model decision.
 func (r *Rules) Network(project, host string) (bool, string, bool) {
-	q, ok := r.request(project, "web", host)
+	q, ok := r.request(At(project), "web", host)
 	if !ok || host == "web_search" {
 		return false, "잘못된 호스트 이름", true
 	}

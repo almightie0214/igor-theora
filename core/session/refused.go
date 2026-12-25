@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Refused names the attachments a provider would not take. The session took them
@@ -20,15 +21,15 @@ type Refused struct {
 }
 
 // Line is the notice a person reads.
-func (r Refused) Line() string {
-	var what []string
+func (r Refused) Line() *lang.Text {
+	var what lang.List
 	if len(r.PDFs) > 0 {
-		what = append(what, "PDF "+strings.Join(r.PDFs, ", "))
+		what = append(what, fmt.Errorf("PDF %s", strings.Join(r.PDFs, ", ")))
 	}
 	if r.Images > 0 {
-		what = append(what, fmt.Sprintf("그림 %d장", r.Images))
+		what = append(what, lang.Textf("그림 %d장", r.Images))
 	}
-	return fmt.Sprintf("모델 제공자가 받지 않아 기록에서 뺌: %s · %s", strings.Join(what, ", "), r.Cause)
+	return lang.Textf("모델 제공자가 받지 않아 기록에서 뺌: %w · %s", what, r.Cause)
 }
 
 // refusal is the transcript form: every item before its row lost these kinds.

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,36 +10,45 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// One operation at a time per session. An empty token watches handshake bytes.
+// mcpWatch ends the connection once a call on it, or the handshake, hears nothing for as long as stall.
 type mcpWatch struct {
-	mu       sync.Mutex
-	stall    time.Duration
+	mu      sync.Mutex
+	stall   time.Duration
+	waits   map[string]*mcpWait
+	cancel  context.CancelCauseFunc
+	readErr error
+}
+
+// mcpWait is one call under way. The handshake is the one without a token.
+type mcpWait struct {
 	deadline time.Time
-	token    string
 	timer    *time.Timer
-	cancel   context.CancelCauseFunc
-	readErr  error
 }
 
 func (w *mcpWatch) start(token string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.token = token
-	w.deadline = time.Now().Add(w.stall)
-	w.timer = time.AfterFunc(w.stall, w.expire)
+	if w.waits == nil {
+		w.waits = map[string]*mcpWait{}
+	}
+	wait := &mcpWait{deadline: time.Now().Add(w.stall)}
+	wait.timer = time.AfterFunc(w.stall, func() { w.expire(token) })
+	w.waits[token] = wait
 }
 
-func (w *mcpWatch) expire() {
+func (w *mcpWatch) expire(token string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.timer == nil {
+	wait := w.waits[token]
+	if wait == nil {
 		return
 	}
-	if left := time.Until(w.deadline); left > 0 {
-		w.timer.Reset(left)
+	if left := time.Until(wait.deadline); left > 0 {
+		wait.timer.Reset(left)
 		return
 	}
 	w.cancel(fmt.Errorf("no MCP progress for %s", w.stall))
@@ -47,16 +57,16 @@ func (w *mcpWatch) expire() {
 func (w *mcpWatch) progress(token string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.timer != nil && token == w.token {
-		w.deadline = time.Now().Add(w.stall)
+	if wait := w.waits[token]; wait != nil {
+		wait.deadline = time.Now().Add(w.stall)
 	}
 }
 
-func (w *mcpWatch) stop() {
+func (w *mcpWatch) stop(token string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.timer.Stop()
-	w.timer = nil
+	w.waits[token].timer.Stop()
+	delete(w.waits, token)
 }
 
 type mcpReader struct {
@@ -91,6 +101,9 @@ func (h mcpHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header.Set("Authorization", "Bearer "+h.token)
 	}
 	res, err := config.MCPClient.Transport.RoundTrip(req)
+	if err == nil && h.token != "" && res.StatusCode == http.StatusUnauthorized {
+		return nil, errors.Join(res.Body.Close(), lang.Errorf("%w · 서버가 지금 토큰을 받지 않음", config.ErrMCPToken))
+	}
 	if err == nil {
 		h.watch.progress("")
 		res.Body = mcpReader{ReadCloser: res.Body, watch: h.watch}

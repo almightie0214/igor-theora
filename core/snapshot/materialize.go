@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"maps"
 	"math"
 	"os"
@@ -97,8 +98,8 @@ func (r *Repo) checkIgnore(ctx context.Context, names []string, suffix string) (
 		input.WriteString(q)
 		input.WriteByte(0)
 	}
-	cmd := r.command(ctx, "--git-dir="+filepath.Join(r.ignoreDir, ".git"), "--work-tree="+r.ignoreDir, "check-ignore", "--stdin", "-z")
-	cmd.Dir, cmd.Stdin = r.ignoreDir, &input
+	cmd := r.baseCommand(ctx, "check-ignore", "--stdin", "-z")
+	cmd.Stdin = &input
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
 		if e.ExitCode() == 1 {
@@ -288,11 +289,9 @@ func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result D
 // Windows checkouts cannot represent the executable bit. Apply the same
 // base-index modes to both review trees that git add retains on landing.
 func (r *Repo) exportModes(ctx context.Context, files map[string]entry) error {
-	cmd := r.command(ctx, "--git-dir="+filepath.Join(r.ignoreDir, ".git"), "--work-tree="+r.ignoreDir, "ls-files", "--stage", "-z")
-	cmd.Dir = r.ignoreDir
-	raw, err := cmd.Output()
+	raw, err := r.baseCommand(ctx, "ls-files", "--stage", "-z").Output()
 	if err != nil {
-		return fmt.Errorf("기준 파일 모드 읽기 실패: %w", err)
+		return lang.Errorf("기준 파일 모드 읽기 실패: %w", err)
 	}
 	for row := range strings.SplitSeq(string(raw), "\x00") {
 		if !strings.HasPrefix(row, "100755 ") {

@@ -1,0 +1,40 @@
+/* The list of conversations and Tasks beside every screen. */
+.task-scroll { padding-bottom: 12px }
+.shead.section { min-height: 24px }
+.sfold { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; min-width: 0 }
+.sfold > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sfold svg.i { width: 12px; height: 12px; opacity: 0; color: var(--muted) }
+.sfold:is(:hover,:focus-visible) svg.i, .sfold[aria-expanded=false] svg.i { opacity: 1 }
+.shead .n { color: var(--muted); font-weight: 400; margin-left: 2px }
+/* what is asked stands under the title */
+.task-scroll .srow.two { height: auto; flex-wrap: wrap; padding-block: 5px; row-gap: 0 }
+/* On the colour of the chosen row the quiet text would be too faint. */
+.srow.cur { --muted: var(--soft) }
+.srow .l2 { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 17px }
+.srow .l2.mono { font: 11.5px/17px var(--mono) }
+.conv .fold { inset: 2px auto auto 4px; height: 24px }
+.titlebar .nextb, .nextb { display: inline-flex; flex-direction: row; align-items: center; width: auto; height: 28px; padding: 0 6px; gap: 4px; font-size: 12px; white-space: nowrap }
+.nextb b { font-weight: 600 }
+@media (max-width:759.98px) {
+  .frame .sfold { min-height: 32px }
+  .conv .fold { top: 0; height: 44px }
+}
+.srow .l2 .sep { padding: 0 4px }
+.srow .l2 .branch svg.i { color: inherit }
+/* starts a conversation in the project a part of the list is about */
+.frame .shead .ib { width: 22px; min-width: 22px; height: 22px; margin: -2px 0 }
+@media (hover: hover) { .frame section:not(:hover, :focus-within) > .shead .ib { opacity: 0 } }
+@media (max-width: 759.98px) { .frame .shead .ib { width: 44px; height: 32px; min-height: 32px } }
+/* how the list looks */
+.menu.viewpop { position: fixed; z-index: 40; width: 264px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 8px); overflow: auto; padding: 0; box-shadow: 0 8px 28px rgb(0 0 0/.18) }
+.viewpop h6 { margin: 0; padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--soft) }
+.viewpop > div { padding: 4px }
+.viewpop .vgroup { background: var(--recess); border-bottom: 1px solid var(--line) }
+.viewpop button { height: 30px; padding: 0 8px }
+.viewpop button:focus-visible { background: var(--hover) }
+.pickmark { width: 15px; height: 15px; flex: none; border: 1.5px solid var(--line-strong); border-radius: 4px; display: grid; place-items: center; background: var(--raised) }
+.pickmark.round { border-radius: 50% }
+[aria-checked=true] > .pickmark { border-color: var(--accent); background: var(--accent) }
+[aria-checked=true] > .pickmark.round { background: var(--raised); box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 9px var(--accent) }
+.menu .pickmark svg.i { width: 10px; height: 10px; stroke-width: 3; color: var(--on-accent) }
+.srow .pull-mark { display: inline-flex; align-items: center; flex: none; gap: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }

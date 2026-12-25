@@ -3,7 +3,10 @@ import { request } from './api'
 import { rowTime, type Session } from './detail'
 import { OutputPath } from './progress'
 import { commandResult, filters, matches, sessionPath, type Filter, type ShellCommand, type Transcript } from './transcript'
+import { Loading } from './Loading'
+import { firstWords, oneLine, withSecrets } from './Secret'
 import { useRead } from './useRead'
+import { say } from './text'
 
 async function readCommands(path: string, body?: unknown, signal?: AbortSignal) {
   return (await request<Transcript>(path, body, signal)).commands
@@ -13,13 +16,13 @@ function Output({ c }: { c: ShellCommand }) {
   const reason = c.not_run || c.error
   return <>
     {c.network?.map(line => <div key={line}>{line}</div>)}
-    {c.cut && !c.output_tail.length && <div>세션이 끝날 때까지 명령 결과가 기록되지 않았습니다.</div>}
+    {c.cut && !c.output_tail.length && <div>{say('세션이 끝날 때까지 명령 결과가 기록되지 않았습니다.')}</div>}
     {reason && !c.output_tail.some(line => line.includes(reason)) && <div>{reason}</div>}
     {c.stop_text && <div>{c.stop_text}</div>}
     {c.output_tail.length > 0 && <pre className="tail">{c.output_tail.map((line, i) =>
-      <Fragment key={i}>{i > 0 && '\n'}<span className={/^FAIL\b/.test(line) ? 'e' : undefined}>{line}</span></Fragment>)}</pre>}
+      <Fragment key={i}>{i > 0 && '\n'}<span className={/^FAIL\b/.test(line) ? 'e' : undefined}>{withSecrets(line)}</span></Fragment>)}</pre>}
     {c.output_files?.map((f, i) => <OutputPath key={i} {...f}/>)}
-    {c.truncated && !c.output_files?.length && <div className="dim">잘림 · {c.output_bytes.toLocaleString()}B</div>}</>
+    {c.truncated && !c.output_files?.length && <div className="dim">{say('잘림 · {output_bytes}B', {output_bytes: c.output_bytes.toLocaleString()})}</div>}</>
 }
 
 function SessionRead({task, s, version, receive}: {
@@ -29,26 +32,25 @@ function SessionRead({task, s, version, receive}: {
   const commands = snap?.data
   useEffect(() => { if (commands) receive(s.id, commands) }, [s.id, commands, receive])
   useEffect(() => () => receive(s.id), [s.id, receive])
-  const notice = snap?.error || (!commands ? '읽는 중…' : '')
-  return notice ? <div role="status" className="dim">{s.piece} · 세션 {s.id} · {notice}</div> : null
+  const name = s.piece + ' · ' + say('세션 {id}', {id: s.id}) + ' · '
+  if (snap?.error) return <div role="status" className="dim">{name + snap.error}</div>
+  return commands ? null : <Loading label={name + say('읽는 중…')} lines={[72]}/>
 }
 
-function CommandRow({c, piece}: {c: ShellCommand; piece?: string | null}) {
+function CommandRow({c, piece}: {c: ShellCommand; piece: string | null}) {
   const [open, setOpen] = useState(false)
   const expandable = c.network?.length || c.output_tail.length > 0 || c.output_files?.length || c.truncated || c.cut || c.not_run || c.error || c.stop_text
-  const command = <>{piece && <span className="dim">{piece} · </span>}{c.command}</>
+  const command = <>{piece && <span className="dim">{piece} · </span>}{oneLine(c.command)}</>
   return <><tr className={open ? 'open' : ''}>
     <td><time dateTime={c.at} title={c.at}>{rowTime(c.at)}</time></td>
-    <td className="cmd" title={c.command}>{expandable ? <button className="check-toggle" aria-expanded={open}
+    <td className="cmd" title={firstWords(c.command)}>{expandable ? <button className="check-toggle" aria-expanded={open}
       onClick={() => setOpen(!open)}>{command}</button> : command}</td>
-    <td className={'command-result ' + (c.stopped ? 'warn' : matches('실패', c) ? 'err' : 'dim')}>{commandResult(c)}</td></tr>
+    <td className={'command-result ' + (c.stopped ? 'warn' : matches('failed', c) ? 'err' : 'dim')}>{commandResult(c)}</td></tr>
     {open && <tr><td colSpan={3} className="expand"><Output c={c}/></td></tr>}</>
 }
 
-export function Commands({ task, sessions, version, piece }: {
-  task: string; sessions: Session[]; version: number; piece?: string
-}) {
-  const [filter, setFilter] = useState<Filter>('전체')
+export function Commands({ task, sessions, version }: {task: string; sessions: Session[]; version: number}) {
+  const [filter, setFilter] = useState<Filter>('all')
   const [limit, setLimit] = useState(5)
   const [logs, setLogs] = useState<Record<number, ShellCommand[]>>({})
   const receive = useCallback((id: number, commands?: ShellCommand[]) => setLogs(prev => {
@@ -57,17 +59,17 @@ export function Commands({ task, sessions, version, piece }: {
     delete next[id]
     return next
   }), [])
-  const visible = piece ? sessions : sessions.slice(0, limit)
+  const visible = sessions.slice(0, limit)
   const reads = visible.map(s => <SessionRead key={s.id} {...{task, s, version, receive}}/>)
   const rows = visible.flatMap(s => (logs[s.id] || []).toReversed().map(c => ({s, c})))
   rows.sort((a, b) => (Date.parse(b.c.at) || 0) - (Date.parse(a.c.at) || 0))
   const groups = rows.filter(({c}) => matches(filter, c)).map(({s,c}) =>
-    <CommandRow key={s.id + ':' + c.id} c={c} piece={piece ? null : s.piece}/>)
+    <CommandRow key={s.id + ':' + c.id} c={c} piece={s.piece}/>)
   const more = Math.min(5, sessions.length - visible.length)
-  return <>{!piece && <div className="filters">{filters.map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
+  return <><div className="filters">{(Object.keys(filters) as Filter[]).map(f => <button className={'fchip' + (f === filter ? ' cur' : '')}
     aria-pressed={f === filter} key={f} onClick={() => setFilter(f)}>
-    {f} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}</div>}{reads}
+    {filters[f]} <span className="n">{rows.filter(({c}) => matches(f, c)).length}</span></button>)}</div>{reads}
     {!!rows.length && <table className="command-table"><colgroup><col className="command-time"/><col/><col className="command-status"/></colgroup>
-      <thead><tr><th>시각</th><th>명령</th><th>결과</th></tr></thead><tbody>{groups}</tbody></table>}
-    {more > 0 && <button className="fchip" onClick={() => setLimit(limit + more)}>이전 세션 {more}개 더 읽기</button>}</>
+      <thead><tr><th>{say('시각')}</th><th>{say('명령')}</th><th>{say('결과')}</th></tr></thead><tbody>{groups}</tbody></table>}
+    {more > 0 && <button className="fchip" onClick={() => setLimit(limit + more)}>{say('이전 세션 {more}개 더 읽기', {more})}</button>}</>
 }

@@ -1,82 +1,204 @@
-import type { Visual } from './Render'
 import type { UsageTotals } from './api'
+import type { Attention } from './attention'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 import type { StreamPart } from './events'
+import type { Job } from './Sandbox'
+import type { Shape } from './icons'
+import type { McpLogin } from './McpLogins'
+import type { Deed } from './pages'
+import type { Schedule } from './schedule'
+import { say } from './text'
+import type { Reviewing } from './useReview'
 
-export const modes = {default: '묻기', auto: '자동', full: '전체 권한'}
-export const modeHelp: Record<Mode,string> = {
-  default: '파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.',
-  auto: '격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
-  full: '격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.',
+export const modes = {default: say('묻기'), auto: say('자동'), full: say('전체 권한')}
+/** What the person lets a conversation do: only to plan, or one of the modes. */
+export const leaves = {plan: say('계획'), ...modes}
+export type Leave = keyof typeof leaves
+export const leaveOf = ({mode, planning}: {mode: Mode; planning?: boolean}): Leave => planning ? 'plan' : mode
+export const leaveIcons: Record<Leave,Shape> = {plan: 'plan', default: 'shield', auto: 'fast', full: 'alert'}
+export const leaveHelp: Record<Leave,string> = {
+  plan: say('읽기만 하면서 계획을 씁니다. 승인하면 고치기 시작합니다'),
+  default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.'),
+  auto: say('격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
+  full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
 }
 export type Mode = keyof typeof modes
-export interface Conversation {
-  ask_id?: string; ask_kind?: AskKind; ask_summary?: string
-  archived?: boolean; sandbox_pending?: boolean
-  // playground: started without a project, in an empty folder of its own (repo).
+export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
+interface Named { id: string; /** The folder of its project. */ project: string; title: string; task?: string; status: string; created_at: string; opened_at: string }
+/** What is known of an archived conversation without restoring it. */
+interface ArchivedConversation extends Named { archived: true }
+/** A conversation as the list names it. */
+export type Conversation = LiveConversation | ArchivedConversation
+export interface LiveConversation extends Named {
+  archived?: undefined
+  /** Only in the list. */
+  attention?: Attention
+  sandbox_pending?: boolean
+  /** Where the files are that it works on: the folder of its project, or a checkout of its own. */
+  folder: string
+  worktree?: {folder: string; branch: string; /** The branch it started from, empty for a commit of none. */ origin: string; /** cleared: the folder was removed, and is made again when the work goes on. */ state: 'new' | 'made' | 'cleared'; /** The first of those that got the same words, to be compared. */ compared?: string}
+  /** The schedule that began it. held: nobody is there yet, for the turn that it began is not over. */
+  scheduled?: {name: string; held: boolean}
+  // playground: started without a project, in an empty folder of its own.
   playground?: boolean
-  id: string; repo: string; title: string; task?: string; status: string; error?: string
-  active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
+  error?: string
+  /** How its last reply starts, and what the last turn left: the branch and what the conversation changed so far. */
+  answer?: string; branch?: string; changed?: Changed
+  /** Where the person put it: among the pinned, under a label, and in which place there. */
+  pinned?: boolean; label?: Label; place?: number
+  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
 }
+/** One that is not archived. */
+export const living = (c?: Conversation) => c?.archived ? undefined : c
+export interface Label { id: number; name: string }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 /** Each rule action's label and an example target. */
 export const ruleActions: Record<string, [string, string]> = {
-  read: ['파일 읽기', '경로 예 · I:\\project\\x\\**'],
-  write: ['파일 쓰기', '경로 예 · I:\\project\\x\\**'],
-  web: ['웹', '도메인 예 · github.com'],
-  mcp: ['MCP', '서버/도구 예 · github/search'],
-  theora: ['Theora', 'Theora 도구 이름 예 · task_status'],
+  read: [say('파일 읽기'), say('경로 예 · I:\\project\\x\\**')],
+  write: [say('파일 쓰기'), say('경로 예 · I:\\project\\x\\**')],
+  web: [say('웹'), say('도메인 예 · github.com')],
+  mcp: ['MCP', say('서버/도구 예 · github/search')],
+  theora: ['Theora', say('Theora 도구 이름 예 · task_status')],
 }
-type AskKind = 'permission' | 'question'
+export const ruleEffects: Record<string, [string, string]> = {allow: [say('허용'), 'ok'], ask: [say('묻기'), 'warn'], deny: [say('거부'), 'err']}
+/** Who made a rule. */
+export const ruleGroups = {user: say('사용자'), default: say('기본#규칙'), locked: say('잠금')}
+export const ruleMaker = (r: Rule) => r.locked ? 'locked' : r.default ? 'default' : 'user'
+type AskKind = 'permission' | 'question' | 'plan'
 export interface Question {
   header: string; question: string; multiSelect?: boolean
   options: {label: string; description: string; preview?: string}[]
+}
+/** A Task on a card that asks to register it. */
+export interface Registration {
+  // Go sends an empty list as null.
+  spec: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
+  human_words?: number[]; contract_name?: string; contract_text?: string; gate_text?: string
+  repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
+  /** Why it cannot be registered, while others of the card can. */
+  refused?: string
 }
 export interface Pending {
   kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   /** What a permission ask is for, in words; a question has none. */
   name?: string
-  // Go sends an empty list as null.
-  spec?: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
-  human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string; scope?: string
-  contract_name?: string; contract_text?: string; gate_text?: string
-  repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
+  /** stdin: what a command reads, which can be a whole script. */
+  reason?: string; stdin?: string; env?: Record<string,string>; dir?: string; scope?: string
+  /** How long it can be allowed; without it only this once. */
+  keep?: 'conversation' | 'always'
+  /** What a file tool would change, and the scores that led to the question. */
+  change?: {added: number; deleted: number; patch?: string; truncated?: boolean}; judge?: ToolCall['judge']
+  /** The Tasks that it asks to register. */
+  tasks?: Registration[]
+  /** What it asks to make, of the Task of tasks if there is one. */
+  schedule?: Schedule
 }
-export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
-/** visual: a show_visual call's drawing, which the chat draws below the calls. */
-export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]; visual?: Visual}
+/** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
+export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}
+/** What a person decided about something the assistant asked to do. */
+export const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
+/** One tool call. What went in and came out is read by its id when a person opens it. */
+export interface ToolCall {
+  /** think: no call but a stretch of the model's thinking, with a summary to open. */
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'mcp' | 'other' | 'think'; name: string; target: string
+  /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. taken: a person took the browser over. running: one of a Task that still goes on. */
+  status?: 'running' | 'blocked' | 'stopped' | 'taken' | 'failed'; start?: string; end?: string
+  /** job: the number of a command left running. */
+  exit_code?: number; job?: number; first_line?: number; last_line?: number
+  /** more: there were more matches than the output holds. */
+  found?: number; more?: boolean; change?: {added: number; deleted: number}
+  /** model: the one that read the web, and pages where. */
+  model?: string; pages?: string[]
+  /** visual: the title of a drawing, which the chat draws below the calls. */
+  visual?: string
+  /** Of a push. */
+  commits?: number
+  /** What was done in the browser, and the page. */
+  did?: Deed; page?: string
+  /** What the judge decided, with a score from 0 to 1 for each question. */
+  judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
+  /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */
+  request?: string; scope?: string
+  /** What later conversations take in that it wrote: user or project for a memory, skill/ and a name for a skill. */
+  kept?: string
+}
+/** What a turn took. new_input is the input no cache held; stopped: the person ended the turn. */
+export interface Spent {provider?: string; model?: string; effort?: string; ms: number; new_input: number; cached_input: number; output: number; stopped?: boolean}
 export interface GrantRequest {ticket: string; path: string; tree: boolean}
+export interface Answering {provider: string; model: string; account: string}
+/** Why the conversation stopped: how a model request failed, and the accounts that could not answer. */
+export interface Failure {kind?: string; /** What the provider said, when the reason is told in other words. */ raw?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
+/** What the person may want to say after an answer. apart: it is about something else, for a conversation of its own. */
+export interface NextWord { text: string; apart?: boolean }
 export interface Item {
-  restorable?: boolean; file_restore?: boolean
-  id: number; kind: string; text?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
+  starred?: boolean
+  next?: NextWord[]
+  id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
+  /** The end of a turn. */
+  spent?: Spent
+  /** Which one of a plan it is, from 1. */
+  version?: number
+  /** Input tokens before and after a compaction; to is unknown until the model answers. */
+  compacted?: {from: number; to?: number}
+  /** Another account answered. kind says why the one before could not, and window which of its limits was full. */
+  switched?: {from: Answering; to: Answering; kind?: string; window?: string}
+  /** The person went back over what stood here: so many of their words, with files put back. undo: the copy of what those held. open: it can be undone. again: to have the word before it answered again. A fresh item has it too: the assistant only begins without what stands before. */
+  rewound?: {again?: boolean; words: number; files: number; undo?: number; open?: boolean}
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 /** A turn that changed files; its backup holds them as they were before. */
 export interface TurnStart {seq: number; at: string}
-export interface WordOutline {seq: number; summary: string; recorded_at: string}
-export interface View extends Conversation {
-  words?: WordOutline[]; activity?: string; working_since?: string; command_output?: string
+/** starts: it began a turn, to which the person can go back. chapters: the things to do that the assistant turned to after it. */
+export interface WordOutline {seq: number; summary: string; answer: string; recorded_at: string; starts?: boolean; chapters?: {event: number; title: string}[]}
+export interface View extends LiveConversation {
+  words: WordOutline[]
+  /** What the turn is at. working_since leaves out waits for the person; tokens are what it took so far. */
+  working_since?: string; tokens?: number; activity?: string; kind?: ToolCall['kind']; compacting?: boolean
+  /** The model thinks now. title: the last heading of its summary, from a model that sends one meanwhile. */
+  thinking?: {title?: string}
+  /** The command the turn waits for. Its output can be read once it has a number. */
+  command?: {n?: number; line: string; last?: string}
+  retry?: {busy?: boolean; at: string; try: number; of: number}
+  /** Background commands still running, numbered within this run of the console. */
+  jobs: Job[]; run: string
+  /** The review of its changes that runs. */
+  reviewing?: Reviewing
+  /** Waits for the assistant to merge both sides before the worktree comes into the project's folder, or tells why it did not. */
+  pulling?: {failed?: string}
+  /** The MCP servers that it cannot call before the person logs in. */
+  logins?: McpLogin[]
   can_reveal?: boolean
+  failure?: Failure | null
+  /** When the turn that stopped goes on by itself, as the person chose. */
+  resumes?: string
+  /** What the last request took in, what its model can take and where Theora compacts. Missing when not known. */
+  context?: {tokens: number; window: number; limit: number; /** When the provider forgets it, left out when that is not known. */ cached_until?: string}
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: StreamPart[]; turns: TurnStart[]
+  /** The last time the person went back: the message box holds other words after that, and after it is undone. */
+  rewind?: number
+  /** The conversation this one forked off, with the message there to go to, and those that forked off answers of this one. */
+  origin?: Origin; forks: Fork[]
+  /** It is a question on the side of its origin. */
+  side?: boolean
+  /** Its questions on the side. */
+  sides: SideQuestion[]
+  /** How many things the person let this conversation do. */
+  allowed: number
   /** How many frames the conversation's canvas holds, and its revision, which changes with every put or removal. */
   canvas: {frames: number; rev: number}
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
   waiting: Waiting[]; sent: Item[]
 }
+/** carried: this one goes on from all of the other, which is compacted first while compacts says so. */
+export interface Origin {id: string; title: string; event: number; carried?: boolean; compacts?: boolean}
+export interface Fork {id: string; title: string; answer: number}
+export interface SideQuestion {id: string; title: string; at: string}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
-export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'}
+export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'; /** When it goes, if the person chose a time. */ at?: string; /** That passed without it. */ missed?: boolean}
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
 export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
-/** Whether a tool call can change files: everything but reading, searching, the web and the conversation's own records. */
-export const writes = (name: string) => !['read','search','todo','tell','recall'].includes(name) && !name.startsWith('web_') && !name.startsWith('task_')
-export function toolName(name: string) {
-  const names: Record<string,string> = {read:'읽기',write:'쓰기',edit:'편집',search:'찾기',network:'네트워크',shell:'셸',shell_stop:'셸',shell_output:'셸',todo:'할 일',tell:'전달',recall:'기억'}
-  if (name.startsWith('mcp__')) return 'MCP'
-  if (name.startsWith('task_')) return 'Task'
-  if (name.startsWith('web_')) return '웹'
-  return names[name] || name
-}
+export const isWorking = (view?: View) => view?.status === 'working' || view?.status === 'asking'

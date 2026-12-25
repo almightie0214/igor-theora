@@ -1,0 +1,127 @@
+/* The row over the panel: what is open in it, the page that opens more, and the panel itself. */
+.openrow { display: flex; align-items: center; gap: 2px; flex: none; height: 40px; padding: 0 6px; border-bottom: 1px solid var(--line) }
+.openrow .gap { flex: 1 }
+.otabs { display: flex; align-items: center; gap: 2px; height: 100%; min-width: 0; overflow-x: auto; scroll-padding-right: 32px; scrollbar-width: none }
+.otabs::-webkit-scrollbar { display: none }
+.otab { position: relative; display: flex; align-items: center; flex: 0 1 auto; min-width: 80px; max-width: 180px; height: 28px; border-radius: 6px; color: var(--muted); font-size: 13px }
+.otab:hover { background: var(--hover) }
+/* The one in front keeps its name whole when the others give way. */
+.otab.on { flex-shrink: 0; background: var(--recess); color: var(--ink) }
+.oname { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 2px 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer }
+.oname svg { flex: none; width: 14px; height: 14px }
+.oname .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.otab.on .ell { font-weight: 600 }
+:is(.oname, .underhead) .badge { flex: none; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--press); color: var(--soft); font: 11px/16px var(--mono); text-align: center }
+:is(.otab, .underhead) .x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: 3px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; cursor: pointer; opacity: 0 }
+:is(.otab, .underhead) .x svg { width: 12px; height: 12px }
+.otab:is(:hover, .on, :focus-within) .x, .underhead .x { opacity: 1 }
+:is(.otab, .underhead) .x:hover { background: var(--press) }
+:is(.otab, .underhead) .x.sure { width: auto; padding: 0 6px; opacity: 1; background: color-mix(in oklab, var(--err) var(--tint), transparent); color: var(--err); font-size: 12px; white-space: nowrap }
+.otab:has(.x.sure) { flex-shrink: 0; max-width: none }
+.otab.before { box-shadow: inset 2px 0 0 var(--accent-fg) }
+.otab.after { box-shadow: inset -2px 0 0 var(--accent-fg) }
+.otab.drag { opacity: .5 }
+/* Always in reach, however many stand before it. */
+.openrow .newtab { position: sticky; right: 0; flex: none; background: var(--bg) }
+.openrow .newtab:hover { background: var(--press) }
+.openrow .newtab[aria-pressed=true] { background: var(--recess); color: var(--ink) }
+/* What the key that closes a tab would close now. */
+.panel:focus-within .otab.on::after { content: ""; position: absolute; inset: auto 8px 0; height: 2px; border-radius: 1px; background: var(--accent-fg) }
+@media (hover: hover) and (min-width: 760px) {
+  /* Room kept for the button would leave two letters of a narrow name. */
+  .otab:not(.on) .x:not(.sure) { position: absolute; right: 0; background: var(--bg) }
+}
+
+/* One part, or two over each other. The sides draw into them. */
+.halves { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden }
+.half { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0 }
+.half.low { flex: 0 0 clamp(140px, var(--under), 100% - 140px) }
+.underhead { display: flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); color: var(--soft); font-size: 13px }
+.underhead > svg { flex: none; width: 14px; height: 14px }
+.underhead b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600 }
+.underhead .gap { flex: 1 }
+.underhead .ib { width: 24px; min-width: 24px; height: 24px }
+.half.low:focus-within > .underhead { box-shadow: inset 0 -2px 0 -1px var(--accent-fg) }
+.panel:has(.half.low:focus-within) .otab.on::after { content: none }
+/* Where something held over the panel would stand. */
+.underzone { position: absolute; inset: auto 6px 6px; z-index: 5; display: grid; place-items: center; height: calc(50% - 26px); border-radius: 10px; font-size: 13px; font-weight: 600; opacity: 0 }
+.underzone.over { background: var(--sel); outline: 2px solid var(--accent-fg); outline-offset: -2px; opacity: 1 }
+.underzone span { padding: 4px 12px; border-radius: 8px; background: var(--raised); pointer-events: none }
+
+/* What stands in front, and the line over it with what can be done with it. */
+.panel-view { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; outline: 0 }
+.panel-view[hidden] { display: none }
+.fbar { display: flex; align-items: center; gap: 2px; flex: none; min-width: 0; height: 36px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px }
+.fbar .ib[aria-pressed=true] { background: var(--sel); color: var(--accent-fg) }
+.fbar .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft) }
+.fbar .what.mono { color: var(--muted); font: 12px var(--mono) }
+.crumbs { display: flex; flex: 1; align-items: center; min-width: 0; overflow: hidden; color: var(--muted); font: 12px var(--mono); white-space: nowrap }
+.crumbs > :is(span, button) { flex: 0 1 auto; min-width: 12px; overflow: hidden; text-overflow: ellipsis }
+.crumbs button { height: 24px; padding: 0 3px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer }
+.crumbs button:hover { background: var(--hover); color: var(--ink) }
+.crumbs i { font-style: normal; opacity: .6 }
+.fbar .crumbs b { flex: none; max-width: 100%; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600 }
+.fbar .dot { margin-right: 6px }
+.fbar .id { flex: none; margin-right: 6px; color: var(--muted); font: 12px var(--mono) }
+.fbar b.what { color: var(--ink); font-weight: 600 }
+
+/* A file and the tree of its project. A narrow panel has the tree over the file. */
+.fmain { display: flex; flex: 1; min-width: 0; min-height: 0 }
+.fcont { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
+.fmain.over > .fcont { display: none }
+.tree { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
+.fmain.beside > .tree { flex: 0 0 220px; border-right: 1px solid var(--line) }
+.treefind { display: flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); color: var(--muted) }
+.treefind input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--sans) }
+.treefind > svg { flex: none; width: 14px; height: 14px }
+.treefind .ib { width: 24px; min-width: 24px; height: 24px }
+.tlist { flex: 1; overflow: auto; padding: 4px 0 16px }
+.tlist h4 { margin: 10px 12px 2px; color: var(--muted); font: 500 12px var(--sans) }
+.tlist p.dim { margin: 10px 12px }
+.ftrow { display: flex; align-items: center; gap: 5px; width: 100%; height: 26px; padding: 0 10px 0 8px; border: 0; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; white-space: nowrap; cursor: pointer }
+.ftrow:hover, .hitl:hover { background: var(--hover) }
+.ftrow:focus-visible, .hitl:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
+.ftrow.cur { background: var(--sel) }
+.ftrow.ign { opacity: .5 }
+.ftrow svg { flex: none; width: 14px; height: 14px; color: var(--muted) }
+.ftrow .turn { flex: none; width: 12px }
+.ftrow .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.ftrow small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px }
+.fdot { flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn) }
+.fdot.new { background: var(--ok) }
+.hitf { padding: 6px 12px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font: 12px var(--mono) }
+.hitf.dim { padding-top: 0; color: var(--muted); font: 12px var(--sans) }
+.hitl { display: flex; gap: 8px; width: 100%; min-height: 22px; padding: 2px 12px; border: 0; background: none; overflow: hidden; color: var(--ink); font: 12px/18px var(--mono); text-align: left; white-space: nowrap; cursor: pointer }
+.hitl b { flex: none; width: 28px; color: var(--muted); font-weight: 400; text-align: right }
+.hitl span { overflow: hidden; text-overflow: ellipsis }
+.tlist mark { border-radius: 2px; background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit }
+
+.otab .rename { width: 140px; height: 24px; margin: 0 2px; padding: 0 6px }
+.underhead .rename { width: 180px; height: 24px; padding: 0 6px }
+
+.newpage { flex: 1; min-height: 0; overflow: auto; outline: 0 }
+.newin { max-width: 560px; margin: 0 auto; padding: 8px 8px 24px }
+.newin h4 { margin: 14px 8px 4px; color: var(--muted); font: 500 12px var(--sans) }
+.newin h4:first-child { margin-top: 6px }
+.nrow { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; cursor: pointer }
+.nrow:hover { background: var(--hover) }
+.nrow svg { flex: none; width: 15px; height: 15px; color: var(--muted) }
+.nrow .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.nrow:not(button) { text-decoration: none }
+.nrow > .dot { margin: 0 4px }
+.nduo { display: flex; align-items: center }
+.nrow.all { padding-left: 31px; color: var(--muted) }
+.nrow .sub { margin-left: auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.nrow .sub:has(time) { flex: none }
+
+@media (max-width: 759.98px) {
+  .openrow { height: 52px }
+  .otab { height: 44px; min-width: 92px; max-width: 200px }
+  .otab .x { width: 32px; height: 44px; opacity: 1 }
+  .openrow .ib { min-width: 40px; height: 44px }
+  .fbar { height: 48px }
+  .nrow { height: 44px }
+  .treefind, .ftrow { height: 44px }
+  .treefind input { font-size: 16px }
+  .hitl { min-height: 36px; align-items: center }
+}

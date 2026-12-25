@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
+import { useLayoutEffect, useRef, type ComponentPropsWithRef, type HTMLAttributes, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react'
+import { tip } from './actions'
 import { send, useDesktop } from './Desktop'
-import { conversationState, taskState } from './Sidebar'
-import { taskDot, type Conversation } from './conversation'
-import type { Task } from './api'
+import { Standing, type Attention } from './attention'
 import './titlebar.css'
 
 import { Icon } from './icons'
+import { say } from './text'
 
 // Only the flexible caption and the three native buttons participate in hit testing.
 function observeRegions(bar: HTMLElement) {
@@ -53,14 +53,14 @@ function observeRegions(bar: HTMLElement) {
   window.addEventListener('resize', publish)
   window.addEventListener('theora-dpi', publish)
   publish()
-  return () => {
+  return {publish, stop() {
     observer.disconnect()
     window.removeEventListener('click', modalClick, true)
     window.removeEventListener('resize', publish)
     window.removeEventListener('theora-dpi', publish)
     resolution.removeEventListener('change', publish)
     send('wails:non-client-region:{"version":1,"regions":[]}')
-  }
+  }}
 }
 
 interface Controls {
@@ -69,17 +69,24 @@ interface Controls {
   find: () => void
   panelOpen: boolean
   togglePanel?: () => void
+  panelLabel: string
+  /** Something in it, closed as it is, waits for the person. */
+  panelNews: boolean
   panelButton: Ref<HTMLButtonElement>
-  conversation?: Conversation
-  task?: Task
+  title?: string
+  /** The box the title is being changed in, or the open tabs, which take its place. */
+  rename?: ReactNode; tabs?: ReactNode
+  /** Takes rows and tabs that are dragged to it. */
+  drop?: HTMLAttributes<HTMLElement>
+  standing?: Attention
+  /** How many the button beside the search goes round. */
+  waiting: number
+  next: () => void
 }
 
-function Current({task, conversation}: Controls) {
-  const item = task ?? conversation
-  if (!item?.title) return null
-  const [dot, status] = 'display_status' in item ? [taskDot(item), taskState(item)] : conversationState(item)
-  return <><strong>{item.title}</strong>{status && <span className="window-status"><i className={'dot ' + dot}/><span>{status}</span></span>}</>
-}
+/** Goes to what waits for the person. It is there while something other than what is open does. */
+export const NextButton = ({waiting, next}: Pick<Controls, 'waiting' | 'next'>) => waiting > 0 && <button type="button" className="btn nextb"
+  aria-label={say('다음 확인할 대화로')} title={tip(say('다음 확인할 대화로'), 'next')} onClick={next}><Icon name="next"/><b>{waiting}</b></button>
 
 function TitleButton({label, title = label, ...props}: ComponentPropsWithRef<'button'> & {label: string}) {
   return <button className="ib" aria-label={label} title={title} {...props}/>
@@ -102,27 +109,33 @@ function WindowButton({action, label, children}: {action: 'minimize' | 'maximize
 export function TitleBar({controls}: {controls?: Controls}) {
   const app = useDesktop()
   const bar = useRef<HTMLElement>(null)
+  const regions = useRef<ReturnType<typeof observeRegions>>(undefined)
   useLayoutEffect(() => {
-    if (bar.current) return observeRegions(bar.current)
+    regions.current = observeRegions(bar.current!)
+    return regions.current.stop
   }, [])
+  // What the tabs leave free can move and keep its size.
+  useLayoutEffect(() => regions.current!.publish())
   const restore = app?.maximised
-  const maximizeLabel = restore ? '이전 크기로 복원' : '최대화'
-  return <header className="titlebar" ref={bar} data-panel={controls?.togglePanel ? true : undefined}>
+  const maximizeLabel = restore ? say('이전 크기로 복원') : say('최대화')
+  return <header className={controls?.tabs ? 'titlebar tabbed' : 'titlebar'} ref={bar} {...controls?.drop} data-panel={controls?.togglePanel ? true : undefined}>
     {controls && <>
-      <TitleButton label={controls.sideVisible ? '옆 막대 접기' : '옆 막대 열기'} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name="side"/></TitleButton>
-      <TitleButton label="뒤로" disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
-      <TitleButton label="앞으로" disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
+      <TitleButton label={controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기')} title={tip(controls.sideVisible ? say('옆 막대 접기') : say('옆 막대 열기'), 'side')} aria-expanded={controls.sideVisible} onClick={controls.toggleSide}><Icon name={controls.sideVisible ? 'sideOn' : 'side'}/></TitleButton>
+      <TitleButton label={say('뒤로')} disabled={!window.navigation?.canGoBack} onClick={() => history.back()}><Icon name="back"/></TitleButton>
+      <TitleButton label={say('앞으로')} disabled={!window.navigation?.canGoForward} onClick={() => history.forward()}><Icon name="arrow"/></TitleButton>
     </>}
+    {controls?.tabs || controls?.rename}
     <div data-region="caption">
-      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls && <Current {...controls}/>}
+      {app?.stopping ? <strong role="status">{app.stopping}</strong> : controls?.title && <>{!controls.rename && <strong>{controls.title}</strong>}<Standing at={controls.standing}/></>}
     </div>
     {controls && <>
-      <TitleButton label="찾기" title="찾기 (Ctrl+K)" onClick={controls.find}><Icon name="search"/></TitleButton>
-      {controls.togglePanel && <TitleButton ref={controls.panelButton} label={controls.panelOpen ? '패널 닫기' : '패널 열기'}
-        aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name="panel"/></TitleButton>}
+      <NextButton {...controls}/>
+      <TitleButton label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={controls.find}><Icon name="search"/></TitleButton>
+      {controls.togglePanel && <TitleButton ref={controls.panelButton} className={controls.panelNews ? 'ib news' : 'ib'} label={controls.panelLabel}
+        title={tip(controls.panelLabel, 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name={controls.panelOpen ? 'panelOn' : 'panel'}/></TitleButton>}
     </>}
-    <WindowButton action="minimize" label="최소화"><Icon name="minus"/></WindowButton>
+    <WindowButton action="minimize" label={say('최소화')}><Icon name="minus"/></WindowButton>
     <WindowButton action="maximize" label={maximizeLabel}><Icon name={restore ? 'copy' : 'stop'}/></WindowButton>
-    <WindowButton action="close" label="창 닫기"><Icon name="close"/></WindowButton>
+    <WindowButton action="close" label={say('창 닫기')}><Icon name="close"/></WindowButton>
   </header>
 }

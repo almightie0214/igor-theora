@@ -213,7 +213,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 	// A call after a terminating report is archived but never receives a result.
 	j.afterReport = []codex.Item{testdir.Call("shell", "command", "echo pending")}
 	const projectInstructions = "# CLAUDE.md\nCheck the project files."
-	var contractBytes atomic.Int64
+	var head atomic.Pointer[codex.Request]
 	firstRun := make(chan *os.Process, 1)
 	answers := j.answers()
 	answers["planner"] = testdir.Steps(answers["planner"], testdir.Fixed(testdir.Reply(testdir.Call("wait"), testdir.Call("propose_done", "reason", "edition ready"))))
@@ -223,7 +223,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 		if !testdir.ContainsText(q, projectInstructions) {
 			t.Error("missing project instructions")
 		}
-		contractBytes.Store(int64(len(q.Instructions) + len(projectInstructions)))
+		head.Store(&q)
 	}
 	author := answers["author"]
 	answers["author"] = testdir.Steps(
@@ -270,8 +270,10 @@ func TestSRTTaskNetwork(t *testing.T) {
 	path := j.session(c, "implementer")
 	var view session.Transcript
 	c.get(path+"/transcript", &view)
-	if got, want := view.Head.ContractBytes, int(contractBytes.Load()); want == 0 || got != want {
-		t.Fatalf("contract bytes: got %d, provider received %d", got, want)
+	for _, part := range []session.Section{{Kind: "contract", Bytes: len(head.Load().Instructions)}, {Kind: "file", Name: "CLAUDE.md", Bytes: len(projectInstructions)}} {
+		if !slices.ContainsFunc(view.Head, func(p session.HeadPart) bool { return p.Section == part }) {
+			t.Fatalf("no part of %+v in %+v", part, view.Head)
+		}
 	}
 	checkCommandResults(t, view)
 	checkReportLines(t, c, path, note)

@@ -1,15 +1,16 @@
 package conversation
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // notebookText is a notebook field written as one string or as a list of lines.
@@ -48,41 +49,91 @@ type notebookOutput struct {
 type notebookWords struct {
 	text     strings.Builder
 	pictures []codex.Image
+	// markdown writes them as Markdown with the pictures in it, for a person to see.
+	markdown bool
 }
 
 // renderNotebook turns a Jupyter notebook into its cells and their outputs in order.
 func renderNotebook(raw []byte) (string, []codex.Image, error) {
+	var w notebookWords
+	err := w.read(raw)
+	return w.text.String(), w.pictures, err
+}
+
+// drawNotebook is the same as Markdown.
+func drawNotebook(raw []byte) (string, error) {
+	w := notebookWords{markdown: true}
+	err := w.read(raw)
+	return w.text.String(), err
+}
+
+func (w *notebookWords) read(raw []byte) error {
 	var notebook struct {
 		Cells *[]struct {
 			Type    string           `json:"cell_type"`
 			Source  notebookText     `json:"source"`
 			Outputs []notebookOutput `json:"outputs"`
 		} `json:"cells"`
+		Metadata struct {
+			Language struct {
+				Name string `json:"name"`
+			} `json:"language_info"`
+		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(raw, &notebook); err != nil || notebook.Cells == nil {
-		return "", nil, errors.New("Jupyter 노트북 형식이 아님")
+		return lang.Errorf("Jupyter 노트북 형식이 아님")
 	}
-	var w notebookWords
 	for n, cell := range *notebook.Cells {
-		fmt.Fprintf(&w.text, "[셀 %d · %s]\n%s\n", n+1, cell.Type, cell.Source.trimmed())
+		source := cell.Source.trimmed()
+		if w.markdown && cell.Type == "markdown" {
+			w.line(source)
+		} else {
+			w.part(fmt.Sprintf("[셀 %d · %s]", n+1, cell.Type), cmp.Or(notebook.Metadata.Language.Name, "python"), source)
+		}
 		for _, out := range cell.Outputs {
 			w.output(out)
 		}
 	}
-	return w.text.String(), w.pictures, nil
+	return nil
+}
+
+// line writes words that stand by themselves, which Markdown wants a blank line after.
+func (w *notebookWords) line(words string) {
+	w.text.WriteString(words + "\n")
+	if w.markdown {
+		w.text.WriteString("\n")
+	}
+}
+
+var backticks = regexp.MustCompile("`{3,}")
+
+// part writes words under a head that tells what they are.
+func (w *notebookWords) part(head, language, words string) {
+	w.line(head)
+	if !w.markdown {
+		w.line(words)
+		return
+	}
+	fence := "```"
+	for _, run := range backticks.FindAllString(words, -1) {
+		if len(run) >= len(fence) {
+			fence = run + "`"
+		}
+	}
+	w.line(fence + language + "\n" + words + "\n" + fence)
 }
 
 func (w *notebookWords) output(out notebookOutput) {
 	switch out.Type {
 	case "stream":
-		fmt.Fprintf(&w.text, "[출력]\n%s\n", out.Text.trimmed())
+		w.part("[출력]", "", out.Text.trimmed())
 	case "error":
-		fmt.Fprintf(&w.text, "[오류] %s: %s\n%s\n", out.Name, out.Value, terminalColor.ReplaceAllString(strings.Join(out.Traceback, "\n"), ""))
+		w.part("[오류] "+out.Name+": "+out.Value, "", terminalColor.ReplaceAllString(strings.Join(out.Traceback, "\n"), ""))
 	case "execute_result", "display_data":
 		// A picture's plain text only names its object.
 		var text notebookText
 		if !w.picture(out.Data) && json.Unmarshal(out.Data["text/plain"], &text) == nil && text != "" {
-			fmt.Fprintf(&w.text, "[출력]\n%s\n", text.trimmed())
+			w.part("[출력]", "", text.trimmed())
 		}
 	}
 }
@@ -97,12 +148,16 @@ func (w *notebookWords) picture(forms map[string]json.RawMessage) bool {
 		}
 		pictured = true
 		data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(encoded)), ""))
-		if err != nil || len(data) > maxAttachment || http.DetectContentType(data) != mime {
-			w.text.WriteString("[출력 그림: 읽지 못함]\n")
+		if err != nil || len(data) > MaxAttachment || http.DetectContentType(data) != mime {
+			w.line("[출력 그림: 읽지 못함]")
 			continue
 		}
 		w.pictures = append(w.pictures, codex.Image{Mime: mime, Data: data})
-		fmt.Fprintf(&w.text, "[출력 그림 %d]\n", len(w.pictures))
+		name := fmt.Sprintf("[출력 그림 %d]", len(w.pictures))
+		if w.markdown {
+			name = "!" + name + "(data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data) + ")"
+		}
+		w.line(name)
 	}
 	return pictured
 }

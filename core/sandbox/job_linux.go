@@ -27,6 +27,18 @@ func startPlatformJob(cmd *exec.Cmd, _ bool) (*runningJob, error) {
 	}, pid: cmd.Process.Pid}, nil
 }
 
+// interrupt does what Ctrl+C in a terminal does, and waits for the programs to end.
+func (g processGroup) interrupt(limit time.Duration) error {
+	err := unix.Kill(-int(g), unix.SIGINT)
+	for until, live := time.Now().Add(limit), true; err == nil && live && time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		live, err = g.live()
+	}
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	return err
+}
+
 func (g processGroup) close() error { return g.kill(0) }
 func (g processGroup) kill(_ time.Duration) error {
 	err := unix.Kill(-int(g), unix.SIGKILL)

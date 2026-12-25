@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Skill is one SKILL.md the conversation assistant may read when a task matches its description.
@@ -25,8 +25,8 @@ type Skill struct {
 // InstalledSkill is a folder under the home's skills; Err says why it cannot be used.
 type InstalledSkill struct {
 	Skill
-	On  bool   `json:"on"` // On makes the skill available to new conversations.
-	Err string `json:"error,omitempty"`
+	On  bool  `json:"on"` // On makes the skill available to new conversations.
+	Err error `json:"-"`
 }
 
 // Plugin is a folder under the home's plugins that bundles skills.
@@ -41,16 +41,17 @@ type Plugin struct {
 	// StartHooks are command lines run when a conversation starts; what they print joins its first input.
 	StartHooks []string `json:"start_hooks,omitempty"`
 	// Unused names the parts Theora does not load, such as MCP servers or hooks of other events.
-	Unused []string `json:"unused,omitempty"`
-	Err    string   `json:"error,omitempty"`
+	Unused []error `json:"-"`
+	Err    error   `json:"-"`
 }
 
-// ItemKind identifies the installation directory and the corresponding off list.
+// ItemKind identifies what the person turns on, and the folder of what is installed.
 type ItemKind string
 
 const (
 	SkillKind  ItemKind = "skill"
 	PluginKind ItemKind = "plugin"
+	MCPKind    ItemKind = "mcp" // A server of mcp.json, which has no folder.
 )
 
 // Dir returns the home directory for installations of this kind.
@@ -63,37 +64,30 @@ var itemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 // ValidItemName is the rule for skill and plugin names, which are also their folder names.
 func ValidItemName(name string) error {
 	if !itemName.MatchString(name) {
-		return fmt.Errorf("이름은 영문·숫자·. _ -로 64자까지, 영문이나 숫자로 시작: %q", name)
+		return lang.Errorf("이름은 영문·숫자·. _ -로 64자까지, 영문이나 숫자로 시작: %q", name)
 	}
 	return nil
 }
 
-// LoadSkills reads the installed skills and plugins. A broken entry carries its problem
+// LoadSkills reads the installed skills and plugins, each with whether the person turned it on. A broken entry carries its problem
 // and the rest stay usable; err is only for a list that cannot be read at all.
 func LoadSkills(home string) ([]InstalledSkill, []Plugin, error) {
-	off, err := readTurnedOff(home)
+	on, err := readTurnedOn(home)
 	var skills []InstalledSkill
 	names, listErr := folders(SkillKind.Dir(home))
 	for _, name := range names {
 		s, err := ReadSkill(filepath.Join(SkillKind.Dir(home), name))
 		s.Name = name
-		skills = append(skills, InstalledSkill{Skill: s, On: offIndex(off.Skills, name) < 0, Err: errorText(err)})
+		skills = append(skills, InstalledSkill{Skill: s, On: nameIndex(on.Skills, name) >= 0, Err: err})
 	}
 	var plugins []Plugin
 	names, pluginErr := folders(PluginKind.Dir(home))
 	for _, name := range names {
 		p, err := ReadPlugin(filepath.Join(PluginKind.Dir(home), name))
-		p.Name, p.On, p.Err = name, offIndex(off.Plugins, name) < 0, errorText(err)
+		p.Name, p.On, p.Err = name, nameIndex(on.Plugins, name) >= 0, err
 		plugins = append(plugins, p)
 	}
 	return skills, plugins, errors.Join(err, listErr, pluginErr)
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // ReadOptionalDir lists skills or plugins, treating a missing directory as empty.
@@ -116,71 +110,12 @@ func folders(dir string) ([]string, error) {
 	return names, err
 }
 
-// turnedOff keeps independent switches for skills and plugins with the same name.
-type turnedOff struct {
-	Skills  []string `json:"skills"`  // Disabled standalone skills.
-	Plugins []string `json:"plugins"` // Disabled plugins, including their bundled skills.
-}
-
-// turnedOffFile lists exceptions to the default of installing items switched on.
-func turnedOffFile(home string) string { return filepath.Join(home, "config", "turned-off.json") }
-
-// readTurnedOff reads both lists, treating a missing file as two empty lists.
-func readTurnedOff(home string) (turnedOff, error) {
-	off := turnedOff{Skills: []string{}, Plugins: []string{}}
-	_, err := fileio.ReadJSON(turnedOffFile(home), &off, true)
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
-	}
-	return off, err
-}
-
-// offIndex matches the case-insensitive installation name.
-func offIndex(names []string, name string) int {
-	return slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
-}
-
-// SetTurnedOff changes one switch under the caller's installation lock.
-// When both lists become empty it removes the file.
-func SetTurnedOff(home string, kind ItemKind, name string, off bool) error {
-	lists, err := readTurnedOff(home)
-	if err != nil {
-		return err
-	}
-	names := &lists.Skills
-	if kind == PluginKind {
-		names = &lists.Plugins
-	}
-	i := offIndex(*names, name)
-	if (i >= 0) == off {
-		return nil
-	}
-	if off {
-		*names = append(*names, name)
-		slices.Sort(*names)
-	} else {
-		*names = slices.Delete(*names, i, i+1)
-	}
-	path := turnedOffFile(home)
-	if len(lists.Skills)+len(lists.Plugins) == 0 {
-		return fileio.RemoveAll(path)
-	}
-	data, err := json.MarshalIndent(lists, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	return fileio.WriteFile(path, data, 0600)
-}
-
 // ReadSkill reads the front matter of dir/SKILL.md. Name is the front matter's name, if any.
 func ReadSkill(dir string) (Skill, error) {
 	s := Skill{Path: filepath.Join(dir, "SKILL.md")}
 	data, err := fileio.ReadFile(s.Path)
 	if errors.Is(err, os.ErrNotExist) {
-		return s, errors.New("SKILL.md가 없음")
+		return s, lang.Errorf("SKILL.md가 없음")
 	}
 	if err != nil {
 		return s, err
@@ -191,7 +126,7 @@ func ReadSkill(dir string) (Skill, error) {
 	}
 	s.Name, s.Description = fields["name"], strings.TrimSpace(fields["description"])
 	if s.Description == "" {
-		return s, errors.New("SKILL.md 앞머리에 description이 없음")
+		return s, lang.Errorf("SKILL.md 앞머리에 description이 없음")
 	}
 	return s, nil
 }
@@ -200,8 +135,11 @@ func ReadSkill(dir string) (Skill, error) {
 var pluginManifests = []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json"}
 
 // pluginParts are plugin components Theora does not load, named as the console shows them.
-var pluginParts = []struct{ path, name string }{
-	{"agents", "에이전트"}, {"commands", "명령"}, {".mcp.json", "MCP"}, {"mcp.json", "MCP"},
+var pluginParts = []struct {
+	paths []string
+	name  error
+}{
+	{[]string{"agents"}, lang.Errorf("에이전트")}, {[]string{"commands"}, lang.Errorf("슬래시 명령")}, {[]string{".mcp.json", "mcp.json"}, errors.New("MCP")},
 }
 
 // IsPlugin tells a plugin folder: one with a manifest or a skills, rules or hooks folder.
@@ -231,34 +169,34 @@ func ReadPlugin(dir string) (Plugin, error) {
 		break
 	}
 	for _, part := range pluginParts {
-		if _, err := os.Stat(filepath.Join(dir, part.path)); err == nil && !slices.Contains(p.Unused, part.name) {
+		if slices.ContainsFunc(part.paths, func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }) {
 			p.Unused = append(p.Unused, part.name)
 		}
 	}
-	var problems []string
+	var problems lang.List
 	rules, offRules, ruleErr := pluginRules(dir)
 	start, hooks, hookErr := pluginHooks(dir)
 	p.Rules, p.StartHooks, p.Unused = rules, start, slices.Concat(p.Unused, offRules, hooks)
 	for _, err := range []error{ruleErr, hookErr} {
 		if err != nil {
-			problems = append(problems, err.Error())
+			problems = append(problems, err)
 		}
 	}
 	names, err := folders(filepath.Join(dir, "skills"))
 	for _, name := range names {
 		s, err := ReadSkill(filepath.Join(dir, "skills", name))
 		if err != nil {
-			problems = append(problems, name+": "+err.Error())
+			problems = append(problems, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
 		s.Name = name
 		p.Skills = append(p.Skills, s)
 	}
 	if err == nil && !p.Usable() && len(problems) == 0 {
-		err = errors.New("Theora가 쓸 스킬·규칙·시작 훅이 없음")
+		err = lang.Errorf("Theora가 쓸 스킬·규칙·시작 훅이 없음")
 	}
 	if len(problems) > 0 {
-		err = errors.Join(err, errors.New(strings.Join(problems, " · ")))
+		err = errors.Join(err, problems)
 	}
 	return p, err
 }
@@ -269,12 +207,12 @@ func frontMatter(text string) (map[string]string, error) {
 	text = strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
 	rest, ok := strings.CutPrefix(text, "---\n")
 	if !ok {
-		return nil, errors.New("SKILL.md가 --- 앞머리로 시작하지 않음")
+		return nil, lang.Errorf("SKILL.md가 --- 앞머리로 시작하지 않음")
 	}
 	lines := strings.Split(rest, "\n")
 	end := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, " \t") == "---" })
 	if end < 0 {
-		return nil, errors.New("SKILL.md 앞머리가 ---로 닫히지 않음")
+		return nil, lang.Errorf("SKILL.md 앞머리가 ---로 닫히지 않음")
 	}
 	lines = lines[:end]
 	fields := map[string]string{}

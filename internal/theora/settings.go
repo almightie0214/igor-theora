@@ -3,15 +3,13 @@ package theora
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func configuredRoles(home string) (config.Roles, error) {
@@ -55,7 +53,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 		case account.AuthError != "":
 			problems[p.ID] = account.AuthError
 		case !account.LoggedIn:
-			problems[p.ID] = "키 없음"
+			problems[p.ID] = a.language().Say("키 없음")
 		case account.Rejection != nil:
 			problems[p.ID] = account.Rejection.Reason
 		default:
@@ -66,7 +64,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
+	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(a.language(), roles.Judge, problems), "target_problems": targetProblems}, nil
 }
 
 // skippedTargets names, per role and provider/model, the targets a settings file gives an
@@ -85,7 +83,7 @@ func (a *consoleAPI) skippedTargets(ctx context.Context, roles config.Roles) (ma
 		if skipped[p.Role] == nil {
 			skipped[p.Role] = map[string]string{}
 		}
-		skipped[p.Role][p.Target.Provider+"/"+p.Target.Model] = p.Reason
+		skipped[p.Role][p.Target.Provider+"/"+p.Target.Model] = a.language().Error(p.Problem)
 	}
 	return skipped, nil
 }
@@ -97,45 +95,39 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
+	return body, a.changeRoles(r.Context(), func(roles *config.Roles) error {
+		*roles = body.Roles
+		return nil
+	})
+}
+
+func (a *consoleAPI) changeRoles(ctx context.Context, change func(*config.Roles) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	registry, err := provider.Providers(a.home)
-	if err != nil {
-		return nil, err
-	}
-	if err := registry.CheckRoles(body.Roles); err != nil {
-		return nil, err
-	}
 	saved, err := configuredRoles(a.home)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := registry.CheckNewSettings(r.Context(), body.Roles, saved, a.db); err != nil {
-		return nil, err
+	roles := saved
+	if err := change(&roles); err != nil {
+		return err
 	}
-	if err := config.SaveRoles(a.home, body.Roles); err != nil {
-		return nil, err
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return err
+	}
+	if err := registry.CheckRoles(roles); err != nil {
+		return err
+	}
+	if err := registry.CheckNewSettings(ctx, roles, saved, a.db); err != nil {
+		return err
+	}
+	if err := config.SaveRoles(a.home, roles); err != nil {
+		return err
 	}
 	defer a.settingsChanged()
 	if err := a.loadConversationRoles(); err != nil {
-		return nil, fmt.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
+		return lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
-	return body, nil
-}
-
-func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
-	query := r.URL.Query()
-	var since time.Time
-	if value := query.Get("since"); value != "" {
-		var err error
-		since, err = time.Parse(time.RFC3339, value)
-		if err != nil {
-			return nil, &apiError{400, "since에 RFC3339 시각이 필요합니다"}
-		}
-	}
-	report, err := a.db.UsageReport(query.Get("project"), since, query.Get("by"))
-	if errors.Is(err, store.ErrUsageGroup) {
-		return nil, &apiError{400, "by에 provider·model·account·role·owner·date 중 하나가 필요합니다"}
-	}
-	return report, err
+	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -19,56 +20,56 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if d.Effect != "judge" {
 		return d, nil
 	}
-	effect, reason := l.judgeAction(ctx, p, d)
+	r := l.review(fingerprint(p.Tool, d.Path, sameArguments(json.RawMessage(p.arguments))), func() judge.Ruling { return l.judgeAction(ctx, p, d) })
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
-	if effect == "deny" {
+	if r.Effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return permission.Decision{Effect: "deny", Reason: "도구 호출 막힘: " + p.Tool + " — " + reason}, nil
+		return permission.Decision{Effect: "deny", Reason: lang.Textf("도구 호출 막힘: %s — %w", p.Tool, r.Reason)}, nil
 	}
 	now, err := l.decision(p, mode)
 	if err != nil {
 		return d, err
 	}
 	if changedBoundary(d, now) {
-		return permission.Decision{Effect: "deny", Reason: boundaryChanged}, nil
+		return permission.Decision{Effect: "deny", Reason: errBoundaryChanged}, nil
 	}
 	if now.Effect == "ask" {
 		return now, nil
 	}
-	d.Effect, d.Reason = effect, reason
+	d.Effect, d.Reason = r.Effect, r.Reason
 	return d, nil
 }
 
-func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) (string, string) {
-	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Repo)}
+func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision) judge.Ruling {
+	action := judge.Action{Tool: p.Tool, Dir: cmp.Or(p.Dir, l.c.Folder)}
 	if p.Action == "shell" {
-		action.Command, action.Env, action.Scope = p.Target, p.Env, p.Scope
+		action.Command, action.Stdin, action.Env, action.Scope = p.Target, p.Stdin, p.Env, p.Scope
+		if p.agent.ID != "" {
+			action.Arguments = json.RawMessage(p.arguments)
+		}
 	}
 	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {
-		if ok, reason := checker.ReadOnly(ctx, action); !ok {
-			return "ask", reason
-		}
-		return "allow", ""
+		return checker.ReadOnly(ctx, action)
 	}
 	if l.judgeDenials >= judgeDenialLimit {
-		return "ask", "판정 모델이 3번 연달아 거부하여 확인이 필요함"
+		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
 	}
 	if p.Action == "write" {
-		action.Path = d.Path
+		action.Path, action.Arguments = d.Path, json.RawMessage(p.arguments)
 		_, err := os.Stat(action.Path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "ask", "판정 실패: 대상 파일의 상태를 확인할 수 없음"
+			return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")}
 		}
 		action.Exists = new(err == nil)
 	}
-	action.Project = l.c.Repo
+	action.Project = l.c.Project
 	words, err := l.recentJudgeWords(ctx)
 	if err != nil {
-		return "ask", "판정 실패: 최근 대화를 읽을 수 없음 · " + err.Error()
+		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
 	return checker.ReviewAction(ctx, action)

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -84,7 +85,7 @@ func (c *shellCommand) result(row entry[json.RawMessage], item codex.Item, bg ui
 		return
 	}
 	if f != nil {
-		c.Exit, c.Stopped, c.StopText, c.Error = f.Exit, f.Stopped, sandbox.StopText(f.Stopped), f.Fault()
+		c.Exit, c.Stopped, c.StopText, c.Error = f.Exit, f.Stopped, lang.Korean.Error(sandbox.StopText(f.Stopped)), f.Fault()
 	}
 	c.collectOutput(item, row)
 }

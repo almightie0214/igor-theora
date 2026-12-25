@@ -66,7 +66,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		}
 		var detail struct{ Stage *struct{ Name string } }
 		c.get("/api/tasks/"+tasks[0].ID, &detail)
-		return detail.Stage != nil && detail.Stage.Name == "검사 정의 확인"
+		return detail.Stage != nil && detail.Stage.Name == "definition"
 	})
 	releaseDefinition()
 	waitEvent(t, started, events.stream, events.activity, "detached Task to start planning")
@@ -282,7 +282,7 @@ func processDetachedModel(t *testing.T, plant string, started chan<- struct{}, r
 	register := call("shell", "command", "node "+strconv.Quote(plant))
 	model := testdir.ByModel(map[string]testdir.Answer{
 		"chat": testdir.Steps(testdir.Fixed(reply(register)),
-			testdir.Fixed(reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"}))),
+			testdir.Fixed(reply(taskAdd("title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"}))),
 			testdir.Check(testdir.Text("The task was registered."), func(q codex.Request) {
 				if out := testdir.ToolOutput(q, register.CallID); !strings.Contains(out, "registered") {
 					t.Errorf("conversation shell could not register the submodule: %s", out)

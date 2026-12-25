@@ -1,0 +1,66 @@
+/* What the rows of the list beside the screens and of the overview have in common: the button, the menu and the name being changed. */
+.rowacts { position: absolute; right: 2px; top: 2px; display: none; border-radius: 6px }
+.frame .rowacts .ib { width: 24px; min-width: 24px; height: 24px }
+.conv:has(.rowacts [aria-expanded=true]) .srow { background: var(--hover) }
+@media (hover: hover) {
+  .rowacts { display: flex }
+  .conv:not(:hover, :focus-within) .rowacts { opacity: 0 }
+  .conv:is(:hover, :focus-within) .srow:has(~ .rowacts) > :is(.r, .dot, .bang) { visibility: hidden }
+  .conv:is(:hover, :focus-within) .srow:has(~ .rowacts) .t { margin-right: 28px }
+}
+.menu.rowmenu { position: fixed; z-index: 40; min-width: 216px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 8px); overflow: auto; box-shadow: 0 8px 28px rgb(0 0 0/.18) }
+.rowmenu .r { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums }
+/* On a phone it comes up from the bottom edge, with what it is about above it. */
+.menu.rowmenu.sheetpop { inset: auto 0 0 !important; max-width: none; max-height: 86dvh; padding-bottom: env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; box-shadow: 0 -10px 40px rgb(0 0 0/.3) }
+.sheetpop .about { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; overflow-wrap: anywhere }
+.rowmenu .note { padding: 6px 12px 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.rename { width: 100%; height: 28px; margin: 0; padding: 0 8px 0 31px; border: 1px solid var(--accent-fg); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans); outline: 0 }
+.titlebar .rename { width: min(420px, 40vw); padding: 0 8px; user-select: text }
+.head .rename { width: min(420px, 100%); padding: 0 8px }
+.ptop .rename { flex: 1; min-width: 0; height: 36px; padding: 0 8px }
+.ntable .rename { height: 26px; padding: 0 6px }
+@media (max-width: 759.98px) { .conv .rename { height: 44px } }
+/* the lines a choice opens in the menu's place */
+.rowmenu .back { color: var(--soft); font-weight: 600 }
+.menu.rowmenu .r svg.i { width: 12px; height: 12px; display: block }
+.lab { width: 8px; height: 8px; border-radius: 3px; flex: none; display: inline-block }
+.shead .lab { margin-right: 6px }
+.lrow { display: flex; align-items: center; border-radius: 6px }
+.lrow:hover { background: var(--hover) }
+.menu .lrow:has([aria-checked=true]) { background: var(--sel) }
+.lrow [role=menuitemradio] { flex: 1; min-width: 0 }
+.menu .lrow button:hover { background: none }
+.menu .lrow .ib { width: 24px; min-width: 24px; height: 24px; margin-right: 4px; padding: 0; justify-content: center }
+@media (hover: hover) { .lrow:not(:hover, :focus-within) .ib { opacity: 0 } }
+.lnew { padding: 4px 4px 2px }
+.lnew input { width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--recess); color: var(--ink); font: 13px var(--sans) }
+@media (max-width: 759.98px) { .lnew input { height: 44px; font-size: 16px } .menu .lrow .ib { width: 44px; height: 44px } }
+/* a row on its way to another place */
+.moving .srow { cursor: grabbing }
+.conv.before { box-shadow: 0 -2px 0 var(--accent-fg) }
+.conv.after { box-shadow: 0 2px 0 var(--accent-fg) }
+.conv.over, .srow.over { outline: 2px solid var(--accent-fg); outline-offset: -2px; border-radius: 6px }
+.task-scroll section.takes { background: var(--hover); border-radius: 8px }
+/* rows being picked, and the bar that tells how many and what can be done to them */
+.conv.picked .srow, .ntable .nr.picked { background: var(--sel) }
+:is(.srow, .nm, .bcard) .tick { width: 16px; height: 16px; transform: none }
+.srow .tick { margin-left: -24px }
+.nm .tick { margin-right: 8px }
+.srow .tick.on svg.i { color: var(--on-accent) }
+.pickbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; flex: 1; min-height: 32px; font-size: 13px }
+.pickbar b { margin: 0 8px 0 2px; font-weight: 600 }
+.pickbar > div { display: flex; flex-wrap: wrap; gap: 4px }
+.pickbar > .ib { margin-left: auto }
+.frame .pickbar .btn { min-height: 0; height: 28px; padding: 0 8px; font-size: 13px }
+.pickbar svg.i { width: 14px; height: 14px }
+.sfoot .pickbar { min-height: 28px; gap: 0 }
+.sfoot .pickbar b { flex: 1; margin-left: 8px }
+.sfoot .pickbar > div { order: 1; flex: 1 0 100%; gap: 2px }
+.frame .sfoot .pickbar .btn { flex: 1 0 auto; justify-content: center; padding: 0 5px; gap: 4px; font-size: 12px }
+@media (max-width: 759.98px) {
+  .pickbar b { flex: 1 0 calc(100% - 60px) }
+  .pickbar > div { order: 1; flex: 1 0 100% }
+  .frame :is(.pickbar, .sfoot .pickbar) .btn { height: 44px; font-size: 13px }
+}
+/* what was not sent yet is one line, however narrow the list */
+.task-scroll [data-part=unsent] .srow .t { white-space: nowrap; overflow: hidden }

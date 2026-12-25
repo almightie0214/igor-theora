@@ -34,6 +34,8 @@ type piece struct {
 	Report      *pieceReport `json:"report,omitempty"`
 	prior       pieceReport
 	reply       chan string
+	cancel      context.CancelFunc
+	stopped     string // why the orchestrator stopped it
 }
 
 func (p *piece) addRound(round int) {
@@ -71,9 +73,16 @@ func (r *run) findLocked(id string) *piece {
 	}
 	return r.pieces[i]
 }
-func (r *run) activeLocked() bool {
-	return slices.ContainsFunc(r.pieces, func(p *piece) bool { return p.Report == nil })
+func (r *run) runningLocked() []string {
+	var ids []string
+	for _, p := range r.pieces {
+		if p.Report == nil {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
 }
+func (r *run) activeLocked() bool { return len(r.runningLocked()) > 0 }
 
 func (r *run) spawn(ctx context.Context, desc, reason string) toolResult {
 	r.mu.Lock()
@@ -99,16 +108,55 @@ func (r *run) spawn(ctx context.Context, desc, reason string) toolResult {
 	if err := r.saveLocked(); err != nil {
 		return output("", err)
 	}
-	r.workers.Go(func() { r.implement(p) })
+	r.startLocked(p)
 	return output(p.ID, nil)
 }
 
-func (r *run) implement(p *piece) {
+func (r *run) startLocked(p *piece) {
+	ctx, cancel := context.WithCancel(r.ctx)
+	p.cancel, p.stopped = cancel, ""
+	r.workers.Go(func() {
+		defer cancel()
+		r.implement(ctx, p)
+	})
+}
+
+// stopPiece ends a piece at work and gives back what it left. The files it changed stay as they are.
+func (r *run) stopPiece(ctx context.Context, id, reason string) toolResult {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.findLocked(id)
+	if p == nil || p.Report != nil {
+		return reject("piece is not running")
+	}
+	if err := r.decideLocked("decision", "orchestrator", p.ID+" 멈춤", "조각을 멈춤", reason); err != nil {
+		return output("", err)
+	}
+	p.stopped = reason
+	p.cancel()
+	for p.Report == nil {
+		changed := r.changed
+		r.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-changed:
+		}
+		r.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return output("", err)
+		}
+	}
+	// This result says it, and nobody waits for the answer to its question any more.
+	r.pending = slices.DeleteFunc(r.pending, func(e pieceEvent) bool { return e.piece == p.ID })
+	return output(p.completion(), nil)
+}
+
+func (r *run) implement(ctx context.Context, p *piece) {
 	report := p.prior
 	report.Reviews = slices.Clone(report.Reviews)
 	report.Start = p.Start
 	report.Status, report.Detail = "", ""
-	result, err := r.revisePiece(p, &report)
+	result, err := r.revisePiece(ctx, p, &report)
 	if errors.Is(err, provider.ErrAllBlocked) {
 		r.abort(err)
 	}
@@ -122,13 +170,21 @@ func (r *run) implement(p *piece) {
 			report.Status = "canceled"
 		}
 	}
+	if ctx.Err() != nil && r.ctx.Err() == nil && (report.Status == "canceled" || report.Status == "error") {
+		r.mu.Lock()
+		report.Status, report.Detail = "stopped", p.stopped
+		r.mu.Unlock()
+		if err != nil && err.Error() != context.Canceled.Error() {
+			report.Detail += "\n" + err.Error()
+		}
+	}
 	// A canceled call may have written only part of a file.
 	if err := r.finishPiece(context.WithoutCancel(r.ctx), p, &report); err != nil {
 		r.abort(err)
 	}
 }
 
-func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
+func (r *run) workPiece(ctx context.Context, p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
 	contract := implementerContract + "\n" + changeRestrictions + " " + checkConflict + " " + conflictReview
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := "# Piece " + p.ID + "\n" + p.Description + r.preparation + r.mcpWarnings + r.projectChecks()
@@ -147,18 +203,18 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
 	}
 	for {
-		s.Tools.MCP = r.liveMCP()
-		res, err = r.implementerSession(p.ID, s, report, checkpoint)
+		s.Tools.MCP, s.Tools.CheckMCP = r.liveMCP(), r.checkMCP
+		res, err = r.implementerSession(ctx, p.ID, s, report, checkpoint)
 		checkpoint = store.Checkpoint{}
 		s.Inbox = nil
 		if err != nil || res.Reason != session.ContextFull {
 			return res, err
 		}
-		end, err := r.store.Snapshot(r.ctx)
+		end, err := r.store.Snapshot(ctx)
 		if err != nil {
 			return res, err
 		}
-		diff, err := r.store.Diff(r.ctx, p.Start, end, 0)
+		diff, err := r.store.Diff(ctx, p.Start, end, 0)
 		if err != nil {
 			return res, err
 		}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Resolve existing junctions even when the leaf directory has yet to be made.
@@ -209,11 +210,11 @@ func (p *Policy) protectState(env Env) (*os.Root, error) {
 		named := normalizedRoot(root)
 		if underRoot(path, reserved) || underRoot(named, reserved) {
 			if path != named {
-				return nil, fmt.Errorf("워커 상태 부모 %s · 기록 %s: 경로가 바뀜 %s → %s", parent, filepath.Join(env.Home, "data", "sandbox-parent.id"), root, path)
+				return nil, lang.Errorf("워커 상태 부모 %s · 기록 %s: 경로가 바뀜 %s → %s", parent, filepath.Join(env.Home, "data", "sandbox-parent.id"), root, path)
 			}
 			external = true
 			if !slices.Contains(env.Roots(), root) {
-				return nil, fmt.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
+				return nil, lang.Errorf("워커 전용 상태 폴더에 쓰기 권한을 줄 수 없음: %s", root)
 			}
 		}
 		if underRoot(reserved, path) {

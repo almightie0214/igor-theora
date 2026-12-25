@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -34,6 +37,8 @@ type meter struct {
 	Missing   int                   `json:"missing,omitempty"`
 	Limits    []string              `json:"limits,omitempty"`
 	Unpriced  bool                  `json:"unpriced,omitempty"`
+	// NoPrice names the models that a cost limit needs a price of, as provider/model.
+	NoPrice []string `json:"no_price,omitempty"`
 }
 type budget struct {
 	mu sync.Mutex
@@ -50,7 +55,7 @@ type budget struct {
 	reason  string
 }
 
-var errLimit = errors.New("Task 상한 또는 사용량 확인으로 중단")
+var errLimit = lang.Errorf("Task 상한 또는 사용량 확인으로 중단")
 
 func (b *budget) elapsed() time.Duration {
 	if b.start.IsZero() {
@@ -112,7 +117,8 @@ func (b *budget) begin(call invocation) (func(*codex.Response) error, error) {
 	}
 	if _, ok := b.prices[key]; !ok && b.costLimit() > 0 {
 		b.reason = "price_missing"
-		b.problem = fmt.Sprintf("%s 단가가 없습니다. task_prices에 추가한 뒤 상한을 다시 저장하세요", key)
+		b.problem = fmt.Sprintf("%s 단가가 없거나 잘못 적혔습니다. Task의 ‘상한 변경’에서 단가를 적고 상한을 다시 저장하세요", key)
+		b.wantsPrice(key)
 		return nil, b.halt(errLimit)
 	}
 	id := rand.Text()
@@ -150,10 +156,7 @@ func (b *budget) record(id string, resp *codex.Response, lookup bool) error {
 	}
 	u := resp.Usage
 	price, priced := b.prices[call.Provider+"/"+call.Model]
-	if call.Provider == "google" {
-		u.Known.Output = true
-	}
-	counts, cache := validCounts(u, call.Provider, price)
+	counts, cache := provider.Countable(call.Provider, u, price)
 	if !counts && b.limited() || !cache && b.costLimit() > 0 {
 		return b.unreported(id, call, resp, lookup, next)
 	}
@@ -165,6 +168,9 @@ func (b *budget) record(id string, resp *codex.Response, lookup bool) error {
 		next.charge(price, u)
 	} else {
 		next.Unpriced = true
+	}
+	if !priced {
+		next.wantsPrice(call.Provider + "/" + call.Model)
 	}
 	return b.postUsage(id, call, u, next)
 }
@@ -203,13 +209,15 @@ func (b *budget) postUsage(id string, call invocation, u codex.Usage, next meter
 	return b.check()
 }
 
+func (m *meter) wantsPrice(model string) {
+	if !slices.Contains(m.NoPrice, model) {
+		m.NoPrice = append(slices.Clone(m.NoPrice), model)
+	}
+}
+
 func (b *meter) charge(p config.Price, u codex.Usage) {
 	total, _ := new(big.Rat).SetString(b.Cost)
-	for i, n := range []int{u.Input - u.CachedInput - u.CacheWrite, u.CachedInput, u.CacheWrite, u.Output} {
-		rate, _ := config.Micros([]string{p.Input, p.Cached, p.Write, p.Output}[i])
-		total.Add(total, new(big.Rat).Mul(big.NewRat(int64(n), 1000000), big.NewRat(rate, 1000000)))
-	}
-	b.Cost = total.FloatString(12)
+	b.Cost = total.Add(total, p.Cost(u.Input-u.CachedInput-u.CacheWrite, u.CachedInput, u.CacheWrite, u.Output)).FloatString(12)
 }
 
 func (b *budget) recover(ctx context.Context, opts Options) error {
@@ -337,7 +345,7 @@ func (b *budget) close(result *Result) error {
 	return errors.Join(b.failure, b.db.SaveMeter(b.id, b.meter))
 }
 
-var ErrLimitInput = errors.New("잘못된 상한 설정")
+var ErrLimitInput = lang.Errorf("잘못된 상한 설정")
 
 func ChangeLimits(db *store.Store, home, id string, raw json.RawMessage) (err error) {
 	release, err := db.StartTask(id)
@@ -350,7 +358,7 @@ func ChangeLimits(db *store.Store, home, id string, raw json.RawMessage) (err er
 		return err
 	}
 	if state == nil || state.Pending {
-		return errors.New("이 Task의 상한을 변경할 수 없습니다")
+		return lang.Errorf("이 Task의 상한을 변경할 수 없습니다")
 	}
 	if err = state.Finished(id); err != nil {
 		return err
@@ -367,7 +375,7 @@ func updateLimits(db *store.Store, home, id string, task Task, raw json.RawMessa
 		return fmt.Errorf("%w: %v", ErrLimitInput, err)
 	}
 	if old.Landing != task.policy.Landing || old.Conflict != task.policy.Conflict {
-		return fmt.Errorf("%w: 반영 정책은 등록할 때만 변경할 수 있습니다", ErrLimitInput)
+		return lang.Errorf("%w: 반영 정책은 등록할 때만 변경할 수 있습니다", ErrLimitInput)
 	}
 	var m meter
 	if err = json.Unmarshal(state.Meter, &m); err != nil {
@@ -376,7 +384,7 @@ func updateLimits(db *store.Store, home, id string, task Task, raw json.RawMessa
 	cost, _ := config.Micros(task.policy.Cost)
 	oldCost, _ := config.Micros(old.Cost)
 	if len(m.Calls) > 0 && cost == 0 && (task.policy.Tokens == 0 || oldCost > 0) {
-		return errors.New("사용량 확인 전에는 상한을 해제할 수 없습니다")
+		return lang.Errorf("사용량 확인 전에는 상한을 해제할 수 없습니다")
 	}
 
 	_, prices, err := config.TaskSettings(home)
@@ -395,30 +403,13 @@ func saveLimits(db *store.Store, id string, task Task, m meter, cost int64) erro
 		return err
 	}
 	if cost > 0 && m.Unpriced {
-		return errors.New("이전 사용량 또는 단가를 확인할 수 없어 비용 상한을 적용할 수 없습니다")
+		return lang.Errorf("이전 사용량 또는 단가를 확인할 수 없어 비용 상한을 적용할 수 없습니다")
 	}
 	if task.policy.Tokens > 0 && m.Missing > 0 {
-		return errors.New("이전 사용량을 확인할 수 없어 토큰 상한을 적용할 수 없습니다")
+		return lang.Errorf("이전 사용량을 확인할 수 없어 토큰 상한을 적용할 수 없습니다")
 	}
 	m.Limits = nil
 	return db.ChangeLimits(id, task.StoredSpec(), m, string(task.Controls))
-}
-
-// Chat Completions, Gemini and OpenAI do not request separate cache creation. A missing
-// hit count is priceable only when a hit and a fresh input cost the same.
-func validCounts(u codex.Usage, provider string, p config.Price) (bool, bool) {
-	counts := u.Known.Input && u.Known.Output && u.Input >= 0 && u.Output >= 0
-	if provider == "google" || provider == "typesafe" {
-		return counts, true
-	}
-	read := u.Known.CachedInput
-	if !read && p.Input != "" {
-		input, _ := config.Micros(p.Input)
-		hit, _ := config.Micros(p.Cached)
-		read = input == hit
-	}
-	writes := u.Known.CacheWrite || implicitCacheWrites(provider)
-	return counts, read && writes && u.CachedInput >= 0 && u.CacheWrite >= 0 && u.CachedInput <= u.Input-u.CacheWrite
 }
 
 func (b *budget) explanation() string {
@@ -458,7 +449,7 @@ func (m *meter) recount(db *store.Store, id string, prices config.Prices) error 
 	if err != nil {
 		return err
 	}
-	m.Tokens, m.Cost, m.Unpriced = 0, "0", m.Missing > 0
+	m.Tokens, m.Cost, m.Unpriced, m.NoPrice = 0, "0", m.Missing > 0, nil
 	for _, row := range rows {
 		v := row.Usage
 		m.Tokens += uncachedTokens(v.Input, v.CachedInput, v.Output)
@@ -466,7 +457,10 @@ func (m *meter) recount(db *store.Store, id string, prices config.Prices) error 
 		u.Known.CachedInput = v.CacheUnknown == 0
 		u.Known.CacheWrite = v.CacheWriteUnknown == 0
 		rate, ok := prices[row.Provider+"/"+row.Key]
-		_, cache := validCounts(u, row.Provider, rate)
+		if !ok {
+			m.wantsPrice(row.Provider + "/" + row.Key)
+		}
+		_, cache := provider.Countable(row.Provider, u, rate)
 		if !ok || !cache {
 			m.Unpriced = true
 			continue
@@ -491,17 +485,7 @@ func (b *budget) unreported(id string, call invocation, resp *codex.Response, lo
 	return b.unknown(next)
 }
 
-// Compatible APIs use the same accounting as their native protocols. The
-// Messages decoder already requires cache creation counts for known input.
-func implicitCacheWrites(provider string) bool {
-	switch provider {
-	case "openai", "hive", "vertex", "gemini":
-		return true
-	}
-	return strings.HasPrefix(provider, "custom:")
-}
-
-func pricedProtocol(provider string) bool {
-	_, known := codex.ProviderByID(provider)
-	return known || strings.HasPrefix(provider, "custom:")
+func pricedProtocol(id string) bool {
+	_, known := codex.ProviderByID(id)
+	return known || strings.HasPrefix(id, "custom:")
 }

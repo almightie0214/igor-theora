@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -27,6 +29,13 @@ type state struct {
 	data     []byte
 	disk     string
 }
+
+// holds tells whether two states hold the same, however the file may be used.
+func (s state) holds(o state) bool {
+	return s.missing == o.missing && s.id == o.id && (s.mode == linkMode) == (o.mode == linkMode)
+}
+
+const linkMode = "120000"
 
 func (s state) same(o state) bool { return s.missing == o.missing && s.mode == o.mode && s.id == o.id }
 
@@ -53,7 +62,7 @@ func savedState(f turnFile) state {
 	case f.Missing:
 		return state{missing: true}
 	case f.Link != "":
-		return heldState("120000", []byte(f.Link))
+		return heldState(linkMode, []byte(f.Link))
 	}
 	return heldState(gitMode(f.Mode), f.Data)
 }
@@ -79,13 +88,13 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 	s := source{files: map[string]state{}, git: !b.files}
 	if b.files {
 		saved := map[string]turnFile{}
-		_, err := fileio.ReadJSON(fileTurnPath(c.Dir, b.seq), &saved, false)
+		_, err := fileio.ReadJSON(b.path(c.Dir), &saved, false)
 		for path, f := range saved {
-			s.files[displayPath(c.Repo, path)] = savedState(f)
+			s.files[displayPath(c.Folder, path)] = savedState(f)
 		}
 		return s, err
 	}
-	if _, err := fileio.ReadJSON(turnPath(c.Dir, b.seq), &s.turn, false); err != nil {
+	if _, err := fileio.ReadJSON(b.path(c.Dir), &s.turn, false); err != nil {
 		return s, err
 	}
 	listed, err := snapshot.SavedFiles(ctx, filepath.Join(c.Dir, "turns.git"), s.turn.Tree)
@@ -114,7 +123,7 @@ func (e *Engine) compare(ctx context.Context, c store.Conversation, list []backu
 	if err != nil || first == nil || len(cmpr.end) > 0 && cmpr.end[len(cmpr.end)-1].git {
 		return cmpr, err
 	}
-	return cmpr, e.scanNow(ctx, cmpr, first.turn, file)
+	return cmpr, e.scanNow(ctx, cmpr, *first, file)
 }
 
 // loadStart reads the range's backups and returns its first Git backup, if any. Later
@@ -174,28 +183,31 @@ func (cmpr *comparison) resolved() bool {
 // scanNow lists the work tree for the end of a Git range, with the start backup's
 // exclusions. One file's patch reads only that file: the list it came from already
 // showed that Git keeps it.
-func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start snapshot.Turn, file string) error {
-	cmpr.now = &source{files: map[string]state{}, git: true, turn: snapshot.Turn{Excludes: start.Excludes}}
+func (e *Engine) scanNow(ctx context.Context, cmpr *comparison, start source, file string) error {
+	excludes := start.turn.Excludes
+	cmpr.now = &source{files: map[string]state{}, git: true, turn: snapshot.Turn{Excludes: excludes}}
 	if file != "" {
-		if !snapshot.Covers(start.Excludes, file) {
+		if !snapshot.Covers(excludes, file) {
 			return nil
 		}
-		s, err := diskState(filepath.Join(cmpr.c.Repo, filepath.FromSlash(file)))
+		s, err := diskState(filepath.Join(cmpr.c.Folder, filepath.FromSlash(file)))
 		if err == nil && !s.missing {
 			cmpr.now.files[file] = s
 		}
 		return err
 	}
 	dir := filepath.Join(cmpr.c.Dir, "turns.git")
-	r, err := snapshot.Open(ctx, cmpr.c.Repo, dir, "refs/snapshots/compare", start.Excludes)
+	r, err := snapshot.Open(ctx, cmpr.c.Folder, dir, "refs/snapshots/compare", excludes)
 	if err != nil {
 		return err
 	}
-	cache, _ := e.stats.LoadOrStore(cmpr.c.Repo, &snapshot.StatCache{})
+	r.Project(maps.Keys(start.files))
+	cache, _ := e.stats.LoadOrStore(cmpr.c.Folder, &snapshot.StatCache{})
 	listed, err := r.WorkFiles(ctx, cache.(*snapshot.StatCache))
+	cmpr.now.turn.Excludes = r.Excludes()
 	for p, f := range listed {
-		path := filepath.Join(cmpr.c.Repo, filepath.FromSlash(p))
-		if f.Mode != "120000" {
+		path := filepath.Join(cmpr.c.Folder, filepath.FromSlash(p))
+		if f.Mode != linkMode {
 			cmpr.now.files[p] = state{mode: f.Mode, id: f.ID, size: -1, disk: path}
 			continue
 		}
@@ -228,7 +240,7 @@ func (cmpr *comparison) states() (start, end map[string]state, err error) {
 	for p := range start {
 		var ok bool
 		if end[p], ok = firstKnown(later, p); !ok {
-			if end[p], err = diskState(diskPath(cmpr.c.Repo, p)); err != nil {
+			if end[p], err = diskState(diskPath(cmpr.c.Folder, p)); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -267,37 +279,41 @@ func diskState(path string) (state, error) {
 		info, err = os.Lstat(path)
 	}
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case absent(err):
 		return state{missing: true}, nil
 	case err != nil:
 		return state{}, err
 	case info.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(path)
-		return heldState("120000", []byte(target)), err
+		return heldState(linkMode, []byte(target)), err
 	case !info.Mode().IsRegular():
 		return state{mode: "other", size: -1}, nil
 	case info.Size() > readLimit:
 		// ponytail: a large file compares by size and time, so one changed back to its start shows as changed.
 		return state{mode: gitMode(info.Mode().Perm()), id: fmt.Sprintf("size %d %s", info.Size(), info.ModTime()), size: info.Size(), disk: path}, nil
 	}
-	b, err := readCapped(path)
-	if errors.Is(err, os.ErrNotExist) {
+	b, err := readCapped(path, readLimit)
+	if absent(err) {
 		return state{missing: true}, nil
 	}
 	return heldState(gitMode(info.Mode().Perm()), b.Data), err
 }
 
-// readCapped reads a regular file whole when it is within readLimit, otherwise only
+// absent tells that no file is there, also because one stands now where a folder on the way was. Only Linux has its own
+// error for that.
+func absent(err error) bool { return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) }
+
+// readCapped reads a regular file whole when it is within the limit, otherwise only
 // reports its size.
-func readCapped(path string) (snapshot.Blob, error) {
+func readCapped(path string, limit int64) (snapshot.Blob, error) {
 	f, info, err := fileio.OpenRegular(path)
 	if err != nil {
 		return snapshot.Blob{}, err
 	}
 	defer f.Close()
-	if info.Size() > readLimit {
+	if info.Size() > limit {
 		return snapshot.Blob{Size: info.Size()}, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, readLimit+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	return snapshot.Blob{Data: data, Size: int64(len(data))}, err
 }

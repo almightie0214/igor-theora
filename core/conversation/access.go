@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -131,7 +132,7 @@ func (e *Engine) GrantAccess(ticket string) error {
 	item := a.tickets[ticket]
 	if item == nil || item.busy {
 		a.mu.Unlock()
-		return errors.New("이미 처리 중이거나 만료된 권한 요청")
+		return lang.Errorf("이미 처리 중이거나 만료된 권한 요청")
 	}
 	item.busy = true
 	a.mu.Unlock()

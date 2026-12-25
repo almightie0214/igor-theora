@@ -7,19 +7,17 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/browser"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -34,7 +32,7 @@ import (
 var contract string
 
 type Options struct {
-	Report          func(string, error)
+	Report          func(*lang.Text, error)
 	Home, Worker    string
 	Profile         string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store           *store.Store
@@ -44,10 +42,37 @@ type Options struct {
 	JobsChanged     func(id string) // a background command of the conversation started or ended
 	// TerminalsChanged tells that a shell tab of the conversation opened or ended.
 	TerminalsChanged func(id string)
-	CleanupChanged   func()
-	TaskStatus       func(context.Context, string) (string, error)
-	RunTask          func(context.Context, string) error
-	StopTask         func(id string) error
+	// PagesChanged tells that a conversation has other pages of the browser open, or one shows something else.
+	PagesChanged func(id string)
+	// OwnPort tells whether a port of this computer is the console's.
+	OwnPort func(port int) bool
+	// FilesChanged tells that a person changed files of a project here, or what is staged of them.
+	FilesChanged func(repo string)
+	// GitLine tells the last line that the commit or push under way in a folder printed.
+	GitLine func(folder, line string)
+	// ReviewChanged tells that the review of a conversation's changes, or what the person marked in them, is another one.
+	// run: one started or ended.
+	ReviewChanged func(id string, run bool)
+	// CanvasChanged tells that a person moved a frame of the canvas, which no event of the conversation says.
+	CanvasChanged func(id string)
+	// MCPConnected takes how a session's connection to a server went, or why it ended.
+	MCPConnected   func(server config.MCPServer, status session.MCPStatus)
+	CleanupChanged func()
+	Listed         func(id string) // what the lists and its screens show of a conversation changed without an event
+	TaskStatus     func(context.Context, string) (string, error)
+	RunTask        func(context.Context, string) error
+	StopTask       func(id string) error
+	// Hold keeps the records of a conversation where they are until release, waiting while they are moved but no longer than ctx.
+	Hold func(ctx context.Context, id string) (release func(), err error)
+	// AttentionChanged tells what conversations and Tasks show now, nil for one that is gone.
+	AttentionChanged func(map[string]AttentionChange)
+	// SchedulesChanged tells that a schedule or how one of its turns went is another one. NothingToTell takes the conversation
+	// of a turn that has nothing for the person, and RunFailed a turn that did not even get one.
+	SchedulesChanged func()
+	NothingToTell    func(id string)
+	RunFailed        func(s store.Schedule, why string)
+	// Digest tells the person once a day what waits and what ended. See SetDaily.
+	Digest func() error
 }
 
 type Engine struct {
@@ -61,20 +86,26 @@ type Engine struct {
 	cancel                  context.CancelFunc
 	mu                      sync.Mutex
 	active                  map[string]*live
-	archiving               map[string]bool // under mu; true means a wake arrived during the archive
+	making                  map[string]chan struct{} // under mu; folders of worktrees that are being made or removed
+	undecided               map[string]bool          // under mu; folders of cleared worktrees that may come back
+	removing                sync.Mutex               // held while the folders of cleared worktrees are removed
+	halted                  map[string]bool          // under mu; conversations that start no session for now, true when one was to start
+	packing                 map[string]packing       // under mu; conversations to compact once a session runs again
+	resting                 map[string]bool          // under mu; not nil while the console ends, with the conversations that have a Task to report: see Rest
 	wg                      sync.WaitGroup
 	settings                sync.Mutex
 	rules                   *permission.Rules
 	projects                sync.Mutex
+	leaving                 sync.Mutex // orders what ended turns leave for the lists
 	heads                   map[string]string
 	blocked                 error
 	foldersReady, swept     chan struct{}
 	boxMu                   sync.Mutex
-	boxes                   map[string]int      // open conversation sandboxes per write or create root
-	marks                   map[string][]string // Git placeholders kept while a repository has sandboxes
+	boxes                   map[string]int // open conversation sandboxes per write or create root
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
 	stats          sync.Map
+	counts         sync.Map // by the folder of a project a map of countedFile, those of its last list
 	access         accessRequests
 	pendingCleanup map[string]error
 	staleTasks     *taskloop.StaleWorkspaces
@@ -86,18 +117,31 @@ type Engine struct {
 	// ponytail: entries stay for the engine's life, a few bytes per conversation opened.
 	canvasLocks sync.Map
 	terms       terminals
-	idleSeconds atomic.Int64
+	Browser     *browser.Browser
+	attentionMu sync.Mutex
+	attention   map[string]Attention // what each live item was last told to show
+	alarm       *time.Timer          // see setAlarm
+	turnAt      time.Time            // when the next turn of a schedule is
+	catching    sync.Mutex           // held while the turns begin whose time came
+	turning     sync.Map             // the ids of the schedules of which one begins
+	daily       string               // the time of the clock at which Digest runs
+	dailyAt     time.Time            // when that is next
+	rewording   rewording
+	git         gitWorks
+	reviews     reviews
+	pulls       pulls
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
-	turnSeq      int
-	turnTexts    []string
+	turnSeq      int // the word that began the last turn a person began, which the session tells also of an earlier console's
 	backedUp     int
 	fileTurn     bool
 	judgeDenials int
 	judgeChanged bool
-	served       []string // roles whose model served the running tool call, recorded with its output
-	done         chan struct{}
+	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
+	steps map[string]*Step
+	step  *Step
+	done  chan struct{}
 	*Engine
 	reader          session.Provider
 	c               store.Conversation
@@ -107,30 +151,49 @@ type live struct {
 	pending         *Pending
 	answer          chan askResult
 	stream          []StreamPart
+	thoughts        thoughts
 	progress        Progress
+	turn            Spent                       // what the turn took so far
+	beside          func(func(context.Context)) // runs work of the session that the next turn does not wait for
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc
-	lastCall        codex.Item
-	lastCallOffset  int64
-	approvedTask    *taskArgs
+	approvedTasks   []Registration  // of the card that the person allowed
+	approvedPlan    *store.Schedule // that the person let the assistant make
+	letGo           letGo           // the push that git_push was let do
+	browsing        browsing        // what the browser tool was let do
 	mode            string
+	planning        bool              // the conversation only reads
+	held            *heldTurn         // the turn that a schedule began, nil for a session with a person
+	under           bounds            // what the call at work was let run under
+	loose           string            // the agent that has the turn, when it runs commands of its own
 	model           config.ChatTarget // guarded by Engine.mu
+	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool
-	noticeThrough   int64
+	noticeThrough   int64 // the last row the assistant has heard of as a notice
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
-	// so words held for its end stay held. taken: words that go with the next model call.
+	// so words held for its end stay held.
 	preparing     bool
 	idle, stopped bool
-	taken         []session.Message
+	state         string               // the status last recorded
+	packing       packing              // the next request compacts, or the idle session
+	tidying       bool                 // the idle session does
+	context       *session.ContextSize // after the last response of this session
 
 	exec *executor // published and retired under live.mu
+	mcp  mcpServers
+	// leftOut is what the person kept out of the conversation, set before the session opens its servers.
+	leftOut store.LeftOut
 }
 
 func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
 	e.checker = checker
+	e.mu.Unlock()
+	if err := e.reschedule(); err != nil { // Until now nothing could go by itself.
+		e.Report(lang.Textf("예약을 읽지 못함"), err)
+		e.wind()
+	}
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
@@ -152,20 +215,23 @@ func (l *live) beginTurn(s *session.Session) error {
 		return e.providerErr
 	}
 	if e.chatModels == nil {
-		return errors.New("provider: 역할 설정 없음")
+		return lang.Errorf("provider: 역할 설정 없음")
 	}
 	if l.model.Model == "" {
-		return errors.New("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
+		return lang.Errorf("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
 	}
 	s.Provider, l.reader = chatModel{l}, e.readerModel
 	advice := sandbox.ShellAdvice
-	if l.mode == "full" {
+	if l.currentMode() == "full" {
 		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
 	}
-	if config.IsPlayground(e.Profile, l.c.Repo) {
+	if config.IsPlayground(e.Profile, l.c.Project) {
 		advice += "\n" + playgroundAdvice
 	}
 	s.Contract = contract + "\n" + advice
+	// The settings screen tells of a file that cannot be read; the first choices stand in for it here.
+	console, _ := config.ReadConsole(e.Home)
+	s.Thoughts = console.Think != "hide"
 	s.Tools.ExternalMCP = nil
 	if l.reader != nil {
 		s.Tools.ExternalMCP = l.externalMCP
@@ -174,20 +240,33 @@ func (l *live) beginTurn(s *session.Session) error {
 }
 
 func New(ctx context.Context, options Options) (*Engine, error) {
-	seconds, err := options.Store.SandboxIdleSeconds()
-	if err != nil {
+	if err := options.Store.EndLeftTurns(func(t store.LeftTurn) (string, any) { return options.leftTurn(ctx, t) }); err != nil {
+		return nil, err
+	}
+	if err := options.Store.EndLeftRuns(config.Language(options.Home).Error(errConsoleOff)); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int), marks: make(map[string][]string),
+	e := &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int),
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}, run: rand.Text()}}
 	e.foldersReady, e.swept = make(chan struct{}), make(chan struct{})
 	e.pendingCleanup = make(map[string]error)
 	e.activeRecords = make(map[string]*shellBox)
 	e.retained = make(map[string]*repoGrants)
-	e.archiving = make(map[string]bool)
+	e.halted = make(map[string]bool)
+	e.making = make(map[string]chan struct{})
+	e.undecided = make(map[string]bool)
+	e.packing = make(map[string]packing)
 	e.staleFolders = make(map[string]bool)
-	e.idleSeconds.Store(seconds)
+	e.reviews.runs = make(map[string]*reviewRun)
+	e.pulls.waiting = make(map[string]*waitingPull)
+	var err error
+	if e.Browser, err = e.newBrowser(); err != nil {
+		return nil, err
+	}
+	if e.attention, err = e.readAttention(nil); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -198,96 +277,33 @@ func (e *Engine) Close() {
 	e.mu.Unlock()
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
 	e.CloseTerminals("")
+	e.Browser.Close()
 	e.wg.Wait()
 	e.boxMu.Lock()
 	for id := range e.retained {
 		if err := e.releaseReposLocked(id); err != nil {
-			e.Report("저장소 쓰기 권한 회수 실패", err)
+			e.Report(lang.Textf("저장소 쓰기 권한 회수 실패"), err)
 		}
 	}
 	e.boxMu.Unlock()
 }
 
-// Create starts a conversation in mode, or inherits the last conversation's mode.
-func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.ChatTarget, text string, images []codex.Image, files []codex.File) (store.Conversation, error) {
-	w, err := prepareWord(text, images, files)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	if mode != "" && !permission.ValidMode(mode) {
-		return store.Conversation{}, errors.New("알 수 없는 권한 모드")
-	}
-	if strings.TrimSpace(repo) == "" {
-		return e.createPlayground(ctx, task, mode, model, w, images, files)
-	}
-	return e.create(ctx, repo, task, mode, model, w, images, files)
-}
-
-// createPlayground starts a conversation without a project in a new empty Git repository of its own,
-// so the sandboxed shell may change any file in it. Permanent deletion of the conversation removes it.
-func (e *Engine) createPlayground(ctx context.Context, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
-	if task != "" {
-		return store.Conversation{}, errors.New("Task에 붙은 대화는 Task의 프로젝트에서 엽니다")
-	}
-	parent := config.PlaygroundDir(e.Profile)
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return store.Conversation{}, err
-	}
-	dir, err := os.MkdirTemp(parent, time.Now().Format("20060102-150405-"))
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	cmd, err := gitops.ProjectCommand(ctx, dir, "init", "--quiet")
+// Send stores a human word, which goes when the person chose.
+func (e *Engine) Send(id, text, looking string, files []store.WordFile, when When) error {
+	w, err := prepareWord(text, looking, files)
 	if err == nil {
-		var out []byte
-		if out, err = cmd.CombinedOutput(); err != nil {
-			err = gitops.CommandError(cmd.Args[1:], err, out)
-		}
+		err = when.set(&w)
 	}
-	var c store.Conversation
-	if err == nil {
-		c, err = e.create(ctx, dir, task, mode, model, w, images, files)
-	}
-	if err != nil {
-		if e := fileio.RemoveAll(dir); e != nil {
-			err = errors.Join(err, fmt.Errorf("플레이그라운드 폴더를 지우지 못함 (%s): %w", dir, e))
-		}
-	}
-	return c, err
-}
-
-func (e *Engine) create(ctx context.Context, repo, task, mode string, model config.ChatTarget, w store.HumanWord, images []codex.Image, files []codex.File) (store.Conversation, error) {
-	root, branch, err := e.resolveProject(ctx, repo)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	key, err := taskloop.ProjectKey(root)
-	if err != nil {
-		return store.Conversation{}, err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
-		return store.Conversation{}, err
-	}
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveWord(dir, w, images, files) })
-	if err == nil {
-		e.startLocked(c, branch)
-	} else if c.Dir != "" {
-		err = errors.Join(err, discardWord(c.Dir, w))
-	}
-	return c, err
-}
-
-// Send stores a human word. A later word waits until the assistant's current turn ends.
-func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File, later bool) error {
-	w, err := prepareWord(text, images, files)
 	if err != nil {
 		return err
 	}
-	if later {
-		w.Delivery = "later"
+	if err := e.send(id, w); err != nil || w.At == "" {
+		return err
 	}
+	return e.waits(id)
+}
+
+func (e *Engine) send(id string, w store.HumanWord) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ctx.Err(); err != nil {
@@ -302,14 +318,23 @@ func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File,
 			return err
 		}
 	}
-	if err = saveWord(c.Dir, w, images, files); err != nil {
+	if c.Resumes != "" {
+		w.Delivery = "later"
+	}
+	drafts := filepath.Join(c.Dir, draftFolder)
+	made, err := saveWord(c.Dir, w, drafts)
+	if err != nil {
 		return err
 	}
-	seq, err := e.Store.AddHumanWord(id, w)
+	seq, err := e.Store.SendWord(id, w)
 	if err != nil {
-		return errors.Join(err, discardWord(c.Dir, w))
+		return errors.Join(err, discardWord(c.Dir, made))
 	}
-	if !later {
+	e.dropDraftFiles(drafts, w)
+	if w.At != "" {
+		return nil
+	}
+	if w.Delivery != "later" {
 		if err := e.closeAskWithWords(id, seq); err != nil {
 			return err
 		}
@@ -318,27 +343,22 @@ func (e *Engine) Send(id, text string, images []codex.Image, files []codex.File,
 	return nil
 }
 
-// SetDelivery changes when a waiting word goes, or withdraws it.
-func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
+// ReportTask lets the conversation's session report a Task notice that it has not answered, but not while the console ends.
+func (e *Engine) ReportTask(id string) error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
-		return err
+	rests := e.resting != nil
+	if rests {
+		e.resting[id] = true
 	}
-	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery != "now" {
-		return err
+	e.mu.Unlock()
+	if rests {
+		return nil
 	}
-	if err := e.closeAskWithWords(id, seq); err != nil {
-		return err
-	}
-	c, err := e.Store.Conversation(id)
-	if err == nil {
-		e.wakeLocked(c)
-	}
-	return err
+	return e.Wake(id)
 }
 
-// Wake lets the conversation's session report a Task notice it has not answered.
+// Wake lets the conversation's session go on with what it has not answered. A person may have asked for it, who gets it
+// also while the console ends.
 func (e *Engine) Wake(id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -357,10 +377,50 @@ func (e *Engine) Wake(id string) error {
 	return err
 }
 
-// wakeLocked lets the conversation's session pick up a word or notice that may go now.
+// Rest has the engine begin nothing by itself while the console ends, for the end would cut it: no report of a Task, no
+// turn of a schedule, no word whose time came and no turn that stopped until then. The next console takes them up, and goOn
+// does once the end is called off. What a person does meanwhile begins as ever.
+func (e *Engine) Rest() (goOn func()) {
+	e.mu.Lock()
+	e.resting = make(map[string]bool)
+	e.mu.Unlock()
+	return func() {
+		e.mu.Lock()
+		tasks := e.resting
+		e.resting = nil
+		e.mu.Unlock()
+		e.wind()
+		for id := range tasks {
+			if err := e.ReportTask(id); err != nil && e.ctx.Err() == nil {
+				e.Report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
+			}
+		}
+	}
+}
+
+// Retry goes on with a turn that ended in an error. A turn already going on again needs nothing.
+func (e *Engine) Retry(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err == nil && c.Status == "error" {
+		c.Resumes = "" // The person does not wait for that.
+		e.wakeLocked(c)
+	}
+	return err
+}
+
+// wakeLocked lets the conversation's session pick up a word or notice that may go now. One that goes on at a time does so
+// then, for no account would answer before, and to stop again would take that time from it.
 func (e *Engine) wakeLocked(c store.Conversation) {
-	if _, busy := e.archiving[c.ID]; busy {
-		e.archiving[c.ID] = true
+	if c.Resumes != "" {
+		return
+	}
+	if _, busy := e.halted[c.ID]; busy {
+		e.halted[c.ID] = true
 		return
 	}
 	l := e.active[c.ID]
@@ -377,64 +437,111 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, planning: c.Planning, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
+	delete(e.packing, c.ID)
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		defer close(l.done)
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if errors.Is(context.Cause(ctx), errSessionEnd) {
-			err = errSessionEnd
+		if cause := context.Cause(ctx); errors.Is(cause, errSessionEnd) || errors.Is(cause, errSessionAnew) || errors.Is(cause, errHeldOver) {
+			err = cause
 		}
-		if e.ctx.Err() != nil || errors.Is(err, errSessionEnd) {
-			l.status("idle", "기다림")
-		} else if err != nil {
-			l.status("error", err.Error())
-		}
+		anew := errors.Is(err, errSessionAnew) && e.ctx.Err() == nil // It took words that it answers nowhere, and rested before.
+		l.ended(err, anew)
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errSessionEnd) {
-			return
-		}
 		// A word sent to a session that then ended is answered by a new one.
-		if words, err := e.Store.PendingWords(c.ID); err != nil || len(words) > 0 {
-			c.Mode, c.Model = l.mode, l.model
+		if e.ctx.Err() == nil && !errors.Is(err, errSessionEnd) && (anew || l.wordsWait()) {
+			c.Mode, c.Planning, c.Model = l.mode, l.planning, l.model
 			e.wakeLocked(c)
+		} else if l.held != nil && l.held.nothing && e.ctx.Err() == nil {
+			e.wg.Go(func() { e.NothingToTell(c.ID) })
 		}
 	})
 }
-func (l *live) status(state, summary string) {
-	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary); err != nil {
+
+// ended records how the session ended. Callers hold the engine's lock.
+func (l *live) ended(err error, anew bool) {
+	over := l.ctx.Err() != nil || errors.Is(err, errSessionEnd) || errors.Is(err, errHeldOver)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ctx.Err() != nil && !l.idle {
+		err = errConsoleOff
+	}
+	// A turn that failed can go on, and then hears of the leave it has not heard of.
+	if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
+		l.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
+	}
+	if !over && !anew && l.turnEnded(false) {
+		l.wg.Go(func() { l.left(l.ctx, l.c, l.touched()) })
+	}
+	l.pullAfter(l.c.ID, l.turnSeq, false)
+	if (over || anew) && !errors.Is(err, errConsoleOff) {
+		l.status("idle", "기다림")
+		l.runEnds("stopped", "")
+	} else {
+		line, f := why(l.language(), err)
+		l.status("error", line, f)
+		l.runEnds("failed", line)
+	}
+}
+
+func (l *live) wordsWait() bool {
+	if !l.posted {
+		return false
+	}
+	wait, err := l.Store.WordsWait(l.c.ID)
+	return err != nil || wait
+}
+
+// status records what the session does now. One that already rests records no rest again: nothing happened. The caller
+// holds the live session lock.
+func (l *live) status(state, summary string, data ...any) {
+	if state == "idle" && l.state == state {
+		return
+	}
+	l.state = state
+	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary, data...); err != nil {
 		l.cancel(err)
 	}
 }
 
 func (l *live) run(ctx context.Context, branch string) error {
+	if err := l.hold(); err != nil {
+		return err
+	}
+	l.mu.Lock()
 	l.status("preparing", "준비 중")
-	spec := session.Session{Role: "assistant", WorkDir: l.c.Repo, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, BeforeNativeChange: l.backupTurn, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos}
+	l.mu.Unlock()
+	c, err := l.ensureFolder(ctx, l.c.ID)
+	if err != nil {
+		return err
+	}
+	l.c.Folder, l.c.Worktree = c.Folder, c.Worktree // It may be in another place than before.
+	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}
 	seq, notice, err := session.Delivered(ctx, spec.Transcript)
 	l.noticeThrough = notice
-	// Until a new word arrives, a turn the harness starts continues the last human turn.
-	if len(seq) > 0 {
-		l.turnSeq = seq[len(seq)-1]
-	}
 	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if spec.Rewind, err = l.goesBack(l.c.ID); err == nil && !spec.Resume {
+		spec.Rewind, err = nil, l.Store.RewindHeard(l.c.ID) // Nothing was written that it goes back over.
+	}
+	if err != nil {
 		return err
 	}
 	// Words are taken before the transcript is written; a crash between the two returns them.
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
-	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
-	if err != nil {
-		return err
-	}
+	settings, _ := config.ReadSettings(l.Home, sandbox.DefaultStall) // the settings screen tells of a file that cannot be read
 	x := &executor{stall: settings.Stall, l: l, life: ctx, callCtx: ctx, boxes: make(map[*sandbox.Worker]*shellBox)}
 	l.mu.Lock()
 	l.exec = x
@@ -446,24 +553,29 @@ func (l *live) run(ctx context.Context, branch string) error {
 	life := ctx
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	inbox := make(chan session.Message)
+	inbox := make(chan []session.Message)
 	spec.Inbox = inbox
-	done := make(chan struct{})
-	go func() { defer close(done); l.feed(ctx, inbox) }()
+	var beside sync.WaitGroup
+	beside.Go(func() { l.feed(ctx, inbox) })
+	l.beside = func(work func(context.Context)) { beside.Go(func() { work(ctx) }) }
 	result, err := session.Run(ctx, spec)
 	stop()
-	<-done
+	beside.Wait()
 	if cause := context.Cause(life); cause != nil {
 		return cause
 	}
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("대화 종료: %s", result.Reason)
+	return lang.Errorf("대화 종료: %s", result.Reason)
 }
 
 func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session, settings config.Settings) error {
-	var err error
+	left, err := l.Store.LeftOut(l.c.ID)
+	if err != nil {
+		return err
+	}
+	l.leftOut = left
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
 		if err != nil {
@@ -475,163 +587,55 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		}
 	} else {
 		if branch == "" {
-			_, branch, err = l.resolveProject(ctx, l.c.Repo)
+			_, branch, err = l.resolveProject(ctx, l.c.Folder)
 			if err != nil {
 				return err
 			}
 		}
-		s.Brief, s.AgentsMD, s.ClaudeMD, err = l.firstInput(branch)
-		if err != nil {
+		var first firstInput
+		if err := l.writeFirstInput(branch, s, &first); err != nil {
 			return err
 		}
+		if !left.Has(store.LeftSkills) {
+			first.add("skills", "", skillInput(l.Home))
+			l.pluginInput(ctx, worker, settings.Stall, &first)
+		}
+		first.add("worktree", "", worktreeInput(l.c))
+		if err := l.scheduleInput(&first); err != nil {
+			return err
+		}
+		s.Brief, s.Sections, s.LeftOut = first.text.String(), first.sections, first.leftOut
 	}
 	s.Compact = settings.Compact
-	if !s.Resume {
-		s.Brief += l.pluginInput(ctx, worker, settings.Stall)
-	}
-	servers, warnings := config.LoadMCP(l.Profile)
-	for name, msg := range warnings {
-		s.Brief += "\nMCP " + name + ": " + msg
-	}
 	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
-	s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = l.tools(), servers, settings.Stall
+	s.Tools.Harness, s.Tools.Stall = l.tools(), settings.Stall
+	if l.c.Side {
+		s.Tools.Missing = l.notOnSide
+		return nil
+	}
+	if l.held != nil { // No servers either.
+		s.Tools.Harness = l.toolsAlone(s.Tools.Harness)
+		return nil
+	}
+	l.openMCP(s)
 	return nil
 }
-func (l *live) take(all bool) ([]session.Message, error) {
-	words, err := l.Store.TakeWords(l.c.ID, all)
-	if err != nil {
-		return nil, err
+
+// Interrupt stops the turn at work. It tells whether its words went back into the message box, nothing having come of them.
+func (e *Engine) Interrupt(ctx context.Context, id string) (returned bool, err error) {
+	if returned, err = e.returnWords(ctx, id); returned || err != nil {
+		return returned, err
 	}
-	var result []session.Message
-	for _, w := range words {
-		m := session.Message{From: "human", Instruction: true, Text: w.Body, Seq: w.Seq}
-		for _, name := range w.Images {
-			img, err := readImage(l.c.Dir, name)
-			if err != nil {
-				return nil, err
-			}
-			m.Images = append(m.Images, img)
-		}
-		for _, f := range w.Files {
-			file, pictures, err := wordFile(l.c.Dir, f)
-			if err != nil {
-				return nil, err
-			}
-			m.Files, m.Images = append(m.Files, file), append(m.Images, pictures...)
-		}
-		result = append(result, m)
-	}
-	return result, nil
+	return false, e.interrupt(id)
 }
 
-// feed wakes an idle session with the first waiting word, or with a Task's landing or stop
-// notice when no word waits. The rest go with that turn's first model call. During a turn words are taken just before each model call, so a
-// change made while a word waits always applies.
-func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-l.wake:
-		}
-		l.mu.Lock()
-		var messages []session.Message
-		var err error
-		if l.idle {
-			messages, err = l.take(!l.stopped)
-		}
-		if l.idle && len(messages) == 0 && err == nil {
-			messages, err = l.taskReport()
-		}
-		if len(messages) > 0 {
-			l.idle, l.stopped, l.taken = false, false, messages[1:]
-			l.progress.WorkingSince = time.Now().UTC()
-			if l.pending != nil {
-				l.pausedAt = time.Now()
-			}
-		}
-		l.mu.Unlock()
-		if err != nil {
-			l.cancel(err)
-			return
-		}
-		if len(messages) == 0 {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case inbox <- messages[0]:
-		}
-	}
-}
-
-// unfinishedTodos holds a reply open once when it would end with the to-do list unfinished: the harness cannot tell
-// what is done, so the assistant settles the list. Items that truly remain stay, and the reply says why.
-func (l *live) unfinishedTodos() (string, error) {
-	todos, err := l.Store.Todos(l.c.ID)
-	if err != nil {
-		return "", err
-	}
-	var open []string
-	for _, t := range todos {
-		if t.Status != "done" {
-			open = append(open, "- "+t.Body+" ("+t.Status+")")
-		}
-	}
-	if len(open) == 0 {
-		return "", nil
-	}
-	return fmt.Sprintf("할 일 %d개가 끝나지 않은 채 응답이 끝나려 한다.\n%s\n끝난 항목은 todo 도구로 done으로 바꾼다. 아직 남은 일이면 그대로 두고 남은 이유를 사람에게 한 줄로 알린다. 앞에서 한 답을 되풀이하지 않는다.", len(open), strings.Join(open, "\n")), nil
-}
-
-func (l *live) beforeReceive() ([]session.Message, error) {
-	l.mu.Lock()
-	result := l.taken
-	l.taken = nil
-	l.mu.Unlock()
-	now, err := l.take(false)
-	if err != nil {
-		return nil, err
-	}
-	result = append(result, now...)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	notices, err := l.notices()
-	return append(result, notices...), err
-}
-
-// notices takes the harness notices the session has not received yet. Callers hold l.mu.
-func (l *live) notices() ([]session.Message, error) {
-	notices, err := l.Store.Notices(l.c.ID, l.noticeThrough)
-	var result []session.Message
-	for _, v := range notices {
-		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
-		l.noticeThrough = v.ID
-	}
-	return result, err
-}
-
-// taskReport starts a turn without a human word when a commissioned Task has landed or
-// stopped, so the assistant reports the result as soon as it is known. Callers hold l.mu.
-func (l *live) taskReport() ([]session.Message, error) {
-	due, err := l.Store.TaskNoticeAfter(l.c.ID, l.noticeThrough)
-	if err != nil || !due {
-		return nil, err
-	}
-	messages, err := l.notices()
-	if len(messages) > 0 {
-		l.turnTexts = []string{}
-		for _, m := range messages {
-			l.turnTexts = append(l.turnTexts, m.Text)
-		}
-	}
-	return messages, err
-}
-
-func (e *Engine) Interrupt(id string) error {
+func (e *Engine) interrupt(id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.interruptLocked(id)
+}
+
+func (e *Engine) interruptLocked(id string) error {
 	l := e.active[id]
 	if l == nil {
 		_, err := e.Store.Conversation(id)

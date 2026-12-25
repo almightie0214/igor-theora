@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -53,11 +54,11 @@ func Connect(ctx context.Context, home, profile string, port ConsolePort) (*Desk
 		if !ok {
 			cancel()
 			if err == nil {
-				err = errors.New("콘솔이 준비되기 전에 종료되었습니다")
+				err = lang.Errorf("콘솔이 준비되기 전에 종료되었습니다")
 			}
 			return nil, err
 		}
-		actual = uint16(other)
+		actual = other.port
 	}
 	connection, err := consoleCredentials(home, actual)
 	s.consoleConnection = connection
@@ -100,7 +101,7 @@ func (s *DesktopSession) Listen(receive func(DesktopEvent), connection func(erro
 					err = errors.Join(err, s.serverErr)
 				}
 				s.cancel()
-				return fmt.Errorf("콘솔 서버가 종료되었습니다 · %w", err)
+				return lang.Errorf("콘솔 서버가 종료되었습니다 · %w", err)
 			}
 			if check != nil {
 				err = check
@@ -223,7 +224,7 @@ func readShutdown(body io.Reader, progress func(string)) (bool, error) {
 			if !committed {
 				return false, err
 			}
-			err = fmt.Errorf("콘솔 정리 결과 수신 실패: %w", err)
+			err = lang.Errorf("콘솔 정리 결과 수신 실패: %w", err)
 			break
 		}
 		if update.Failure != "" {

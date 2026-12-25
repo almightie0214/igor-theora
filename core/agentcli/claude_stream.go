@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"slices"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type claudeStream struct {
@@ -22,7 +21,7 @@ type claudeStream struct {
 	usage   claude.MessageUsage
 }
 type claudeBlock struct {
-	Type, Text string
+	Type, Text, Thinking string
 }
 type claudeMessage struct {
 	Content []claudeBlock
@@ -65,7 +64,7 @@ func (s *claudeStream) read() error {
 	for s.reader.Scan() {
 		var p claudePacket
 		if err := json.Unmarshal(s.reader.Bytes(), &p); err != nil {
-			return fmt.Errorf("Claude Code 응답 형식 오류: %w", err)
+			return lang.Errorf("Claude Code 응답 형식 오류: %w", err)
 		}
 		s.callbacks.Lock()
 		err := s.handle(p)
@@ -98,7 +97,7 @@ func (s *claudeStream) handle(p claudePacket) error {
 			Usage   claude.MessageUsage
 		}
 		if err := json.Unmarshal(p.Event, &event); err != nil {
-			return fmt.Errorf("Claude Code 스트리밍 응답 형식 오류: %w", err)
+			return lang.Errorf("Claude Code 스트리밍 응답 형식 오류: %w", err)
 		}
 		switch event.Type {
 		case "message_start":
@@ -110,6 +109,8 @@ func (s *claudeStream) handle(p claudePacket) error {
 			return s.block(event.Block, true)
 		case "content_block_delta":
 			return s.block(event.Delta, true)
+		case "content_block_stop":
+			s.thinking.End(s.turn.Request.Stream)
 		}
 	case "assistant":
 		return s.assistant(p)
@@ -124,7 +125,7 @@ func (s *claudeStream) handle(p claudePacket) error {
 func (s *claudeStream) assistant(p claudePacket) error {
 	var msg claudeMessage
 	if err := json.Unmarshal(p.Message, &msg); err != nil {
-		return fmt.Errorf("Claude Code 응답 형식 오류: %w", err)
+		return lang.Errorf("Claude Code 응답 형식 오류: %w", err)
 	}
 	s.usage.Merge(msg.Usage)
 	if len(p.Error) > 0 && string(p.Error) != "null" {
@@ -153,6 +154,10 @@ func (s *claudeStream) result(p claudePacket) error {
 
 func (s *claudeStream) block(b claudeBlock, partial bool) error {
 	switch b.Type {
+	case "thinking", "redacted_thinking", "thinking_delta":
+		if partial { // The whole block follows its parts.
+			s.thinking.Add(s.turn.Request.Stream, b.Thinking)
+		}
 	case "text_delta", "text":
 		if !partial && s.partial {
 			return nil
@@ -251,5 +256,5 @@ func (s *claudeStream) failure(msg string) error {
 	case s.problem != nil:
 		return s.problem
 	}
-	return errors.New("Claude Code에서 요청을 처리하지 못했습니다: " + msg)
+	return lang.Errorf("Claude Code에서 요청을 처리하지 못했습니다: %s", msg)
 }

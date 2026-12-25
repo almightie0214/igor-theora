@@ -3,7 +3,6 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -65,10 +65,10 @@ func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...st
 		return asked[0].ID + ":" + contracts[n], preview
 	})
 	if err != nil {
-		return reg, fmt.Errorf("%s 확인 실패: %w", location, err)
+		return reg, lang.Errorf("%s 확인 실패: %w", location, err)
 	}
 	if found[0].ID == "" {
-		return reg, fmt.Errorf("%s 확인 실패: 브랜치가 없음", location)
+		return reg, lang.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
 	reg.repo, reg.location, reg.commit, reg.gate = g.Repo, location, found[0].ID, found[1]
 	return reg, g.checkExclusions(ctx, reg.commit)
@@ -92,13 +92,13 @@ func (r Registration) GateText(ctx context.Context) (string, error) {
 		}
 		out, err := cmd.Output()
 		if err != nil {
-			return "", fmt.Errorf("%s의 검사 경로 조회 실패: %w", r.location, err)
+			return "", lang.Errorf("%s의 검사 경로 조회 실패: %w", r.location, err)
 		}
 		for path := range strings.SplitSeq(string(out), "\x00") {
 			delete(paths, path)
 		}
 		if len(paths) != 0 {
-			return "", fmt.Errorf("%s에 검사 경로 %q 없음 (%s의 paths)", r.location, slices.Sorted(maps.Keys(paths))[0], gate.Filename)
+			return "", lang.Errorf("%s에 검사 경로 %q 없음 (%s의 paths)", r.location, slices.Sorted(maps.Keys(paths))[0], gate.Filename)
 		}
 	}
 	return string(data), nil
@@ -118,7 +118,7 @@ func (g Task) ReadFolderGate() (string, error) {
 		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("폴더 루트의 %s 파일은 일반 파일이어야 함", gate.Filename)
+		return "", lang.Errorf("폴더 루트의 %s 파일은 일반 파일이어야 함", gate.Filename)
 	}
 	data, err := root.ReadFile(gate.Filename)
 	if err != nil {
@@ -131,10 +131,10 @@ func (g Task) ReadFolderGate() (string, error) {
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		_, err := root.Lstat(filepath.FromSlash(path))
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("폴더 루트에 검사 경로 %q 없음 (%s의 paths)", path, gate.Filename)
+			return "", lang.Errorf("폴더 루트에 검사 경로 %q 없음 (%s의 paths)", path, gate.Filename)
 		}
 		if err != nil {
-			return "", fmt.Errorf("검사 경로 %q 조회 실패: %w", path, err)
+			return "", lang.Errorf("검사 경로 %q 조회 실패: %w", path, err)
 		}
 	}
 	return string(data), nil
@@ -143,7 +143,7 @@ func (g Task) ReadFolderGate() (string, error) {
 func registrationGatePaths(data []byte) (map[string]struct{}, error) {
 	definition, err := gate.ParseDefinition(gate.Filename, data)
 	if err != nil {
-		return nil, fmt.Errorf("검사 정의 형식 오류: %w", err)
+		return nil, lang.Errorf("검사 정의 형식 오류: %w", err)
 	}
 	paths := map[string]struct{}{}
 	for _, check := range definition.Checks {
@@ -157,5 +157,5 @@ func registrationGatePaths(data []byte) (map[string]struct{}, error) {
 }
 
 func missingGateInstructions(location, action string) error {
-	return fmt.Errorf("%s에 검사 정의 파일 %s 없음. %s 다시 등록.\n%s", location, gate.Filename, action, gateInstructions)
+	return lang.Errorf("%s에 검사 정의 파일 %s 없음. %s 다시 등록.\n%s", location, gate.Filename, action, gateInstructions)
 }

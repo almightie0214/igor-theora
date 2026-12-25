@@ -22,25 +22,78 @@ func Command(ctx context.Context, exe string, args ...string) *exec.Cmd {
 
 // ProjectCommand runs Git in a user's repository as the user's own Git would:
 // with the user's environment, global, included and repository configuration
-// and safe.directory list. Only variables that would point Git at another
+// and safe.directory list. What it runs of the programs that the repository
+// itself names is policy's to say. Only variables that would point Git at another
 // repository, index or object store are dropped; a caller may add its own.
 // Git never recurses into a submodule here: its Git folder and settings are
 // the model's to write. Status still checks a submodule for dirty files unless
 // its call says --ignore-submodules, and fetch and push say so themselves,
 // because a .gitmodules entry overrides the configuration for them.
 func ProjectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
+	return repositoryCommand(ctx, repo, false, args...)
+}
+
+// repositoryCommand is ProjectCommand, or with asked for a command that a person asked for although its name does not tell.
+func repositoryCommand(ctx context.Context, repo string, asked bool, args ...string) (*exec.Cmd, error) {
+	places, err := findPlaces(repo)
+	if err != nil {
+		return nil, err
+	}
+	args, env, err := places.policy(ctx, asked, args)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := projectCommand(ctx, repo, args...)
+	if err == nil {
+		cmd.Env = append(cmd.Env, env...)
+	}
+	return cmd, err
+}
+
+// FolderCommand is ProjectCommand for a repository by its Git folder, with work for its checkout: it may be one that Git
+// does not find from there, or one whose checkout is gone.
+func FolderCommand(ctx context.Context, folder, work string, args ...string) (*exec.Cmd, error) {
+	folder, err := realPath(folder)
+	if err != nil {
+		return nil, err
+	}
+	places, err := placesOf(place{}, folder)
+	if err != nil {
+		return nil, err
+	}
+	places.work = work
+	args, env, err := places.policy(ctx, false, args)
+	if err != nil {
+		return nil, err
+	}
+	cmd, err := projectCommand(ctx, work, append([]string{"--git-dir=" + folder, "--work-tree=" + work}, args...)...)
+	if err == nil {
+		cmd.Env = append(cmd.Env, env...)
+	}
+	return cmd, err
+}
+
+// English has Git answer in the words that Theora reads. What it starts still reads text as UTF-8.
+var English = []string{"LC_ALL=C.UTF-8", "LANGUAGE="}
+
+// projectCommand has Git, and the SSH that it starts, fail where they would ask on a terminal: nobody would see that and
+// answer. The window that the person has chosen to be asked in still asks.
+func projectCommand(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := Executable()
 	if err != nil {
 		return nil, err
 	}
 	// Some calls write the project's files into Task folders deeper than the project.
-	cmd := Command(ctx, exe, append([]string{"-c", LongPaths, "-c", "submodule.recurse=false"}, args...)...)
+	cmd := Command(ctx, exe, append([]string{"-c", LongPaths}, args...)...)
 	cmd.Dir = repo
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool {
 		key, _, _ := strings.Cut(strings.ToUpper(s), "=")
 		return slices.Contains([]string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}, key)
 	})
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "SSH_ASKPASS_REQUIRE=force"), English...)
+	if os.Getenv("SSH_ASKPASS") == "" {
+		cmd.Env = append(cmd.Env, "SSH_ASKPASS=theora-has-nobody-to-ask")
+	}
 	return cmd, nil
 }
 

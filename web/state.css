@@ -1,0 +1,17 @@
+/* settings → state: what is wrong stands where the value would, and a number has its place before it is known */
+.set-pane .s-check > small {flex:1;min-width:0;text-align:right}
+.set-pane .s-check > :is(.s-text,.ib) {flex:none}
+.set-pane .s-space .s-row > small {font-variant-numeric:tabular-nums}
+.set-pane .s-space button.s-row:disabled {cursor:default}
+.set-pane .s-space button.s-row:disabled > svg.i {visibility:hidden}
+.set-pane .s-space [role=alert] {color:var(--err)}
+
+/* the lines of a window: a name with what it is, then a number and buttons */
+.s-list {margin:0;padding:0;list-style:none}
+.s-list li {display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 0;border-bottom:1px solid var(--line)}
+.s-list li > span:first-child {flex:1;min-width:0;overflow-wrap:anywhere}
+.s-list li > span + span {flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.s-list small {display:block;color:var(--muted)}
+.s-list .task-id {margin-right:6px}
+.s-list + .dim {margin:8px 0 0}
+.mdlg .s-field textarea.report {height:min(270px,45dvh);font-size:12px;resize:vertical}

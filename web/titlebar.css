@@ -25,7 +25,6 @@
   gap:10px; overflow:hidden; white-space:nowrap;
 }
 .titlebar strong { min-width:0; text-overflow:ellipsis; overflow:hidden; font-weight:600; color:var(--ink) }
-.window-status { display:flex; align-items:center; gap:6px; color:var(--soft); font-size:12px }
 @media (min-width:560px) {
   /* Balance the extra width of the window buttons without taking space from the drag target. */
   .titlebar [data-region=caption] { padding-left:calc(3 * var(--window-button-width) - 2 * var(--tool-button-size)) }
@@ -33,7 +32,7 @@
 }
 @media (max-width:439px) {
   .titlebar { --window-button-width:32px; --tool-button-size:28px }
-  .window-status span { position:absolute; clip-path:inset(50%) }
+  .titlebar .standing>span { position:absolute; clip-path:inset(50%) }
 }
 
 /* Keep even fullscreen dialogs below the window controls. */

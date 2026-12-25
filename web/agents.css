@@ -2,14 +2,14 @@
 .graph{position:relative}
 .graph svg.edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .edges path{fill:none;stroke:var(--line-strong);stroke-width:1.25}
-.edges path.flow{stroke:var(--accent-fg);stroke-dasharray:4 4;animation:flow 1s linear infinite}
+.edges path.flow{stroke:var(--work);stroke-dasharray:4 4;animation:flow 1s linear infinite}
 .edges path.dimL{opacity:.45}
 @keyframes flow{to{stroke-dashoffset:-8}}
 @media (prefers-reduced-motion:reduce){.edges path.flow{animation:none}}
 .gnode{position:absolute;display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;background:var(--raised);border:1px solid var(--line);border-radius:10px;color:var(--ink);transition:background-color var(--t-fast);outline-offset:2px}
 .gnode[role=button]{cursor:pointer}
 .gnode[role=button]:hover{background:color-mix(in oklab,var(--raised),var(--ink) 7%);transition:none}
-.gnode.run{border-color:color-mix(in oklab,var(--accent-fg) 45%,transparent)}
+.gnode.run{border-color:color-mix(in oklab,var(--work) 45%,transparent)}
 .gnode.done{opacity:.55}
 .gnode .mi{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font:700 10px var(--mono);flex:none;color:#fff;background:#55555e}
 .gnode.tk .mi{background:var(--accent)}
@@ -19,6 +19,10 @@
 .gnode .st{font-size:12px;color:var(--soft);display:flex;gap:5px;align-items:center;flex:none;white-space:nowrap}
 .gnode.tk .st{padding-right:8px}
 .gnode .ck{color:var(--ok);font-weight:700}
+/* What two said to each other opens from the line between them. */
+.wire{position:absolute;display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer}
+.wire svg.i{box-sizing:content-box;width:12px;height:12px;padding:4px;border-radius:50%;background:var(--bg);color:var(--muted);box-shadow:0 0 0 1px var(--line-strong)}
+.wire:hover svg.i{background:var(--sel);color:var(--ink)}
 .gexp{position:absolute;width:20px;height:20px;border-radius:10px;border:0;padding:0;background:var(--bg);color:var(--soft);cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line-strong);z-index:1}
 .gexp:hover{background:var(--hover);color:var(--ink)}
 /* A chat row the graph jumped to. */
@@ -30,7 +34,6 @@
 .job-controls button:hover{background:var(--hover)}
 .job-controls span{white-space:normal;line-height:1.35;max-height:54px;overflow:auto;overflow-wrap:anywhere;color:var(--muted)}
 .job-controls [role=alert]{color:var(--err)}
-.ttab .job-controls span{max-height:32px;max-width:min(38ch, 44vw)}
 .sheet .job-controls button{padding:10px 6px}
 .sheet .gnode.bg-job .st{font-size:0;gap:0}
 .sheet .job-stop{margin-left:-18px;min-width:190px}

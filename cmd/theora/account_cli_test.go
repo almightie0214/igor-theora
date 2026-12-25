@@ -30,7 +30,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	if out, err := empty.CombinedOutput(); err == nil || !strings.Contains(string(out), "API 키가 비어 있습니다") {
 		t.Fatalf("empty key: %s, %v", out, err)
 	}
-	testdir.Write(t, filepath.Join(home, "config", "language.json"), `{"language":"en"}`)
+	testdir.Write(t, filepath.Join(home, "config", "console.json"), `{"language":"en"}`)
 	const key = "coral-fixture-login"
 	login := childCLI(t, home, profile, "", "login", "coral")
 	login.Stdin = strings.NewReader(key + "\n")

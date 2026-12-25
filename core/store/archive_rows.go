@@ -11,16 +11,18 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type itemTable struct{ name, owner string }
 
 func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
-		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"looking", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"timed", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"rewound", "conversation_id"}, {"forks", "conversation_id"}, {"planning", "conversation_id"}, {"left_out", "conversation_id"}, {"worktrees", "conversation_id"}, {"scheduled", "conversation_id"}}
 	}
 	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
-		{"decisions", "task_id"}, {"events", "task_id"}, {"usage", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}
+		{"decisions", "task_id"}, {"events", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}
 }
 
 type archiveRow struct {
@@ -115,12 +117,36 @@ func unchangedItem(tx *sql.Tx, item ArchiveItem) error {
 		return err
 	}
 	if current.ArchivedAt != "" || current != item {
-		return fmt.Errorf("%s 보관 중 상태가 바뀜", item.ID)
+		return lang.Errorf("%s 보관 중 상태가 바뀜", item.ID)
 	}
 	return nil
 }
 
-func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, error)) error {
+// Left is what of an archived conversation can still be told without its archive.
+type Left struct {
+	Said    []Said // is found
+	Changes int    // files that were not committed, which only the archive has now
+}
+
+// ErrPersonLeft is that the person left something in an item, which nothing but they themselves may put away.
+var ErrPersonLeft = errors.New("the person left something there")
+
+// CheckLeft finds it: words that nobody answered, that wait for a time or that they have not sent, and a time at which the
+// conversation goes on or comes back.
+func (s *Store) CheckLeft(id string) error { return checkLeft(s.db, id) }
+
+func checkLeft(db queryer, id string) error {
+	left, err := readRows(db, `SELECT 1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later') UNION ALL SELECT 1 FROM timed WHERE conversation_id=?1
+ UNION ALL SELECT 1 FROM drafts WHERE conversation_id=?1 AND place<>'erased' UNION ALL SELECT 1 FROM snoozes WHERE conversation_id=?1 LIMIT 1`, func(r *sql.Rows, one *int) error { return r.Scan(one) }, id)
+	if err == nil && len(left) > 0 {
+		err = ErrPersonLeft
+	}
+	return err
+}
+
+// ArchiveRows moves the rows of an item into its archive, which save writes. Of one that is archived by itself it looks for
+// what the person left until the end.
+func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save func(io.WriterTo) (string, error)) error {
 	snapshot := archiveSnapshot{db: s.db, item: item}
 	packHash, err := save(&snapshot)
 	if err != nil {
@@ -137,13 +163,26 @@ func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, er
 			return err
 		}
 		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
-			return fmt.Errorf("%s 보관 중 자료가 바뀜", item.ID)
+			return lang.Errorf("%s 보관 중 자료가 바뀜", item.ID)
+		}
+		if automatic {
+			if err := checkLeft(tx, item.ID); err != nil {
+				return err
+			}
 		}
 		// The list keeps showing an archived Task under its conversation, and an archived
 		// conversation with its Task, so the link stays here once the item's own row is gone.
 		if _, err := tx.Exec(`UPDATE item_lifetimes SET linked_item=coalesce((SELECT origin_conversation FROM tasks WHERE id=?1),
  (SELECT task_id FROM conversations WHERE id=?1)) WHERE id=?1`, item.ID); err != nil {
 			return err
+		}
+		if err := keepSaid(tx, item.ID, left.Said); err != nil {
+			return err
+		}
+		if left.Changes > 0 {
+			if _, err := tx.Exec("INSERT INTO archived_changes(conversation_id,files) VALUES(?,?)", item.ID, left.Changes); err != nil {
+				return err
+			}
 		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
 			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
@@ -158,6 +197,11 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 	return s.write(func(tx *sql.Tx) error {
 		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL,linked_item=NULL WHERE id=?", stamp(), id)); err != nil {
 			return err
+		}
+		for _, table := range []string{"archived_texts", "archived_changes"} {
+			if _, err := tx.Exec("DELETE FROM "+table+" WHERE conversation_id=?", id); err != nil {
+				return err
+			}
 		}
 		dec := json.NewDecoder(in)
 		dec.UseNumber()
@@ -175,7 +219,7 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 			}
 			index := slices.IndexFunc(tables, func(t itemTable) bool { return t.name == row.Table })
 			if index < 0 || row.Values[tables[index].owner] != id {
-				return fmt.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
+				return lang.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
 			}
 			if err := restoreRow(tx, row, columns); err != nil {
 				return fmt.Errorf("%s: %w", row.Table, err)
@@ -183,9 +227,9 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 			hasRoot = hasRoot || index == 0
 		}
 		if !hasRoot {
-			return fmt.Errorf("%s 보관 파일에 본문 행이 없음", id)
+			return lang.Errorf("%s 보관 파일에 본문 행이 없음", id)
 		}
-		return nil
+		return rejoin(tx, id)
 	})
 }
 
@@ -200,14 +244,14 @@ func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
 		columns[row.Table] = cols
 	}
 	if len(row.Values) != len(cols) {
-		return errors.New("보관된 열의 수가 다름")
+		return lang.Errorf("보관된 열의 수가 다름")
 	}
 	args := make([]any, len(cols))
 	marks := make([]string, len(cols))
 	for i, name := range cols {
 		value, ok := row.Values[name]
 		if !ok {
-			return fmt.Errorf("보관 파일에 %s 열이 없음", name)
+			return lang.Errorf("보관 파일에 %s 열이 없음", name)
 		}
 		args[i], marks[i] = value, "?"
 		// The linked item may have been permanently deleted since this archive was written.
@@ -215,6 +259,16 @@ func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
 			marks[i] = "(SELECT id FROM item_lifetimes WHERE id=?)"
 		}
 	}
-	_, err := tx.Exec("INSERT INTO "+row.Table+" VALUES("+strings.Join(marks, ",")+")", args...)
+	if row.Table == "orders" { // The others were put in order without it since: it goes before the one now in its place.
+		if _, err := tx.Exec("UPDATE orders SET place=place+1 WHERE place>=?", row.Values["place"]); err != nil {
+			return err
+		}
+	}
+	query := "INSERT INTO " + row.Table + " SELECT " + strings.Join(marks, ",")
+	if row.Table == "labeled" { // The label may be gone since.
+		query += " WHERE EXISTS(SELECT 1 FROM labels WHERE id=?)"
+		args = append(args, row.Values["label_id"])
+	}
+	_, err := tx.Exec(query, args...)
 	return err
 }

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,30 +9,38 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Item struct {
-	Grants      []GrantRequest    `json:"grants,omitempty"`
-	Restorable  bool              `json:"restorable,omitzero"`
-	FileRestore bool              `json:"file_restore,omitzero"`
-	ID          int64             `json:"id"`
-	Kind        string            `json:"kind"`
-	Text        string            `json:"text,omitempty"`
-	Images      []string          `json:"images,omitempty"`
-	Files       []FileLink        `json:"files,omitempty"`
-	Seq         int               `json:"seq,omitzero"`
-	RecordedAt  string            `json:"recorded_at"`
-	Data        json.RawMessage   `json:"data,omitempty"`
-	Task        string            `json:"task,omitempty"`
-	MessageID   int64             `json:"message_id,omitzero"`
-	Delivered   *string           `json:"delivered_at"`
-	Withdrawn   bool              `json:"withdrawn,omitzero"`
-	Calls       []json.RawMessage `json:"calls,omitempty"`
+	Grants     []GrantRequest  `json:"grants,omitempty"`
+	ID         int64           `json:"id"`
+	Kind       string          `json:"kind"`
+	Text       string          `json:"text,omitempty"`
+	Next       []Next          `json:"next,omitempty"`
+	Looking    string          `json:"looking,omitempty"`
+	Images     []string        `json:"images,omitempty"`
+	Files      []FileLink      `json:"files,omitempty"`
+	Seq        int             `json:"seq,omitzero"`
+	RecordedAt string          `json:"recorded_at"`
+	Data       json.RawMessage `json:"data,omitempty"`
+	Task       string          `json:"task,omitempty"`
+	MessageID  int64           `json:"message_id,omitzero"`
+	Delivered  *string         `json:"delivered_at"`
+	Withdrawn  bool            `json:"withdrawn,omitzero"`
+	Calls      []Step          `json:"calls,omitempty"`
+	Spent      *Spent          `json:"spent,omitempty"`
+	Compacted  *Sizes          `json:"compacted,omitempty"`
+	Switched   *Switch         `json:"switched,omitempty"`
+	Rewound    *GoneBack       `json:"rewound,omitempty"`
+	Version    int             `json:"version,omitzero"` // of a plan
+	Starred    bool            `json:"starred,omitzero"`
 }
 
 // FileLink names a file a person attached and where the console reads it.
@@ -45,7 +54,20 @@ type View struct {
 	Items []Item                   `json:"items"`
 	Words []store.HumanWordOutline `json:"words"`
 	Progress
-	Pending *Pending     `json:"pending"`
+	Pending *Pending `json:"pending"`
+	// Failure says why the conversation stopped, when its status is error.
+	Failure json.RawMessage `json:"failure,omitempty"`
+	// Context is how full the model is, left out when that is not known.
+	Context *session.ContextSize `json:"context,omitempty"`
+	// Rewind is the last time the person went back. The message box holds other words after that, and after it is undone.
+	Rewind int64 `json:"rewind,omitzero"`
+	// Origin is the conversation this one forked off. Forks are those that forked off answers of this one.
+	Origin *store.Origin `json:"origin,omitempty"`
+	Forks  []store.Fork  `json:"forks"`
+	// Sides are its questions on the side.
+	Sides []store.SideQuestion `json:"sides"`
+	// Allowed counts what the person let this conversation do.
+	Allowed int          `json:"allowed"`
 	Stream  []StreamPart `json:"stream"`
 	Todos   []store.Todo `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
@@ -55,11 +77,20 @@ type View struct {
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
 	Sent    []Item            `json:"sent"`
+	// Jobs are the background commands still running. Run is the console run their numbers are from.
+	Jobs []Job  `json:"jobs"`
+	Run  string `json:"run"`
+	// Reviewing is the review of its changes that runs.
+	Reviewing *Reviewing `json:"reviewing,omitempty"`
+	// Pulling is a pull that waits for the assistant to merge first, or that failed after.
+	Pulling *Pulling `json:"pulling,omitempty"`
+	// Logins names the MCP servers that its session cannot call before the person logs in.
+	Logins []Login `json:"logins,omitempty"`
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
-// turn, for the end of a turn the human stopped, and when no session runs to take it. A
-// session that is preparing or waiting takes the rest at once, so they read as sent.
+// turn, for the end of a turn the human stopped, while the person changes one before it, and when no session runs to take
+// it, or until its time comes. A session that is preparing or waiting takes the rest at once, so they read as sent.
 func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	e.mu.Lock()
 	l := e.active[c.ID]
@@ -71,15 +102,24 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	stopped := l.stopped
 	l.mu.Unlock()
 	turn := c.Status == "working" || c.Status == "asking"
-	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
+	e.rewording.Lock()
+	first := e.rewording.first(c.ID)
+	e.rewording.Unlock()
+	return func(w store.HumanWord) bool {
+		return turn || w.At != "" || w.Delivery == "later" && (stopped || first != 0 && w.Seq >= first)
+	}
 }
 
-// PrepareArchive reserves this conversation through publication and cleanup.
+// Reserve ends the session of a conversation at rest, which starts none before finish. It gives nil for one at work.
 // Task notices bypass the HTTP item lock. Defer their wake, not the watcher
 // which also delivers events for unrelated conversations.
-func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error) {
+func (e *Engine) Reserve(id string, automatic bool) (finish func() error) {
 	e.mu.Lock()
-	if _, busy := e.archiving[id]; busy {
+	if _, busy := e.halted[id]; busy {
+		e.mu.Unlock()
+		return nil
+	}
+	if automatic && e.Reviewing(id) != nil {
 		e.mu.Unlock()
 		return nil
 	}
@@ -94,31 +134,37 @@ func (e *Engine) PrepareArchive(id string, automatic bool) (finish func() error)
 		l.cancel(errSessionEnd)
 		l.mu.Unlock()
 	}
-	e.archiving[id] = false
+	e.halted[id] = false
+	delete(e.packing, id)
 	e.mu.Unlock()
+	e.StopReview(id)
 	if l != nil {
 		<-l.done
 	}
 	if err := e.releaseRepos(id); err != nil {
 		// cleanupResult retains the error and actions in the live console.
-		e.Report("보관 중 저장소 쓰기 권한 회수 실패", err)
+		e.Report(lang.Textf("보관 중 저장소 쓰기 권한 회수 실패"), err)
 	}
-	return func() error {
-		e.mu.Lock()
-		pending := e.archiving[id]
-		delete(e.archiving, id)
-		e.mu.Unlock()
-		if pending && e.ctx.Err() == nil {
-			// Wake re-reads the live row. A failed archive must not lose
-			// a notice already consumed by the watcher's cursor.
-			return e.Wake(id)
-		}
-		return nil
+	return func() error { return e.goOn(id) }
+}
+
+// goOn lets a conversation start sessions again, and the one that was to start meanwhile.
+func (e *Engine) goOn(id string) error {
+	e.mu.Lock()
+	pending := e.halted[id]
+	delete(e.halted, id)
+	e.mu.Unlock()
+	e.wind()
+	if pending && e.ctx.Err() == nil {
+		// Wake re-reads the live row. A failed archive must not lose
+		// a notice already consumed by the watcher's cursor.
+		return e.Wake(id)
 	}
+	return nil
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progress) {
-	c.Playground = config.IsPlayground(e.Profile, c.Repo)
+	c.Playground = config.IsPlayground(e.Profile, c.Project)
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()
@@ -129,41 +175,39 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 	defer l.mu.Unlock()
 	c.SandboxPending = l.pending == nil && l.exec != nil && l.exec.starting != nil
 	pending := l.pending
-	if pending != nil && pending.Spec != nil {
-		// Approval replaces the controls on the live specification. Readers
-		// keep an independent struct and the immutable values from this instant.
+	if pending != nil && len(pending.Tasks) > 0 {
+		// Approval replaces the controls on the live specifications. Readers
+		// keep independent structs and the immutable values from this instant.
 		pending = new(*pending)
-		pending.Spec = new(*pending.Spec)
-		pending.Spec.Controls = slices.Clone(pending.Spec.Controls)
+		pending.Tasks = slices.Clone(pending.Tasks)
+		for i, r := range pending.Tasks {
+			r.Spec = new(*r.Spec)
+			r.Spec.Controls = slices.Clone(r.Spec.Controls)
+			pending.Tasks[i] = r
+		}
 	}
-	return pending, append([]StreamPart{}, l.stream...), l.progress
+	now := l.progress
+	now.Tokens = l.turn.NewInput + l.turn.Output
+	if now.Command != nil {
+		now.Command = new(*now.Command)
+	}
+	return pending, append([]StreamPart{}, l.stream...), now
 }
 
 type ListEntry struct {
 	store.Conversation
-	AskKind    string `json:"ask_kind,omitempty"`
-	AskID      string `json:"ask_id,omitempty"`
-	AskSummary string `json:"ask_summary,omitempty"`
+	Attention Attention `json:"attention"`
 }
 
-func (e *Engine) List(project string) ([]ListEntry, error) {
-	rows, err := e.Store.Conversations(project)
+func (e *Engine) List() ([]ListEntry, error) {
+	rows, err := e.Store.Conversations()
 	if err != nil {
 		return nil, err
 	}
-	list := make([]ListEntry, len(rows))
+	list, attention := make([]ListEntry, len(rows)), e.Attentions()
 	for i, c := range rows {
-		pending, _, _ := e.snapshot(&c)
-		entry := ListEntry{Conversation: c}
-		if pending != nil {
-			entry.Status = "asking"
-			entry.AskID, entry.AskKind = pending.ID, pending.Kind
-			entry.AskSummary = pending.Name
-			if pending.Kind == "question" {
-				entry.AskSummary = pending.Summary
-			}
-		}
-		list[i] = entry
+		e.snapshot(&c)
+		list[i] = ListEntry{c, attention[c.ID]}
 	}
 	return list, nil
 }
@@ -181,7 +225,8 @@ func (e *Engine) AttachedFile(id, name string) (mime string, data []byte, err er
 	if err != nil {
 		return "", nil, err
 	}
-	return readFile(c.Dir, name)
+	data, err = readAttached(filepath.Join(c.Dir, fileFolder), name)
+	return storedMime(name), data, err
 }
 func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (View, error) {
 	var v View
@@ -191,10 +236,28 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	v.Conversation = c
 	v.Pending, v.Stream, v.Progress = e.snapshot(&v.Conversation)
+	if c.Status == "error" {
+		if v.Failure, err = e.Store.ConversationFailure(id); err != nil {
+			return v, err
+		}
+	}
+	if v.Context, err = e.Context(id); err != nil {
+		return v, err
+	}
+	if v.Rewind, err = e.Store.LastRewind(id); err != nil {
+		return v, err
+	}
+	if err := e.related(&v); err != nil {
+		return v, err
+	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
 	}
+	allowed, _ := e.Allowed(id) // Rules that cannot be read say so where they are listed, not over the conversation.
+	v.Allowed = len(allowed)
+	v.Jobs, v.Run = slices.DeleteFunc(e.Background(id), func(j Job) bool { return !j.EndedAt.IsZero() }), e.TerminalRun()
+	v.Reviewing, v.Pulling, v.Logins = e.Reviewing(id), e.Pulling(id), e.logins(id)
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
 		return v, err
@@ -202,30 +265,49 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Words, err = e.Store.ConversationWords(id); err != nil {
 		return v, err
 	}
+	for i := range v.Words {
+		v.Words[i].Summary = cmp.Or(v.Words[i].Summary, attachedOnly(e.language(), v.Words[i]))
+	}
 	if v.Turns, err = turnStarts(c.Dir, v.Words); err != nil {
 		return v, err
 	}
 	if v.Canvas, err = canvasState(c.Dir); err != nil {
 		return v, err
 	}
-	words, err := e.Store.PendingWords(id)
-	if err != nil {
+	if v.Waiting, v.Sent, err = e.unheard(v.Conversation); err != nil {
 		return v, err
-	}
-	held := e.held(v.Conversation)
-	v.Waiting, v.Sent = []store.HumanWord{}, []Item{}
-	for _, w := range words {
-		if held(w) {
-			v.Waiting = append(v.Waiting, w)
-		} else {
-			v.Sent = append(v.Sent, humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
-		}
 	}
 	v.Items, err = e.page(ctx, c, before, limit)
 	return v, err
 }
+
+func (e *Engine) related(v *View) (err error) {
+	if v.Origin, v.Forks, err = e.Store.Related(v.ID); err == nil {
+		v.Sides, err = e.Store.SideQuestions(v.ID)
+	}
+	return err
+}
+
+// unheard lists the words that the assistant has not received: those that can still go at another time, and the others.
+func (e *Engine) unheard(c store.Conversation) (waiting []store.HumanWord, sent []Item, err error) {
+	words, err := e.Store.PendingWords(c.ID)
+	held := e.held(c)
+	waiting, sent = []store.HumanWord{}, []Item{}
+	for _, w := range words {
+		if held(w) {
+			waiting = append(waiting, w)
+		} else {
+			sent = append(sent, humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
+		}
+	}
+	return waiting, sent, err
+}
 func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, limit int) ([]Item, error) {
 	out := []Item{}
+	stars, err := e.Store.Stars(c.ID)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		batch := min(max(limit, 16), 200)
 		rows, err := e.Store.ConversationEvents(c.ID, before, batch)
@@ -234,26 +316,33 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 		}
 		for _, row := range rows {
 			before = row.ID
-			if row.Role == "tool" && len(out) > 0 && out[len(out)-1].Kind == "tools" {
-				if err := out[len(out)-1].addCall(row); err != nil {
-					return nil, err
-				}
-				continue
-			}
-			if len(out) >= limit {
+			if len(out) >= limit && !joins(out, row) {
 				return chronological(out), nil
 			}
-			item, err := e.item(ctx, c, row)
-			if err != nil {
+			if out, err = e.addRow(ctx, c, out, row); err != nil {
 				return nil, err
 			}
-			out = append(out, item)
+			out[len(out)-1].Starred = slices.Contains(stars, out[len(out)-1].ID)
 		}
 		if len(rows) < batch {
 			return chronological(out), nil
 		}
 	}
 }
+
+// joins tells that a row belongs to the last item: tool calls that follow each other are one.
+func joins(items []Item, row store.Event) bool {
+	return row.Role == "tool" && len(items) > 0 && items[len(items)-1].Kind == "tools"
+}
+
+func (e *Engine) addRow(ctx context.Context, c store.Conversation, items []Item, row store.Event) ([]Item, error) {
+	if joins(items, row) {
+		return items, items[len(items)-1].addCall(row)
+	}
+	item, err := e.item(ctx, c, row)
+	return append(items, item), err
+}
+
 func chronological(items []Item) []Item {
 	slices.Reverse(items)
 	for i := range items {
@@ -276,46 +365,28 @@ type Visual struct {
 	HTML  string `json:"html,omitempty"`
 }
 
-// addCall adds a tool call to its item. A show_visual call names its drawing by event id
-// and title; the markup is read once by id (Engine.Visual), as it never changes.
+// addCall adds a tool call to its item, with the id its input and output are read by.
 func (it *Item) addCall(row store.Event) error {
-	it.ID = row.ID
-	data := row.Data
-	var call struct {
-		Name   string
-		Visual *struct{ Title string }
-	}
-	if err := json.Unmarshal(data, &call); err != nil {
+	step := Step{ID: row.ID}
+	if err := json.Unmarshal(row.Data, &step); err != nil {
 		return err
 	}
-	if call.Name == "show_visual" && call.Visual != nil {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err != nil {
-			return err
-		}
-		fields["visual"], _ = json.Marshal(Visual{ID: row.ID, Title: call.Visual.Title})
-		var err error
-		if data, err = json.Marshal(fields); err != nil {
-			return err
-		}
-	}
-	it.Calls = append(it.Calls, data)
+	it.ID, step.Text = row.ID, ""
+	it.Calls = append(it.Calls, step)
 	return nil
 }
 
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
-	if event.Kind == "permission" || event.Kind == "question" {
-		it.Kind = event.Kind
-		it.Text = event.Summary
-		it.Data = event.Data
-		return it, nil
+	if event.Kind != "turn" {
+		return e.asked(c.ID, event, it)
 	}
 	var data struct {
 		Offset    int64
 		Seq       int
 		Task      string
 		Text      string
+		Shown     string
 		Grants    []string
 		MessageID int64 `json:"message_id"`
 	}
@@ -328,15 +399,13 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		path, files, err := turnBackupPath(c.Dir, w.Seq)
-		it.Restorable, it.FileRestore = path != "", files
-		return humanItem(c.ID, w, it), err
+		return humanItem(c.ID, w, it), nil
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)
 		if err != nil {
 			return it, err
 		}
-		it.Text = msg.Text
+		it.Text, it.Next = splitNext(msg.Text)
 	case "tell":
 		it.Task, it.MessageID = data.Task, data.MessageID
 		at, err := e.Store.MessageDelivered(it.Task, it.MessageID)
@@ -350,19 +419,39 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Delivered = at
 	case "task":
 		it.Task = data.Task
+	case "done", "compact", "switch", "rewind", "fresh":
+		err := e.line(c.ID, event, &it)
+		return it, err
 	case "notice":
-		it.Text = data.Text
+		it.Text = cmp.Or(data.Shown, data.Text)
 		it.Grants = e.access.active(data.Grants)
 	case "tool":
 		it.Kind = "tools"
-		return it, it.addCall(event)
+		err := it.addCall(event)
+		for i := range it.Calls {
+			it.Calls[i].Kept = e.remembers(c, it.Calls[i])
+		}
+		return it, err
 	default:
 		it.Text = event.Summary
 	}
 	return it, nil
 }
+
+// attachedOnly stands for the words of a message that has none.
+func attachedOnly(l lang.Language, w store.HumanWordOutline) string {
+	var parts []string
+	if w.Images > 0 {
+		parts = append(parts, l.Say("이미지 %d개", w.Images))
+	}
+	if w.Files > 0 {
+		parts = append(parts, l.Say("파일 %d개", w.Files))
+	}
+	return strings.Join(parts, " · ")
+}
+
 func humanItem(conversation string, w store.HumanWord, it Item) Item {
-	it.Text, it.Seq = w.Body, w.Seq
+	it.Text, it.Looking, it.Seq = w.Body, w.Looking, w.Seq
 	for _, name := range w.Images {
 		it.Images = append(it.Images, "/api/conversations/"+conversation+"/images/"+url.PathEscape(name))
 	}

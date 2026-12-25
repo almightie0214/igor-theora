@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const turnPrefix = ".theora-turn-"
@@ -54,7 +54,7 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 	}
 	defer func() {
 		if e := fileio.RemoveAll(dir); e != nil {
-			err = &CleanupError{fmt.Errorf("Claude Code 임시 파일 정리 실패: %s: %w", dir, e)}
+			err = &CleanupError{lang.Errorf("Claude Code 임시 파일 정리 실패: %s: %w", dir, e)}
 		}
 	}()
 	c := &client{ctx: ctx, turn: &t}
@@ -77,6 +77,10 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 	if err = os.WriteFile(system, []byte(t.Request.Instructions), 0600); err != nil {
 		return resp, err
 	}
+	settings, err := json.Marshal(object{"disableAllHooks": true, "permissions": object{"ask": []string{"mcp__theora"}}, "showThinkingSummaries": t.Request.Thoughts})
+	if err != nil {
+		return resp, err
+	}
 	cmd.Provider.Args = []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json",
 		"--verbose", "--include-partial-messages", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
@@ -86,7 +90,7 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 		// Theora's instructions are the whole system prompt, as on a direct API call. Claude Code's
 		// default prompt guides its own tools, which are off here, and pulled replies toward English.
 		"--system-prompt-file", system, "--model", t.Request.Model,
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true,"permissions":{"ask":["mcp__theora"]}}`, "--disable-slash-commands",
+		"--setting-sources", "user", "--settings", string(settings), "--disable-slash-commands",
 	}
 	if t.Request.Effort != "" {
 		cmd.Provider.Args = append(cmd.Provider.Args, "--effort", t.Request.Effort)

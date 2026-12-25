@@ -4,7 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type TaskRun struct {
@@ -19,11 +20,11 @@ type TaskRun struct {
 func (g *TaskRun) Finished(id string) error {
 	switch g.EndReason {
 	case "passed":
-		return fmt.Errorf("이미 착륙한 Task: %s", id)
+		return lang.Errorf("이미 착륙한 Task: %s", id)
 	case "discarded", "usage_unknown":
-		return fmt.Errorf("다시 실행할 수 없는 Task %s (%s)", id, g.EndReason)
+		return lang.Errorf("다시 실행할 수 없는 Task %s (%s)", id, g.EndReason)
 	case "no_progress":
-		return fmt.Errorf("무진전으로 끝난 Task: %s", id)
+		return lang.Errorf("무진전으로 끝난 Task: %s", id)
 	}
 	return nil
 }

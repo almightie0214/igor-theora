@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { Account } from './api'
+import { say } from './text'
 
 export function until(at: string | null, now: number) {
   if (!at) return ''
   const minutes = Math.ceil((Date.parse(at) - now) / 60000)
-  if (minutes <= 0) return '지금'
-  if (minutes < 60) return minutes + '분'
+  if (minutes <= 0) return say('지금')
+  if (minutes < 60) return say('{minutes}분', {minutes})
   const hours = Math.floor(minutes / 60)
-  return hours >= 24 ? Math.floor(hours / 24) + '일 ' + hours % 24 + '시간' : hours + '시간 ' + minutes % 60 + '분'
+  return hours >= 24 ? say('{days}일 {hours}시간', {days: Math.floor(hours / 24), hours: hours % 24}) : say('{hours}시간 {minutes}분', {hours, minutes: minutes % 60})
 }
 
 export function useNow() {
@@ -23,11 +24,11 @@ export function QuotaBars({windows, now, short}: {windows: QuotaWindow[]; now: n
   return <div className="quota-grid">{windows.map((w, i) => {
     const left = w.remaining_percent == null ? null : Math.round(Math.max(0, Math.min(100, w.remaining_percent)))
     const when = until(w.resets_at, now)
-    const reset = when && (when === '지금' ? '지금 초기화' : left === 0 ? when + ' 뒤까지 건너뜀' : when + ' 뒤 초기화')
+    const reset = when && (Date.parse(w.resets_at!) <= now ? say('지금 초기화') : left === 0 ? say('{when} 뒤까지 건너뜀', {when}) : say('{when} 뒤 초기화', {when}))
     return [
-      <span key={'b' + i} className="qbar" role="img" title={w.label} aria-label={w.label + (left === null ? '' : ' ' + left + '% 남음')}>
+      <span key={'b' + i} className="qbar" role="img" title={w.label} aria-label={left === null ? w.label : w.label + ' ' + say('{left}% 남음', {left})}>
         {left !== null && <i className={left <= 20 ? 'low' : ''} style={{width: left + '%'}}/>}
-        <span>{w.label}</span>{left !== null && <b>{left}% 남음</b>}
+        <span>{w.label}</span>{left !== null && <b>{say('{left}% 남음', {left})}</b>}
       </span>,
       <time key={'t' + i} dateTime={w.resets_at || undefined} title={reset}>{short ? when : reset}</time>,
     ]

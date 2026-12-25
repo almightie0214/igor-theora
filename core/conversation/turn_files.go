@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type turnFile struct {
@@ -21,19 +21,19 @@ type turnFile struct {
 	Missing bool        `json:"missing,omitzero"`
 }
 
-func fileTurnPath(dir string, seq int) string {
-	return filepath.Join(dir, "turns.git", "turns", strconv.Itoa(seq)+".files.json")
+func fileTurnPath(dir, name string) string {
+	return filepath.Join(dir, "turns.git", "turns", name+".files.json")
 }
 
 // Resolve only the parent. A worker replaces the named file entry, including a
 // symlink at the leaf. Keep the input's component order while resolving its parent.
-func turnFilePath(project, path string) (string, error) {
+func turnFilePath(folder, path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		path = project + string(filepath.Separator) + path
+		path = folder + string(filepath.Separator) + path
 	}
 	parent, name := filepath.Split(path)
 	if name == "" || name == "." || name == ".." {
-		return "", fmt.Errorf("파일 경로가 필요함: %s", path)
+		return "", lang.Errorf("파일 경로가 필요함: %s", path)
 	}
 	parent, err := filepath.EvalSymlinks(parent)
 	if err != nil {
@@ -44,7 +44,7 @@ func turnFilePath(project, path string) (string, error) {
 
 func captureTurnFile(path string) (turnFile, error) {
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if absent(err) {
 		return turnFile{Missing: true}, nil
 	}
 	if err != nil {
@@ -64,17 +64,20 @@ func captureTurnFile(path string) (turnFile, error) {
 
 // errNotFile marks a target that is neither a file nor a link. Writing to it
 // fails too, so only that call ends; the turn keeps its backup.
-var errNotFile = errors.New("파일도 링크도 아니어서 쓸 수 없음")
+var errNotFile = lang.Errorf("파일도 링크도 아니어서 쓸 수 없음")
 
 func (x *executor) writeTurnFile(path string, create bool, write func(string) error) error {
 	l := x.l
 	if err := l.backupTurn(x.callCtx); err != nil {
 		return err
 	}
+	if err := l.stillLet(); err != nil {
+		return err
+	}
 	if create {
 		name := path
 		if !filepath.IsAbs(name) {
-			name = l.c.Repo + string(filepath.Separator) + name
+			name = l.c.Folder + string(filepath.Separator) + name
 		}
 		parent, _ := filepath.Split(name)
 		if err := x.host.MakeDirectory(parent); err != nil {
@@ -84,13 +87,21 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if !l.fileTurn {
 		return write(path)
 	}
+	return l.writeSaved(path, write)
+}
+
+// writeSaved keeps the file as it was before the turn's first change to it.
+func (l *live) writeSaved(path string, write func(string) error) error {
 	l.projects.Lock()
 	defer l.projects.Unlock()
-	dest, err := turnFilePath(l.c.Repo, path)
+	if err := l.stillLet(); err != nil {
+		return err
+	}
+	dest, err := turnFilePath(l.c.Folder, path)
 	if err != nil {
 		return err
 	}
-	manifest := fileTurnPath(l.c.Dir, l.backedUp)
+	manifest := fileTurnPath(l.c.Dir, strconv.Itoa(l.backedUp))
 	previous, saved, err := saveTurnFile(manifest, dest)
 	if errors.Is(err, errNotFile) {
 		return err
@@ -98,7 +109,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 	if err != nil {
 		// A turn restores all of its files or none: drop what it saved so far.
 		if drop := os.Remove(manifest); drop != nil && !errors.Is(drop, os.ErrNotExist) {
-			err = fmt.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
+			err = lang.Errorf("%w · 남은 백업 정리 실패: %w", err, drop)
 		}
 		if err := l.loseTurn(err); err != nil {
 			return err
@@ -146,36 +157,28 @@ func saveTurnFile(manifest, dest string) (previous []byte, saved bool, err error
 	return previous, true, fileio.WriteFile(manifest, data, 0600)
 }
 
-func (e *Engine) restoreFileTurn(project, manifest string) error {
-	var files map[string]turnFile
-	if _, err := fileio.ReadJSON(manifest, &files, false); err != nil {
-		return err
-	}
+// checkRestore finds out before any file is written that each is still where it was, may be written, and is a file.
+func (e *Engine) checkRestore(c store.Conversation, paths ...string) error {
+	folder := folderOf(c)
 	e.settings.Lock()
 	rules, err := e.loadRules()
 	e.settings.Unlock()
 	if err != nil {
 		return err
 	}
-	paths := slices.Sorted(maps.Keys(files))
 	for _, path := range paths {
-		dest, err := turnFilePath(project, path)
+		dest, err := turnFilePath(folder, path)
 		if err != nil {
 			return err
 		}
-		if fileio.NormalizedPath(dest) != fileio.NormalizedPath(path) || rules.Decide(project, "full", "write", path).Effect == "deny" {
-			return fmt.Errorf("되돌릴 파일의 위치 또는 권한이 바뀜: %s", path)
+		if fileio.NormalizedPath(dest) != fileio.NormalizedPath(path) || rules.Decide(placeOf(c), "full", "write", path).Effect == "deny" {
+			return lang.Errorf("되돌릴 파일의 위치 또는 권한이 바뀜: %s", path)
 		}
 		info, err := os.Lstat(path)
 		if err == nil && !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
-			return fmt.Errorf("되돌릴 파일의 종류가 바뀜: %s", path)
+			return lang.Errorf("되돌릴 파일의 종류가 바뀜: %s", path)
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	for _, path := range paths {
-		if err := files[path].restore(path); err != nil {
 			return err
 		}
 	}

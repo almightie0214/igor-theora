@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
 import { Icon } from './icons'
+import { say } from './text'
 
 const taskTabs = ['progress', 'record', 'log', 'context', 'report', 'changes'] as const
-const pieceTabs = ['log', 'changes', 'context', 'report'] as const
-const labels = {progress: '진행', record: '기록', log: '명령', context: '컨텍스트', report: '보고', changes: '변경'}
+const pieceTabs = ['talk', 'changes', 'context', 'report'] as const
+const labels = {talk: say('대화#하나'), progress: say('진행'), record: say('기록'), log: say('명령#여럿'), context: say('컨텍스트'), report: say('보고'), changes: say('변경')}
 
-export function PanelTabs({ selected, piece = false, choose, children }: {
-  selected: string; piece?: boolean; choose: (tab: string) => void; children?: ReactNode
+export function PanelTabs({ selected, piece, choose, children }: {
+  selected: string; /** What of a Task the tabs are of. The orchestrator and the reviewer change no files. */ piece?: 'piece' | 'role'; choose: (tab: string) => void; children?: ReactNode
 }) {
-  const tabs = piece ? pieceTabs : taskTabs
-  return <div className="ptabs" role="tablist" aria-label={piece ? '조각 보기' : 'Task 패널 보기'}>{tabs.map((tab, i) => {
+  const tabs = piece ? pieceTabs.filter(tab => piece === 'piece' || tab !== 'changes') : taskTabs
+  return <div className="ptabs" role="tablist" aria-label={piece ? say('조각 보기') : say('Task 패널 보기')}>{tabs.map((tab, i) => {
     const label = labels[tab]
     return <button key={tab} id={'tab-' + tab} className="ptab" role="tab" aria-selected={selected === tab}
       aria-controls="panel-body" tabIndex={selected === tab ? 0 : -1} title={label} aria-label={label}
@@ -21,6 +22,6 @@ export function PanelTabs({ selected, piece = false, choose, children }: {
         const next = tabs[index]
         document.getElementById('tab-' + next)?.focus()
         if (selected !== next) choose(next)
-      }}><Icon name={tab === 'report' ? 'inbox' : tab}/><span className="lb">{label}</span></button>
+      }}><Icon name={tab === 'report' ? 'inbox' : tab === 'talk' ? 'comment' : tab}/><span className="lb">{label}</span></button>
   })}{children}</div>
 }

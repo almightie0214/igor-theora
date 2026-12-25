@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
@@ -39,8 +41,8 @@ type Env struct {
 }
 
 type Command struct {
-	// Preview receives bounded snapshots of foreground output without consuming the result.
-	Preview                      func([]byte) `json:"-"`
+	// Printed receives a foreground command's output as it prints it, without consuming the result.
+	Printed                      func([]byte) `json:"-"`
 	Line, Dir, OutputFile, Stdin string
 	Env                          map[string]string
 	Timeout, Stall               time.Duration
@@ -49,18 +51,20 @@ type Command struct {
 const DefaultStall = 20 * time.Minute
 
 // StopText says in words why the worker stopped a command.
-func StopText(stopped string) string {
+func StopText(stopped string) error {
 	switch stopped {
+	case "":
+		return nil
 	case "stalled":
-		return "출력·입출력 없이 멈춤"
+		return lang.Errorf("출력·입출력 없이 멈춤")
 	case "timeout":
-		return "시간 제한에 걸림"
+		return lang.Errorf("시간 제한에 걸림")
 	case "canceled":
-		return "취소됨"
+		return lang.Errorf("취소됨")
 	case "closed":
-		return "세션이 끝나 멈춤"
+		return lang.Errorf("세션이 끝나 멈춤")
 	}
-	return stopped
+	return errors.New(stopped)
 }
 
 // Outcome is an exit code, with the reason the worker stopped the command.
@@ -68,7 +72,7 @@ func Outcome(exit int, stopped string) string {
 	if stopped == "" {
 		return fmt.Sprintf("exit %d", exit)
 	}
-	return fmt.Sprintf("exit %d, %s", exit, StopText(stopped))
+	return fmt.Sprintf("exit %d, %v", exit, StopText(stopped))
 }
 
 type Result struct {
@@ -85,7 +89,7 @@ type request struct {
 	Op, Path, Pattern, Glob string
 	First, Last             int
 	ContextLines            int
-	PreviewOutput           bool `json:",omitempty"`
+	PrintOutput             bool `json:",omitempty"`
 	Edits                   []Edit
 	Command
 	Folders          Env
@@ -175,6 +179,30 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	return w, err
 }
 
+// Broken is a sandbox that the Windows app can mend, by its registration ("register") or by leave to read what the
+// person installed in their profile ("profile").
+type Broken struct {
+	error
+	Mend string
+}
+
+func (b *Broken) Unwrap() error { return b.error }
+
+// Check gives the version of srt and why it cannot isolate commands.
+func Check(ctx context.Context) (string, error) {
+	dir, err := srtRuntimeDir()
+	if err != nil {
+		return "", err
+	}
+	var pkg struct {
+		Version string `json:"version"`
+	}
+	if _, err := fileio.ReadJSON(filepath.Join(dir, "package.json"), &pkg, false); err != nil {
+		return "", err
+	}
+	return pkg.Version, checkSandbox(ctx)
+}
+
 //go:embed srt-version.txt
 var supportedRuntime string
 
@@ -204,7 +232,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 		input.Close()
 		return nil, err
 	}
-	cmd := exec.Command(nodePath(), "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
+	cmd := exec.Command(NodePath(), "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
 
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
@@ -212,7 +240,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 }
 
 func reinstallError(err error) error {
-	return fmt.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 일반 설정에서 다시 등록하세요(관리자 승인 필요).", err)
+	return lang.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 설정 → 상태에서 다시 등록하세요(관리자 승인 필요).", err)
 }
 
 func launcherError(err error, stderr string) error {
@@ -260,7 +288,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 		cmd.Stderr = messages
 		go func() {
 			if _, err := replies.Write(append(settings, '\n')); err != nil {
-				end(fmt.Errorf("srt 설정 전달: %w", err))
+				end(lang.Errorf("srt 설정 전달: %w", err))
 			}
 		}()
 	}
@@ -287,7 +315,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 			err = errors.Join(err, messages.closeFailure)
 			w.releaseErr = messages.releaseFailure
 		} else if err != nil {
-			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
+			err = lang.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
 		w.err = err
 		writer.Close()

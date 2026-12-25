@@ -31,6 +31,27 @@ func InstalledHome() (string, error) {
 	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
+// Folders that Theora clears when it starts.
+const (
+	MCPTests      = "mcp-test"      // workers of running tests
+	SkillInstalls = "skill-install" // clones and copies of running installs
+)
+
+// OwnPlaces gives what only Theora writes in its home: its records, its settings, and the programs it runs outside of the
+// sandbox. What it reads there it trusts, so no tool of a conversation writes there. A star stands for any name, and two for
+// all that a folder holds. The memories, skills and plugins are not here, for conversations keep them too, nor are the
+// checkouts of Tasks, which a person may want a conversation to work on.
+func OwnPlaces(home string) []string {
+	places := []string{filepath.Join("projects", "*", "*.lock")}
+	for _, folder := range []string{"archive", "bin", "config", "data", "git", MCPTests, "node", "npm", "sandbox", "setup", SkillInstalls, "projects/*/conversations", "projects/*/internal.git", "projects/*/runs"} {
+		places = append(places, filepath.Join(filepath.FromSlash(folder), "**"))
+	}
+	for i, place := range places {
+		places[i] = filepath.Join(home, place)
+	}
+	return places
+}
+
 // The worker must never inherit read access to these stores from Programs.
 func PrivateDirs(home string) []string {
 	return []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects"), filepath.Join(home, "archive")}
@@ -70,6 +91,12 @@ func SecretsDir(profile string) (string, error) {
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }
 
+// BrowserProfiles holds what the shared browser keeps while it runs, the cookies of logins among it.
+func BrowserProfiles(profile string) (string, error) {
+	secrets, err := SecretsDir(profile)
+	return filepath.Join(secrets, "browser"), err
+}
+
 // ProfileSecrets are credential paths under the user profile, slash-separated.
 // Permission rules deny them to tools and the sandbox keeps the worker out.
 var ProfileSecrets = []string{".ssh", ".aws", ".azure", ".gnupg", ".config/gh", ".git-credentials", ".netrc", ".claude.json"}
@@ -82,7 +109,7 @@ type Settings struct {
 	Compact int
 }
 
-// ReadSettings reads theora.json once; stall is used when no limit is set.
+// ReadSettings reads theora.json once; stall is used when no limit is set. With an error it gives the first values.
 func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	var file struct {
 		Minutes *float64 `json:"no_progress_minutes"` // fractions allowed, e.g. 0.5
@@ -93,20 +120,21 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
+	first := Settings{Stall: stall, Compact: DefaultCompact}
 	if err != nil {
-		return Settings{}, err
+		return first, err
 	}
-	s := Settings{Stall: stall, Compact: DefaultCompact}
+	s := first
 	if file.Compact != nil {
 		if *file.Compact < 1 || *file.Compact > 100 {
-			return Settings{}, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
+			return first, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
 		}
 		s.Compact = *file.Compact
 	}
 	if n := file.Minutes; n != nil && *n != 0 {
 		stall := *n * float64(time.Minute)
 		if *n < 0 || stall >= math.MaxInt64 || stall < float64(time.Millisecond) {
-			return Settings{}, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
+			return first, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
 		}
 		s.Stall = time.Duration(stall)
 	}

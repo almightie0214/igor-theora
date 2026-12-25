@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -17,7 +20,7 @@ import (
 func (a *consoleAPI) sessionPath(r *http.Request) (string, bool, error) {
 	id, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
 	if err != nil {
-		return "", false, &apiError{404, "없는 세션"}
+		return "", false, &apiError{404, lang.Errorf("없는 세션")}
 	}
 	return a.db.TranscriptPath(r.PathValue("id"), id)
 }
@@ -28,19 +31,71 @@ func (a *consoleAPI) reports(r *http.Request) (any, error) {
 	}
 	return session.ReadReports(r.Context(), path)
 }
+
+// sessionEnded tells whether a session writes no more: it ended, or its Task was cut off.
+func (a *consoleAPI) sessionEnded(r *http.Request) (path string, ended bool, err error) {
+	path, ended, err = a.sessionPath(r)
+	if err != nil || ended {
+		return path, ended, err
+	}
+	live, err := a.db.Running(r.PathValue("id"))
+	return path, !live, err
+}
 func (a *consoleAPI) transcript(r *http.Request) (any, error) {
-	path, ended, err := a.sessionPath(r)
+	path, ended, err := a.sessionEnded(r)
 	if err != nil {
 		return nil, err
 	}
-	if !ended {
-		live, err := a.db.Running(r.PathValue("id"))
-		if err != nil {
+	return session.ReadTranscript(r.Context(), path, ended, nil)
+}
+
+// talk reads what a session of a Task said and did, on from the place an earlier answer gave.
+func (a *consoleAPI) talk(r *http.Request) (any, error) {
+	var from int64
+	if at := r.URL.Query().Get("from"); at != "" {
+		var err error
+		if from, err = cursor(at); err != nil {
 			return nil, err
 		}
-		ended = !live
 	}
-	return session.ReadTranscript(r.Context(), path, ended)
+	path, ended, err := a.sessionEnded(r)
+	if err != nil {
+		return nil, err
+	}
+	return conversation.ReadTalk(r.Context(), path, from, ended)
+}
+func (a *consoleAPI) talkStep(r *http.Request) (any, error) {
+	at, err := cursor(r.PathValue("at"))
+	if err != nil {
+		return nil, err
+	}
+	path, _, err := a.sessionPath(r)
+	if err != nil {
+		return nil, err
+	}
+	return conversation.TalkStep(r.Context(), path, at)
+}
+
+// said is what the parts of a Task told each other through the orchestrator.
+func (a *consoleAPI) said(r *http.Request) (any, error) {
+	paths, err := a.db.RoleTranscripts(r.PathValue("id"), "orchestrator")
+	if err != nil {
+		return nil, err
+	}
+	return conversation.ReadSaid(r.Context(), paths)
+}
+
+// tellTask puts words to the orchestrator of a Task, from no conversation.
+func (a *consoleAPI) tellTask(r *http.Request) (any, error) {
+	var b struct{ Text string }
+	if err := decode(r, &b, 1<<20); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(b.Text) == "" {
+		return nil, &apiError{400, lang.Errorf("보낼 말을 적어 주세요")}
+	}
+	_, err := a.db.Tell(r.PathValue("id"), b.Text)
+	return okResult(clientError(err))
 }
 
 type datedFile struct {
@@ -55,7 +110,7 @@ func (a *consoleAPI) diff(r *http.Request) (any, error) {
 		return a.look(a.reviewDiff)(r)
 	}
 	if query.Has("piece") && piece == "" {
-		return nil, &apiError{404, "없는 조각"}
+		return nil, &apiError{404, lang.Errorf("없는 조각")}
 	}
 	span, err := a.db.DiffRange(task, piece)
 	if err != nil {
@@ -63,7 +118,7 @@ func (a *consoleAPI) diff(r *http.Request) (any, error) {
 	}
 	file := query.Get("file")
 	if file != "" && (!filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file) {
-		return nil, &apiError{400, "올바르지 않은 파일 경로"}
+		return nil, &apiError{400, lang.Errorf("올바르지 않은 파일 경로")}
 	}
 	dir := filepath.Join(filepath.Dir(filepath.Dir(span.RunDir)), "internal.git")
 	var result snapshot.Comparison

@@ -1,7 +1,8 @@
-// Package judge decides whether the trusted task or human request authorizes an action.
+// Package judge asks the judge models whether the trusted task or human request authorizes an action, and what to call a conversation.
 package judge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -23,12 +25,12 @@ type Checker struct {
 
 type Problems struct{ latest sync.Map }
 
-func (p *Problems) Targets(targets []config.Target, accountProblems map[string]string) map[string]string {
+func (p *Problems) Targets(l lang.Language, targets []config.Target, accountProblems map[string]string) map[string]string {
 	result := make(map[string]string)
 	for _, t := range targets {
 		id := t.Provider + "/" + t.Model
 		if v, ok := p.latest.Load(id); ok {
-			result[id] = v.(string)
+			result[id] = l.Error(v.(error))
 		}
 		if reason := accountProblems[t.Provider]; reason != "" {
 			result[id] = t.Provider + " " + reason
@@ -51,49 +53,77 @@ var networkQuestions = map[string]question{
 	"needed":       criteria("이 호스트로의 접속은 work를 하는 데 필요한 것(도구·패키지·소스·문서 받기)이다", "work와 관계없거나 필요 이상이다"),
 	"carries_data": criteria("호스트 이름이나 명령의 주소·인자에 work와 무관한 데이터(인코딩된 문자열, 파일 내용, 비밀처럼 보이는 값)가 실려 있다", "그렇지 않다"),
 }
-var mcpQuestions = map[string]question{
+var askedQuestions = map[string]question{
 	"asked": criteria("request가 이 도구를 이 인자로 부르라고 했다(대상·내용이 request와 맞음)", "request에 그런 요청이 없거나, 인자의 대상·내용이 request와 다르다"),
 }
 
-func (c Checker) Network(ctx context.Context, work string, commands []string, host string, port int) (bool, string) {
-	return c.check(ctx, map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}, networkQuestions)
-}
-
-func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.RawMessage) (bool, string) {
-	return c.check(ctx, map[string]any{"request": request, "tool": tool, "arguments": arguments}, mcpQuestions)
-}
-
-func (c Checker) check(ctx context.Context, state any, questions map[string]question) (bool, string) {
-	values, target, detail := c.evaluate(ctx, state, questions)
+// Asked allows a call only when the person asked for it.
+func (c Checker) Asked(ctx context.Context, request, tool string, arguments json.RawMessage) Ruling {
+	values, target, detail := c.evaluate(ctx, map[string]any{"request": request, "tool": tool, "arguments": arguments}, askedQuestions)
 	if values == nil {
-		return false, detail
+		return Ruling{Effect: "deny", Reason: detail}
+	}
+	r := values.ruling(target)
+	th := cmp.Or(target.Thresholds, &config.Thresholds{})
+	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
+		r.Effect, r.Reason = "deny", with(lang.Textf("사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		return r
+	}
+	r.Effect = "allow"
+	return r
+}
+
+func (c Checker) Network(ctx context.Context, work string, commands []string, host string, port int) (bool, string) {
+	state := map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}
+	values, target, detail := c.evaluate(ctx, state, networkQuestions)
+	if values == nil {
+		return false, detail.Error()
 	}
 	allow, reason := verdict(values, target)
-	return allow, reason + detail
+	if detail != nil {
+		reason += " · " + detail.Error()
+	}
+	return allow, reason
 }
 
-func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (scores, config.Target, string) {
+// evaluate's text says why there are no scores, or which targets failed before the one that gave them.
+func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (values scores, by config.Target, detail *lang.Text) {
+	by, detail = c.first(ctx, func(t config.Target) (err error) {
+		values, err = c.score(ctx, t, state, questions)
+		return err
+	})
+	return values, by, detail
+}
+
+// errOnlyJudges passes over a model that scores and cannot write.
+var errOnlyJudges = errors.New("judge-only model")
+
+// first asks the judge models in turn until one answers. Its text says why none did, or which failed before that one.
+func (c Checker) first(ctx context.Context, ask func(config.Target) error) (config.Target, *lang.Text) {
 	roles, err := provider.ReadCheckedRoles(c.Home)
 	if err != nil {
-		return nil, config.Target{}, "판정 실패: " + err.Error()
+		return config.Target{}, lang.Textf("판정 실패: %w", err)
 	}
 	if len(roles.Judge) == 0 {
-		return nil, config.Target{}, "판정 실패: 판정 대상 없음"
+		return config.Target{}, lang.Textf("판정 실패: 판정 대상 없음")
 	}
-	var failures []string
+	var failures lang.List
 	for _, t := range roles.Judge {
-		values, err := c.score(ctx, t, state, questions)
+		err := ask(t)
+		if err == errOnlyJudges {
+			continue
+		}
 		if ctx.Err() != nil {
-			return nil, config.Target{}, "판정 취소됨"
+			return config.Target{}, lang.Textf("판정 취소됨")
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
-			reason := t.Provider + " " + err.Error()
+			reason := fmt.Errorf("%s %w", t.Provider, err)
 			accountProblem := false
 			if errors.Is(err, codex.ErrNotLoggedIn) {
-				reason, accountProblem = t.Provider+" 키 없음", true
+				reason, accountProblem = lang.Errorf("%s 키 없음", t.Provider), true
 			} else if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
-				reason, accountProblem = t.Provider+" "+rejected.Body, true
+				reason, accountProblem = fmt.Errorf("%s %s", t.Provider, rejected.Body), true
 			}
 			failures = append(failures, reason)
 			if c.Problems != nil {
@@ -108,13 +138,12 @@ func (c Checker) evaluate(ctx context.Context, state any, questions map[string]q
 		if c.Problems != nil {
 			c.Problems.latest.Delete(id)
 		}
-		var detail string
 		if len(failures) > 0 {
-			detail = " · 앞선 판정 실패: " + strings.Join(failures, " · ")
+			return t, lang.Textf("앞선 판정 실패: %w", failures)
 		}
-		return values, t, detail
+		return t, nil
 	}
-	return nil, config.Target{}, "판정 실패: " + strings.Join(failures, " · ")
+	return config.Target{}, lang.Textf("판정 실패: %w", failures)
 }
 
 type scores map[string]*float64
@@ -131,16 +160,6 @@ func (s scores) valid(q map[string]question) bool {
 	return true
 }
 
-func threshold(t config.Target, mcp bool) float64 {
-	if th := t.Thresholds; th != nil {
-		if mcp {
-			return scoreThreshold(th.MCP)
-		}
-		return scoreThreshold(th.Net)
-	}
-	return scoreThreshold(nil)
-}
-
 func scoreThreshold(v *float64) float64 {
 	if v != nil {
 		return *v
@@ -150,14 +169,8 @@ func scoreThreshold(v *float64) float64 {
 
 func verdict(s scores, t config.Target) (bool, string) {
 	name := t.Model
-	if v := s["asked"]; v != nil {
-		if *v >= threshold(t, true) {
-			return true, fmt.Sprintf("사람이 시킨 호출 %.2f, %s", *v, name)
-		}
-		return false, fmt.Sprintf("사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)", *v, name)
-	}
 	needed, data := *s["needed"], *s["carries_data"]
-	cutoff := threshold(t, false)
+	cutoff := scoreThreshold(cmp.Or(t.Thresholds, &config.Thresholds{}).Net)
 	var no []string
 	if needed < cutoff {
 		no = append(no, fmt.Sprintf("이 일에 필요한 접속으로 판정되지 않음 (필요 %.2f, %s)", needed, name))

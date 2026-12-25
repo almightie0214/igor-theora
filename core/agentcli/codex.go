@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (cmd Command) codexServer(ctx context.Context, stall time.Duration, fn func(*client) error) error {
@@ -76,12 +77,12 @@ func (c *client) codexModels(models map[string]codex.Model) error {
 		}
 		if page.NextCursor == "" {
 			if len(models) == 0 {
-				return errors.New("Codex 모델 목록이 비었습니다")
+				return lang.Errorf("Codex 모델 목록이 비었습니다")
 			}
 			return nil
 		}
 		if seen[page.NextCursor] {
-			return errors.New("Codex 모델 목록 페이지 반복")
+			return lang.Errorf("Codex 모델 목록 페이지 반복")
 		}
 		seen[page.NextCursor] = true
 		params["cursor"] = page.NextCursor
@@ -190,7 +191,7 @@ func (s *codexStream) openThread(params object, resume string) error {
 		err := s.call("thread/resume", params, &result)
 		if err == nil {
 			if result.Thread.ID != resume {
-				return errors.New("Codex 재개 스레드 ID 불일치")
+				return lang.Errorf("Codex 재개 스레드 ID 불일치")
 			}
 			s.thread, s.resumed = resume, true
 			return nil
@@ -206,7 +207,7 @@ func (s *codexStream) openThread(params object, resume string) error {
 	}
 	s.thread = result.Thread.ID
 	if s.thread == "" {
-		return errors.New("Codex 스레드 ID 누락")
+		return lang.Errorf("Codex 스레드 ID 누락")
 	}
 	return nil
 }

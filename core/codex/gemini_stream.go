@@ -49,6 +49,7 @@ func decodeGemini(r io.Reader, stream Stream) (Response, error) {
 	result := Response{}
 	var text strings.Builder
 	var calls []Item
+	var thinking Thinking
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 4096), 16<<20)
 	var err error
@@ -64,7 +65,7 @@ func decodeGemini(r io.Reader, stream Stream) (Response, error) {
 		}
 		geminiMetadata(&result, chunk)
 		if len(chunk.Candidates) > 0 {
-			err = geminiParts(chunk.Candidates[0].Content.Parts, &text, &calls, stream)
+			err = geminiParts(chunk.Candidates[0].Content.Parts, &text, &calls, &thinking, stream)
 		}
 		if err != nil || chunk.Error != nil || chunk.Feedback.Block != "" {
 			break
@@ -127,12 +128,15 @@ func geminiMetadata(result *Response, chunk geminiChunk) {
 	}
 }
 
-func geminiParts(parts []geminiPart, text *strings.Builder, calls *[]Item, stream Stream) error {
+func geminiParts(parts []geminiPart, text *strings.Builder, calls *[]Item, thinking *Thinking, stream Stream) error {
 	for _, part := range parts {
-		if !part.Thought {
-			stream.Text(part.Text)
-			text.WriteString(part.Text)
+		if part.Thought {
+			thinking.Add(stream, part.Text)
+			continue
 		}
+		thinking.End(stream)
+		stream.Text(part.Text)
+		text.WriteString(part.Text)
 		if part.Call == nil {
 			continue
 		}

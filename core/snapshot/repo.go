@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,6 +23,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Repo struct {
@@ -30,6 +34,7 @@ type Repo struct {
 	local               map[string]bool
 	ignores             *baseIgnores // nil until SetExportBase
 	excludes            map[string]bool
+	held                map[string]bool // set by Project
 	memo                *runMemo
 	known               *storeMemo // shared by the copies of one Open
 }
@@ -237,7 +242,7 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 }
 
 func (r *Repo) initStore(ctx context.Context) error {
-	r.setEnv()
+	r.setEnv(gitops.EmptyTree(""))
 	marker := filepath.Join(r.dir, "snapshot-empty-config")
 	info, err := os.Lstat(marker)
 	if errors.Is(err, os.ErrNotExist) {
@@ -275,7 +280,9 @@ func (r *Repo) publishStore(ctx context.Context) (err error) {
 	return fileio.WriteFile(marker, nil, 0600)
 }
 
-func (r *Repo) setEnv() {
+// setEnv takes the empty tree in the object format of the store. Git that it starts in the project's repository, which has
+// the same, heeds it too.
+func (r *Repo) setEnv(empty string) {
 	dir := r.dir
 	config := filepath.Join(dir, "snapshot-empty-config")
 	// Allowlist the host environment. In particular no inherited GIT_* setting
@@ -287,7 +294,7 @@ func (r *Repo) setEnv() {
 	}
 	r.env = append(r.env, "GIT_DIR="+dir, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+config, "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C",
-		"GIT_ATTR_SOURCE="+gitops.EmptyTree(""), // the store is SHA-1
+		"GIT_ATTR_SOURCE="+empty,
 		"HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir)
 }
 
@@ -307,6 +314,31 @@ func pathKey(name string) string {
 	return name
 }
 
+// Project tells r that it works on a project's own folder, and names the files of the project. A repository in a folder
+// that holds none of them is not the project's but a checkout of its own, in which somebody else may be at work: r leaves
+// it alone as if it were excluded. A submodule is the project's.
+func (r *Repo) Project(files iter.Seq[string]) { r.held = foldersOf(files) }
+
+// Excludes names what r leaves alone, with the repositories that it found.
+func (r *Repo) Excludes() []string { return slices.Sorted(maps.Keys(r.excludes)) }
+
+// foldersOf gives files, submodules among them, and the folders they are in.
+func foldersOf(files iter.Seq[string]) map[string]bool {
+	held := map[string]bool{}
+	for p := range files {
+		for p != "" && p != "." && !held[pathKey(p)] {
+			held[pathKey(p)] = true
+			p = path.Dir(p)
+		}
+	}
+	return held
+}
+
+// apart tells that a folder with these entries is a repository of its own, by what the project holds.
+func apart(dir string, entries []fs.DirEntry, held map[string]bool) bool {
+	return dir != "." && !held[pathKey(dir)] && slices.ContainsFunc(entries, func(d fs.DirEntry) bool { return strings.EqualFold(d.Name(), ".git") })
+}
+
 // Covers reports whether a snapshot taken with these exclusions speaks for the
 // slash-separated project path name: it records every file outside the excluded
 // folders and .git, so a file it lacks there did not exist.
@@ -322,20 +354,39 @@ func Covers(excludes []string, name string) bool {
 }
 
 // Excluded reports whether a slash-separated worktree path is protected.
-func (r *Repo) Excluded(name string) bool {
-	name = pathKey(name)
+func (r *Repo) Excluded(name string) bool { return r.outside(name) != "" }
+
+// outside gives what r leaves alone and a path lies in, empty for nothing.
+func (r *Repo) outside(name string) string {
 	var prefix string
 	for part := range strings.SplitSeq(name, "/") {
-		prefix += part
-		if strings.EqualFold(part, ".git") || r.excludes[prefix] {
-			return true
+		prefix = path.Join(prefix, part)
+		if strings.EqualFold(part, ".git") || r.excludes[pathKey(prefix)] {
+			return prefix
 		}
-		prefix += "/"
 	}
-	return false
+	return ""
 }
 
+// inTheWay says that something which r leaves alone lies where a file is to go.
+func inTheWay(name, there string) error {
+	return lang.Errorf("%s: 이 자리에 `%s`이(가) 이미 있어 쓰지 않았습니다. Git이 무시하는 것이거나 다른 저장소, 또는 이름의 대소문자만 다른 파일입니다. 그것을 옮기거나 지운 뒤 다시 하세요. 이 파일이 필요 없으면 커밋에서 빼도 됩니다", name, there)
+}
+
+// command runs Git on what r keeps. Names there are apart that differ only in case, whatever the disk under them can hold: Git
+// would otherwise write a file down under the name that it had before.
 func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
+	return r.isolated(ctx, append([]string{"-c", "core.ignorecase=false"}, args...)...)
+}
+
+// baseCommand runs Git on the pinned base checkout, whose names and ignore rules mean what they do on this disk.
+func (r *Repo) baseCommand(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := r.isolated(ctx, append([]string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + r.ignoreDir}, args...)...)
+	cmd.Dir = r.ignoreDir
+	return cmd
+}
+
+func (r *Repo) isolated(ctx context.Context, args ...string) *exec.Cmd {
 	empty := filepath.Join(r.dir, "snapshot-empty-config")
 	cmd := gitops.Command(ctx, r.git, append([]string{
 		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,

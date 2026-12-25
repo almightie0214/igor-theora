@@ -87,11 +87,22 @@ func TestSandboxLiveMode(t *testing.T) {
 	c.sandboxNote("First edit")
 }
 
-// Behavior 49: permission answers control file writes and an intervening deny rule still blocks an approved write.
+// Behavior 49: permission answers control file writes and an intervening deny rule still blocks an approved write. A
+// person who keeps the records of other projects to themselves is asked before one is read.
 func TestSandboxPermissionAnswer(t *testing.T) {
 	t.Parallel()
 	c := sandboxConsole(t)
+	repo := c.repo
+	c.repo = projectRepo(t)
 	c.sandboxOpen()
+	c.repo = repo
+	c.sandboxOpen()
+	c.call("POST", "/api/permissions", permission.Rule{Action: "read", Target: filepath.Join(c.home, "projects") + "/**", Effect: "ask"}, 200)
+	c.sandboxSend("Look elsewhere", testdir.CallReply("past", "query", "Hello", "other_projects", true))
+	c.sandboxAnswer(c.sandboxPending(), "deny")
+	if out := c.sandboxResult("Look elsewhere"); strings.Contains(out, "theora://c/") {
+		t.Fatalf("read without leave: %s", out)
+	}
 	for _, tc := range []struct{ word, decision string }{
 		{"Allowed edit", "allow_once"}, {"Refused edit", "deny"}, {"Restricted edit", "allow_once"},
 	} {

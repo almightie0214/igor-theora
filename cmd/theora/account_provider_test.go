@@ -139,7 +139,7 @@ func accountFiles(t *testing.T, c *testConsole, events consoleEvents, path, prov
 	case "gemini":
 		sent = []string{`"mimeType":"application/pdf"`, `"data":"` + pdf + `"`}
 	}
-	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": files}, 200)
+	c.call("POST", path+"/messages", map[string]any{"text": ask, "files": c.attach(path, files...)}, 200)
 	waitConsole(t, events, "reply to the attached files", func() bool {
 		v := c.view(path)
 		asked := slices.IndexFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == ask })

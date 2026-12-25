@@ -13,12 +13,12 @@ import (
 )
 
 // os/exec does not expose PROC_THREAD_ATTRIBUTE_JOB_LIST. Pass both the job
-// and the precise set of inheritable stdio handles in the creation attributes.
+// and the precise set of inheritable handles in the creation attributes.
 func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, isolateConsole bool) (func() (int, error), error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
-	var handles [3]windows.Handle
+	handles := make([]windows.Handle, 3)
 	for i, stream := range []any{cmd.Stdin, cmd.Stdout, cmd.Stderr} {
 		file, ok := stream.(*os.File)
 		if stream == nil {
@@ -42,7 +42,12 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, isolateConsole boo
 		// A worker's shell and MCP children share the worker's console.
 		flags = windows.CREATE_NO_WINDOW
 	}
-	info, err := createJobProcess(cmd, job, &handles, 0, flags)
+	if cmd.SysProcAttr != nil {
+		for _, h := range cmd.SysProcAttr.AdditionalInheritedHandles {
+			handles = append(handles, windows.Handle(h))
+		}
+	}
+	info, err := createJobProcess(cmd, job, handles, 0, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +64,9 @@ func launchInJob(cmd *exec.Cmd, job windows.Handle, pid *int, isolateConsole boo
 	}, nil
 }
 
-// createJobProcess starts cmd in job with either the given inheritable stdio handles
+// createJobProcess starts cmd in job with either the given inheritable handles, first those for stdio,
 // or, when console is set, attached to that pseudo console and inheriting nothing.
-func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Handle, console windows.Handle, flags uint32) (windows.ProcessInformation, error) {
+func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles []windows.Handle, console windows.Handle, flags uint32) (windows.ProcessInformation, error) {
 	var info windows.ProcessInformation
 	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
@@ -77,7 +82,7 @@ func createJobProcess(cmd *exec.Cmd, job windows.Handle, handles *[3]windows.Han
 	flags |= windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT
 	inherit := console == 0
 	if inherit {
-		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), unsafe.Sizeof(*handles)); err != nil {
+		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(handles[0])); err != nil {
 			return info, err
 		}
 		si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW

@@ -3,13 +3,14 @@ package snapshot
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"io/fs"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // File is one recorded file: its Git mode and blob ID.
@@ -145,7 +146,7 @@ func readBlob(br *bufio.Reader, limit int64) (string, Blob, error) {
 	}
 	f := strings.Fields(header)
 	if len(f) != 3 || f[1] != "blob" {
-		return "", Blob{}, fmt.Errorf("스냅샷 객체를 읽을 수 없음: %s", strings.TrimSpace(header))
+		return "", Blob{}, lang.Errorf("스냅샷 객체를 읽을 수 없음: %s", strings.TrimSpace(header))
 	}
 	size, err := strconv.Atoi(f[2])
 	if err != nil {

@@ -2,11 +2,17 @@ import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { Icon } from './icons'
+import { say } from './text'
 
 export function SettingsDialog({title, close, children, footer}: {title:string; close:()=>void; children:ReactNode; footer:ReactNode}) {
   return <Dialog isOpen width={440} className="s-dialog" aria-label={title} onOpenChange={open => {if (!open) close()}}>
     <header>{title}</header><div className="s-dialog-body">{children}</div><footer>{footer}</footer>
   </Dialog>
+}
+
+export function Choices({label, values, value, set}: {label: string; values: [string, string][]; value: string; set: (v: string) => void}) {
+  return <div className="s-seg" role="group" aria-label={label}>{values.map(([key, name]) =>
+    <button type="button" key={key} aria-pressed={value === key} onClick={() => set(key)}>{name}</button>)}</div>
 }
 
 /** One row and whatever the list shows under it before the next row (a note, an error), which move together. */
@@ -100,7 +106,7 @@ export function OrderHandle({label,index,count,move}: {label:string; index:numbe
     const drag = active.current
     if (drag && drag.id === e.pointerId) preview(drag,e.clientY)
   }
-  return <button type="button" className="s-grip" aria-label={label} title="끌어서 순서 변경 · Alt+위/아래"
+  return <button type="button" className="s-grip" aria-label={label} title={say('끌어서 순서 변경 · Alt+위/아래')} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
     onKeyDown={e => {
       if (!e.altKey || !['ArrowUp','ArrowDown'].includes(e.key)) return
       e.preventDefault()

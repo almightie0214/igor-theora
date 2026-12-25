@@ -1,0 +1,33 @@
+.times { padding:10px 14px 4px }
+.pbody .times { padding:0 0 10px }
+.times .lanes { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; align-items:center; font-size:12px; color:var(--soft) }
+.times .lane { position:relative; height:20px; border-radius:4px; background:var(--bar-track); overflow:hidden }
+.times .lane button { position:absolute; top:3px; bottom:3px; min-width:3px; padding:0; border:0; border-radius:3px; background:var(--mark); cursor:pointer }
+.times .lane button::after { content:""; position:absolute; inset:-3px 0 }
+.times .lane button:is(:hover,.on) { background:var(--accent-fg) }
+.times .lane.wait button { background:color-mix(in oklab,var(--muted) 45%,var(--raised)) }
+.times .lane.wait button:is(:hover,.on) { background:var(--muted) }
+.times .scale { grid-column:2; display:flex; justify-content:space-between; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums }
+.times>p { margin:8px 0 10px; font-size:13px }
+.times>p small { display:block; margin-top:2px; font-size:12px; color:var(--muted) }
+.times .fill { margin:2px 0 12px }
+.times .fill h4 { display:flex; justify-content:space-between; margin:8px 0 4px; font-size:12px; font-weight:600; color:var(--soft) }
+.times .fill h4 small { font-weight:400; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums }
+.times .fill>div { position:relative }
+.times .fill svg { display:block; width:100%; height:92px; overflow:visible }
+.times .fill path { fill:none; stroke:var(--accent-fg); stroke-width:2; stroke-linejoin:round; vector-effect:non-scaling-stroke }
+.times .fill .floor { stroke:var(--line); stroke-width:1 }
+.times .fill i { position:absolute; top:0; bottom:0 }
+.times .fill b { position:absolute; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:var(--accent-fg); box-shadow:0 0 0 2px var(--bg); visibility:hidden }
+.times .fill i:is(:hover,:last-of-type) b { visibility:visible }
+.time-rows { border-top:1px solid var(--line); font-size:13px }
+.blk .time-rows { padding:0 10px }
+.time-rows>.btn { margin:6px 0 }
+.time-rows>div { display:flex; align-items:center; gap:8px; min-height:30px; border-bottom:1px solid var(--line); transition:background var(--t-slow) }
+.time-rows time { flex:none; min-width:40px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.time-rows .ell { flex:1; min-width:0 }
+.time-rows small { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.time-rows .on { background:var(--sel) }
+@media (hover:none),(max-width:759.98px) {
+  .times .lane { height:28px }
+}

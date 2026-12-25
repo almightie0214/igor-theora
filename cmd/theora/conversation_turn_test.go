@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -61,7 +62,7 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 	if err := os.Remove(marker); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+	c.goBack(c.path, seq, "files", 200)
 	if data, err := os.ReadFile(marker); err != nil || !strings.Contains(string(data), "committed") {
 		t.Fatalf("restore ran no reference-transaction hook: %q %v", data, err)
 	}
@@ -75,7 +76,7 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 	if err := os.Rename(filepath.Join(c.repo, ".git"), filepath.Join(testdir.New(t), "old-git")); err != nil {
 		t.Fatal(err)
 	}
-	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+	c.goBack(c.path, seq, "files", 200)
 	checkRefs(t, c.repo, initial, "saved", "refs/hidden/kept", long, longer)
 }
 
@@ -136,17 +137,17 @@ func longRefs(t *testing.T, c *sandboxChat, commit string) (long, longer string)
 	return ref("refs/long", size), ref("refs/longer", size+2*room)
 }
 
-// checkChanges reads the conversation's change view: the range it compared and each file's line counts.
-func checkChanges(t *testing.T, c *testConsole, path, turn string, from, to int, want ...string) {
+// checkChanges reads the conversation's change view: each file's line counts.
+func checkChanges(t *testing.T, c *testConsole, path, between string, from int, want ...string) {
 	t.Helper()
-	var got conversation.Changes
-	c.get(path+"/diff?turn="+turn, &got)
+	var got struct{ Files []conversation.ChangedFile }
+	c.get(path+"/diff?range="+between, &got)
 	var files []string
 	for _, f := range got.Files {
 		files = append(files, fmt.Sprintf("%s +%d -%d", f.Path, *f.Added, *f.Deleted))
 	}
-	if got.From != from || got.To != to || !slices.Equal(files, want) {
-		t.Fatalf("changes of %s: %d→%d %q, want %d→%d %q", turn, got.From, got.To, files, from, to, want)
+	if !slices.Equal(files, want) {
+		t.Fatalf("changes of %s: %q, want %q", between, files, want)
 	}
 	var v conversation.View
 	c.get(path, &v)
@@ -155,24 +156,56 @@ func checkChanges(t *testing.T, c *testConsole, path, turn string, from, to int,
 	}
 }
 
-func checkPatch(t *testing.T, c *testConsole, path, turn, file, want string) {
+func checkPatch(t *testing.T, c *testConsole, path, between, file, want string) {
 	t.Helper()
-	var got conversation.Changes
-	c.get(path+"/diff?turn="+turn+"&file="+url.QueryEscape(file), &got)
+	var got conversation.FileChange
+	c.get(path+"/diff?range="+between+"&file="+url.QueryEscape(file), &got)
 	if got.Patch != want || got.Truncated {
-		t.Fatalf("patch of %s in %s = %q, want %q", file, turn, got.Patch, want)
+		t.Fatalf("patch of %s in %s = %q, want %q", file, between, got.Patch, want)
 	}
 }
 
 func restorableWord(t *testing.T, c *sandboxChat, text string) int {
 	t.Helper()
-	for _, item := range c.view(c.path).Items {
-		if item.Restorable && item.Kind == "human" && item.Text == text {
-			return item.Seq
+	return changedTurn(t, c.view(c.path), text)
+}
+
+// changedTurn finds the turn that a word began, to which a person can go back, with the files that it changed.
+func changedTurn(t *testing.T, v conversation.View, text string) int {
+	t.Helper()
+	seq := startedTurn(t, v, text)
+	if !slices.ContainsFunc(v.Turns, func(s conversation.TurnStart) bool { return s.Seq == seq }) {
+		t.Fatalf("cannot put back the files that %q changed", text)
+	}
+	return seq
+}
+
+// stuckTurn checks that the files that a word changed cannot be put back, and that the person hears why.
+func stuckTurn(t *testing.T, c *testConsole, path, text string) {
+	t.Helper()
+	seq := startedTurn(t, c.view(path), text)
+	if look := c.lookBack(path, seq); look.Stuck == "" {
+		t.Fatalf("a turn without backup offers to restore: %+v", look)
+	}
+	c.goBack(path, seq, "files", 400)
+}
+
+func (c *testConsole) lookBack(path string, seq int) (look conversation.RewindLook) {
+	c.t.Helper()
+	c.get(fmt.Sprintf("%s/rewind?seq=%d", path, seq), &look)
+	return look
+}
+
+// goBack goes back to the start of a turn as a person does who has seen what that changes.
+func (c *testConsole) goBack(path string, seq int, what string, want int) (back conversation.WentBack) {
+	c.t.Helper()
+	out := c.call("POST", path+"/rewind", conversation.RewindWish{Seq: seq, What: what, Last: c.lookBack(path, seq).Last}, want)
+	if want == 200 {
+		if err := json.Unmarshal(out, &back); err != nil {
+			c.t.Fatal(err)
 		}
 	}
-	t.Fatalf("missing restore action on %q", text)
-	return 0
+	return back
 }
 
 // Behavior F11: archiving and reopening preserve turn backups; deleting the archive removes them.
@@ -191,10 +224,10 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	c.sandboxSend("Add extra", testdir.CallReply("write", "path", "extra", "content", "one\ntwo"))
 	c.sandboxResult("Add extra")
 	next := restorableWord(t, c, "Add extra")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq), seq, next, "note +1 -1")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(next), next, 0, "extra +2 -0")
-	checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "note +1 -1")
-	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq), seq, "note +1 -1")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(next), next, "extra +2 -0")
+	checkChanges(t, c.testConsole, c.path, "all", seq, "extra +2 -0", "note +1 -1")
+	checkPatch(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	// Links made meanwhile show their target text, as Git records them, also one to a folder.
 	shared := testdir.New(t)
 	if err := os.Symlink(shared, filepath.Join(c.repo, "lib")); err != nil {
@@ -203,7 +236,7 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 		if err := os.Symlink("note", filepath.Join(c.repo, "note-link")); err != nil {
 			t.Fatal(err)
 		}
-		checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "lib +1 -0", "note +1 -1", "note-link +1 -0")
+		checkChanges(t, c.testConsole, c.path, "all", seq, "extra +2 -0", "lib +1 -0", "note +1 -1", "note-link +1 -0")
 		checkPatch(t, c.testConsole, c.path, "all", "lib", "@@ -0,0 +1,1 @@\n+"+shared+"\n\\ No newline at end of file\n")
 	}
 	c.stop()
@@ -213,7 +246,8 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	backup := oneArchivePath(t, c.home, "projects", "*", "conversations", id, "turns.git")
 	console.call("POST", c.path+"/archive", nil, 200)
 	pack := oneArchivePath(t, c.home, "archive", "*", id+".tar.gz")
-	console.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+	console.view(c.path) // opens it again
+	console.goBack(c.path, seq, "files", 200)
 	data, err := os.ReadFile(filepath.Join(c.repo, "note"))
 	if err != nil || string(data) != "before" {
 		t.Fatalf("archived turn restored %q: %v", data, err)
@@ -313,11 +347,7 @@ func checkLostTurn(t *testing.T, c *sandboxChat, backup, lost string, words ...s
 	if len(notices) != 1 || !strings.Contains(notices[0].Text, "refs/snapshots") {
 		t.Fatalf("lost turn notices: %+v", notices)
 	}
-	if slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "human" && slices.Contains(words, i.Text) && i.Restorable
-	}) {
-		t.Fatal("a turn without backup offers to restore")
-	}
+	stuckTurn(t, c.testConsole, c.path, words[0])
 	if refs, err := testdir.Git(backup, "for-each-ref", "--format=%(refname)"); err != nil || refs != "" {
 		t.Fatalf("backup refs after the failed turn: %q %v", refs, err)
 	}
@@ -334,7 +364,58 @@ func countText(items []codex.Item, text string) int {
 	return n
 }
 
-// Restore both sides of the first commit, including a commit only HEAD names.
+// restoreTwice goes back to the start of a turn, brings back what was there right before, and goes back again.
+func restoreTwice(c *testConsole, path string, seq int, read func() string) {
+	c.t.Helper()
+	before := read()
+	c.goBack(path, seq, "files", 200)
+	c.call("POST", lastUndo(c, path), map[string]any{}, 200)
+	if after := read(); after != before {
+		c.t.Fatalf("brought back:\n%s\nbefore the restore:\n%s", after, before)
+	}
+	c.goBack(path, seq, "files", 200)
+}
+
+func lastUndo(c *testConsole, path string) string {
+	c.t.Helper()
+	var kept struct{ Undos []conversation.Undo }
+	c.get(path+"/undo", &kept)
+	if len(kept.Undos) == 0 {
+		c.t.Fatal("nothing to bring back")
+	}
+	return fmt.Sprintf("%s/undo/%d", path, kept.Undos[0].N)
+}
+
+// keepsWrittenSince brings back a copy over what the person wrote since, which must not be lost, and goes back to nothing
+// when what is there now cannot be kept first.
+func keepsWrittenSince(t *testing.T, c *sandboxChat, seq int) {
+	t.Helper()
+	path := filepath.Join(c.repo, "note")
+	check := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("note = %q, want %q: %v", got, want, err)
+		}
+	}
+	undo := lastUndo(c.testConsole, c.path)
+	testdir.Write(t, path, "written since")
+	c.call("POST", undo, map[string]any{}, 409)
+	check("written since")
+	c.call("POST", undo, map[string]any{"sure": true}, 200)
+	undo = lastUndo(c.testConsole, c.path)
+	c.call("POST", undo, map[string]any{}, 200)
+	check("written since")
+	n, err := strconv.Atoi(undo[strings.LastIndexByte(undo, '/')+1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := oneArchivePath(t, c.home, "projects", "*", "conversations", filepath.Base(c.path), "turns.git")
+	testdir.Write(t, filepath.Join(backup, "turns", fmt.Sprintf("u%d.json", n+2), "in the way"), "")
+	c.goBack(c.path, seq, "files", 400)
+	check("written since")
+}
+
+// Restore both sides of the first commit, including a commit only HEAD names. What a restore took back comes back whole.
 func TestSRTConversationRestoreHead(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -349,19 +430,47 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 		return out
 	}
 	git("symbolic-ref", "HEAD", "refs/heads/new")
+	// Others work in these two folders of the project, one of which is made only after the backup.
+	own, other := filepath.Join(c.repo, "own"), filepath.Join(c.repo, ".claude", "worktrees", "other")
+	if err := testdir.Seed(own, map[string]string{"chapter": "old"}); err != nil {
+		t.Fatal(err)
+	}
+	elsewhereStays := func(dir string) {
+		t.Helper()
+		if data, err := os.ReadFile(filepath.Join(dir, "chapter")); err != nil || string(data) != "written since" {
+			t.Fatalf("the file of another checkout in the project: %q %v", data, err)
+		}
+	}
 	c.sandboxOpen()
+	seq := 0
 	restore := func(word string, change func()) {
 		t.Helper()
 		c.sandboxSend(word, testdir.CallReply("write", "path", "note", "content", word))
 		c.sandboxResult(word)
-		seq := restorableWord(t, c, word)
+		seq = restorableWord(t, c, word)
 		change()
-		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, seq), nil, 200)
+		restoreTwice(c.testConsole, c.path, seq, func() string {
+			return git("status", "--porcelain=v2", "--branch", "--untracked-files=all") + git("for-each-ref") + git("stash", "list") + git("diff") + git("diff", "--cached")
+		})
+		if staged := git("diff", "--cached", "--name-only"); staged != "" {
+			t.Fatalf("staged by nobody: %s", staged)
+		}
 	}
+	// The commit goes that has it, though the file stays as it is.
+	testdir.Write(t, filepath.Join(c.repo, "kept"), "since before the turn")
 	restore("Before first commit", func() {
-		git("add", "note")
+		git("add", "note", "kept")
 		git("commit", "-m", "first")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "half")
+		testdir.Write(t, filepath.Join(c.repo, "new"), "staged")
+		git("add", "note", "new")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "all")
+		testdir.Write(t, filepath.Join(own, "chapter"), "written since")
 	})
+	elsewhereStays(own)
+	if err := os.RemoveAll(own); err != nil {
+		t.Fatal(err)
+	}
 	if got := git("symbolic-ref", "HEAD"); got != "refs/heads/new" {
 		t.Fatal(got)
 	}
@@ -371,15 +480,61 @@ func TestSRTConversationRestoreHead(t *testing.T) {
 	git("checkout", "--force", "--detach", "main")
 	git("commit", "--allow-empty", "-m", "detached")
 	head := git("rev-parse", "HEAD")
+	git("branch", "theora/task")
+	git("update-ref", "refs/remotes/origin/main", head)
+	var put, elsewhere string
 	restore("Detached commit", func() {
 		git("checkout", "main")
 		git("branch", "later")
+		testdir.Write(t, filepath.Join(c.repo, "note"), "put aside by the person")
+		git("stash", "push", "--include-untracked")
+		put = git("rev-parse", "stash@{0}")
+		git("worktree", "add", "-b", "elsewhere", other)
+		testdir.Write(t, filepath.Join(other, "chapter"), "written since")
+		if _, err := testdir.Git(other, "commit", "--allow-empty", "-m", "elsewhere"); err != nil {
+			t.Fatal(err)
+		}
+		elsewhere = git("rev-parse", "elsewhere")
+		git("update-ref", "refs/remotes/origin/main", elsewhere)
+		git("branch", "--force", "theora/task", elsewhere)
 	})
 	checkRefs(t, c.repo, head, "HEAD")
+	// What is not of this folder alone stays: what the person put aside, what a remote has, and the work of other folders.
+	checkRefs(t, c.repo, put, "stash@{0}")
+	checkRefs(t, c.repo, elsewhere, "elsewhere", "theora/task", "refs/remotes/origin/main")
+	elsewhereStays(other)
 	if got := git("rev-parse", "--abbrev-ref", "HEAD"); got != "HEAD" {
 		t.Fatal(got)
 	}
 	if git("branch", "--list", "later") != "" {
 		t.Fatal("branch created during the turn survived restore")
 	}
+	keepsWrittenSince(t, c, seq)
+	c.repo = other
+	c.sandboxOpen()
+	checkLinkedRestore(t, c.repo, elsewhere, restore)
+}
+
+// checkLinkedRestore sees a folder that shares its repository go back on its own branch alone.
+func checkLinkedRestore(t *testing.T, linked, before string, restore func(word string, change func())) {
+	t.Helper()
+	var since string
+	restore("Linked folder", func() {
+		var errs []error
+		git := func(args ...string) string {
+			out, err := testdir.Git(linked, args...)
+			errs = append(errs, err)
+			return out
+		}
+		git("commit", "--allow-empty", "-m", "since")
+		since = git("rev-parse", "HEAD")
+		git("branch", "--force", "main", since)
+		git("branch", "made", since)
+		git("tag", "made", since)
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+	})
+	checkRefs(t, linked, before, "HEAD", "refs/heads/elsewhere")
+	checkRefs(t, linked, since, "main", "refs/heads/made", "refs/tags/made")
 }

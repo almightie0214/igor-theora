@@ -49,8 +49,8 @@ func (r *run) reviewSession(ctx context.Context, piece string, s session.Session
 	}
 	// A changed specification may require a new verdict on the same snapshot.
 	s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
-	inbox := make(chan session.Message, 1)
-	inbox <- session.Message{From: "harness", Text: s.ReviewPrompt}
+	inbox := make(chan []session.Message, 1)
+	inbox <- []session.Message{{From: "harness", Text: s.ReviewPrompt}}
 	s.Inbox = inbox
 	return r.session(ctx, piece, s, nil, checkpoint)
 }
@@ -75,14 +75,14 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		r.abort(err)
 		return session.Result{}, err
 	}
-	if name := sessionStage(s, piece); name != "" {
-		defer r.enterStage(name, checkpoint.ID, "")()
+	if at := sessionStage(s, piece); at.name != "" {
+		defer r.enterStage(at, checkpoint.ID, "")()
 	}
 	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance
 	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {
 		s.Contract += "\n" + sandbox.WindowsShellAdvice
 	}
-	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
+	s.Compact, s.Tools.Stall, s.Thoughts = r.opts.compact, r.opts.stall, r.opts.thoughts
 	var delivery taskDelivery
 	if s.Role == "orchestrator" {
 		s.WorkDir = filepath.Dir(r.work)
@@ -263,7 +263,7 @@ func eventSummary(e session.Event) (kind, summary string) {
 	case e.Compaction != nil:
 		return "compaction", fmt.Sprintf("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
 	case e.Refused != nil:
-		return "attachment_refused", e.Refused.Line()
+		return "attachment_refused", e.Refused.Line().Error()
 	case e.Window != nil:
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":
@@ -292,7 +292,7 @@ func (r *run) stalled(who, command, stopped string) error {
 		return nil
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s · %s %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+		fmt.Sprintf("%s · %v %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }
 
 func (r *run) recordWork(piece string, report *pieceReport, work *session.WorkFact, backgrounds map[uint64]int) error {

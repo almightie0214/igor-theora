@@ -1,0 +1,9 @@
+﻿Programs contained in Theora and their terms of use
+
+The programs below are distributed under the terms of their copyright holders. After installation, the licenses folder holds the full texts and the notices of each component. The Theora setup file has no code signature.
+
+Theora Sandbox Runtime · Anthropic PBC and the contributors to the fork · Apache License 2.0
+https://github.com/almightie0214/sandbox-runtime/releases
+This fork changes the name, how it handles Windows permissions and how it is distributed. The archive for Theora setup was packed again without install scripts and with the modules it needs to run. The Apache terms are in srt-LICENSE.txt. socks5-server, commander and zod are under the MIT terms, and node-forge is under the BSD 3-Clause terms.
+
+The notices for external code in the Theora app, its worker and the setup helper are in the licenses folder.

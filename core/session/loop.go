@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +13,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -29,33 +30,39 @@ type Message struct {
 	Files       []codex.File
 	Seq         int
 	Instruction bool // The sender intends this message to enter the instruction ledger.
+	Compact     bool // Between turns, compacts the finished ones. Its text is what the notes are to keep.
 }
 type Session struct {
 	Role                      string
 	Worker                    string
-	BeforeNativeChange        func(context.Context) error
 	WorkDir                   string // Workspace used for repository-relative change records.
 	Profile                   string // the user profile ~ stands for in the assistant's paths
 	Provider                  Provider
 	Tools                     Tools
 	Contract                  string
 	AgentsMD, ClaudeMD, Brief string
+	Sections                  []Section // What Brief is made of, if the one who wrote it tells.
+	LeftOut                   []LeftOut
 	TaskBrief                 string // Registered specification, including the captured design documents.
 	Compact                   int
 	ReviewPatchBytes          int    // Length of the Git patch at the end of ReviewPrompt.
 	ReviewTurn, ReviewPrompt  string // Durable review identity and the evidence for this turn.
 	Transcript                string
 	Resume                    bool
-	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
-	Inbox                     <-chan Message
+	Rewind                    *Rewind          // One the transcript has no row of yet.
+	IndexedThrough            int64            // Last assistant text offset already indexed by the caller.
+	Inbox                     <-chan []Message // Messages sent together enter the record together.
 	Interrupt                 <-chan struct{}
-	Permit                    func(context.Context, codex.Item, func(string) (string, bool)) (string, error)
+	Permit                    func(context.Context, []Ask) ([]string, error)
 	BeforeReceive             func() ([]Message, error)
+	Thoughts                  bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
 	// instead of ending the turn. A turn the human stopped ends without it.
 	BeforeTurnEnd func() (string, error)
+	// CompactAsked takes the person's wish to compact before the next request, once, and what the notes are to keep.
+	CompactAsked func() (asked bool, keep string)
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)
@@ -68,26 +75,35 @@ type Event struct {
 	Human   *Message
 	NewTurn bool
 	Idle    bool
-	// Interrupted marks an Idle that follows a turn the human stopped.
+	// Interrupted marks an Idle that follows a turn the human stopped, and the output of a call that never ended.
 	Interrupted bool
 	Delta       *codex.StreamEvent
 	// RunningTools brackets an assistant tool batch, from authorization through execution.
 	// A non-nil empty slice marks its end, even on interruption.
 	RunningTools []codex.Item
-	// Offset is the transcript position of an assistant message or a function call.
-	Offset     int64
-	MCP        *MCPStatus
-	Memo       bool
-	Window     *WindowChange
+	// Offset is the transcript position of an assistant message, a function call, its output or a compaction.
+	Offset int64
+	MCP    *MCPStatus
+	Memo   bool
+	Window *WindowChange
+	// Compacting starts a conversation's wait for the notes that take the place of older messages. The next request ends it.
+	Compacting bool
+	// Compaction with Err is one the person asked for that left everything as it was.
 	Compaction *Compaction
+	// Context follows a response of the assistant, once the size of its model is known.
+	Context *ContextSize
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
+	// Rewound follows the row of the session's Rewind, once the transcript holds it.
+	Rewound bool
 	// Received follows the messages BeforeReceive handed over, once the transcript holds them.
 	Received bool
 	Request  *codex.Request
 	Response *codex.Response
 	Item     *codex.Item
 	Work     *WorkFact
+	Timing   *toolTiming
+	Change   *linediff.Change
 	Err      error
 }
 
@@ -108,7 +124,7 @@ type Result struct {
 	Usage       codex.Usage
 }
 
-var ErrSandboxStart = errors.New("샌드박스 시작 실패")
+var ErrSandboxStart = lang.Errorf("샌드박스 시작 실패")
 
 const noProgressLimit = 3
 const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
@@ -118,7 +134,7 @@ func (s Session) validateInput() error {
 		return errors.New("session requires a provider and a contract")
 	}
 	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
-		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
+		return lang.Errorf("reader는 격리된 새 세션에서만 실행 가능")
 	}
 	return s.Tools.validateRole(s.Role)
 }
@@ -130,8 +146,8 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
-	ctx, s.cancel = context.WithCancelCause(ctx)
-	defer s.cancel(nil)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if s.Tools.OpenExecutor != nil {
 		s.Tools.OpenExecutor = sync.OnceValues(s.Tools.OpenExecutor)
 	}
@@ -159,28 +175,14 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if ctx.Err() == nil {
 		s.checkMCP()
 	}
-	s.cancel(nil)
-	if blocked := s.finalProviderError(ctx); blocked != nil {
-		result.Reason, result.Report, err = Failed, nil, blocked
-	}
+	cancel()
+	s.collectPending()
 	result.Destination = s.lastReply
 	result.Usage = s.usage.Usage
 	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
 	return result, err
-}
-
-func (s *conversation) finalProviderError(ctx context.Context) error {
-	pending := s.pending
-	s.collectPending()
-	if pending != nil && errors.Is(pending.err, provider.ErrAllBlocked) {
-		return pending.err
-	}
-	if cause := context.Cause(ctx); errors.Is(cause, provider.ErrAllBlocked) {
-		return cause
-	}
-	return nil
 }
 
 func (s *conversation) run(ctx context.Context) (Result, error) {
@@ -223,6 +225,7 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return failed(ctx, err)
 		}
 		s.setWindow(window)
+		s.contextSize()
 		if s.log.err != nil {
 			return failed(ctx, s.log.err)
 		}
@@ -259,7 +262,7 @@ func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause 
 		return "", nil
 	}
 	if s.briefOnly() {
-		return Failed, fmt.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
+		return Failed, lang.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
 	}
 	return ContextFull, nil
 }
@@ -302,9 +305,10 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 // modelRequest is the record as the model reads it now, archived as the next request.
 func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
-	if s.Role == "assistant" {
+	if s.Role == "assistant" || s.Role == "reader" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
 	}
+	req.Thoughts = s.Thoughts
 	s.record(Event{Request: &req})
 	return req
 }
@@ -341,9 +345,6 @@ func (s *conversation) call(ctx context.Context, req codex.Request, run provider
 	start := time.Now().UTC()
 	resp, err := s.Provider.Exchange(ctx, req, run)
 	resp.Timing.Start, resp.Timing.End = start, time.Now().UTC()
-	if errors.Is(err, provider.ErrAllBlocked) {
-		s.cancel(err)
-	}
 	if err == nil && resp.Status == "failed" {
 		err = codex.FailedResponseError(resp)
 	}
@@ -394,9 +395,11 @@ func (s *conversation) receive() error {
 	}
 	for {
 		select {
-		case m, ok := <-s.Inbox:
+		case messages, ok := <-s.Inbox:
 			if ok {
-				s.appendMessage(m)
+				for _, m := range messages {
+					s.appendMessage(m)
+				}
 				continue
 			}
 			s.Inbox = nil
@@ -463,9 +466,6 @@ type WindowChange struct {
 func (w *WindowChange) changed(err error) bool { return err == nil && w.New > 0 && w.Old != w.New }
 func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, memo bool) Event {
 	old, size, err := s.Provider.RefreshWindow(ctx, resp.Provider, resp.Model)
-	if errors.Is(err, provider.ErrAllBlocked) {
-		s.cancel(err)
-	}
 	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
 }
 
@@ -491,15 +491,17 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		}
 	}
 	if s.cliEnd.Reason != "" {
-		return s.cliEnd.Report, s.cliEnd.Reason, nil
+		return s.toolEnds(s.cliEnd.Report, s.cliEnd.Reason)
 	}
 	if lastCall < 0 && s.Role == "assistant" {
 		reason, err := s.endTurn()
 		return nil, reason, err
 	}
 	s.idle++
-	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); reason != "" || err != nil {
+	if report, reason, err := s.runTools(ctx, resp, ids, lastCall); err != nil {
 		return report, reason, err
+	} else if reason != "" {
+		return s.toolEnds(report, reason)
 	}
 	s.appendImages()
 	if s.idle >= noProgressLimit {
@@ -509,6 +511,14 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		s.appendItem("harness", message(continuePrompt))
 	}
 	return nil, "", nil
+}
+
+// toolEnds has the session or the turn end as a tool said.
+func (s *conversation) toolEnds(report *Report, reason Reason) (*Report, Reason, error) {
+	if reason == TurnEnd {
+		s.closeTurn(toolEnded)
+	}
+	return report, reason, s.log.err
 }
 
 func (s *conversation) appendImages() {
@@ -554,7 +564,9 @@ func (s *conversation) writeHead() {
 		}
 	}
 	if s.Brief != "" {
-		add("head", s.Brief)
+		item := message(s.Brief)
+		s.head.Items = append(s.head.Items, item)
+		s.log.writeEntry(entry[any]{Source: "head", Item: item, Sections: s.Sections, LeftOut: s.LeftOut})
 	}
 }
 
@@ -588,7 +600,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
-	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Timing: completed.timing}}
+	row := exchangeRow[any]{entry: entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom, Timing: completed.timing, Change: completed.change}}
 	if err != nil {
 		row.Error = err.Error()
 	}
@@ -602,7 +614,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 		return nil, Failed, s.log.err
 	}
 	s.appendTail(id, withUsage(out, line), row.Instruction)
-	s.record(Event{Item: &out, Work: s.work})
+	s.record(Event{Item: &out, Offset: s.log.start(id), Work: s.work, Timing: completed.timing, Change: completed.change, Interrupted: completed.cut})
 	s.work = nil
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))

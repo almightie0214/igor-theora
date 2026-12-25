@@ -155,7 +155,7 @@ func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
 		p.addRound(r.round)
 		p.Report, p.prior = nil, report
 		r.pending = slices.DeleteFunc(r.pending, func(e pieceEvent) bool { return e.piece == p.ID })
-		r.workers.Go(func() { r.implement(p) })
+		r.startLocked(p)
 	}
 	return output(jsonText(map[string]any{"piece": p.ID, "status": status, "pass": len(rev.Findings) == 0, "review": len(report.Reviews), "findings": rev.Findings}), r.saveLocked())
 }

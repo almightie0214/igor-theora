@@ -27,7 +27,7 @@ func (d *desktop) consoleLogin() {
 	if d.session == nil {
 		return
 	}
-	w := application.NewWindow(application.WebviewWindowOptions{Title: "Claude Console 로그인", URL: claude.ConsoleURL + "/login", Width: 560, Height: 780})
+	w := application.NewWindow(application.WebviewWindowOptions{Title: d.language().Say("Claude Console 로그인"), URL: claude.ConsoleURL + "/login", Width: 560, Height: 780})
 	done := make(chan struct{})
 	finished := false
 	finish := func(reply map[string]string) {
@@ -41,7 +41,7 @@ func (d *desktop) consoleLogin() {
 	}
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		d.post(func() {
-			finish(map[string]string{"error": "Claude Console 로그인 창을 닫아 로그인하지 않았습니다"})
+			finish(map[string]string{"error": d.language().Say("Claude Console 로그인 창을 닫아 로그인하지 않았습니다")})
 		})
 	})
 	app := d.app.Context()

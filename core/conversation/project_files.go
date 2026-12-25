@@ -3,8 +3,6 @@ package conversation
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ProjectFile struct {
@@ -55,26 +54,12 @@ func projectMatch(path, name, query string) (ProjectFile, bool) {
 
 // ProjectFiles searches breadth first so large subtrees cannot crowd out root entries.
 func (e *Engine) ProjectFiles(ctx context.Context, repo, query string) ([]ProjectFile, error) {
-	if !filepath.IsAbs(repo) {
-		return nil, errors.New("프로젝트 절대 경로가 필요함")
-	}
-	real, err := fileio.ResolveLinks(repo)
+	root, _, closed, err := e.openProject(repo)
 	if err != nil {
 		return nil, err
-	}
-	protected, err := e.protectedPaths(real)
-	if err != nil {
-		return nil, err
-	}
-	root, err := openProjectDir(real)
-	if err != nil {
-		return nil, fmt.Errorf("프로젝트 폴더를 열 수 없음: %s: %w", repo, err)
 	}
 	defer root.Close()
-	search := projectSearch{remaining: 5000, files: []ProjectFile{}, blocked: make(map[string]bool)}
-	for _, path := range protected {
-		search.blocked[fileio.NormalizedPath(path)] = true
-	}
+	search := projectSearch{remaining: 5000, files: []ProjectFile{}, closed: closed}
 	search.query = strings.ToLower(strings.ReplaceAll(query, `\`, "/"))
 	search.dirs = []string{""}
 	for len(search.dirs) > 0 && search.remaining > 0 {
@@ -87,7 +72,7 @@ func (e *Engine) ProjectFiles(ctx context.Context, repo, query string) ([]Projec
 			if dir == "" || ctx.Err() != nil {
 				return nil, err
 			}
-			e.Report("프로젝트 하위 폴더 검색 실패: "+filepath.Join(repo, dir), err)
+			e.Report(lang.Textf("프로젝트 하위 폴더 검색 실패: %s", filepath.Join(repo, dir)), err)
 		}
 	}
 	slices.SortFunc(search.files, func(a, b ProjectFile) int {
@@ -110,7 +95,7 @@ func openProjectDir(real string) (*os.File, error) {
 type projectSearch struct {
 	query     string
 	remaining int
-	blocked   map[string]bool
+	closed    map[string]bool
 	dirs      []string
 	files     []ProjectFile
 }
@@ -158,7 +143,7 @@ func (s *projectSearch) visit(dir string, entry os.DirEntry) {
 	if dir != "" {
 		path = dir + "/" + name
 	}
-	if len(s.blocked) > 0 && s.blocked[fileio.NormalizedPath(path)] {
+	if s.closed[fileio.NormalizedPath(path)] {
 		return
 	}
 	if entry.IsDir() {

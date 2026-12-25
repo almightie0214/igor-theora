@@ -19,12 +19,13 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
 
 func srtRuntimeDir() (string, error) {
 	if config.Tools.SandboxError != "" {
-		return "", errors.New(config.Tools.SandboxError)
+		return "", lang.Errorf("샌드박스를 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · %s", config.Tools.SandboxError)
 	}
 	shim := config.Tools.SRT
 	var err error
@@ -59,7 +60,7 @@ func ForgetUnder(ctx context.Context, stall time.Duration, dirs ...string) error
 	if err := forgetWhere(ctx, stall, func(path string) bool {
 		return slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) })
 	}); err != nil {
-		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
+		return lang.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
 	}
 	return nil
 }
@@ -71,7 +72,7 @@ func Forget(ctx context.Context, stall time.Duration, dirs ...string) error {
 		return err
 	}
 	if err := forgetWhere(ctx, stall, func(path string) bool { return slices.Contains(bases, path) }); err != nil {
-		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
+		return lang.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
 	}
 	return nil
 }
@@ -87,7 +88,8 @@ func roots(dirs []string) ([]string, error) {
 	return bases, nil
 }
 
-func nodePath() string {
+// NodePath is the Node.js that runs srt.
+func NodePath() string {
 	if config.Tools.Node != "" {
 		return config.Tools.Node
 	}
@@ -147,20 +149,12 @@ func (s Registration) Current() bool {
 
 func (s Registration) CheckVersion() error {
 	if s.User.Required == 0 {
-		return errors.New("샌드박스 등록 판을 확인할 수 없습니다")
+		return lang.Errorf("샌드박스 등록 판을 확인할 수 없습니다")
 	}
 	if s.User.Installed > s.User.Required {
-		return fmt.Errorf("PC의 샌드박스 등록 판 %d가 지원 판 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
+		return lang.Errorf("PC의 샌드박스 등록 판 %d가 지원 판 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
 	}
 	return nil
-}
-
-func CheckRegistration(ctx context.Context) error {
-	err := checkSandbox(ctx)
-	if config.Tools.GitError != "" {
-		err = errors.Join(err, errors.New(config.Tools.GitError))
-	}
-	return err
 }
 
 func checkSandbox(ctx context.Context) error {
@@ -177,11 +171,11 @@ func checkSandbox(ctx context.Context) error {
 	}
 	switch {
 	case !status.User.Credentials:
-		return errors.New("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+		return &Broken{lang.Errorf("샌드박스 계정이 등록되지 않았습니다. 셸과 Task를 쓰려면 다시 등록하세요."), "register"}
 	case !status.Current():
-		return errors.New("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요.")
+		return &Broken{lang.Errorf("현재 srt와 Windows 등록 설정이 다릅니다. 셸과 Task를 쓰려면 다시 등록하세요."), "register"}
 	case status.User.Profile.State != "present":
-		return errors.New("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다.")
+		return &Broken{lang.Errorf("프로필 읽기 허용을 확인하지 못했습니다. 프로필에 설치한 명령은 실행되지 않을 수 있습니다."), "profile"}
 	}
 	return nil
 }
@@ -213,12 +207,12 @@ func RepairRegistration(ctx context.Context, home string, profile bool) error {
 	if _, err = MatchingAdminHelper(runtime); err != nil {
 		return err
 	}
-	code, err := runElevated(admin, []string{"admin", "register"}, filepath.Dir(admin))
+	code, err := runElevated(admin, []string{"admin", "register", string(config.Language(home))}, filepath.Dir(admin))
 	if err != nil {
 		return err
 	}
 	if code != 0 {
-		return errors.Join(fmt.Errorf("%s 등록 실패 · 종료 코드 %d", admin, code), AdminFailure())
+		return errors.Join(lang.Errorf("%s 등록 실패 · 종료 코드 %d", admin, code), AdminFailure())
 	}
 	return nil
 }
@@ -238,7 +232,7 @@ func MatchingAdminHelper(runtime string) (string, error) {
 		return "", err
 	}
 	if sha256.Sum256(a) != sha256.Sum256(b) {
-		return "", fmt.Errorf("관리자 사본(%s)과 앱의 샌드박스 실행 파일(%s)의 판이 다릅니다. 설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요.", admin, runtime)
+		return "", lang.Errorf("관리자 사본(%s)과 앱의 샌드박스 실행 파일(%s)의 판이 다릅니다. 설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요.", admin, runtime)
 	}
 	return admin, nil
 }
@@ -318,7 +312,7 @@ func runSRTWin(ctx context.Context, stall time.Duration, exe string, args ...str
 	}
 	defer job.close()
 	exited := job.exit()
-	err = job.watch(ctx, exited, nil, stall, &size, "srt-win "+strings.Join(args, " "))
+	err = job.watch(ctx, exited, nil, stall, &size, fmt.Errorf("srt-win %s", strings.Join(args, " ")))
 	if err != nil {
 		return nil, "", err
 	}

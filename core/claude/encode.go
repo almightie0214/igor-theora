@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -13,6 +14,9 @@ type message struct {
 	Role    string           `json:"role"`
 	Content []map[string]any `json:"content"`
 }
+
+// CacheKept is how long Claude keeps what LongCache marks, which the end of a conversation is.
+const CacheKept = time.Hour
 
 func cacheControl(ttl string) map[string]string {
 	return map[string]string{"type": "ephemeral", "ttl": ttl}
@@ -26,7 +30,7 @@ func encodeMessages(req codex.Request) ([]message, error) {
 			return nil, fmt.Errorf("encode Messages item %d: %w", index, err)
 		}
 		if slices.Contains(req.LongCache, index) {
-			blocks[len(blocks)-1]["cache_control"] = cacheControl("1h")
+			blocks[len(blocks)-1]["cache_control"] = cacheControl(fmt.Sprintf("%dh", CacheKept/time.Hour))
 		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {
@@ -70,10 +74,15 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 	if req.Instructions != "" {
 		system = append(system, map[string]any{"type": "text", "text": req.Instructions})
 	}
+	// The summary changes neither the answer nor its cost, but the answer can start later.
+	display := "omitted"
+	if req.Thoughts {
+		display = "summarized"
+	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
 		"messages": messages, "tools": tools,
-		"thinking": map[string]any{"type": "adaptive", "display": "omitted",
+		"thinking": map[string]any{"type": "adaptive", "display": display,
 			"block_binding": map[string]string{"prefix_mismatch_behavior": "drop_block"}},
 	}
 	if len(system) > 0 {

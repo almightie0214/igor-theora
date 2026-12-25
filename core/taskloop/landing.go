@@ -3,13 +3,13 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -39,7 +39,7 @@ func (r *run) drive() (string, error) {
 		r.notice += "\n" + res.text
 	}
 	if r.opts.Approval != "" || r.recovering() {
-		return "", errors.New("복구할 통과 판정이 없습니다")
+		return "", lang.Errorf("복구할 통과 판정이 없습니다")
 	}
 	return r.coordinate()
 }
@@ -120,13 +120,14 @@ func (r *run) catchAndJudge(ctx context.Context, p proposal) toolResult {
 }
 
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {
-	defer r.enterStage("착륙", 0, "")()
+	defer r.enterStage(atLanding, 0, "")()
 	release, err := r.lockProjectFile(ctx, "landing.lock")
 	if err != nil {
 		return false, err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	return r.land(ctx)
+	r.skippedHooks = nil
+	return r.land(gitops.NoteSkipped(ctx, &r.skippedHooks))
 }
 func (r *run) saveLanding() error {
 	return r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, nil)
@@ -137,7 +138,7 @@ func (r *run) land(ctx context.Context) (bool, error) {
 	}
 	if r.recovering() {
 		if r.landing.Push == "prepared" {
-			return false, r.rejectLanding(errors.New("전송 시작 전 중단됨. 다시 시도하세요"))
+			return false, r.rejectLanding(lang.Errorf("전송 시작 전 중단됨. 다시 시도하세요"))
 		}
 		t, err := r.recoveryTarget(ctx)
 		if err != nil {
@@ -170,7 +171,7 @@ func (r *run) landAt(ctx context.Context, t targetBase) (bool, error) {
 	}
 	var err error
 	r.ready, err = r.preflight(ctx, t)
-	if err != nil || r.ready {
+	if err != nil || r.ready || r.landing.Complete {
 		return false, err
 	}
 	return r.publish(ctx, t)
@@ -185,11 +186,11 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 			return err
 		}
 		if !pushed {
-			return fmt.Errorf("원격 반영 결과 미확정. 원격 전송 기록에서 미반영을 확인한 경우에만 theora task confirm-unpushed %s %s %s 를 사용하세요", r.task.ID, l.Commit, t.remote)
+			return lang.Errorf("원격 반영 결과 미확정. 원격 전송 기록에서 미반영을 확인한 경우에만 theora task confirm-unpushed %s %s %s 를 사용하세요", r.task.ID, l.Commit, t.remote)
 		}
 		r.landing.Push = "pushed"
 	}
-	if err := r.recoverLocal(ctx); err != nil {
+	if err := r.folder("").recover(ctx); err != nil {
 		return err
 	}
 	done, err := userAncestor(ctx, r.task.Repo, l.Commit, t.local)
@@ -197,7 +198,7 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 		return err
 	}
 	if !done && t.local != l.Target.Local {
-		return errors.New("로컬 기준이 바뀌어 갱신을 보류합니다")
+		return lang.Errorf("로컬 기준이 바뀌어 갱신을 보류합니다")
 	}
 	return r.finishLanding(ctx, t, done)
 }
@@ -262,7 +263,7 @@ func (r *run) sendCommit(ctx context.Context, t targetBase) error {
 	l := &r.landing
 	ok, err := userAncestor(ctx, r.task.Repo, t.remote, l.Commit)
 	if err != nil || !ok {
-		return r.rejectLanding(errors.New("원격 이력을 보존할 수 없습니다"))
+		return r.rejectLanding(lang.Errorf("원격 이력을 보존할 수 없습니다"))
 	}
 	if err = r.opts.budget.allowed(); err != nil {
 		return r.rejectLanding(err)
@@ -284,9 +285,9 @@ func (r *run) sendCommit(ctx context.Context, t targetBase) error {
 		if e == nil && after.remote != t.remote {
 			return errStale
 		}
-		return errors.New("원격 전송 전 실패했거나 전송이 거절되었습니다. 원인을 해결한 뒤 다시 시도하세요")
+		return lang.Errorf("원격 전송 전 실패했거나 전송이 거절되었습니다. 원인을 해결한 뒤 다시 시도하세요")
 	}
-	return errors.New("원격 전송 결과 미확정. 다시 실행해 반영 여부를 확인하세요")
+	return lang.Errorf("원격 전송 결과 미확정. 다시 실행해 반영 여부를 확인하세요")
 }
 
 func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) error {
@@ -306,28 +307,42 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 			r.landing.Worktree = "로컬 갱신 보류: " + err.Error()
 		}
 	}
-	if _, e := os.Stat(r.journal()); !errors.Is(e, os.ErrNotExist) {
-		return errors.Join(err, e, errors.New("로컬 갱신 일지 복구가 필요합니다"))
+	if _, e := os.Stat(r.folder("").journal()); !errors.Is(e, os.ErrNotExist) {
+		return errors.Join(err, e, lang.Errorf("로컬 갱신 일지 복구가 필요합니다"))
 	}
 	if !t.origin && err != nil {
 		return r.rejectLanding(err)
 	}
-	complete := r.landing
-	complete.Complete = true
 	note := r.landing.Summary()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
-	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); recordErr != nil {
+	if len(r.skippedHooks) > 0 {
+		note += ", 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 " + strings.Join(r.skippedHooks, ", ") + ")"
+	}
+	if r.recovering() && t.origin {
+		note += ", push는 앞서 멈춘 실행이 해서 그때 훅을 돌렸는지는 모름"
+	}
+	if recordErr := r.landed(note, "착륙 단계별 처리 결과"); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
-	r.landing = complete
-	r.decisions = append(r.decisions, d)
-	r.notifyDecision(d)
 	if t.origin {
 		return nil
 	}
 	return err
+}
+
+// landed writes down that the Task is over.
+func (r *run) landed(note, reason string) error {
+	complete := r.landing
+	complete.Complete = true
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.newDecision("landing", "harness", "착륙", note, reason)
+	if err := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); err != nil {
+		return err
+	}
+	r.landing = complete
+	r.decisions = append(r.decisions, d)
+	r.notifyDecision(d)
+	return nil
 }
 
 func (r *run) makeLanding(ctx context.Context, a approval) error {

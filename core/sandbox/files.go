@@ -25,28 +25,31 @@ type Replacement struct {
 	New string `json:"new"`
 }
 
-// Resolve replacements in order in memory. A failed match must leave the file intact.
 func applyEdits(path string, edits []Edit) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
+	if data, err = Edited(path, data, edits); err != nil {
+		return err
+	}
+	return writeWorkerFile(path, data)
+}
+
+// Edited resolves replacements in order in memory, so a failed match leaves the file at path intact.
+func Edited(path string, data []byte, edits []Edit) ([]byte, error) {
 	if len(edits) > 0 && edits[0].Line != 0 {
-		result, err := replaceLines(data, edits)
-		if err != nil {
-			return err
-		}
-		return writeWorkerFile(path, result)
+		return replaceLines(data, edits)
 	}
 	for n, edit := range edits {
 		old := []byte(edit.Old)
 		i := bytes.Index(data, old)
 		if len(old) == 0 || i < 0 || bytes.Contains(data[i+1:], old) {
-			return fmt.Errorf("edit %q, replacement %d: expected exactly one occurrence", path, n+1)
+			return nil, fmt.Errorf("edit %q, replacement %d: expected exactly one occurrence", path, n+1)
 		}
 		data = bytes.Replace(data, old, []byte(edit.New), 1)
 	}
-	return writeWorkerFile(path, data)
+	return data, nil
 }
 
 // Numbered patches refer to the original lines, not the partially edited buffer.

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Attempt func(Destination) (func(*Response) error, error)
@@ -53,7 +55,7 @@ func (c *Client) LookupUsage(ctx context.Context, id string) (Usage, bool, error
 	var raw json.RawMessage
 	var meta struct{ ID, Status string }
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&raw) != nil || json.Unmarshal(raw, &meta) != nil || meta.ID != id || meta.Status == "in_progress" || meta.Status == "queued" {
-		return Usage{}, false, errors.New("제공자 사용량 조회 대기 중")
+		return Usage{}, false, lang.Errorf("제공자 사용량 조회 대기 중")
 	}
 	var result Response
 	_, err = applyEvent(&result, "response.completed", `{"response":`+string(raw)+"}", nil)

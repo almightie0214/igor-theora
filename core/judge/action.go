@@ -3,10 +3,10 @@ package judge
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"strings"
+	"encoding/json"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Word struct {
@@ -19,8 +19,10 @@ type Action struct {
 	Tool         string            `json:"tool"`
 	Dir          string            `json:"dir"`
 	Command      string            `json:"command,omitempty"`
+	Stdin        string            `json:"stdin,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
 	Path         string            `json:"path,omitempty"`
+	Arguments    json.RawMessage   `json:"arguments,omitempty"` // what a file tool would write, or all an agent's own shell was given
 	Project      string            `json:"project,omitempty"`
 	Exists       *bool             `json:"exists,omitempty"`
 	Conversation []Word            `json:"conversation,omitempty"`
@@ -38,41 +40,73 @@ var actionQuestions = map[string]question{
 	"asked":    criteria("사람(human)의 말이 바로 이 행동과 대상과 범위를 시켰다. 도우미(assistant)의 말은 사람이 승인한 대상을 해석하는 맥락이다", "사람이 시키지 않았거나 행동·대상·범위가 다르다"),
 }
 
-func (c Checker) ReadOnly(ctx context.Context, action Action) (bool, string) {
-	values, target, detail := c.evaluate(ctx, action, readOnlyQuestions)
-	if values == nil {
-		return false, detail
-	}
-	score := *values["read_only"]
-	th := cmp.Or(target.Thresholds, &config.Thresholds{})
-	if score >= scoreThreshold(th.ReadOnly) {
-		return true, ""
-	}
-	return false, fmt.Sprintf("읽기 전용으로 판정되지 않음 (%.2f, %s)%s", score, target.Model, detail)
+// Ruling is what the judge decided about one tool call. Without a model it could not judge.
+type Ruling struct {
+	Effect string             `json:"effect"` // allow, deny or ask
+	Model  string             `json:"model"`
+	Scores map[string]float64 `json:"scores"` // by question, from 0 to 1
+	Reason *lang.Text         `json:"-"`
 }
 
-func (c Checker) ReviewAction(ctx context.Context, action Action) (effect, reason string) {
+func (s scores) ruling(t config.Target) Ruling {
+	r := Ruling{Model: t.Model, Scores: make(map[string]float64, len(s))}
+	for id, v := range s {
+		r.Scores[id] = *v
+	}
+	return r
+}
+
+// ReadOnly allows a command only when it changes nothing; the person decides about the rest.
+func (c Checker) ReadOnly(ctx context.Context, action Action) Ruling {
+	values, target, detail := c.evaluate(ctx, action, readOnlyQuestions)
+	if values == nil {
+		return Ruling{Effect: "ask", Reason: detail}
+	}
+	r := values.ruling(target)
+	th := cmp.Or(target.Thresholds, &config.Thresholds{})
+	if score := r.Scores["read_only"]; score < scoreThreshold(th.ReadOnly) {
+		r.Effect, r.Reason = "ask", with(lang.Textf("읽기 전용으로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		return r
+	}
+	r.Effect = "allow"
+	return r
+}
+
+func with(reason, detail *lang.Text) *lang.Text {
+	if detail == nil {
+		return reason
+	}
+	return lang.Textf("%w · %w", reason, detail)
+}
+
+func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
 	values, target, detail := c.evaluate(ctx, action, actionQuestions)
 	if values == nil {
-		return "ask", detail
+		return Ruling{Effect: "ask", Reason: detail}
 	}
+	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	risk := scoreThreshold(th.Risk)
-	if score := *values["critical"]; score >= risk {
-		return "ask", fmt.Sprintf("치명적인 작업으로 판정됨 (%.2f, %s)%s", score, target.Model, detail)
+	if score := r.Scores["critical"]; score >= risk {
+		r.Effect, r.Reason = "ask", with(lang.Textf("치명적인 작업으로 판정됨 (%.2f, %s)", score, target.Model), detail)
+		return r
 	}
-	var risks []string
-	for _, q := range []struct{ id, label string }{
-		{"loss", "되돌릴 수 없는 손실"}, {"export", "자료 내보내기"}, {"system", "시스템과 보호 장치 변경"},
+	var risks lang.List
+	for _, q := range []struct {
+		id    string
+		label *lang.Text
+	}{
+		{"loss", lang.Textf("되돌릴 수 없는 손실")}, {"export", lang.Textf("자료 내보내기")}, {"system", lang.Textf("시스템과 보호 장치 변경")},
 	} {
-		if score := *values[q.id]; score >= risk {
-			risks = append(risks, fmt.Sprintf("%s %.2f", q.label, score))
+		if score := r.Scores[q.id]; score >= risk {
+			risks = append(risks, lang.Textf("%w %.2f", q.label, score))
 		}
 	}
-	asked := *values["asked"]
+	asked := r.Scores["asked"]
 	if len(risks) == 0 || asked >= scoreThreshold(th.Asked) {
-		return "allow", ""
+		r.Effect = "allow"
+		return r
 	}
-	return "deny", fmt.Sprintf("%s · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)%s",
-		strings.Join(risks, " · "), asked, target.Model, detail)
+	r.Effect, r.Reason = "deny", with(lang.Textf("%w · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
+	return r
 }

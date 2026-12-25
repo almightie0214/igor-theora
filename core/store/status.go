@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type TaskSummary struct {
@@ -26,19 +28,34 @@ type TaskSummary struct {
 	Round         int         `json:"round"`
 	Stage         *string     `json:"intervention_stage"`
 	Usage         UsageTotals `json:"usage"`
-	Unseen        int         `json:"unread"`
+	Unseen        int         `json:"-"`
 	Registered    *string     `json:"registered_at"`
 	Started       *string     `json:"started_at"`
 	Ended         *string     `json:"ended_at"`
 	LastEvent     *string     `json:"last_event_at"`
 	Stop          *string     `json:"stop_reason"`
+	End           *TaskEnd    `json:"-"`
+	// Model answered last. Elapsed leaves out the run going on since RunningSince.
+	Model        string  `json:"model"`
+	Elapsed      int64   `json:"elapsed_ms"`
+	RunningSince *string `json:"-"`
+	// Unchanged is that it is over and there was nothing to change.
+	Unchanged bool `json:"unchanged,omitzero"`
+}
+
+// TaskEnd is the last landing or stop of a Task. Unseen says that nobody has looked at it and no conversation reports it.
+type TaskEnd struct {
+	ID                               int64
+	Kind, Choice, Reason, RecordedAt string
+	Unseen                           bool
 }
 
 func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
 	tasks, err := readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
-		(SELECT count(*) FROM decisions WHERE task_id=t.id AND `+inboxKind+` AND notified=0)
+		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0),
+		(SELECT json_object('ID',id,'Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0,'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1)
 		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
@@ -47,9 +64,17 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' AND t.end_reason!='canceled' ORDER BY rowid DESC LIMIT 1)
 ,t.created_at,t.opened_at,t.archived,(SELECT landing_pending FROM item_lifetimes WHERE id=t.id),
- EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0)
+ EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0),
+ coalesce((SELECT model FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),''),
+ coalesce((SELECT (meter->>'elapsed_ns')/1000000 FROM tasks WHERE id=t.id),0),(SELECT meter->>'started_at' FROM tasks WHERE id=t.id)
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
-		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval)
+		var end []byte
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince); err != nil || end == nil {
+			return err
+		}
+		err := json.Unmarshal(end, &t.End)
+		t.Unchanged = err == nil && t.End.Choice == NothingToChange
+		return err
 	}, args...)
 	if err != nil {
 		return nil, err
@@ -74,12 +99,24 @@ func (s *Store) taskDisplay(t *TaskSummary) error {
 	case running && t.Status != "landing":
 		t.Display = "running"
 	case !running && (t.Status == "running" || t.Status == "landing"):
-		t.Display = "끊김"
+		t.Display = "interrupted"
 	}
 	return err
 }
 
 func (s *Store) Tasks() ([]TaskSummary, error) { return s.summaries(s.db, "ORDER BY id") }
+
+// TaskSummary is one of them. One that is archived has little to tell.
+func (s *Store) TaskSummary(id string) (TaskSummary, error) {
+	list, err := s.summaries(s.db, "WHERE id=?", id)
+	if err == nil && len(list) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	return list[0], nil
+}
 
 // TaskTitle returns a Task's title, or sql.ErrNoRows when there is no such Task.
 func (s *Store) TaskTitle(id string) (string, error) {
@@ -133,7 +170,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	if id == "" || len(tasks) == 0 {
-		return d, fmt.Errorf("없는 Task: %s", id)
+		return d, lang.Errorf("없는 Task: %s", id)
 	}
 	d.TaskSummary = tasks[0]
 	d.Rounds, err = readRows(tx, `SELECT number,json_extract(verdict,'$.Pass'),coalesce(json_extract(verdict,'$.Reason'),''),coalesce(intervention_stage,''),`+roundTotals+`
@@ -153,7 +190,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	d.Decisions, err = readRows(tx, `SELECT rowid,`+inboxKind+` AND notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
+	d.Decisions, err = readRows(tx, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
 		FROM decisions WHERE task_id=? ORDER BY rowid`, func(r *sql.Rows, v *DecisionStatus) error {
 		return r.Scan(&v.ID, &v.New, &v.Round, &v.RecordedAt, &v.Kind, &v.Actor, &v.Situation, &v.Choice, &v.Reason)
 	}, id)
@@ -183,7 +220,44 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	return d, err
 }
 
+// See marks what the conversations and Tasks last told as seen.
+func (s *Store) See(ids []string) error {
+	return s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("UPDATE conversations SET seen_at=active_at WHERE id IN (SELECT value FROM json_each(?))", jsonText{ids}); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE decisions SET notified=1 WHERE task_id IN (SELECT value FROM json_each(?)) AND notified=0", jsonText{ids})
+		return err
+	})
+}
+
+// Unsee has the last answer of the conversations and the last end of the Tasks wait for the person again.
+// The answers before it stay seen. A conversation that ended in an error before any answer has the error wait.
+func (s *Store) Unsee(ids []string) error {
+	return s.write(func(tx *sql.Tx) error { return unsee(tx, ids) })
+}
+
+func unsee(tx *sql.Tx, ids []string) error {
+	if _, err := tx.Exec(`UPDATE conversations SET seen_at=coalesce((SELECT recorded_at FROM events WHERE conversation_id=conversations.id AND id<(
+  SELECT min(a.id) FROM events a WHERE a.conversation_id=conversations.id AND a.role='assistant' AND a.kind='turn' AND a.id>coalesce((
+   SELECT max(h.id) FROM events h WHERE h.conversation_id=conversations.id AND h.role='human' AND h.kind='turn' AND h.id<(
+    SELECT max(id) FROM events WHERE conversation_id=conversations.id AND role='assistant' AND kind='turn')),0)) ORDER BY id DESC LIMIT 1),created_at)
+ WHERE id IN (SELECT value FROM json_each(?))`, jsonText{ids}); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE decisions SET notified=0 WHERE id IN (SELECT max(id) FROM decisions WHERE kind IN ('landing','stop') AND task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id)`, jsonText{ids})
+	return err
+}
+
+// EndedTasks counts the Tasks that ended well after a time and those that stopped short, but neither the ones that the
+// person stopped nor the ones that wait for a review.
+func (s *Store) EndedTasks(after time.Time) (landed, stopped int, err error) {
+	err = s.db.QueryRow(`SELECT count(*) FILTER (WHERE end_reason='passed'),count(*) FILTER (WHERE end_reason NOT IN ('passed','canceled','review_ready','review_stale')) FROM tasks
+ WHERE status='stopped' AND (SELECT max(recorded_at) FROM decisions WHERE task_id=tasks.id AND kind IN ('landing','stop'))>?`, after.UTC().Format(stampLayout)).Scan(&landed, &stopped)
+	return landed, stopped, err
+}
+
 func (s *Store) NotifyDecisions(task string, through int64) error {
-	_, err := s.exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND "+inboxKind+" AND notified=0", task, through)
+	_, err := s.exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND notified=0", task, through)
 	return err
 }

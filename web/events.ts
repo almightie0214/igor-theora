@@ -1,4 +1,8 @@
 import { request } from './api'
+import type { Attention } from './attention'
+import { listenBehind } from './behind'
+import { tellProject } from './projectEvents'
+import type { NoticeKind } from './sound'
 
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
 
@@ -9,12 +13,12 @@ const detailKinds = [
   'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh', 'attachment_refused',
 ]
 
-/** One message of the reply being written: its words so far and when it began. */
-export interface StreamPart { text: string; at: string }
+/** One message of the reply being written: its words so far and when it began. ended is set once it is written:
+ * it stays in sight until the conversation is read with it. */
+export interface StreamPart { text: string; at: string; ended?: number }
 /** What the reply gained. start is set when the words begin another message of the turn. */
 export interface Delta { conversation: string; restart?: boolean; text: string; start?: string }
-export function streamParts(previous: StreamPart[], delta?: Delta): StreamPart[] {
-  if (!delta) return []
+export function streamParts(previous: StreamPart[], delta: Delta): StreamPart[] {
   const parts = delta.restart ? [] : [...previous]
   if (!delta.text) return parts
   if (delta.start || !parts.length) parts.push({text: '', at: delta.start ?? new Date().toISOString()})
@@ -23,37 +27,77 @@ export function streamParts(previous: StreamPart[], delta?: Delta): StreamPart[]
   return parts
 }
 
+/** What the stream tells a conversation that is on the screen. */
+export interface ChatHooks {
+  /** The reply went on, or without words, a message of it ended. */
+  stream(delta?: Delta): void
+  commandOutput(line: string): void
+  /** Tasks whose sessions, pieces or status changed, and whether background commands of the conversation did. */
+  agents(taskIds: Set<string>, background: boolean): void
+  /** Its shell tabs or background commands changed. */
+  terminals(): void
+  /** Its pages of the browser are others, or one shows something else. */
+  pages(): void
+  /** What a model or the person made of its changes is another. run: a review of them started or ended. */
+  review(run: boolean): void
+  reread(): void
+  /** The stream broke off, and words may have been missed. */
+  broken(): void
+  /** The stream is back. What it tells of only once may have been missed. */
+  back(): void
+}
+
+/** The conversations on the screen, each once. */
+const shown = new Map<string, ChatHooks>()
+/** Tells a conversation what goes on in it, until what this returns is called. */
+export function watchChat(id: string, hooks: ChatHooks) {
+  shown.set(id, hooks)
+  return () => { if (shown.get(id) === hooks) shown.delete(id) }
+}
+
+/** What shows more of a Task than its line, besides the panel. */
+const watchers = new Map<() => void, string>()
+/** Tells when something in a Task changed, until what this returns is called. */
+export function watchTask(id: string, reread: () => void) {
+  watchers.set(reread, id)
+  return () => { watchers.delete(reread) }
+}
+
+export const rereadChats = () => shown.forEach(chat => chat.reread())
+
 type Hooks = {
-  settings?(): void
-  currentConversation?(): string
-  conversations?(affected: Set<string>): void
-  stream?(delta?: Delta): void
-  commandOutput(line:string): void
-  currentTask(): string
+  settings(): void
+  /** Something that runs by itself, or a turn of it. */
+  schedules(): void
+  /** Conversations changed that the lists tell of. */
+  conversations(): void
+  /** The Tasks on the screen. */
+  currentTasks(): string[]
   refreshState(taskIds: Set<string>): void
-  /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
-  agents?(taskIds: Set<string>, background: boolean): void
-  /** The current conversation's shell tabs or background commands changed. */
-  terminals?(): void
+  /** What the conversations and Tasks named show now, null for one that is gone. whole: these are all there are. */
+  attention(items: Record<string, Attention | null>, whole: boolean): void
+  /** Something the person wants to hear of. */
+  sound(told: {kind: NoticeKind; at: string}): void
   refreshDetail(): void
   reset(): void
   connection(state: 'connecting' | 'open' | 'error'): void
 }
 
 export function connectEvents(hooks: Hooks) {
-  let stream: EventSource | null = null
+  let stream: EventSource | null = null, behind: (() => void) | undefined, gone = false
   let cursor = ''
   let reconnecting = false
 
   let frame: number | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
   let lastDetail = -Infinity
-  let dirtyTask = ''
+  let dirtyTasks = new Set<string>()
   let dirtyState = new Set<string>()
   let conversations = new Set<string>()
   let agentTasks = new Set<string>()
-  let background = false
-  let terminals = false
+  let background = new Set<string>()
+  let terminals = new Set<string>()
+  let files = new Set<string>()
   let resetPending = false
 
   function schedule() {
@@ -62,58 +106,65 @@ export function connectEvents(hooks: Hooks) {
 
   function flush() {
     frame = undefined
-    const task = hooks.currentTask()
     const ids = dirtyState
     dirtyState = new Set()
     if (resetPending) {
-      dirtyTask = ''
+      dirtyTasks = new Set()
       lastDetail = Date.now()
       clearTimeout(detailTimer)
       detailTimer = undefined
     }
     if (conversations.size) {
-      hooks.conversations?.(conversations)
+      hooks.conversations()
+      for (const id of conversations) shown.get(id)?.reread()
       conversations = new Set()
     }
-    if (agentTasks.size || background) {
-      hooks.agents?.(agentTasks, background)
+    if (agentTasks.size || background.size) {
+      for (const [id, chat] of shown) chat.agents(agentTasks, background.has(id))
       agentTasks = new Set()
-      background = false
+      background = new Set()
     }
-    if (terminals) {
-      hooks.terminals?.()
-      terminals = false
-    }
+    for (const id of terminals) shown.get(id)?.terminals()
+    terminals = new Set()
+    for (const repo of files) tellProject(repo)
+    files = new Set()
     if (resetPending) {
       resetPending = false
+      tellProject()
       hooks.reset()
+      watchers.forEach((_, reread) => reread())
     } else if (ids.size) {
       hooks.refreshState(ids)
     }
-    if (dirtyTask && dirtyTask === task) {
-      const remaining = lastDetail + 1000 - Date.now()
-      if (remaining <= 0) {
-        dirtyTask = ''
-        lastDetail = Date.now()
-        hooks.refreshDetail()
-      } else if (detailTimer === undefined) {
-        detailTimer = setTimeout(() => {
-          detailTimer = undefined
-          schedule()
-        }, remaining)
-      }
-    } else {
-      dirtyTask = ''
+    if (!dirtyTasks.size) return
+    const remaining = lastDetail + 1000 - Date.now()
+    if (remaining > 0) {
+      detailTimer ??= setTimeout(() => {
+        detailTimer = undefined
+        schedule()
+      }, remaining)
+      return
     }
+    const ready = dirtyTasks
+    dirtyTasks = new Set()
+    lastDetail = Date.now()
+    if (hooks.currentTasks().some(id => ready.has(id))) hooks.refreshDetail()
+    for (const [reread, id] of watchers) if (ready.has(id)) reread()
   }
+
+  /** The Tasks on the screen that are read again when something in them changes. */
+  const seen = () => new Set([...hooks.currentTasks(), ...watchers.values()])
 
   function interrupted() {
     reconnecting = true
+    shown.forEach(chat => chat.broken())
   }
 
   function close() {
     stream?.close()
     stream = null
+    behind?.()
+    behind = undefined
     if (frame !== undefined) cancelAnimationFrame(frame)
     frame = undefined
     clearTimeout(detailTimer)
@@ -121,8 +172,19 @@ export function connectEvents(hooks: Hooks) {
     interrupted()
   }
 
+  function hear(type: string, data: string) {
+    if (type === 'sound') return hooks.sound(JSON.parse(data))
+    const {items, whole} = JSON.parse(data)
+    hooks.attention(items, whole)
+  }
+
+  // In the background a tab hears only of new states and of sounds. A phone hears nothing: its battery counts, and it gets notices.
   function open() {
-    if (document.hidden || stream) return
+    if (gone) return
+    if (document.hidden) {
+      if (!matchMedia('(hover: none)').matches) behind = listenBehind(hear)
+      return
+    }
     hooks.connection('connecting')
     const source = new EventSource(cursor ? '/api/events?after=' + cursor : '/api/events')
     stream = source
@@ -135,26 +197,55 @@ export function connectEvents(hooks: Hooks) {
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
+      if (event.type === 'attention' || event.type === 'sound') return hear(event.type, event.data)
       if (event.type === 'settings') {
-        hooks.settings?.()
+        hooks.settings()
         return
       }
+      if (event.type === 'schedules') return hooks.schedules()
+      if (event.type === 'files' || event.type === 'git_line') {
+        const {repo, line} = JSON.parse(event.data)
+        if (event.type === 'git_line') return tellProject(repo, line)
+        files.add(repo)
+        return schedule()
+      }
       if (event.type === 'background' || event.type === 'terminal') {
-        if (JSON.parse(event.data).conversation === hooks.currentConversation?.()) {
-          if (event.type === 'background') background = true
-          terminals = true
+        const {conversation} = JSON.parse(event.data)
+        if (shown.has(conversation)) {
+          terminals.add(conversation)
+          if (event.type === 'background') background.add(conversation)
           schedule()
         }
         return
       }
+      if (event.type === 'page') {
+        shown.get(JSON.parse(event.data).conversation)?.pages()
+        return
+      }
+      if (event.type === 'review') {
+        const {conversation, run} = JSON.parse(event.data)
+        shown.get(conversation)?.review(run)
+        return
+      }
+      if (event.type === 'canvas') {
+        shown.get(JSON.parse(event.data).conversation)?.reread()
+        return
+      }
       if (event.type === 'command_output') {
         const {conversation, line} = JSON.parse(event.data)
-        if (conversation === hooks.currentConversation?.()) hooks.commandOutput(line)
+        shown.get(conversation)?.commandOutput(line)
         return
       }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
-        if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
+        shown.get(delta.conversation)?.stream(delta)
+        return
+      }
+      if (event.type === 'list') {
+        // A conversation's row changed without an event of its own: pinned, or words left in its box. One that is named is
+        // read again itself: another forked off it.
+        conversations.add(JSON.parse(event.data).conversation ?? '')
+        schedule()
         return
       }
       const first = !cursor
@@ -163,9 +254,10 @@ export function connectEvents(hooks: Hooks) {
         // Without a cursor the stream starts at the server tip, so reread the snapshot once.
         if (first) resetPending = true
         else if (reconnecting) {
-          hooks.settings?.()
-          dirtyTask = hooks.currentTask()
-          conversations.add(hooks.currentConversation?.() || '')
+          hooks.settings()
+          tellProject()
+          shown.forEach(chat => chat.back())
+          dirtyTasks = seen()
         }
         reconnecting = false
         hooks.connection('open')
@@ -175,30 +267,41 @@ export function connectEvents(hooks: Hooks) {
         const {task, conversation, role} = JSON.parse(event.data)
         if (conversation) {
           conversations.add(conversation)
-          if (conversation === hooks.currentConversation?.() && (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'asking')) hooks.stream?.()
+          if (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'asking') shown.get(conversation)?.stream()
         }
-        if (event.type === 'message') conversations.add(hooks.currentConversation?.() || '')
+        if (event.type === 'message') for (const id of shown.keys()) conversations.add(id)
         if (stateKinds.includes(event.type)) dirtyState.add(task)
         if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
-        if (task === hooks.currentTask()) dirtyTask = task
+        if (task && seen().has(task)) dirtyTasks.add(task)
       }
-      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTask && detailTimer === undefined)) schedule()
+      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTasks.size && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'page', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()
   }
 
   function visibility() {
-    if (document.hidden) close()
-    else open()
+    close()
+    open()
+  }
+
+  // A browser keeps a page that was left, to go back to. Until then it is of no use to anyone.
+  function turn(e: PageTransitionEvent) {
+    if (!e.persisted) return
+    gone = e.type === 'pagehide'
+    visibility()
   }
 
   document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('pagehide', turn)
+  window.addEventListener('pageshow', turn)
   open()
   return () => {
     document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('pagehide', turn)
+    window.removeEventListener('pageshow', turn)
     close()
   }
 }

@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -27,7 +28,7 @@ func TestRevealConversationFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		program = "explorer.exe"
 	}
-	if err := copyExecutable(os.Args[0], filepath.Join(bin, program)); err != nil {
+	if err := copyWindowProgram(os.Args[0], filepath.Join(bin, program)); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -38,27 +39,34 @@ func TestRevealConversationFile(t *testing.T) {
 	c := startConsole(t, home, profile, model, searchPath)
 	path := c.createConversationWithMode(repo, "Hello", "full")
 	var view struct {
-		Repo      string
+		Folder    string
 		CanReveal bool `json:"can_reveal"`
 	}
 	c.get(path, &view)
-	full := filepath.Join(view.Repo, file)
+	full := filepath.Join(view.Folder, file)
 	if !view.CanReveal {
 		t.Fatal("local view should allow reveal")
 	}
-	checkCopiedPath(t, c, path, file, view.Repo)
+	checkCopiedPath(t, c, path, file, view.Folder)
 	checkRemoteReveal(t, c, path)
-	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt"}, 404)
-	c.call("POST", path+"/reveal", map[string]string{"path": "docs"}, 400)
+	checkRawPage(t, c, path, view.Folder)
+	c.call("POST", path+"/reveal", map[string]string{"path": "missing.txt", "as": "folder"}, 404)
+	// Told to open one of these, the system would run it.
+	for _, script := range []string{"run.bat", "run.js"} {
+		testdir.Write(t, filepath.Join(repo, script), "exit")
+		if body := c.call("POST", path+"/reveal", map[string]string{"path": script, "as": "program"}, 400); !strings.Contains(string(body), "실행될 수 있어") {
+			t.Fatal(string(body))
+		}
+	}
 	// Keep the file manager open through the next exclusive conversation read.
 	if !hasDesktopShell() {
-		body := c.call("POST", path+"/reveal", map[string]string{"path": file}, 400)
+		body := c.call("POST", path+"/reveal", map[string]string{"path": file, "as": "folder"}, 400)
 		if !strings.Contains(string(body), "Windows 바탕 화면 셸") {
 			t.Fatal(string(body))
 		}
 		return
 	}
-	c.call("POST", path+"/reveal", map[string]string{"path": file}, 200)
+	c.call("POST", path+"/reveal", map[string]string{"path": file, "as": "folder"}, 200)
 	want := filepath.Dir(full)
 	if runtime.GOOS == "windows" {
 		want = "/select," + full
@@ -82,9 +90,40 @@ func checkCopiedPath(t *testing.T, c *testConsole, endpoint, file, repo string) 
 	}
 }
 
+// A page of the project opened at the console's address could call the console.
+func checkRawPage(t *testing.T, c *testConsole, endpoint, repo string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(repo, "docs/page.html"), "<script>fetch('/api/conversations')</script>")
+	resp, err := c.client.Get(c.base + endpoint + "/raw?path=docs/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if h := resp.Header; resp.StatusCode != 200 || h.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") ||
+		h.Get("Content-Security-Policy") != "sandbox" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("page of the project is served as %v", h)
+	}
+}
+
 type revealLaunch struct {
 	args   string
 	parent int
+}
+
+// A console program started by the desktop shell gets its console from the default terminal app and
+// does not run until that app answers, which a busy computer delays without limit. A file manager is
+// a window program, so its stand-in is marked as one.
+func copyWindowProgram(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		const headerAt, subsystem, window = 0x3c, 24 + 68, 2
+		header := binary.LittleEndian.Uint32(data[headerAt:])
+		binary.LittleEndian.PutUint16(data[header+subsystem:], window)
+	}
+	return testdir.WriteProgram(dst, data)
 }
 
 // The desktop shell does not inherit the console's environment.
@@ -160,5 +199,5 @@ func checkRemoteReveal(t *testing.T, c *testConsole, path string) {
 	if err := json.NewDecoder(resp.Body).Decode(&view); err != nil || view.CanReveal == nil || *view.CanReveal {
 		t.Fatalf("remote view should disable reveal: %+v, %v", view, err)
 	}
-	remote("POST", path+"/reveal", strings.NewReader(`{"path":"docs/first draft.txt"}`), 403)
+	remote("POST", path+"/reveal", strings.NewReader(`{"path":"docs/first draft.txt","as":"folder"}`), 403)
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func remoteVolume(name string) bool {
@@ -29,7 +31,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 	if !normalPath(name) {
 		return q, false
 	}
-	q.target = Absolute(q.project, r.profile, name)
+	q.target = Absolute(q.Folder, r.profile, name)
 	q.actual = q.target
 	if !unc {
 		var err error
@@ -40,7 +42,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 		_, unc = uncName(q.actual)
 	}
 	if unc || remoteVolume(q.actual) {
-		q.reason = "UNC 경로"
+		q.reason = lang.Textf("UNC 경로")
 	}
 	return q, true
 }

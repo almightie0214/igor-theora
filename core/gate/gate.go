@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -198,7 +199,7 @@ func (d Deps) PrepareWorkspace(ctx context.Context, w Worker, cache string, def 
 			return err
 		}
 		if c.Exit != 0 || c.Stopped != "" {
-			return fmt.Errorf("작업 환경 준비 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
+			return lang.Errorf("작업 환경 준비 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
 		}
 	}
 	return nil

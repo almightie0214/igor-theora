@@ -6,6 +6,8 @@ import { CustomProviders } from './CustomProviders'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
+import { Loading } from './Loading'
+import { say } from './text'
 
 function rejectionReason(raw:string) {
   try {
@@ -17,15 +19,15 @@ function rejectionReason(raw:string) {
 }
 
 function AccountUsage({a,now,add,balance,connected,busy}: {a:Account; now:number; add:()=>void; balance:()=>void; connected:boolean; busy:boolean}) {
-  if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || '명령 연결 · 인증과 한도는 에이전트에서 확인'}</div>
+  if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || say('명령 연결 · 인증과 한도는 에이전트에서 확인')}</div>
   if (a.auth_error) return <div className="account-state auth-error"><i className="dot err"/><span>{a.auth_error}</span></div>
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
-    {['거부됨',a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>다시 로그인</button></div>
-  if (!a.logged_in) return <div className="account-state">계정 없음<button className="s-text" onClick={add}>추가</button></div>
+    {[say('거부됨'),a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>{say('다시 로그인')}</button></div>
+  if (!a.logged_in) return <div className="account-state">{say('계정 없음')}<button className="s-text" onClick={add}>{say('추가')}</button></div>
   return <>{!!a.windows?.length && <QuotaBars windows={a.windows} now={now}/>}
-    {a.provider === 'anthropic' ? <button className="account-state account-balance" onClick={balance} disabled={busy} title="잔액 조회 설정">
-      {connected && a.credits ? <>잔액 <b>{a.credits}</b></> : busy ? '잔액 조회 중…' : '잔액 조회'}</button>
-      : a.credits && <div className="account-state">잔액 <b>{a.credits}</b></div>}</>
+    {a.provider === 'anthropic' ? <button className="account-state account-balance" onClick={balance} disabled={busy} title={say('잔액 조회 설정')}>
+      {connected && a.credits ? <>{say('잔액')}{' '}<b className="priv">{a.credits}</b></> : busy ? say('잔액 조회 중…') : say('잔액 조회')}</button>
+      : a.credits && <div className="account-state">{say('잔액')}{' '}<b className="priv">{a.credits}</b></div>}</>
 }
 
 function accountStep(p:AccountProvider):AddStep {
@@ -38,11 +40,11 @@ function AccountIdentity({account:a, provider, organization, refresh}: {account:
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = accountName(a)
-  const kind = a.kind === 'subscription' ? subscriptionName(a.provider)+' · 직접 연결' : a.kind === 'cli' ? (a.provider.startsWith('acp:') ? '사용자 지정 ACP' : '구독 한도') : a.kind === 'no_key' ? '키 없음' : a.kind === 'service_account' ? '서비스 계정' : 'API 키'
+  const kind = a.kind === 'subscription' ? say('{name} · 직접 연결', {name: subscriptionName(a.provider)}) : a.kind === 'cli' ? (a.provider.startsWith('acp:') ? say('사용자 지정 ACP') : say('구독 한도')) : a.kind === 'no_key' ? say('키 없음') : a.kind === 'service_account' ? say('서비스 계정') : say('API 키')
   // A company shows its providers' accounts together, so each row names how it connects.
   const via = a.kind !== 'subscription' && (provider.name !== provider.group_name || provider.transport === 'cli') ? provider.name : ''
-  const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !a.provider.startsWith('acp:') ? '에이전트 자체 격리' : ''
-  const info = [via,kind,isolation,provider.judge_only && '판정 전용'].filter(Boolean).join(' · ')
+  const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !a.provider.startsWith('acp:') ? say('에이전트 자체 격리') : ''
+  const info = [via,kind,isolation,provider.judge_only && say('판정 전용')].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
     const name = value.trim()
@@ -54,9 +56,9 @@ function AccountIdentity({account:a, provider, organization, refresh}: {account:
     } catch (e) {setError(errorText(e))}
     finally {setSaving(false)}
   }
-  const toggle = visible ? '이메일 가리기' : '이메일 보이기'
+  const toggle = visible ? say('이메일 가리기') : say('이메일 보이기')
   return <div className="account-who">
-    {editing ? <input className="account-edit" aria-label="계정 이름" autoFocus defaultValue={label} onFocus={e => e.target.select()}
+    {editing ? <input className="account-edit" aria-label={say('계정 이름')} autoFocus defaultValue={label} onFocus={e => e.target.select()}
       onBlur={e => void save(e.target.value)}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return
@@ -66,11 +68,11 @@ function AccountIdentity({account:a, provider, organization, refresh}: {account:
           e.currentTarget.value = label
           e.currentTarget.blur()
         }
-      }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name" title={label+' 이름 바꾸기'} disabled={saving}
-        onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b>{label}</b>}
+      }}/> : a.account && (a.kind !== 'cli' || provider.multi_account) ? <button className="account-name priv" title={say('{label} 이름 바꾸기', {label})} disabled={saving}
+        onClick={() => {setError(''); setEditing(true)}}>{label}</button> : <b className="priv">{label}</b>}
     {a.logged_in && info && <small className="account-info">{info}</small>}
-    {organization && organization !== label && <small>{organization}</small>}
-    {a.logged_in && a.email && <small className="account-mail"><span className="account-email" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
+    {organization && organization !== label && <small><span className="priv">{organization}</span></small>}
+    {a.logged_in && a.email && <small className="account-mail"><span className="account-email priv" title={visible ? a.email : undefined}>{visible ? a.email : maskEmail(a.email)}</span>
       <button className="email-toggle" aria-label={toggle} title={toggle}
         onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></small>}
     {error && <div role="alert">{error}</div>}
@@ -135,11 +137,11 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     else setBalance(a.account)
   }
   const add = () => setStep({page:'providers'})
-  return <section aria-label="계정"><div className="s-head"><div className="s-end">
-    <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={busy} onClick={quotas}/>
-    <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>계정 추가</button></div></div>
+  return <section aria-label={say('계정')} data-setting="accounts"><div className="s-head"><div className="s-end">
+    <IconButton name="refresh" label={say('한도·잔액 다시 조회')} disabled={busy} onClick={quotas}/>
+    <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>{say('계정 추가')}</button></div></div>
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
-    {!data && !error && <p role="status">계정을 읽는 중…</p>}
+    {!data && !error && <Loading label={say('계정을 읽는 중…')}/>}
     <CustomProviders version={version} refresh={refresh}/>
     {[...new Set(providers.map(p => p.group))].map(group => {
       // Calls try a company's accounts in this order, whichever provider each signs in to.
@@ -156,19 +158,19 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
       }
       const ordered = rows.filter(a => a.account).length > 1
       return <section className="s-group" key={group} aria-label={members[0].group_name}><div className="s-head"><h2>{members[0].group_name}</h2>
-        {ordered && <small>위에서부터 차례로 사용</small>}
-        {cleanup && <button className="s-text s-end" onClick={() => setBalance('')}>잔액 연결 관리</button>}</div>
+        {ordered && <small>{say('위에서부터 차례로 사용')}</small>}
+        {cleanup && <button className="s-text s-end" onClick={() => setBalance('')}>{say('잔액 연결 관리')}</button>}</div>
         {anthropic && data!.console_error && <p className="banner err" role="alert">{data!.console_error}</p>}
         {codex && <><p className="s-note">{codexNotice}</p>
-          {!rows.some(a => a.provider === 'codex') && <button className="s-text" onClick={() => setStep(accountStep(codex))}>ChatGPT 구독 추가</button>}</>}
+          {!rows.some(a => a.provider === 'codex') && <button className="s-text" onClick={() => setStep(accountStep(codex))}>{say('ChatGPT 구독 추가')}</button>}</>}
         {rows.map((a,i) => {
           const connection = balanceConnection(consoles,a)
           return <div className="s-row s-account" data-order-row key={a.provider+'/'+a.account}>
-            {ordered && a.account && !a.provider.startsWith('acp:') ? <OrderHandle label={accountName(a)+' 순서 변경'} index={i} count={rows.length} move={(from,to) => order(group,rows,from,to)}/> : <span className="s-grip-space"/>}
+            {ordered && a.account && !a.provider.startsWith('acp:') ? <OrderHandle label={say('{name} 순서 변경', {name: accountName(a)})} index={i} count={rows.length} move={(from,to) => order(group,rows,from,to)}/> : <span className="s-grip-space"/>}
             <AccountIdentity account={a} provider={of(a)} organization={connection?.organization.name} refresh={refresh}/>
             <div className="account-use"><AccountUsage a={a} now={now} busy={busy} connected={!!connection} add={() => setStep(accountStep(of(a)))} balance={() => openBalance(a)}/>
               {!a.auth_error && failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}</div>
-            {a.account && !a.provider.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={accountName(a)+' 제거'} onClick={() => setRemove(a)}/>}
+            {a.account && !a.provider.startsWith('acp:') && <IconButton name="trash" className="s-hide" label={say('{name} 제거', {name: accountName(a)})} onClick={() => setRemove(a)}/>}
           </div>
         })}</section>
     })}
@@ -176,9 +178,9 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
       close={() => setBalance(undefined)} refresh={refresh} registered={() => void quotas()}/>}
     {step && <AccountDialog initial={step} login={data?.login} version={version} refresh={refresh} providers={providers} close={() => setStep(undefined)}
       registered={() => {setStep(undefined); refresh(); void quotas()}}/>}
-    {remove && <SettingsDialog title={accountName(remove)+' 계정을 제거할까요?'} close={() => {if (!busy) setRemove(undefined)}} footer={<>
-      <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>취소</button>
-      <button className="s-text danger" onClick={logout} disabled={busy}>제거</button></>}>
-      <p className="s-note">{remove.kind === 'cli' && providers.find(p=>p.id === remove.provider)?.multi_account ? '이 계정의 CLI 폴더 전체(로그인·설정·외부 세션 포함)와 저장된 한도·잔액을 지웁니다.' : '이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.'}</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
+    {remove && <SettingsDialog title={say('{name} 계정을 제거할까요?', {name: accountName(remove)})} close={() => {if (!busy) setRemove(undefined)}} footer={<>
+      <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>{say('취소')}</button>
+      <button className="s-text danger" onClick={logout} disabled={busy}>{say('제거')}</button></>}>
+      <p className="s-note">{remove.kind === 'cli' && providers.find(p=>p.id === remove.provider)?.multi_account ? say('이 계정의 CLI 폴더 전체(로그인·설정·외부 세션 포함)와 저장된 한도·잔액을 지웁니다.') : say('이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.')}</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
   </section>
 }

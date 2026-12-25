@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -36,10 +37,10 @@ func TestChatPlayground(t *testing.T) {
 		testdir.Fixed(testdir.Text("Changed.")))
 	s := chatOpen(t, home, profile, "", steps)
 	view := s.view(s.path)
-	if !view.Playground || !config.IsPlayground(profile, view.Repo) {
+	if !view.Playground || !config.IsPlayground(profile, view.Project) {
 		t.Fatalf("playground conversation: %+v", view.Conversation)
 	}
-	if info, err := os.Stat(filepath.Join(view.Repo, ".git")); err != nil || !info.IsDir() {
+	if info, err := os.Stat(filepath.Join(view.Folder, ".git")); err != nil || !info.IsDir() {
 		t.Fatal("the playground is not a Git repository", err)
 	}
 	var projects []struct{ Repo string }
@@ -64,11 +65,11 @@ func TestChatPlayground(t *testing.T) {
 		t.Fatalf("cover = %q: %v", data, err)
 	}
 	s.call("POST", s.path+"/archive", nil, 200)
-	if _, err := os.Stat(view.Repo); err != nil {
+	if _, err := os.Stat(view.Folder); err != nil {
 		t.Fatal("archiving removed the playground", err)
 	}
 	s.call("POST", "/api/archives/delete", map[string][]string{"ids": {view.ID}}, 200)
-	if _, err := os.Stat(view.Repo); !os.IsNotExist(err) {
+	if _, err := os.Stat(view.Folder); !os.IsNotExist(err) {
 		t.Fatal("deleting the conversation left its playground", err)
 	}
 }
@@ -149,15 +150,13 @@ func TestChatToolActivity(t *testing.T) {
 	startedAt := c.view(c.path).WorkingSince
 	nextEvent(t, c.eventsCh, "command_output", "checks 2/5")
 	v := c.view(c.path)
-	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Activity != "명령 실행 중 · node check.cjs" || v.CommandOutput != "checks 2/5" {
+	if startedAt.IsZero() || !v.WorkingSince.Equal(startedAt) || v.Command == nil || v.Command.Line != "node check.cjs" || v.Command.Last != "checks 2/5" {
 		t.Fatalf("running: %+v", v.Progress)
 	}
 	close(finish)
-	nextEvent(t, c.eventsCh, "sandbox", filepath.Base(c.path))
-	v = c.view(c.path)
-	if v.Activity != "" || v.CommandOutput != "" || !v.WorkingSince.Equal(startedAt) {
-		t.Fatalf("after command: %+v", v.Progress)
-	}
+	c.sandboxWait("command to end", func(v conversation.View) bool {
+		return v.Command == nil && (v.Status == "idle" || v.WorkingSince.Equal(startedAt))
+	})
 	if out := c.sandboxResult("Check the project"); !strings.Contains(out, "exit_code=0") || !strings.Contains(out, "starting") || !strings.Contains(out, "checks 2/5") {
 		t.Fatal(out)
 	}
@@ -188,7 +187,7 @@ func TestSRTChatFindPhrase(t *testing.T) {
 	s.chatAnswer(q, "notes/release.txt")
 }
 
-// Behavior 9: requested edits change the project file and stale edits report failure while preserving the user's change.
+// Behavior 9: requested edits change the project file, and neither a stale edit nor a person taking a change back loses what the person wrote.
 func TestChatEditFile(t *testing.T) {
 	t.Parallel()
 	repo := projectRepo(t)
@@ -261,14 +260,71 @@ func TestChatEditFile(t *testing.T) {
 	receive(t, provider, s.events, "successful batch").reply <- testdir.Text("Updated.")
 	view := s.chatFinish(third)
 	checkFile("draft\ngreen cover\nby the editor\nend")
-	for _, item := range view.Items {
-		if item.Kind == "human" && item.Text == third && item.Restorable {
-			s.call("POST", fmt.Sprintf("%s/turns/%d/restore", s.path, item.Seq), nil, 200)
-			checkFile("draft\nblue cover\nby the author\nend")
-			return
-		}
+	turn := changedTurn(t, view, third)
+	const fourth = "Write down who did it."
+	s.sendMessage(s.path, fourth)
+	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("write", "path", "credits.txt", "content", "the editor\n")
+	receive(t, provider, s.events, "conversation request").reply <- testdir.Text("Written.")
+	s.chatFinish(fourth)
+
+	s.takeChangeBack(turn, name, path, checkFile)
+	s.goBack(s.path, turn, "files", 200)
+	checkFile("draft\nblue cover\nby the author\nend")
+	if staged, err := testdir.Git(repo, "diff", "--cached", "--name-only"); err != nil || staged != "" {
+		t.Errorf("the next commit would bring back what was restored: %v\n%s", err, staged)
 	}
-	t.Fatal("missing restore action for the batch edit")
+}
+
+// takeChangeBack takes the edit of a turn back as a person does. What they wrote in the file since stays, or the edit does.
+func (s *chatSession) takeChangeBack(turn int, name, path string, checkFile func(string)) {
+	s.t.Helper()
+	var change struct{ Sum string }
+	if err := json.Unmarshal(s.call("GET", fmt.Sprintf("%s/diff?range=turn:%d&file=%s", s.path, turn, name), nil, 200), &change); err != nil {
+		s.t.Fatal(err)
+	}
+	discard := func(sum string, want int) (undo string) {
+		var left struct{ Undo int }
+		out := s.call("POST", s.path+"/discard", map[string]any{"range": fmt.Sprintf("turn:%d", turn), "path": name, "hunk": 0, "sum": sum}, want)
+		if err := json.Unmarshal(out, &left); err != nil {
+			s.t.Fatal(err)
+		}
+		return fmt.Sprintf("%s/undo/%d", s.path, left.Undo)
+	}
+	const mine, taken = "draft\ngreen cover\nby the editor\nend\nmy own line", "draft\nblue cover\nby the author\nend\nmy own line"
+	const committed = "draft\ngreen cover\nby the author\nend"
+	git := func(args ...string) string {
+		s.t.Helper()
+		out, err := testdir.Git(filepath.Dir(path), args...)
+		if err != nil {
+			s.t.Fatal(out, err)
+		}
+		return out
+	}
+	testdir.Write(s.t, path, committed)
+	git("add", name)
+	git("commit", "-m", "the green cover")
+	testdir.Write(s.t, path, mine)
+	git("add", name)
+	discard("as an old screen had it", 409)
+	checkFile(mine)
+	undo := discard(change.Sum, 200)
+	checkFile(taken)
+	if staged := git("cat-file", "blob", ":"+name); staged != committed+"\nmy own line" {
+		s.t.Errorf("the next commit would bring back what was discarded, or take back what is committed:\n%s", staged)
+	}
+	s.call("POST", undo, map[string]any{}, 200)
+	checkFile(mine)
+	if staged := git("cat-file", "blob", ":"+name); staged != mine {
+		s.t.Errorf("staged after the undo:\n%s", staged)
+	}
+	undo = discard(change.Sum, 200)
+	testdir.Write(s.t, path, "written since")
+	s.call("POST", undo, map[string]any{}, 409)
+	checkFile("written since")
+	const over = "draft\nred cover\nby the editor\nend"
+	testdir.Write(s.t, path, over)
+	discard(change.Sum, 409)
+	checkFile(over)
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.
@@ -381,7 +437,7 @@ func TestChatRecallMissingWord(t *testing.T) {
 					t.Errorf("missing notice for %s", name)
 				}
 			}
-			if strings.Contains(q.Instructions, `config\language.json`) || !testdir.ContainsText(q, "언어 ") {
+			if !testdir.ContainsText(q, "언어 ") {
 				t.Error("expected the language in the opening request")
 			}
 		}),

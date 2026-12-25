@@ -1,36 +1,58 @@
-import { readPreference } from './layout'
+import { conversationPath, startPath, taskPath } from './api'
+import { say } from './text'
 
-export const sections = {accounts:'계정', models:'모델', permissions:'권한', mcp:'MCP', skills:'스킬/플러그인', tokens:'토큰 분석', general:'일반'} as const
+export const sections = {accounts:say('계정'), models:say('모델'), permissions:say('권한'), memory:say('기억과 지침'), mcp:'MCP', skills:say('스킬/플러그인'), tokens:say('토큰 분석'), notify:say('알림'), general:say('일반'), state:say('상태')} as const
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */
-export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal'
+export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal' | 'plan' | 'side' | 'time' | 'pr' | 'web'
 
-/** The screen settings open over: the last one shown, saved by the console as it shows it. */
-export const screenKey = 'theora.screen'
-
-/** Reads the address. `screen` is the address of the screen it shows, empty for settings and unknown addresses. */
-export function readRoute(path = location.pathname, search = location.search, state = history.state): ScreenRoute & {settings?: Section} {
-  const section = /^\/settings\/([^/]+)\/?$/.exec(path)?.[1]
-  if (section !== undefined) {
-    const screen = new URL(readPreference(screenKey) || '/', location.origin)
-    return {...readScreen(screen.pathname, screen.search, {}), screen: '', settings: isSection(section) ? section : undefined}
-  }
-  return readScreen(path, search, state)
+/** What lies over the screen, by the address of the page. */
+export function readOver(path = location.pathname) {
+  const page = path.split('#')[0], section = /^\/settings\/([^/]+)\/?$/.exec(page)?.[1] ?? null, schedules = page === '/now/schedules'
+  return {now: page === '/now' || schedules, /** The overview shows what runs by itself. */ schedules, settings: isSection(section) ? section : undefined}
 }
 
-function readScreen(path: string, search: string, state: {panel?: boolean; card?: string} | null) {
-  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal))?\/?$/.exec(path)
+/** Reads the address of a screen: a conversation, a new one, a Task or the archive, and what the panel shows beside it.
+ * `side` is the address without what the panel shows, empty for none of these, and `path` the whole without the place in the conversation. */
+export function readScreen(address: string) {
+  const {pathname: path, search, hash} = new URL(address, location.origin)
+  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal|plan|side|time|pr|web))?\/?$/.exec(path)
   const decode = (s?: string) => decodeURIComponent(s || '')
   let conversation = '', id = '', piece = ''
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
-  const query = new URLSearchParams(search)
+  const query = new URLSearchParams(search), item = Number(query.get('id')) || 0
   const view = (conversation && match?.[6] || '') as PanelView | ''
-  const inbox = path === '/inbox' || path === '/inbox/'
-  return {screen: match || inbox ? path + search : '', conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: Number(query.get('id')) || 0, shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, line: Number(query.get('line')) || 0, old: query.get('old') === '1', turn: query.get('turn') || 'all',
-    inbox, tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'),
-    session: query.get('session'), panel: state?.panel as boolean | undefined, card: state?.card as string | undefined}
+  const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0, compare = /^\/compare\/(C-\d+)$/.exec(path)?.[1] ?? ''
+  const side = !match && !archive && !start && !compare ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : compare ? path : startPath(start)
+  return {side, path: id || view ? path + search : side, archive, compare, start, hash, conversation, id, piece, view,
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', page: query.get('page') || '', own: query.get('own') || '', url: query.get('url') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
+    tab: match?.[3] || match?.[5] || (piece ? 'talk' : 'progress'), session: query.get('session'), /** What was said in a Task: all of it when empty, or between the orchestrator and one part. */ said: query.get('said')}
 }
-type ScreenRoute = ReturnType<typeof readScreen>
-export type Route = ReturnType<typeof readRoute>
+export type Screen = ReturnType<typeof readScreen>
+
+const shared = ['agents', 'changes', 'todos', 'canvas', 'time', 'pr']
+/** Whether something in the panel is a view of the whole conversation, which shows the same of another one, and not one thing of it. */
+export const isShared = (item: string) => shared.includes(item.split('?')[0])
+/** What an address opens in the panel, as the panel keeps it: a view of the conversation without its address, where `of` names the one
+ * that the rest of it is meant of, and anything else with it. Empty when it opens nothing: a terminal is one shell or one command. */
+export function itemOf(address: string) {
+  const {conversation, id, view, path, shell, job} = readScreen(address)
+  if (!isShared(view)) return id || shell || job || view && view !== 'terminal' ? path : ''
+  const asked = new URLSearchParams(path.split('?')[1])
+  if (asked.size) asked.set('of', conversation)
+  return view + (asked.size ? '?' + asked : '')
+}
+/** The address of something in the panel beside a side. */
+export function addressFor(item: string, side: string) {
+  if (!isShared(item)) return item
+  const [view, search] = item.split('?'), asked = new URLSearchParams(search), of = asked.get('of')
+  asked.delete('of')
+  return side + '/panel/' + view + (asked.size && (!of || conversationPath(of) === side) ? '?' + asked : '')
+}
+/** Names what something in the panel is, whatever place in it is asked for, or whichever plan of a conversation. */
+export function keyOf(item: string) {
+  if (!item || isShared(item)) return item.split('?')[0]
+  const {side, id, view, file, visual, shell, job, run, chat, page, own} = readScreen(item)
+  return JSON.stringify([side, id, view, file, visual, shell, job, run, chat, page, own])
+}

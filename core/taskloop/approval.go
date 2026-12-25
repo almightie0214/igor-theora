@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
 	"regexp"
@@ -26,8 +26,8 @@ type approval struct {
 	Verdict                                 roundVerdict
 }
 
-var errStale = errors.New("기준이 바뀌어 승인이 무효입니다. 다시 실행해 검증하세요")
-var errDestination = errors.New("전송 주소가 변경되었습니다. 새 Task를 등록하세요")
+var errStale = lang.Errorf("기준이 바뀌어 승인이 무효입니다. 다시 실행해 검증하세요")
+var errDestination = lang.Errorf("전송 주소가 변경되었습니다. 새 Task를 등록하세요")
 
 func (r *run) needsReview() bool {
 	v := r.verdicts[len(r.verdicts)-1]
@@ -85,7 +85,7 @@ func (r *run) verifyPatch(ctx context.Context, tree string) error {
 		want = indexHeader.ReplaceAll(want, nil)
 	}
 	if !bytes.Equal(got, want) {
-		return errors.New("검토한 변경과 반영할 Git 변경이 다릅니다")
+		return lang.Errorf("검토한 변경과 반영할 Git 변경이 다릅니다")
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ func (r *run) verifyCommit(ctx context.Context, a approval, oid string) error {
 		return err
 	}
 	if actual != a.Tree+" "+strings.Join(a.Parents, " ") {
-		return errors.New("반영 커밋의 파일 트리 또는 부모가 검토한 결과와 다릅니다")
+		return lang.Errorf("반영 커밋의 파일 트리 또는 부모가 검토한 결과와 다릅니다")
 	}
 	return nil
 }
@@ -105,6 +105,14 @@ func (r *run) preflight(ctx context.Context, t targetBase) (bool, error) {
 	a, err := r.preview(ctx, t)
 	if err != nil {
 		return false, err
+	}
+	held, err := r.git.value(ctx, r.exportDir(), "rev-parse", r.parent+"^{tree}")
+	if err != nil {
+		return false, err
+	}
+	if a.Tree == held {
+		r.landing = store.Landing{Target: a.Target, Push: store.Unchanged}
+		return false, r.landed(store.NothingToChange, "커밋하거나 push하지 않음")
 	}
 	if r.needsReview() {
 		if r.opts.Approval == "" {
@@ -132,7 +140,7 @@ func ReviewDiff(ctx context.Context, db *store.Store, id string) (result map[str
 		return nil, err
 	}
 	if r.candidateReview.ID == "" {
-		return nil, errors.New("검토 후보가 없습니다")
+		return nil, lang.Errorf("검토 후보가 없습니다")
 	}
 	r.git, err = isolatedGit(dir)
 	if err != nil {
@@ -153,7 +161,7 @@ func Discard(db *store.Store, id, number string) (err error) {
 	}
 	var a approval
 	if state == nil || state.Pending || state.Finished(id) != nil || number == "" || json.Unmarshal(state.Review, &a) != nil || a.ID != number {
-		return errors.New("폐기할 수 없습니다. 검토 번호와 반영 상태를 확인하세요")
+		return lang.Errorf("폐기할 수 없습니다. 검토 번호와 반영 상태를 확인하세요")
 	}
 	if err = db.StopTask(id, "discarded", "검토 후보를 폐기함", ""); err != nil {
 		return err
@@ -171,10 +179,10 @@ func checkApproval(state *store.TaskRun, number string) (approval, error) {
 		return a, err
 	}
 	if number != "" && (state.Pending || a.ID != number || a.Stale) {
-		return a, fmt.Errorf("승인할 수 없는 검토 번호입니다. 새로 고침하세요")
+		return a, lang.Errorf("승인할 수 없는 검토 번호입니다. 새로 고침하세요")
 	}
 	if number == "" && a.ID != "" && !a.Stale && !state.Pending {
-		return a, errors.New("검토 후보는 반영 또는 폐기를 선택하세요")
+		return a, lang.Errorf("검토 후보는 반영 또는 폐기를 선택하세요")
 	}
 	return a, nil
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
-import type { View } from './conversation'
+import type { Conversation, View } from './conversation'
 import type { Task } from './api'
 import type { Detail } from './detail'
 
@@ -18,19 +18,53 @@ export const usage = {calls: 0, input: 0, new_input: 0, cached_input: 0, cache_w
 const repo = '/orchard'
 // Supply the waiting Task shown in both the sidebar and the detail panel.
 export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'main', status: 'waiting', display_status: 'waiting',
-  end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
+  end_reason: '', round: 0, intervention_stage: null, usage, elapsed_ms: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
 let replies: Map<string, unknown>
 let inflight = 0
 
+// Keep the words not sent yet as the server does: a save replaces them, words put aside join a list whose last cleared
+// one is replaced, and a file is stored under the extension of its kind.
+function keepDrafts(path: string) {
+  let input = {text: '', files: [], comments: []}
+  let stash: {id: number; erased?: boolean}[] = []
+  let last = 0
+  replies.set(path + '/drafts', (options: RequestInit) => {
+    if (options.method === 'PUT') {
+      const change = JSON.parse(String(options.body))
+      input = change.input ?? input
+      stash = stash.filter(aside => aside.id !== change.drop && !(aside.erased && change.stash?.erased))
+      if (change.stash) stash = [...stash, {...change.stash, id: ++last}]
+    }
+    return Response.json({input, stash})
+  })
+  replies.set(path + '/drafts/files', (_: RequestInit, url: URL) => {
+    const name = url.searchParams.get('name')!
+    return Response.json({name, stored: 'stored-' + name})
+  })
+}
+
 // Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
+/** A row as the server lists an archived conversation: nothing of what a live one has. */
+export function archivedConversation(id: string, title: string) {
+  const row: Conversation = {id, title, project: repo, status: 'idle', created_at: stamp, opened_at: stamp, archived: true}
+  replies.set('/api/conversations', [row, ...(replies.get('/api/conversations') as Conversation[] | undefined ?? [])])
+}
 export function conversation(fields: Partial<View> = {}) {
-  const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
-    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], canvas: {frames: 0, rev: 0},
-    sent: [], waiting: [], stream: [], pending: null, ...fields}
+  const view: View = {id: 'spring', title: 'Spring planting', project: repo, folder: repo, status: 'idle', created_at: stamp, opened_at: stamp, active_at: stamp, usage, elapsed_ms: 0,
+    mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], forks: [], sides: [], allowed: 0, canvas: {frames: 0, rev: 0},
+    sent: [], waiting: [], stream: [], pending: null, jobs: [], run: 'r1', ...fields}
+  view.words = fields.words ?? view.items.flatMap(it => it.kind === 'human' ? [{seq: it.seq!, summary: it.text!, answer: '', recorded_at: it.recorded_at}] : [])
   const listed = replies.get('/api/conversations')
   replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
   replies.set('/api/conversations/' + view.id, view)
-  replies.set('/api/conversations/' + view.id + '/seen', {})
+  replies.set('/api/seen', {})
+  if (!replies.has('/api/conversations/' + view.id + '/drafts')) keepDrafts('/api/conversations/' + view.id)
+  replies.set('/api/places', (options: RequestInit) => {
+    const {ids, ...to} = JSON.parse(String(options.body))
+    replies.set('/api/conversations', (replies.get('/api/conversations') as View[]).map(c => ids.includes(c.id) ? {...c, ...to} : c))
+    sendEvent('list', {})
+    return Response.json({ok: true})
+  })
   return '/c/' + view.id
 }
 
@@ -40,6 +74,7 @@ export function taskDetails(fields: Partial<Detail> = {}) {
     messages: [], stage: null, landing: null, provider_switches: [], ...fields}
   replies.set('/api/tasks', [detail.summary])
   replies.set('/api/tasks/' + detail.summary.id, detail)
+  replies.set('/api/tasks/' + detail.summary.id + '/spans', {spans: []})
   return '/task/' + detail.summary.id
 }
 
@@ -47,12 +82,13 @@ let connection: ConsoleEvents | undefined
 // Deliver named SSE events only while the console has an active subscription.
 class ConsoleEvents extends EventTarget {
   ready = false
-  constructor() {
+  constructor(readonly url: string) {
     super()
     connection = this
     queueMicrotask(() => {this.send('ready', 1); this.ready = true})
   }
   send(kind: string, data: unknown) {
+    if (this.url.endsWith('only=attention') && kind !== 'attention') return
     this.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data), lastEventId: '1'}))
   }
   close() { if (connection === this) connection = undefined }
@@ -105,30 +141,62 @@ export function visible(selector: string, text = '') {
     !node.closest('[inert],[hidden]') && node.textContent?.includes(text)), 'visible ' + selector + ' ' + text)
 }
 // Find a console action by its visible or accessible label.
+// What a button says, without the marks only the eye gets.
+const said = (node: HTMLElement) => [...node.childNodes].filter(n => !(n instanceof Element) || n.getAttribute('aria-hidden') !== 'true').map(n => n.textContent).join('').trim()
 export function button(label: string) {
   return find(() => Array.from(document.querySelectorAll('button')).find(node =>
-    node.getAttribute('aria-label') === label || node.textContent?.trim() === label), label)
+    node.getAttribute('aria-label') === label || said(node) === label), label)
 }
-// Open the full console at a browser address, preserving saved preferences across reloads.
-export async function open(path: string) {
+// Open one of the message box's choices and read its rows, each with what it does when picked.
+export async function choices(name: string) {
+  (await element(`.cbox button[aria-label^="${name}: "]`)).click()
+  await element('.pick-pop [role=option]')
+  return Array.from(document.querySelectorAll<HTMLElement>('.pick-pop [role=option]'))
+}
+// Pick one of them by its name.
+export async function choose(name: string, value: string) {
+  const row = (await choices(name)).find(row => row.querySelector('.ell')?.textContent === value)
+  expect(row, value).toBeDefined()
+  row!.click()
+}
+// Put words in a box as typing does, with the cursor after them or where it is asked to be.
+export function write(input: HTMLTextAreaElement | HTMLInputElement, value: string, cursor = value.length) {
+  input.focus()
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
+  input.setSelectionRange(cursor, cursor)
+  input.dispatchEvent(new Event('input', {bubbles: true}))
+}
+// Open the full console at a browser address in a new window, or again in the one it is in. Saved preferences stay.
+export async function open(path: string, again = false) {
   page.root?.unmount()
+  if (!again) sessionStorage.clear()
   document.documentElement.classList.remove('light', 'dark')
   history.replaceState(null, '', path)
   document.body.innerHTML = '<div id="root"></div>'
   vi.resetModules()
   await import('./main')
-  // Ready once the event stream has replayed and the reads it started have answered and been drawn.
-  await vi.waitFor(() => expect(!!connection?.ready && inflight === 0 && !!document.querySelector('nav .quota-menu')).toBe(true), {timeout: 3000, interval: 5})
+  // Ready once the event stream has replayed and the reads it starts in the next frame have answered and been drawn.
+  await vi.waitFor(() => expect(connection?.ready).toBe(true), {timeout: 3000, interval: 5})
+  await new Promise(requestAnimationFrame)
+  await new Promise(resolve => setTimeout(resolve))
+  await vi.waitFor(() => expect(inflight === 0 && !!document.querySelector('nav .quota-menu')).toBe(true), {timeout: 3000, interval: 5})
 }
 
 const browser = (window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/settings/providers', {custom_providers:[]}], ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
-    ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
+    ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', (options: RequestInit) => {
+      if (options.method === 'PUT') settings = {...settings, ...JSON.parse(String(options.body))}
+      return Response.json(settings)
+    }],
+    ['/api/layouts/wide', null], ['/api/layouts/phone', null], ['/api/tasks', []], ['/api/conversations', []], ['/api/unsent', []], ['/api/find', {found: []}], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
+    ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}], ['/api/projects/changed', {paths: []}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])
+  keepDrafts('/api')
+  let settings = {theme: 'system', accent: 'blue', diff: 'green', keys: {}, group: 'none', rows: [], send: 'enter', reveal: 'word', smooth: true, wrap: false, notify: {ask: {notice: true, sound: false}, done: {notice: true, sound: false}}, notify_when: 'back', notify_words: true, daily: '', favorites: [],
+    language: 'ko', languages: [{id: 'ko', name: '한국어'}, {id: 'en', name: 'English'}], editor: '', editors: [], programs: [], shell: '', shells: [{id: 'bash', name: 'Git Bash'}, {id: 'cmd', name: '명령 프롬프트'}]}
   vi.stubGlobal('EventSource', ConsoleEvents)
   inflight = 0
   ConsoleSocket.opened = []
@@ -144,9 +212,11 @@ beforeEach(() => {
     } finally { queueMicrotask(() => {inflight--}) }
   })
 })
-afterEach(() => {
+afterEach(async () => {
   page.root?.unmount()
   page.root = undefined
+  // Leaving the page saves the words left in the message box.
+  await new Promise(resolve => setTimeout(resolve))
   document.body.replaceChildren()
   localStorage.clear()
   document.documentElement.classList.remove('dark', 'light')
@@ -181,4 +251,7 @@ export function moveDownAndBack(handle:HTMLElement, identity:(row:Element)=>stri
     expect(identity(moved)).toBe(name)
     expect(document.activeElement).toBe(moved.querySelector('.s-grip'))
   }
+}
+export function press(input: HTMLElement, key: string) {
+  input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true}))
 }

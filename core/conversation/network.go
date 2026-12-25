@@ -23,14 +23,16 @@ func (l *live) actionJudge(call bool) judge.Checker {
 		if call {
 			l.serve("judge")
 		}
-		return l.Store.ConversationUsage(l.c.ID, "judge", response)
+		return l.spend("judge", response)
 	}
 	return checker
 }
 
 func (l *live) serve(role string) {
-	if !slices.Contains(l.served, role) {
-		l.served = append(l.served, role)
+	l.mu.Lock() // Specifications are looked at together.
+	defer l.mu.Unlock()
+	if !slices.Contains(l.step.Served, role) {
+		l.step.Served = append(l.step.Served, role)
 	}
 }
 
@@ -42,7 +44,7 @@ func (x *executor) networkRule(host string) (bool, string, bool) {
 	if err != nil {
 		return false, err.Error(), true
 	}
-	return rules.Network(l.c.Repo, host)
+	return rules.Network(l.c.Project, host)
 }
 
 // Session-start hooks have neither a user request to review nor a permission card.
@@ -66,11 +68,22 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return allow, reason
 	}
 	l := x.l
+	if kept, err := l.kept(l.c, Pending{Action: "web", Target: host}); err != nil {
+		return false, err.Error()
+	} else if kept != nil {
+		return true, "사람이 이 대화 동안 허용함"
+	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
-		mode := l.currentMode()
-		if mode == "auto" {
-			checker := l.actionJudge(false)
-			return checker.Network(ctx, l.turnWork(), commands, host, port)
+		for mode := l.currentMode(); permission.Unruled(mode) == "judge"; { // With full leave only a command that changes nothing is in a sandbox.
+			work, err := l.turnWords()
+			if err != nil {
+				return false, err.Error()
+			}
+			allow, reason := l.actionJudge(false).Network(ctx, work, commands, host, port)
+			was := mode
+			if mode = l.currentMode(); !allow || mode == was { // The person may have changed it while the judge looked.
+				return allow, reason
+			}
 		}
 		p := Pending{Kind: "permission", ID: rand.Text(), Action: "web", Tool: "network", Target: host, Summary: fmt.Sprintf("%s:%d\n%s", host, port, strings.Join(commands, "\n"))}
 		out, err := l.ask(ctx, &p)
@@ -88,18 +101,36 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	return allow, reason
 }
 
-func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
-	mode := l.currentMode()
+// turnWords is what the person asked for. A turn that a notice began goes on with the words of the one before.
+func (l *live) turnWords() (string, error) {
+	l.mu.Lock()
+	first := l.turnSeq
+	l.mu.Unlock()
+	return l.Store.TurnWords(l.c.ID, first)
+}
+
+// permitAsked decides on a call that acts outside this computer, which may not be undone. No mode lets one through: the
+// person is asked, or the judge whether they asked for it. request names it when the person lets a blocked one pass.
+func (l *live) permitAsked(ctx context.Context, p Pending, request string, args json.RawMessage) (string, error) {
+	mode := l.under.mode
 	d, err := l.decision(p, mode)
 	if err != nil {
 		return "", err
 	}
-	blocked := "MCP 호출 막힘: " + p.Target + " — "
-	if d.Effect == "deny" {
-		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+	tool := p.ruled()
+	if p.Action == browserTool { // Its target is where it does something.
+		tool = p.Tool
 	}
-	if mode != "auto" && mode != "full" {
-		p.Kind = "permission"
+	blocked := "도구 호출 막힘: " + tool + " — "
+	denied := func() string { return blocked + "거부 규칙 " + p.Action + " " + d.Rule.Target }
+	if d.Effect == "deny" {
+		return denied(), nil
+	}
+	if kept, err := l.kept(l.c, p); err != nil || kept != nil {
+		return "", err
+	}
+	if p.fixed || d.Effect == "ask" {
+		p.Kind, p.Rule = "permission", d.Rule
 		out, err := l.ask(ctx, &p)
 		if errors.Is(err, errWords) {
 			return "error: " + err.Error(), nil
@@ -108,14 +139,18 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		checker := l.actionJudge(true)
-		if ok, reason := checker.MCP(ctx, l.turnWork(), p.Target, args); !ok {
-			return blocked + reason, nil
+		work, err := l.turnWords()
+		if err != nil {
+			return "", err
+		}
+		r := l.review(request, func() judge.Ruling { return l.actionJudge(true).Asked(ctx, work, tool, args) })
+		if r.Effect == "deny" {
+			return blocked + r.Reason.Error(), nil
 		}
 	}
 	d, err = l.decision(p, mode)
 	if err == nil && d.Effect == "deny" {
-		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+		return denied(), nil
 	}
 	return "", err
 }

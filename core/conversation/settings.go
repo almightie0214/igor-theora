@@ -2,49 +2,35 @@ package conversation
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"math"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// SetMode changes one conversation's mode.
+// SetMode changes one conversation's mode, and ends its planning.
 func (e *Engine) SetMode(id, mode string) error {
 	if !permission.ValidMode(mode) {
-		return errors.New("알 수 없는 권한 모드")
+		return lang.Errorf("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	l := e.active[id]
+	after := func() {}
+	var err error
 	if l != nil {
 		l.mu.Lock()
-	}
-	var boxes []*shellBox
-	var x *executor
-	err := e.Store.SetConversationMode(id, mode)
-	if l != nil {
-		if err == nil {
-			l.mode = mode
-			if mode == "full" && l.exec != nil {
-				x = l.exec
-				boxes = x.detachAllLocked()
-			}
-		}
+		after, err = l.setMode(mode)
 		l.mu.Unlock()
+	} else if err = e.Store.SetConversationMode(id, mode); mode == "full" {
+		after = func() { e.fullLeave(id) }
 	}
 	e.mu.Unlock()
-	if x != nil {
-		x.closeBoxes(boxes)
-	}
-	if err == nil && mode == "full" {
-		if cleanup := e.releaseRepos(id); cleanup != nil {
-			e.recordSandboxNotice(id, "저장소 쓰기 권한 회수 실패: "+cleanup.Error(), e.access.cleanupTickets(cleanup)...)
-		}
+	if err == nil {
+		after()
 	}
 	return err
 }
@@ -60,7 +46,7 @@ func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 		return nil, m.l.model, e.providerErr
 	}
 	if e.chatModels == nil {
-		return nil, m.l.model, errors.New("provider: 역할 설정 없음")
+		return nil, m.l.model, lang.Errorf("provider: 역할 설정 없음")
 	}
 	p, err := e.chatModels(m.l.model)
 	return p, m.l.model, err
@@ -70,11 +56,13 @@ func (m chatModel) bind() (session.Provider, config.ChatTarget, error) {
 func (m chatModel) Exchange(ctx context.Context, req codex.Request, run provider.RunCLI) (codex.Response, error) {
 	p, t, err := m.bind()
 	if err == nil {
+		req.Answered = req.Preferred
 		if req.Preferred.Provider != t.Provider || req.Preferred.Model != t.Model {
 			req.Preferred = codex.Destination{}
 		}
+		req.ReadOnly = m.l.reads() != nil
 		var res codex.Response
-		if res, err = p.Exchange(ctx, req, run); err == nil || ctx.Err() != nil {
+		if res, err = p.Exchange(ctx, req, m.l.answering(run)); err == nil || ctx.Err() != nil {
 			return res, err
 		}
 		return res, fmt.Errorf("%s/%s: %w", t.Provider, t.Model, err)
@@ -99,24 +87,40 @@ func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (i
 // SetModel changes the conversation's model from its next model call. Another provider
 // cannot read the previous provider's reasoning, so the conversation says so.
 func (e *Engine) SetModel(id string, t config.ChatTarget) error {
+	if err := e.setModel(id, t); err != nil {
+		return err
+	}
+	return e.Attend(id)
+}
+
+func (e *Engine) setModel(id string, t config.ChatTarget) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return err
 	}
+	if c.Planning || c.Side {
+		if err := checkHeld(t); err != nil {
+			return err
+		}
+	}
 	if err = e.Store.SetConversationModel(id, t); err != nil {
 		return err
 	}
+	if c.Resumes != "" && (c.Model.Provider != t.Provider || c.Model.Model != t.Model) { // It waited for the accounts of the other one.
+		if err = e.Store.SetResume(id, ""); err != nil {
+			return err
+		}
+	}
 	if l := e.active[id]; l != nil {
-		l.model = t
+		l.model, l.answered = t, codex.Destination{}
 	}
 	if c.Model.Provider == "" || c.Model.Provider == t.Provider {
 		return nil
 	}
-	line := fmt.Sprintf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
-		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider)
-	return e.Store.ConversationEvent(id, "notice", "turn", line, map[string]string{"text": line})
+	return e.notice(id, lang.Textf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
+		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider), nil)
 }
 func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {
@@ -153,34 +157,10 @@ func (e *Engine) Permissions() (any, error) {
 	}
 	return map[string]any{"rules": r.List(), "invalid": r.Invalid}, nil
 }
+
 func (e *Engine) AddRule(rule permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Add(rule) })
 }
 func (e *Engine) DeleteRule(n int, expected permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Delete(n, expected) })
-}
-
-func (e *Engine) SetSandboxIdleSeconds(seconds int64) error {
-	if seconds < 1 || seconds > math.MaxInt64/int64(time.Second) {
-		return errors.New("대기 시간은 1초 이상이어야 합니다")
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.Store.SetSandboxIdleSeconds(seconds); err != nil {
-		return err
-	}
-	e.idleSeconds.Store(seconds)
-	for _, l := range e.active {
-		l.mu.Lock()
-		if x := l.exec; x != nil {
-			for _, b := range x.boxes {
-				if b.timer != nil {
-					b.disarm()
-					x.armLocked(b)
-				}
-			}
-		}
-		l.mu.Unlock()
-	}
-	return nil
 }

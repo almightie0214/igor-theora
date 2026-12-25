@@ -10,9 +10,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -87,6 +89,8 @@ func TestACPBridgeAndSettings(t *testing.T) {
 	}
 }
 
+// An agent asks the person before it changes a file, also when they turned to asking while Theora still backed up what it had
+// let the agent change.
 func TestACPPermissionsAndCancellation(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -104,12 +108,13 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	}
 	chat.sandboxAnswer(p, "deny")
 	c.waitReply(events, path, "denied")
+	chat.askedMeanwhile(home)
 	c.sendMessage(path, "interrupt-now")
 	var addr string
 	waitConsole(t, events, "descendant ready", func() bool { addr = c.streamText(path); return strings.HasPrefix(addr, "127.0.0.1:") })
 	c.call("POST", path+"/interrupt", nil, 200)
 	waitConsole(t, events, "agent interrupted", func() bool { return c.view(path).Status == "idle" })
-	data, err := os.ReadFile(filepath.Join(home, "cancelled"))
+	data, err := os.ReadFile(filepath.Join(home, "data", "cancelled"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +124,33 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 			t.Errorf("listener survived interrupt: %s", endpoint)
 		}
 	}
+}
+
+// askedMeanwhile has the person turn to asking while Theora backs up what it let the agent change.
+func (c *sandboxChat) askedMeanwhile(home string) {
+	c.t.Helper()
+	c.call("PUT", c.path+"/mode", wire{"mode": "full"}, 200)
+	c.sendMessage(c.path, "change-one")
+	c.waitReply(c.eventsCh, c.path, "allowed")
+	dir := oneArchivePath(c.t, home, "projects", "*", "conversations", filepath.Base(c.path))
+	release, err := fileio.LockFile(c.t.Context(), filepath.Join(dir, "objects.lock"), true) // The next backup waits for it.
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	c.sendMessage(c.path, "again")
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if begun, _ := filepath.Glob(filepath.Join(dir, "turns.git", "refs", "turns", "*")); len(begun) == 2 {
+			break
+		} else if time.Now().After(deadline) {
+			c.t.Fatal("the backup did not begin: ", begun, release())
+		}
+	}
+	c.call("PUT", c.path+"/mode", wire{"mode": "default"}, 200)
+	if err := release(); err != nil {
+		c.t.Fatal(err)
+	}
+	c.sandboxAnswer(c.sandboxPending(), "deny")
+	c.waitReply(c.eventsCh, c.path, "denied")
 }
 
 func officialConsole(t *testing.T, home, profile, server string) *testConsole {
@@ -169,14 +201,14 @@ func TestACPOfficial(t *testing.T) {
 		t.Fatalf("effort-combined model leaked into catalog: %s", models)
 	}
 	c.call("PUT", path+"/model", modelTarget("grok-cli", "grok-test"), 200)
-	c.call("POST", path+"/messages", wire{"text": "image?", "images": []codex.Image{chatPicture(t)}}, 200)
+	c.call("POST", path+"/messages", wire{"text": "image?", "files": c.attach(path, codex.File{Name: "picture", Data: chatPicture(t).Data})}, 200)
 	c.waitReply(events, path, "image received")
 	var usage store.UsageReport
 	c.get("/api/usage?by=model", &usage)
 	if usage.Total.Subscriptions != 2 || usage.Total.Input != 172 || usage.Total.Output != 32 {
 		t.Fatal(usage.Total)
 	}
-	if err := os.Remove(filepath.Join(home, "signed-in")); err != nil {
+	if err := os.Remove(filepath.Join(home, "data", "signed-in")); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(c.call("GET", "/api/accounts", nil, 200), []byte("agy 로그인 상태 확인 실패")) {

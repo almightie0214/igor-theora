@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,12 +11,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []string) (resolved string, err error) {
+func (r *run) resolveWorktree(ctx context.Context, f localFolder, tree string, paths []string) (resolved string, err error) {
 	root := filepath.Dir(r.work)
 	dir, err := os.MkdirTemp(root, "conflict-")
 	if err != nil {
@@ -30,11 +30,11 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	index := filepath.Join(r.dir, "conflict-index")
-	env := r.copyEnv(index)
-	if _, err = userGit(ctx, actual, env, nil, "read-tree", tree); err != nil {
+	env := f.copyEnv(index)
+	if _, err = userGit(ctx, f.dir, env, nil, "read-tree", tree); err != nil {
 		return "", err
 	}
-	if _, err = userGit(ctx, actual, env, nil, "checkout-index", "--all", "--prefix="+filepath.ToSlash(dir)+"/"); err != nil {
+	if _, err = userGit(ctx, f.dir, env, nil, "checkout-index", "--all", "--prefix="+filepath.ToSlash(dir)+"/"); err != nil {
 		return "", err
 	}
 	secrets, err := config.SecretsDir(r.opts.Profile)
@@ -43,7 +43,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	}
 	var deny []string
 	for _, p := range append([]string{secrets}, r.task.DenyRead...) {
-		rel, err := filepath.Rel(actual, p)
+		rel, err := filepath.Rel(f.dir, p)
 		if err == nil && filepath.IsLocal(rel) {
 			deny = append(deny, filepath.Join(dir, rel))
 		}
@@ -68,7 +68,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if err = s.Materialize(ctx, id, safe, false); err != nil {
 		return "", err
 	}
-	return r.treeInCopy(ctx, actual, safe, index, tree)
+	return f.treeInCopy(ctx, safe, index, tree)
 }
 
 func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, deny []string) error {
@@ -80,7 +80,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			if selected := r.opts.roles.Implementer.RetryTarget(dest, attempt == 2); selected != nil {
 				p = selected
 			} else if attempt == 2 {
-				return fmt.Errorf("다음 순위 구현자 없음: %w", last)
+				return lang.Errorf("다음 순위 구현자 없음: %w", last)
 			}
 		}
 		w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
@@ -103,11 +103,11 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			}
 		}
 		if err == nil {
-			err = fmt.Errorf("구현자 세션 %s: %v", res.Reason, res.Report)
+			err = lang.Errorf("구현자 세션 %s: %v", res.Reason, res.Report)
 		}
 		last = err
 	}
-	return fmt.Errorf("실제 폴더 충돌 %s: %w", strings.Join(paths, ", "), last)
+	return lang.Errorf("실제 폴더 충돌 %s: %w", strings.Join(paths, ", "), last)
 }
 
 func checkConflictFiles(dir string, paths []string) error {
@@ -133,7 +133,7 @@ func checkConflictFiles(dir string, paths []string) error {
 		}
 		for line := range bytes.SplitSeq(data, []byte("\n")) {
 			if bytes.HasPrefix(line, []byte("<<<<<<<")) || bytes.HasPrefix(line, []byte(">>>>>>>")) {
-				return fmt.Errorf("%s: 충돌 표시 남음", p)
+				return lang.Errorf("%s: 충돌 표시 남음", p)
 			}
 		}
 	}

@@ -77,8 +77,10 @@ func (r *run) startRounds() error {
 		ids = append(ids, p.ID)
 	}
 	r.notice = fmt.Sprintf("하네스가 다시 시작됐습니다. 작업 영역을 스냅샷 %s로 복원했습니다. 이어 간 조각 %v. 개입 단계를 처음으로 돌렸습니다 (반복 0).", r.current, ids) + r.notice
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, p := range active {
-		r.workers.Go(func() { r.implement(p) })
+		r.startLocked(p)
 	}
 	return nil
 }

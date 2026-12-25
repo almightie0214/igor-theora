@@ -9,18 +9,23 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
-	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type DesktopEvent struct {
-	Sequence   uint64 `json:",omitempty"`
-	Error      string `json:",omitempty"`
-	PortNotice string `json:",omitempty"`
-	store.PushNotice
+	At         time.Time `json:",omitzero"`
+	Notice     *Notice   `json:",omitempty"`
+	Sequence   uint64    `json:",omitempty"`
+	Error      string    `json:",omitempty"`
+	PortNotice string    `json:",omitempty"`
+	err        error     // what Error says
 }
 
 type consoleOutput struct {
+	home     string
 	sequence uint64
 	closing  bool
 	failure  error
@@ -31,31 +36,36 @@ type consoleOutput struct {
 	clients  map[chan DesktopEvent]bool
 }
 
-func (o *consoleOutput) report(text string, err error) {
+func (o *consoleOutput) report(text *lang.Text, err error) {
+	if err != nil {
+		err = fmt.Errorf("%w: %w", text, err)
+	}
+	line := text.In(config.Language(o.home))
 	o.mu.Lock()
 	if o.closing && err != nil {
 		// The command and shutdown response already deliver the final error.
-		o.failure = errors.Join(o.failure, fmt.Errorf("%s: %w", text, err))
+		o.failure = errors.Join(o.failure, err)
 		o.mu.Unlock()
 		return
 	}
 	if o.closing {
 		select {
-		case o.progress <- text:
+		case o.progress <- line:
 		default:
 		}
 	}
 	o.mu.Unlock()
 	if err != nil {
-		o.failureNotice(text + ": " + err.Error())
+		o.failureNotice(err)
 		return
 	}
-	fmt.Fprintln(o.terminal, text)
+	fmt.Fprintln(o.terminal, line)
 }
 
-func (o *consoleOutput) failureNotice(text string) {
+func (o *consoleOutput) failureNotice(err error) {
+	text := config.Language(o.home).Error(err)
 	fmt.Fprintln(o.terminal, text)
-	o.publish(DesktopEvent{Error: text})
+	o.publish(DesktopEvent{Error: text, err: err})
 }
 
 func (o *consoleOutput) startClosing() {
@@ -75,7 +85,7 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	defer o.mu.Unlock()
 	if e.Error != "" || e.PortNotice != "" {
 		o.sequence++
-		e.Sequence = o.sequence
+		e.Sequence, e.At = o.sequence, time.Now()
 		if len(o.history) == 32 {
 			o.history = slices.Delete(o.history, 0, 1)
 		}
@@ -91,12 +101,20 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 	}
 }
 
+// lastErrors are the last twenty that the console told of since it started.
+func (o *consoleOutput) lastErrors() []DesktopEvent {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	errors := slices.DeleteFunc(slices.Clone(o.history), func(e DesktopEvent) bool { return e.Error == "" })
+	return errors[max(0, len(errors)-20):]
+}
+
 func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 	var after uint64
 	if raw := r.URL.Query().Get("after"); raw != "" {
 		cursor, err := strconv.ParseUint(raw, 10, 64)
 		if err != nil {
-			http.Error(w, "안내 순번이 올바르지 않습니다", http.StatusBadRequest)
+			http.Error(w, "invalid cursor", http.StatusBadRequest)
 			return
 		}
 		after = cursor

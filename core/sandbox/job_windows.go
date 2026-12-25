@@ -2,12 +2,13 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os/exec"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Job membership is installed by CreateProcess, even if the launcher dies during startup.
@@ -64,6 +65,10 @@ func (j *runningJob) stop() (string, error) {
 	return "", j.kill(0)
 }
 
+// interrupt can do nothing here. A program without a terminal takes no Ctrl+C from the shell that Git runs hooks with: that
+// shell ignores it then, and so does all that it starts.
+func (processGroup) interrupt(time.Duration) error { return nil }
+
 func (job processGroup) kill(limit time.Duration) error {
 	h := windows.Handle(job)
 	if err := windows.TerminateJobObject(h, 1); err != nil {
@@ -99,7 +104,7 @@ func (job processGroup) kill(limit time.Duration) error {
 			return err
 		}
 		if stalled {
-			return fmt.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
+			return lang.Errorf("작업 개체를 끝낸 뒤 프로세스가 남음 (PID %v)", list.ids[:min(list.count, uint32(len(list.ids)))])
 		}
 		<-tick.C
 	}

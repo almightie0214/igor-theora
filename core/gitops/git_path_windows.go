@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,10 +10,14 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
-func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+// hideWindow has Git make no console. One that is only hidden is still a window that the desktop keeps, and each takes time.
+func hideWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+}
 
 func installedGitPaths() []string {
 	var paths []string
@@ -44,7 +47,7 @@ func installedGitPaths() []string {
 
 func executablePath() (string, error) {
 	if config.Tools.GitError != "" {
-		return "", errors.New(config.Tools.GitError)
+		return "", config.Tools.GitProblem()
 	}
 	if config.Tools.Git != "" {
 		return config.Tools.Git, nil
@@ -57,8 +60,7 @@ func executablePath() (string, error) {
 		path, err = exec.LookPath("git")
 	}
 	if err != nil {
-		guide := "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."
-		return "", fmt.Errorf("%s\nfind git executable: %w", lang.Text(lang.Current(), guide), err)
+		return "", lang.Errorf("Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.\nfind git executable: %w", err)
 	}
 	return directGitPath(path), nil
 }
@@ -155,4 +157,24 @@ func replaceLinkPart(path string) (string, bool, error) {
 			return path, false, nil
 		}
 	}
+}
+
+// diskPath gives the name that the disk has for a path, and whether that is the only one. A drive may stand for a folder of
+// another, and a share for one of this PC.
+func diskPath(path string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	name := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &name[0], uint32(len(name)), 0)
+	if err != nil || int(n) >= len(name) {
+		return "", false
+	}
+	path = windows.UTF16ToString(name[:n])
+	if share, ok := strings.CutPrefix(path, `\\?\UNC\`); ok {
+		return `\\` + share, false
+	}
+	return strings.TrimPrefix(path, `\\?\`), true
 }

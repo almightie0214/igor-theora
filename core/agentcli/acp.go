@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Turn struct {
@@ -18,9 +18,9 @@ type Turn struct {
 	Request             codex.Request
 	Tools               []codex.ToolSpec
 	Stall               time.Duration
-	// Invoke's context ends when the agent stops waiting for that call.
+	// The context of Invoke and Permit ends when the agent stops waiting for that call.
 	Invoke  func(ctx context.Context, name, args string) (ToolResult, error)
-	Permit  func(ToolCall) (bool, error)
+	Permit  func(context.Context, ToolCall) (bool, error)
 	Observe func(ToolCall, string) error
 	// Said takes the words the agent wrote before a tool call, ahead of that call.
 	Said func(string) error
@@ -47,7 +47,7 @@ func (c *client) initialize(grok bool) (initialization, error) {
 	}
 	err := c.call("initialize", object{"protocolVersion": 1, "clientCapabilities": caps, "clientInfo": object{"name": "Theora", "version": "1"}}, &v)
 	if err == nil && v.ProtocolVersion != 1 {
-		err = fmt.Errorf("지원하지 않는 ACP 버전 %d", v.ProtocolVersion)
+		err = lang.Errorf("지원하지 않는 ACP 버전 %d", v.ProtocolVersion)
 	}
 	return v, err
 }
@@ -138,7 +138,7 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 			// Never grant project trust. Read-only prompts may still succeed.
 			defer func() {
 				if err != nil {
-					err = fmt.Errorf("Grok CLI가 작업 폴더를 신뢰하지 않습니다. 자동으로 신뢰를 허용하지 않습니다: %w", err)
+					err = lang.Errorf("Grok CLI가 작업 폴더를 신뢰하지 않습니다. 자동으로 신뢰를 허용하지 않습니다: %w", err)
 				}
 			}()
 		}
@@ -163,7 +163,7 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 			return err
 		}
 		if info.SessionID == "" {
-			return errors.New("ACP 세션 ID 누락")
+			return lang.Errorf("ACP 세션 ID 누락")
 		}
 		c.session.Store(&info.SessionID)
 		if err = c.configure(info, t.Request); err != nil {
@@ -246,9 +246,7 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	c.callbacks.Lock()
 	defer c.callbacks.Unlock()
 	c.active = false
-	for _, call := range c.pending {
-		err = errors.Join(err, c.turn.Observe(call, "결과 확인 불가"))
-	}
+	err = c.unfinished(err)
 	c.usage(result.Meta.Antigravity.TurnUsage)
 	c.usage(result.Usage)
 	if err == nil && result.StopReason != "end_turn" {

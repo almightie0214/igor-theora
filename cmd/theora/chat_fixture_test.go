@@ -2,15 +2,20 @@ package main_test
 
 import (
 	"encoding/json"
+	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -26,7 +31,7 @@ func linkFolder(t *testing.T, link, target string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Remove(link); err != nil {
+		if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Error(err)
 		}
 	})
@@ -88,7 +93,7 @@ func (c *testConsole) listChatModels(provider string) {
 func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {
 	c.t.Helper()
 	var created struct{ ID string }
-	word := map[string]any{"repo": repo, "text": text, "model": target}
+	word := map[string]any{"project": repo, "text": text, "model": target}
 	if mode != "" {
 		word["mode"] = mode
 	}
@@ -134,6 +139,39 @@ func (c *testConsole) view(path string) conversation.View {
 	return v
 }
 
+// waitAttention waits until the conversation list shows the state.
+func (c *testConsole) waitAttention(events consoleEvents, path, state string) (at conversation.Attention) {
+	c.t.Helper()
+	waitConsole(c.t, events, "conversation to "+state, func() bool {
+		var rows []conversation.ListEntry
+		c.get("/api/conversations", &rows)
+		for _, row := range rows {
+			if row.ID == filepath.Base(path) {
+				at = row.Attention
+			}
+		}
+		return at.State == state
+	})
+	return at
+}
+
+// toolSteps lists the tool calls a conversation shows, in order.
+func toolSteps(v conversation.View) []conversation.Step {
+	var steps []conversation.Step
+	for _, item := range v.Items {
+		steps = append(steps, item.Calls...)
+	}
+	return steps
+}
+
+// toolStep opens one tool call.
+func (c *testConsole) toolStep(path string, id int64) conversation.StepDetail {
+	c.t.Helper()
+	var d conversation.StepDetail
+	c.get(path+"/steps/"+strconv.FormatInt(id, 10), &d)
+	return d
+}
+
 // streamText is the reply being written as the console shows it: one paragraph per message, each with the time it began.
 func (c *testConsole) streamText(path string) string {
 	c.t.Helper()
@@ -160,6 +198,18 @@ func (c *testConsole) turnOrder(path string) []string {
 		}
 	}
 	return order
+}
+
+// attach uploads files as the message box does, for the next words sent to the conversation at path or, under /api, to a new one.
+func (c *testConsole) attach(path string, files ...codex.File) []store.WordFile {
+	c.t.Helper()
+	kept := make([]store.WordFile, len(files))
+	for i, f := range files {
+		if err := json.Unmarshal(c.call("POST", path+"/drafts/files?name="+url.QueryEscape(f.Name), f.Data, 200), &kept[i]); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+	return kept
 }
 
 func (c *testConsole) sendMessage(path, text string) {

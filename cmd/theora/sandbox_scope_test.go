@@ -64,7 +64,7 @@ func TestSRTConversationWriteScope(t *testing.T) {
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	c.sandboxSend("Create in approved repository", testdir.CallReply("shell", "command", "echo scope > note.txt", "dir", filepath.Join(c.repo, "approved")))
 	pending := c.sandboxPending()
-	if pending.Scope != "" {
+	if strings.Contains(pending.Scope, "쓰기 허락") || !strings.Contains(strings.ToLower(pending.Scope), strings.ToLower(other)) {
 		t.Fatal(pending)
 	}
 	c.sandboxAnswer(pending, "allow_once")
@@ -137,8 +137,7 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, c.profile, 0)
+	c.closeSandboxes("second/.git/hooks/post-commit")
 	testdir.CheckGrants(t, []string{c.repo})
 	checkScopeFile(t, c.repo, "new/a.txt")
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
@@ -200,6 +199,14 @@ func boxParent(t *testing.T, home, profile string) string {
 		t.Fatal(err)
 	}
 	return filepath.Join(profile, "theora-sandbox-state-"+account.Uid)
+}
+
+// closeSandboxes has the person go back over the last word. The session ends, its sandboxes close, and the conversation still
+// holds the repository.
+func (c *sandboxChat) closeSandboxes(word string) {
+	c.t.Helper()
+	c.goBack(c.path, startedTurn(c.t, c.view(c.path), word), "talk", 200)
+	waitBoxes(c.t, c.home, c.profile, 0)
 }
 
 func waitBoxes(t *testing.T, home, profile string, want int) {

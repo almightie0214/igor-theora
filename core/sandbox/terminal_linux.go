@@ -2,36 +2,35 @@ package sandbox
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type terminalSys struct {
 	pty    *os.File
+	keeper int   // KeepTerminal's process
 	failed error // what KeepTerminal could not clean up, published by closing done
 }
 
-// StartTerminal runs $SHELL on a pseudo terminal under worker's KeepTerminal, the leader
+// StartTerminal runs a shell on a pseudo terminal under worker's KeepTerminal, the leader
 // of a new session. Closing the terminal hangs it up, and KeepTerminal ends everything.
-func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
-	shell, err := exec.LookPath(cmp.Or(os.Getenv("SHELL"), "/bin/sh"))
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command(worker, "terminal", shell)
+func StartTerminal(worker string, shell Shell, dir string, cols, rows int) (*Terminal, error) {
+	cmd := exec.Command(worker, "terminal", shell.path)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color"), shell.env...)
 	// KeepTerminal's own errors; the shell writes to the terminal.
 	var failed strings.Builder
 	cmd.Stderr = &failed
@@ -53,8 +52,8 @@ func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 		cmd.Wait()
 		return nil, err
 	}
-	t := &Terminal{Name: filepath.Base(shell), done: make(chan struct{}),
-		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx")}}
+	t := &Terminal{Name: shell.tab(), done: make(chan struct{}),
+		terminalSys: terminalSys{pty: os.NewFile(uintptr(fd), "/dev/ptmx"), keeper: cmd.Process.Pid}}
 	go func() {
 		cmd.Wait()
 		t.exit = cmd.ProcessState.ExitCode()
@@ -120,7 +119,7 @@ func KeepTerminal(shell string) (int, error) {
 		select {
 		case <-stall.C:
 			left, _ := killChildren()
-			return code, errors.Join(failed, fmt.Errorf("%s 동안 끝나지 않은 터미널 프로세스: %s", terminalStall, strings.Join(left, ", ")))
+			return code, errors.Join(failed, lang.Errorf("%s 동안 끝나지 않은 터미널 프로세스: %s", terminalStall, strings.Join(left, ", ")))
 		case <-hangup:
 			ending = true
 		case e, ok := <-reaped:
@@ -166,7 +165,7 @@ func killChildren() ([]string, error) {
 			continue // it ended
 		}
 		if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
-			return killed, fmt.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
+			return killed, lang.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
 		}
 		killed = append(killed, fmt.Sprintf("%d %s(상태 %s)", pid, name, state))
 	}
@@ -183,7 +182,7 @@ func processStat(pid int) (state string, parent int, name string, err error) {
 	// After "pid (name)" come state and parent.
 	fields := bytes.Fields(stat[end+1:])
 	if open < 0 || len(fields) < 2 {
-		return "", 0, "", fmt.Errorf("/proc/%d/stat 형식 오류", pid)
+		return "", 0, "", lang.Errorf("/proc/%d/stat 형식 오류", pid)
 	}
 	parent, err = strconv.Atoi(string(fields[1]))
 	return string(fields[0]), parent, string(stat[open+1 : end]), err
@@ -208,6 +207,34 @@ func (t *Terminal) Resize(cols, rows int) error {
 
 func (t *Terminal) Read(p []byte) (int, error)  { return t.pty.Read(p) }
 func (t *Terminal) Write(p []byte) (int, error) { return t.pty.Write(p) }
+
+// Running names what the shell started that still runs, the first of it, and is empty when nothing
+// does: a child of the shell, or an orphan KeepTerminal adopted beside it.
+func (t *Terminal) Running() (string, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return "", err
+	}
+	parents, names, kept := map[int]int{}, map[int]string{}, []int{}
+	for _, entry := range entries {
+		if pid, err := strconv.Atoi(entry.Name()); err == nil {
+			if state, parent, name, err := processStat(pid); err == nil && state != "Z" {
+				parents[pid], names[pid] = parent, name
+				if parent == t.keeper {
+					kept = append(kept, pid)
+				}
+			}
+		}
+	}
+	slices.Sort(kept)
+	// The shell is the first the keeper started.
+	for _, pid := range slices.Sorted(maps.Keys(parents)) {
+		if len(kept) > 0 && (parents[pid] == kept[0] || parents[pid] == t.keeper && pid != kept[0]) {
+			return names[pid], nil
+		}
+	}
+	return "", nil
+}
 
 // release closes the terminal; the hangup has KeepTerminal end everything and exit.
 func (t *Terminal) release() error {

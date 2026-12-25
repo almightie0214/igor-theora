@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -105,7 +106,7 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 		release, e := db.StartTask(g.ID)
 		if e != nil {
 			if running, _ := db.Running(g.ID); running {
-				return "", fmt.Errorf("Task %s 이미 도는 중", g.ID)
+				return "", lang.Errorf("Task %s 이미 도는 중", g.ID)
 			}
 			return "", e
 		}
@@ -115,7 +116,7 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 			return "", err
 		}
 		if old == nil {
-			return "", fmt.Errorf("없는 Task: %s", g.ID)
+			return "", lang.Errorf("없는 Task: %s", g.ID)
 		}
 		var prev Task
 		if err = prev.restoreSpec(old.Spec); err != nil {
@@ -157,10 +158,7 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	if newRepo {
 		_, err = userGit(ctx, g.Repo, nil, nil, "check-ref-format", "--branch", g.Base)
 	} else {
-		var commit string
-		if commit, err = validateBase(ctx, *g); err == nil {
-			err = refuseLFS(ctx, g.Repo, commit)
-		}
+		err = g.checkBase(ctx)
 	}
 	if err != nil {
 		return err
@@ -173,10 +171,10 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 		}
 		data, err := read(path)
 		if err != nil {
-			return fmt.Errorf("설계서 %q: %w", name, err)
+			return lang.Errorf("설계서 %q: %w", name, err)
 		}
 		if !utf8.Valid(data) {
-			return fmt.Errorf("설계서 %q: UTF-8 텍스트가 아님", name)
+			return lang.Errorf("설계서 %q: UTF-8 텍스트가 아님", name)
 		}
 		files = append(files, designFile{Path: name, Content: string(data)})
 	}
@@ -184,9 +182,30 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	return nil
 }
 
+func (g *Task) checkBase(ctx context.Context) error {
+	commit, err := validateBase(ctx, *g)
+	if err != nil {
+		return err
+	}
+	if err := refuseLFS(ctx, g.Repo, commit); err != nil {
+		return err
+	}
+	return onOrigin(ctx, g.Repo, g.Base)
+}
+
+// Again reads a specification that was stored, to register it once more, and checks that a Task can still begin from its
+// branch.
+func Again(ctx context.Context, stored json.RawMessage) (*Task, error) {
+	g := &Task{}
+	if err := g.restoreSpec(stored); err != nil {
+		return nil, err
+	}
+	return g, g.checkBase(ctx)
+}
+
 func (g Task) validate() error {
 	if strings.TrimSpace(g.Title) == "" || strings.ContainsAny(g.Title, "\r\n\u0085\u2028\u2029") || utf8.RuneCountInString(g.Title) > 80 {
-		return errors.New("title에 80자 이내의 한 줄 제목이 필요함")
+		return lang.Errorf("title에 80자 이내의 한 줄 제목이 필요함")
 	}
 	if strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
 		return errors.New("Task requires nonempty repo, base and outcome")
@@ -204,7 +223,7 @@ func (g Task) validate() error {
 func (g Task) validatePaths() error {
 	for _, ex := range g.Exclude {
 		if !filepath.IsLocal(ex) || filepath.Clean(ex) == "." {
-			return fmt.Errorf("제외할 수 없는 경로 %q", ex)
+			return lang.Errorf("제외할 수 없는 경로 %q", ex)
 		}
 	}
 	for _, p := range g.DenyRead {

@@ -23,7 +23,7 @@ var (
 
 func commandPaths(def Definition) []string {
 	var paths []string
-	for _, cmd := range def.commands() {
+	for _, cmd := range def.Commands() {
 		paths = append(paths, pathsInCommand(cmd)...)
 	}
 	return paths

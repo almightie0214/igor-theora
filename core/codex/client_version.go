@@ -3,18 +3,19 @@ package codex
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
 	versionNumber    = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-	ErrClientVersion = errors.New("클라이언트 버전 조회 실패")
+	ErrClientVersion = lang.Errorf("클라이언트 버전 조회 실패")
 )
 
 // Only callers sharing the same fetch see its failure.
@@ -104,7 +105,7 @@ func npmVersion(data []byte) (string, error) {
 		return "", err
 	}
 	if !versionNumber.MatchString(release.Version) {
-		return "", errors.New("version 형식 오류 (X.Y.Z)")
+		return "", lang.Errorf("version 형식 오류 (X.Y.Z)")
 	}
 	return release.Version, nil
 }
@@ -118,7 +119,7 @@ func githubVersion(data []byte) (string, error) {
 	}
 	version, ok := strings.CutPrefix(release.Tag, "v")
 	if !ok || !versionNumber.MatchString(version) {
-		return "", errors.New("tag_name 형식 오류 (vX.Y.Z)")
+		return "", lang.Errorf("tag_name 형식 오류 (vX.Y.Z)")
 	}
 	return version, nil
 }

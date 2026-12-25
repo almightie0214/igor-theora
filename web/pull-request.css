@@ -1,0 +1,70 @@
+/* The pull request of a branch, in one line. */
+.pr { display: flex; align-items: center; gap: 4px; flex: none; min-height: 34px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); font-size: 13px }
+.newin .pr { margin: 0 0 6px; padding: 0; border: 0 }
+.pr .go { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; cursor: pointer }
+.pr .go:hover { background: var(--hover) }
+.pr b { flex: none; font-weight: 600 }
+.pr .ell { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pr .go > :is(span:not(.ell)) { flex: none; color: var(--soft); font-size: 12px }
+/* What was read some time ago is not shown as if it were so now. */
+.pr.old .go { flex-wrap: wrap; row-gap: 0; height: auto; min-height: 30px; padding: 4px 8px }
+.pr.old .go > :not(.when) { opacity: .6 }
+.pr.old .ell { flex: 1 1 120px }
+.pr.told { gap: 8px; padding: 0 6px 0 12px; color: var(--soft) }
+.newin .pr.told { padding: 0 0 0 8px }
+.pr.told > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 1.45; overflow-wrap: anywhere }
+
+/* All of it, in the panel. */
+.prv { font-size: 13px; line-height: 1.55 }
+.prv h3 { margin: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere }
+.prv h3 .dim { font-weight: 400 }
+.prv .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 4px; color: var(--soft) }
+.prv .facts > b { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600 }
+.prv .facts > code { font: 12px var(--mono); overflow-wrap: anywhere }
+.prv .facts > .dim { font-size: 12px }
+.prv h4 { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 16px 0 2px; color: var(--muted); font-size: 12px; font-weight: 600 }
+.prv h4 .btn { margin-left: auto; font-weight: 500 }
+.prv .ck { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 32px; margin: 0; padding: 0 6px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 13px var(--sans); text-align: left; text-decoration: none }
+.prv :is(a, button).ck { cursor: pointer }
+.prv :is(a, button).ck:hover { background: var(--hover) }
+.prv .ck.dim { color: var(--muted) }
+.prv .ck .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.prv .ck small { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap }
+.prv .ck > svg.i { flex: none; width: 14px; height: 14px; color: var(--muted) }
+.prv .note { padding: 8px 6px; border-top: 1px solid var(--line) }
+.prv .note > .link { padding: 0; border: 0; background: none; color: var(--accent-fg); font: 12px var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer }
+.prv .note > .link:hover { text-decoration: underline; text-underline-offset: 3px }
+.prv .note > div { margin: 3px 0 0 }
+.prv .note b { font-weight: 600 }
+.prv .written { margin: 4px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--recess) }
+
+/* What a new one is made of. */
+.prv.make { display: grid; gap: 10px }
+.prv.make label { display: grid; gap: 4px; color: var(--muted); font-size: 12px }
+.prv.make :is(select, input[type=text], textarea) { box-sizing: border-box; width: 100%; height: 32px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--hover); color: var(--ink); font: 13px var(--sans) }
+.prv.make textarea { grid-column: 1 / -1; height: auto; min-height: 150px; line-height: 1.55; resize: vertical; field-sizing: content }
+.prv.make .body { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 4px }
+.prv.make .ib.pulse svg { animation: pulse 1s ease-in-out infinite alternate }
+.prv.make label.as-draft { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px }
+
+/* What can be done with it, at the bottom. */
+.pr-do { display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 13px }
+.pr-do > span:first-child { flex: 1; min-width: 0; color: var(--soft); overflow-wrap: anywhere }
+.pr-do > .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pr-do code { font: 12px var(--mono) }
+.pr-do > .btn:not(.primary) { background: var(--sel); color: var(--ink) }
+.pr-do .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono) }
+
+@media (max-width: 759.98px) {
+  .prv.make :is(select, input[type=text]) { height: 44px }
+  .prv.make :is(select, input[type=text], textarea) { font-size: 16px }
+  .prv.make label.as-draft { min-height: 44px }
+  .pr-do { padding-bottom: calc(10px + env(safe-area-inset-bottom)) }
+  .pr-do > .btn { height: 44px }
+  .pr-do > .ell { white-space: normal }
+  .pr { min-height: 48px }
+  .pr .go { height: 44px }
+  .prv .ck { min-height: 44px }
+  .prv h4 .btn { height: 36px }
+  .pr:not(.old) .go > :is(span:not(.ell)) { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+}

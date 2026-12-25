@@ -4,20 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec) (HarnessTool, error) {
+func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec, field string) HarnessTool {
 	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
-		if s.Role != "assistant" {
-			return "", nil
+		if refused := c.refusal(s); refused != "" || s.Role != "assistant" {
+			return refused, nil
 		}
-		return s.Permit(ctx, codex.Item{Name: spec.Name, Arguments: string(args)}, nil)
+		return s.permitOne(ctx, codex.Item{Name: spec.Name, Arguments: string(args)}, Aid{})
 	}
 	if !c.external {
 		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
@@ -29,14 +29,8 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 				return ToolResult{Text: "error: " + err.Error()}, nil
 			}
 			return ToolResult{Text: string(formatted)}, nil
-		}}, nil
+		}}
 	}
-	field, schema, err := questionSchema(spec.Parameters)
-	if err != nil {
-		return HarnessTool{}, err
-	}
-	spec.Description = ""
-	spec.Parameters = schema
 	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
 			return ToolResult{Text: "error: 외부 자료를 읽지 못함: provider: roles.reader 설정 없음"}, nil
@@ -60,7 +54,7 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 			return ToolResult{Text: "error: 외부 자료를 읽지 못함: " + err.Error()}, nil
 		}
 		return ToolResult{Text: text}, nil
-	}}, nil
+	}}
 }
 
 func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
@@ -68,7 +62,7 @@ func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&source); err != nil || source == nil {
-		return "", nil, errors.New("MCP 입력 스키마에 객체가 필요함")
+		return "", nil, lang.Errorf("MCP 입력 스키마에 객체가 필요함")
 	}
 	schema := externalSchema(source)
 	props, _ := schema["properties"].(map[string]any)

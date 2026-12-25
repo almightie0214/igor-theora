@@ -60,7 +60,7 @@ func (s *Store) ConversationAgents(id string) (ConversationAgents, error) {
  (SELECT e.id FROM (SELECT id,data FROM events WHERE conversation_id=?1 AND role='tool' AND kind='turn' AND recorded_at>=u.recorded_at ORDER BY id LIMIT 1) e
   WHERE EXISTS(SELECT 1 FROM json_each(e.data,'$.served') WHERE value=u.role))
  FROM (SELECT role,provider,model,recorded_at,count(*) OVER (PARTITION BY role) calls,
-  row_number() OVER (PARTITION BY role ORDER BY rowid DESC) latest FROM usage WHERE conversation_id=?1) u
+  row_number() OVER (PARTITION BY role ORDER BY rowid DESC) latest FROM usage WHERE conversation_id=?1 AND role<>'side') u
  WHERE latest=1 ORDER BY role`, func(r *sql.Rows, m *RoleModel) error {
 		return r.Scan(&m.Role, &m.Provider, &m.Model, &m.Calls, &m.LastAt, &m.Call)
 	}, id)

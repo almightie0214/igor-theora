@@ -1,0 +1,99 @@
+/* What files changed: one line over the files, and each file under its name. */
+.changes-view { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* The name of a file stays at the top of the page, so the box stands over the page and not on it. */
+.changes-view > .tfind { position: static; flex: none; margin: 4px 8px 4px auto; box-shadow: none; }
+.chead { display: flex; align-items: center; gap: 2px; flex: none; height: 36px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+.chead .qbtn { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chead .csum { flex: 1; min-width: 0; padding-left: 4px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.chead .ib[aria-pressed=true] { background: var(--sel); color: var(--accent-fg); }
+.panel .pbody.changed { padding: 0; }
+.dh { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 13px; }
+.changed > .apart { margin: 8px 12px; overflow-wrap: anywhere; }
+.dh > .dim { flex: none; font-size: 12px; }
+.dn { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: 12px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; }
+.dn svg.i { flex: none; width: 12px; height: 12px; margin: 0 5px 0 4px; color: var(--muted); }
+.stg { display: grid; flex: none; place-items: center; align-self: stretch; width: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.stg > span { display: grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: 4px; background: var(--raised); color: var(--on-accent); }
+.stg[aria-checked=true] > span { border-color: var(--accent); background: var(--accent); }
+.stg[aria-checked=mixed] > span { border-color: var(--accent); background: linear-gradient(var(--accent), var(--accent)) center/8px 2px no-repeat, var(--raised); }
+.stg svg.i { width: 11px; height: 11px; stroke-width: 3; }
+.stg:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -4px; border-radius: 6px; }
+.dn .dir, .dn b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dn .dir { flex-shrink: 4; color: var(--muted); }
+.dn b { font-weight: 600; }
+.dn .dim { flex: none; margin-left: 8px; font: 12px var(--sans); }
+.dn:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.changed .dh .ib { width: 26px; min-width: 26px; height: 26px; }
+.changed .code { margin: 0; padding: 4px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+.changed .dnote { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.changed > .interp, .df > .interp { margin: 10px 14px; }
+.dgap { position: sticky; left: 0; display: flex; align-items: center; gap: 6px; width: 100cqw; height: 24px; padding: 0 0 0 16px; border: 0; background: var(--recess); color: var(--muted); font: 12px var(--sans); cursor: pointer; }
+.dgap:hover { color: var(--ink); }
+.dgap:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.dgap svg.i { width: 12px; height: 12px; }
+.hk { position: relative; }
+/* What can be done with a hunk stands in its corner while the pointer or the focus is in it. It stays there when long lines are scrolled. */
+.hkacts { position: sticky; left: 0; z-index: 1; display: flex; justify-content: flex-end; width: 100cqw; height: 0; opacity: 0; }
+.hkacts .btn { flex: none; height: 26px; margin: 2px 6px 0 0; padding: 0 8px; background: var(--raised); font-size: 12px; }
+.hk:is(:hover, :focus-within) .hkacts { opacity: 1; }
+.dw { border-radius: 2px; font-style: normal; }
+.code .a .dw { background: color-mix(in oklab, var(--add) 30%, transparent); }
+.code .d .dw { background: color-mix(in oklab, var(--del) 28%, transparent); }
+.code mark { border-radius: 2px; background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit; }
+.code mark.here { background: var(--warn); color: var(--bg); }
+.code mark.here :is(span, i) { background: none; color: inherit; }
+.code.two .rows { width: auto; }
+.code.two .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.code.two .l { grid-template-columns: 46px minmax(0, 1fr); padding-right: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code.two .l:first-child { border-right: 1px solid var(--line); }
+.code.two .l.nil { background: var(--recess); }
+.bunch { display: flex; align-items: center; gap: 6px; width: 100%; height: 34px; padding: 0 10px 0 8px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--soft); font: 13px var(--sans); text-align: left; cursor: pointer; }
+.bunch:hover { background: var(--hover); }
+.bunch:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.bunch svg.i { width: 12px; height: 12px; }
+.bunch .plus, .changed .ftrow .plus { margin-left: auto; }
+.imgd { padding: 10px 14px 14px; border-bottom: 1px solid var(--line); }
+.imgd .s-seg { margin: 0 0 8px; }
+.imgd img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.imgd .sides { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 10px; }
+.imgd figure { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; }
+.imgd figcaption { padding: 4px 10px; color: var(--muted); font-size: 12px; }
+.imgd .laid { position: relative; width: fit-content; max-width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; }
+.imgd .laid .top { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--cut)); background: var(--bg); }
+.imgd .laid::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--cut); width: 2px; background: var(--accent-fg); pointer-events: none; }
+.imgd .laid input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.imgd .laid:focus-within { outline: 2px solid var(--accent-fg); }
+/* What going back changes, in its window. */
+.goback { max-height: min(60dvh, 560px); overflow: auto; font-size: 13px; line-height: 1.55; }
+.goback .s-seg { margin: 0 0 10px; }
+.goback .s-seg button:disabled { opacity: .45; cursor: default; }
+.goback .s-seg button:disabled:not([aria-pressed=true]) { background: none; }
+.goback ~ .modal-actions .btn:disabled { opacity: .5; cursor: default; }
+.goback p { margin: 0 0 10px; color: var(--soft); }
+.goback h4 { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.goback h4:first-of-type { margin-top: 4px; }
+.goback ul { margin: 0; padding: 0; list-style: none; }
+.goback li { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
+.goback li svg.i { flex: none; width: 14px; height: 14px; margin-top: 4px; color: var(--muted); }
+.goback li .dim { color: var(--muted); font-size: 12px; }
+.goback li code { margin-right: 4px; color: var(--soft); font: 12px var(--mono); overflow-wrap: anywhere; }
+.goback li .ln { display: block; }
+.goback .since { padding: 8px 10px; border: 1px solid var(--warn); border-radius: 8px; color: var(--ink); }
+.goback .going-sum { margin: 6px 0 4px; }
+.goback .going { border-top: 1px solid var(--line); }
+.goback .dh { background: var(--raised); }
+.noted { flex: none; color: var(--warn); font-size: 12px; white-space: nowrap; }
+/* Where nothing hovers they stand over the hunk, not on it. */
+@media (hover: none), (max-width: 759.98px) { .hkacts { height: auto; opacity: 1; } .hkacts .btn { margin-bottom: 2px; } }
+@media (max-width: 759.98px) {
+  .hkacts .btn { height: 36px; }
+  .chead { height: 48px; }
+  .chead .qbtn { height: 44px; }
+  .dh, .bunch { height: 44px; }
+  .changed .dh .ib { width: 40px; min-width: 40px; height: 40px; }
+  .dgap { height: 36px; }
+  .stg { width: 40px; }
+  .stg > span { width: 20px; height: 20px; }
+  .changes-view > .tfind { margin: 4px 6px; height: 44px; }
+  .changes-view > .tfind input { flex: 1; min-width: 0; font-size: 16px; }
+}

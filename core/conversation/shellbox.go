@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -22,6 +22,7 @@ type executor struct {
 	hostMu         sync.Mutex
 	host           *sandbox.Worker
 	hostDir        string
+	endHost        context.CancelFunc
 	folders        sync.Once
 	releaseFolders func()
 	l              *live
@@ -30,6 +31,7 @@ type executor struct {
 	plan           shellPlan
 	network        sandbox.NetworkMemory
 	jobs           []*Job
+	front          *Job // the last command a turn waited for
 	scope          writeScope
 	current        *shellBox
 	boxes          map[*sandbox.Worker]*shellBox
@@ -38,16 +40,19 @@ type executor struct {
 	starting       context.CancelFunc
 }
 
+// idleBox is how long a sandbox in which nothing runs waits for the next command, which would else wait for a new one.
+const idleBox = 10 * time.Minute
+
 type shellBox struct {
-	refresh   atomic.Bool // the next command needs a fresh grant after an approval
-	cancel    context.CancelFunc
-	worker    *sandbox.Worker
-	record    boxRecord
-	name      string
-	scope     writeScope
-	timer     *time.Timer
-	busy      int
-	idleSince time.Time
+	refresh atomic.Bool // the next command needs a fresh grant after an approval
+	cancel  context.CancelFunc
+	worker  *sandbox.Worker
+	record  boxRecord
+	held    heldGit
+	name    string
+	scope   writeScope
+	timer   *time.Timer
+	busy    int
 }
 
 func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, func(), error) {
@@ -55,13 +60,10 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 		return nil, nil, err
 	}
 	l := x.l
-	if l.currentMode() != p.mode {
-		return nil, nil, errors.New(boundaryChanged)
-	}
 	if err := x.prepareDir(ctx, p); err != nil {
 		return nil, nil, err
 	}
-	if p.mode == "full" {
+	if p.bare() {
 		return x.host, func() {}, nil
 	}
 	l.mu.Lock()
@@ -74,10 +76,10 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 			return nil, nil, err
 		}
 		l.mu.Lock()
-		if l.mode != p.mode || ctx.Err() != nil || x.life.Err() != nil {
+		if l.boundsLocked() != l.under || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()
 			x.closeWorkers(next)
-			return nil, nil, errors.New(boundaryChanged)
+			return nil, nil, errBoundaryChanged
 		}
 		old := x.current
 		x.current, b = next, next
@@ -131,7 +133,7 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 			if failed, ok := err.(*startError); ok {
 				x.l.leftover(failed.cleanup)
 			}
-			return nil, fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+			return nil, lang.Errorf("샌드박스를 띄우지 못함: %w", err)
 		}
 		return nil, x.startFailed(err)
 	}
@@ -145,15 +147,19 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 	next.worker.WriteWarning = nil
 	tickets := x.l.access.update(x.l.c.ID, warning, false)
 	if warning != nil {
-		line := "샌드박스 쓰기 제한 · " + warning.Error()
+		line := lang.Textf("샌드박스 쓰기 제한 · %w", warning)
 		x.l.sandboxNotice(line, tickets...)
-		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line)
+		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line.Error())
 	}
 	return next, nil
 }
 
-// Approval survives idleness, but a read-only command never re-grants it.
+// Approval survives idleness, but a read-only command never re-grants it. While nothing may be written, what was approved
+// does not hold either: such a command gets a sandbox of its own, and the one before ends with what runs in it.
 func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
+	if p.reading {
+		return writeScope{}, x.current != nil && len(x.current.scope.paths()) > 0
+	}
 	if p.root == "" {
 		return writeScope{}, false
 	}
@@ -164,24 +170,25 @@ func (x *executor) nextScopeLocked(p shellPlan) (writeScope, bool) {
 	return scope, changed
 }
 
+// prepareDir opens the worker that a command without a sandbox runs in, or that makes its folder. As the worker takes a while
+// to start, what the person holds the conversation to is looked at after that.
 func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
-	if !p.missing && p.mode != "full" {
-		return nil
+	if p.missing || p.bare() {
+		if err := x.ensureHost(ctx); err != nil {
+			return err
+		}
 	}
-	if err := x.ensureHost(ctx); err != nil {
+	if err := x.l.stillLet(); err != nil || !p.missing {
 		return err
 	}
-	if !p.missing {
-		return nil
-	}
 	dir := p.dir
-	if p.mode != "full" {
+	if !p.bare() {
 		home, err := filepath.EvalSymlinks(x.l.Home)
 		if err != nil {
 			return err
 		}
 		if inside(home, dir) {
-			return fmt.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
+			return lang.Errorf("Theora 홈에는 셸 작업 폴더를 만들 수 없음: %s", dir)
 		}
 	}
 	if err := x.host.MakeDirectory(dir); err != nil {
@@ -189,7 +196,7 @@ func (x *executor) prepareDir(ctx context.Context, p shellPlan) error {
 	}
 	actual, err := filepath.EvalSymlinks(dir)
 	if err != nil || !sameDirectory(actual, dir) {
-		return errors.New(boundaryChanged)
+		return errBoundaryChanged
 	}
 	return nil
 }
@@ -224,14 +231,8 @@ func (x *executor) idleLocked(b *shellBox) {
 	if b.timer != nil {
 		return
 	}
-	b.idleSince = time.Now()
-	x.armLocked(b)
-}
-
-func (x *executor) armLocked(b *shellBox) {
-	delay := time.Duration(x.l.idleSeconds.Load())*time.Second - time.Since(b.idleSince)
 	var timer *time.Timer
-	timer = time.AfterFunc(delay, func() {
+	timer = time.AfterFunc(idleBox, func() {
 		x.l.mu.Lock()
 		if b.timer != timer {
 			x.l.mu.Unlock()
@@ -284,6 +285,7 @@ func (x *executor) shutdown() {
 	if x.host != nil {
 		x.endJobs(x.host, 0, sandbox.Result{Stopped: "closed"})
 		x.l.leftover(errors.Join(x.host.Close(), fileio.RemoveAll(x.hostDir)))
+		x.endHost()
 	}
 	if x.releaseFolders != nil {
 		x.releaseFolders()
@@ -305,8 +307,10 @@ func (x *executor) EditMany(path string, edits []sandbox.Edit) error {
 }
 
 func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Worker, func(), error) {
-	if err := x.l.backupTurn(ctx); err != nil {
-		return nil, nil, err
+	if !x.plan.reading { // Nothing changes, so the turn is still as it began.
+		if err := x.l.backupTurn(ctx); err != nil {
+			return nil, nil, err
+		}
 	}
 	c.Dir = x.plan.dir
 	return x.acquire(ctx, x.plan)
@@ -318,12 +322,17 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		return sandbox.Result{}, false, err
 	}
 	defer release()
-	c.Preview = x.l.previewOutput
+	j := x.startFront(w, c.Line)
+	c.Printed = func(data []byte) {
+		j.output.write(data)
+		x.l.lastPrinted(j.output.recent(1 << 10))
+	}
 	res, done, err := w.Run(ctx, c)
+	x.endFront(j, res, done, err)
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
-			x.l.sandboxNotice(res.Note)
+			x.l.sandboxNotice(lang.Textf("%s", res.Note))
 		}
 	}
 	if w.Note != "" {
@@ -358,7 +367,7 @@ func (x *executor) job(n uint64) (*Job, error) {
 	defer x.l.mu.Unlock()
 	i := slices.IndexFunc(x.jobs, func(j *Job) bool { return j.N == n })
 	if i < 0 {
-		return nil, fmt.Errorf("백그라운드 명령 %d의 기록이 없음", n)
+		return nil, lang.Errorf("백그라운드 명령 %d의 기록이 없음", n)
 	}
 	return x.jobs[i], nil
 }
@@ -391,10 +400,10 @@ func (x *executor) Stop(n uint64) error {
 	}
 	if err = j.worker.Stop(j.id); err != nil {
 		x.l.mu.Lock()
-		j.Problem = err.Error()
+		j.Problem = x.l.language().Error(err)
 		x.l.mu.Unlock()
 		x.l.jobsChanged()
-		x.l.leftover(fmt.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
+		x.l.leftover(lang.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
 	}
 	return err
 }
@@ -412,19 +421,16 @@ func (x *executor) startFailed(err error) error {
 	if failed, ok := err.(*startError); ok {
 		start, cleanup = failed.start, failed.cleanup
 	}
-	cause := start.Error()
-	if cleanup != nil {
-		cause += " · 정리 실패: " + cleanup.Error()
-	}
-	if cause != x.lastFailure {
-		x.lastFailure = cause
+	line := lang.Textf("샌드박스를 띄우지 못함: %w", err)
+	if line.Error() != x.lastFailure {
+		x.lastFailure = line.Error()
 		tickets := x.l.access.update(x.l.c.ID, start, false)
 		if cleanup != nil {
 			tickets = append(tickets, x.l.access.cleanupTickets(cleanup)...)
 		}
-		x.l.sandboxNotice("샌드박스를 띄우지 못함: "+cause, tickets...)
+		x.l.sandboxNotice(line, tickets...)
 	}
-	return fmt.Errorf("샌드박스를 띄우지 못함: %w", err)
+	return line
 }
 
 // The fork cannot change the kind of a root while another worker holds it.
@@ -439,7 +445,7 @@ func (x *executor) releaseConflicts(p shellPlan) error {
 		if p.repo && slices.Contains(b.scope.Create, p.root) || !p.repo && slices.Contains(b.scope.Write, p.root) {
 			if b.timer == nil {
 				x.l.mu.Unlock()
-				return fmt.Errorf("기존 명령이 끝난 뒤 쓰기 범위를 바꿀 수 있음 · %s", p.root)
+				return lang.Errorf("기존 명령이 끝난 뒤 쓰기 범위를 바꿀 수 있음 · %s", p.root)
 			}
 			conflicts = append(conflicts, b)
 		}

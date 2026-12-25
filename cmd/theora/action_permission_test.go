@@ -10,7 +10,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -22,7 +21,7 @@ func actionConsole(t *testing.T, classifier testdir.Answer, env ...string) *sand
 func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, env ...string) *sandboxChat {
 	t.Helper()
 	assistant := make(chatProvider)
-	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "action-judge": classifier}))
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": assistant.chatServe, "other": assistant.chatServe, "action-judge": classifier}))
 	home, profile := configuredHome(t)
 	if classifier != nil {
 		roles := allRoles(modelTarget("openai", "chat"))
@@ -36,10 +35,11 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 }
 
 type actionJudgeState struct {
-	Tool, Command, Dir, Path, Project, Scope string
-	Env                                      map[string]string
-	Exists                                   *bool
-	Conversation                             []struct{ Role, Text string }
+	Tool, Command, Stdin, Dir, Path, Project, Scope string
+	Arguments                                       struct{ Content string }
+	Env                                             map[string]string
+	Exists                                          *bool
+	Conversation                                    []struct{ Role, Text string }
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {
@@ -70,7 +70,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		return testdir.CallReply("shell", "command", command)
 	}
 	interim := codex.Item{Kind: "message", Role: "assistant", Text: "Interim progress before my tool call."}
-	inspect := testdir.Call("shell", "command", "echo "+hidden, "env", map[string]string{"INSPECT": "test-scope"})
+	inspect := testdir.Call("shell", "command", "echo "+hidden, "stdin", "piped", "env", map[string]string{"INSPECT": "test-scope"})
 	readScore := testdir.Check(scoreReply("read_only", 0.76), func(q codex.Request) {
 		checkScoreSchema(t, q, "read_only")
 		if state := actionState(t, q); state.Command != "echo read-threshold" {
@@ -94,8 +94,8 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	unsolicited := hostScore("echo unsolicited-risk", denied, nil)
 	c := actionConsole(t, testdir.Steps(
 		hostScore("echo "+hidden, riskScores(0.1, 0.74, 0.1), func(state actionJudgeState) {
-			if len(state.Env) != 1 || state.Env["INSPECT"] != "test-scope" {
-				t.Errorf("shell env in review: %v", state.Env)
+			if len(state.Env) != 1 || state.Env["INSPECT"] != "test-scope" || state.Stdin != "piped" {
+				t.Errorf("shell env and input in review: %v %q", state.Env, state.Stdin)
 			}
 		}),
 		hostScore("echo approved-risk", riskScores(0.1, 0.9, 0.85), nil),
@@ -213,7 +213,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 		testdir.Check(riskScores(0.1, 0.95, 0.1), func(q codex.Request) {
 			state := actionState(t, q)
 			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
-			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists {
+			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists || state.Arguments.Content != "after" {
 				t.Errorf("outside file review: %+v", state)
 			}
 		}),
@@ -243,12 +243,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) && (err != nil || len(entries) != 0) {
 		t.Fatalf("full mode sandbox folders = %v, %v", entries, err)
 	}
-	v := c.view(c.path)
-	if !slices.ContainsFunc(v.Items, func(i conversation.Item) bool {
-		return i.Kind == "human" && i.Text == "Run shell" && i.Restorable && !i.FileRestore
-	}) {
-		t.Fatal("missing Git turn backup after full shell")
-	}
+	restorableWord(t, c, "Run shell")
 	c.sandboxSend("Create folder", testdir.CallReply("shell", "command", "echo created > note.txt", "dir", "missing-folder"))
 	if out := c.sandboxResult("Create folder"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)

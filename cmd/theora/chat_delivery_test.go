@@ -1,11 +1,15 @@
 package main_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -58,6 +62,12 @@ func (s *chatSession) chatInterrupt() {
 	waitConsole(s.t, s.events, "interrupted conversation to return to idle", func() bool { return s.view(s.path).Status == "idle" })
 }
 
+// using gives a reply the tokens its provider reports.
+func using(r codex.Response, input, cached, output int) codex.Response {
+	r.Usage = codex.Usage{Input: input, CachedInput: cached, Output: output}
+	return r
+}
+
 // Behavior 4: the assistant receives words at the chosen time and end-of-turn words stay queued after interruption.
 func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Parallel()
@@ -83,6 +93,8 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	if !testdir.HasMessage(after.input, "assistant", finished) || !testdir.HasMessage(after.input, "user", later) {
 		t.Fatal("the deferred word did not reach the turn after the review")
 	}
+	after.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	receive(t, provider, s.events, "conversation request")
 	const held = "Send the cover estimate after this turn."
 	s.chatQueue(held, true)
 	s.chatInterrupt()
@@ -94,8 +106,9 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Fatal("the interrupted turn lost the deferred word")
 }
 
-// Behavior 5: withdrawing a waiting word leaves it out of the next conversation request.
-func TestSRTChatWithdrawWord(t *testing.T) {
+// Behavior 5: a waiting word the person withdraws never arrives, and the others arrive in the order and the words they give
+// them. To put them in order, each is written over the place of another, so none may be lost.
+func TestSRTChatChangeWaitingWords(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
@@ -105,12 +118,109 @@ func TestSRTChatWithdrawWord(t *testing.T) {
 	const withdrawn = "Discard the entire draft."
 	s.chatQueue(withdrawn, true)
 	s.chatDelivery(withdrawn, "withdrawn")
-	const keep = "Keep the draft and summarize it."
+	const keep, last = "Keep the draft and summarize it.", "List the open questions."
 	s.chatQueue(keep, true)
+	s.chatQueue(last, true)
+	waiting := s.view(s.path).Waiting
+	s.call("PUT", s.path+"/words", map[string][]int{"order": {waiting[1].Seq, waiting[0].Seq}}, 200)
+	// The words moved: the one to summarize the draft has the later number now.
+	word := fmt.Sprintf("%s/words/%d", s.path, waiting[1].Seq)
+	s.call("PUT", word, map[string]bool{"rewording": true}, 200)
 	working.reply <- testdir.Text("I have read it.")
 	next := receive(t, provider, s.events, "conversation request")
-	if !testdir.HasMessage(next.input, "user", keep) || testdir.HasMessage(next.input, "user", withdrawn) {
-		t.Fatal("next request did not preserve the remaining word alone")
+	if !testdir.HasMessage(next.input, "user", last) || testdir.HasMessage(next.input, "user", keep) || testdir.HasMessage(next.input, "user", withdrawn) {
+		t.Fatal("the next request did not get the first of the remaining words alone")
 	}
-	next.reply <- testdir.Text("Draft summary.")
+	next.reply <- testdir.Text("No open questions.")
+	const changed = "Keep the draft and shorten it."
+	s.call("PUT", word, map[string]string{"was": keep, "text": changed}, 200)
+	after := receive(t, provider, s.events, "conversation request")
+	if !testdir.HasMessage(after.input, "user", changed) || testdir.HasMessage(after.input, "user", keep) {
+		t.Fatal("the word did not arrive as the person changed it")
+	}
+	after.reply <- testdir.Text("A shorter draft.")
+}
+
+// Words that go at a time outlive the console, also those that begin a conversation. What came due a moment ago goes. What
+// has long been due does not go by itself: it waits for the person, who is told.
+func TestChatAtTime(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	model := testdir.ModelServer(t, provider.chatServe)
+	c := startConsole(t, home, profile, model)
+	c.listChatModels("openai")
+	const soon, late = "Water the basil.", "Close the shop."
+	at := time.Now().Add(time.Hour)
+	var made struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"project": projectRepo(t), "text": soon, "model": modelTarget("openai", "chat"), "at": at}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/conversations/" + made.ID
+	c.call("POST", path+"/messages", map[string]any{"text": late, "at": at.Add(time.Hour)}, 200)
+	c.call("POST", path+"/messages", map[string]any{"text": "Too late.", "at": time.Now().Add(-time.Second)}, 400)
+	if v := c.view(path); v.Status != "idle" || len(v.Waiting) != 2 || len(v.Items) != 0 {
+		t.Fatalf("before its time: %+v", v)
+	}
+	c.stop()
+	if _, err := policyDB(t, home).Exec("UPDATE timed SET at=iif(seq=1,?,?)", store.Timed(time.Now().Add(-time.Minute)), store.Timed(time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	c = startConsole(t, home, profile, model)
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), ""), path: path}
+	request := receive(t, provider, s.events, "the word whose time came")
+	if !testdir.HasMessage(request.input, "user", soon) || testdir.HasMessage(request.input, "user", late) {
+		t.Fatalf("after the restart the model heard %+v", request.input.Items)
+	}
+	request.reply <- testdir.Text("Watered.")
+	s.chatAnswer(soon, "Watered")
+	var list []struct{ Attention conversation.Attention }
+	c.call("POST", "/api/seen", map[string]any{"ids": []string{made.ID}}, 200)
+	c.get("/api/conversations", &list)
+	if w := c.view(path).Waiting; len(w) != 1 || w[0].Body != late || !w[0].Missed || list[0].Attention.State != "wait" || list[0].Attention.Kind != "late" {
+		t.Fatalf("the word that missed its time: %+v, %+v", w, list[0].Attention)
+	}
+	s.chatDelivery(late, "now")
+	receive(t, provider, s.events, "the word that the person sent").reply <- testdir.Text("Closed.")
+	s.chatAnswer(late, "Closed")
+	s.goesOnOnce(home, profile, model, provider)
+}
+
+// goesOnOnce has a turn stop at a limit, which goes on when the person chose, not when a word of theirs is due before that, and
+// not again after it stopped once more.
+func (s *chatSession) goesOnOnce(home, profile, model string, provider chatProvider) {
+	s.t.Helper()
+	db, at := policyDB(s.t, home), time.Now().Add(time.Hour)
+	limit := &testdir.HTTPError{Status: http.StatusTooManyRequests, Body: `{"error":{"type":"usage_limit_reached"}}`}
+	now := func() (v conversation.View) { s.get(s.path, &v); return v }
+	stopped := func() bool { return now().Status == "error" }
+	// came starts the console again after the times of the word or of the turn, which is the word 0, are here.
+	came := func(which string) {
+		s.testConsole.stop()
+		if _, err := db.Exec("UPDATE timed SET at=? WHERE "+which, store.Timed(time.Now().Add(-time.Minute))); err != nil {
+			s.t.Fatal(err)
+		}
+		s.testConsole = startConsole(s.t, home, profile, model)
+		s.events = s.testConsole.events(s.t.Context(), "")
+	}
+	s.chatQueue("Count the stock.", false)
+	receive(s.t, provider, s.events, "the turn that stops").refuse <- limit
+	waitConsole(s.t, s.events, "the limit", stopped)
+	if _, err := db.Exec("UPDATE events SET data=json_set(data,'$.accounts[0].opens_at',?) WHERE role='error' AND kind='status'", store.Timed(at)); err != nil {
+		s.t.Fatal(err)
+	}
+	s.call("PUT", s.path+"/retry", nil, 200)
+	s.call("POST", s.path+"/messages", map[string]any{"text": "Order more.", "at": at.Add(time.Hour)}, 200)
+	came("seq<>0")
+	waitConsole(s.t, s.events, "the word that waits for the turn", func() bool { return now().Waiting[0].At == "" })
+	came("seq=0")
+	request := receive(s.t, provider, s.events, "the turn that goes on")
+	if !testdir.HasMessage(request.input, "user", "Order more.") {
+		s.t.Fatalf("the turn went on without the word: %+v", request.input.Items)
+	}
+	request.refuse <- limit
+	waitConsole(s.t, s.events, "the second stop", stopped)
+	if n := policyRows(s.t, db, "SELECT count(*) FROM timed"); n != 0 {
+		s.t.Fatalf("%d times to go on after the second stop", n)
+	}
 }

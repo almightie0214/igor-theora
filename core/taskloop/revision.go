@@ -1,18 +1,20 @@
 package taskloop
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Each accepted submission advances the durable phase before another model
 // is started. Replaying a cause reply never schedules a second cause check.
-func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error) {
+func (r *run) revisePiece(ctx context.Context, p *piece, report *pieceReport) (session.Result, error) {
 	for {
-		result, err := r.submission(p, report)
+		result, err := r.submission(ctx, p, report)
 		if err != nil || result.Report == nil || result.Report.Status != "done" {
 			return result, err
 		}
@@ -32,19 +34,19 @@ func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error)
 	}
 }
 
-func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) {
+func (r *run) submission(ctx context.Context, p *piece, report *pieceReport) (session.Result, error) {
 	review := report.latest()
 	if review == nil || len(review.Findings) == 0 {
-		return r.workPiece(p, report, nil, session.Message{})
+		return r.workPiece(ctx, p, report, nil, session.Message{})
 	}
 	if review.Dispositions == nil {
-		res, err := r.workPiece(p, report, review.Findings, report.notice())
+		res, err := r.workPiece(ctx, p, report, review.Findings, report.notice())
 		if err != nil || res.Report == nil {
 			return res, err
 		}
 		review.Dispositions = res.Report.Dispositions
 		review.Status, review.Summary = res.Report.Status, res.Report.Summary
-		if err := r.saveSubmission(p, report); err != nil {
+		if err := r.saveSubmission(ctx, p, report); err != nil {
 			return res, err
 		}
 	}
@@ -53,37 +55,37 @@ func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) 
 	separate := review.GateRound == 0 || len(r.pieces) > 1
 	r.mu.Unlock()
 	if separate && review.Status == "done" && review.Checks == nil && len(review.fixed()) > 0 {
-		if err := r.checkCauses(p, report); err != nil {
+		if err := r.checkCauses(ctx, p, report); err != nil {
 			return session.Result{}, err
 		}
 	}
 	return session.Result{Reason: session.Reported, Report: &session.Report{Status: review.Status, Summary: review.Summary}}, nil
 }
 
-func (r *run) checkCauses(p *piece, report *pieceReport) error {
+func (r *run) checkCauses(ctx context.Context, p *piece, report *pieceReport) error {
 	review := report.latest()
 	fixed := review.fixed()
 	prompt := `# 원인 확인
 아래 fixed 번호마다 원인, 영향 범위, 수정과 검증 근거를 대조한다. 해당 원인이 해결됐는지 확인하고 별개의 지적을 추가하지 않는다.
 checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결 근거를, false면 남은 문제나 부족한 근거를 적는다.
 ` + jsonText(fixed)
-	res, err := r.inspectPiece(r.ctx, p, report, session.Tools{CauseFindings: fixed}, "checks", prompt)
+	res, err := r.inspectPiece(ctx, p, report, session.Tools{CauseFindings: fixed}, "checks", prompt)
 	if err != nil {
 		return err
 	}
 	if res.Report == nil {
-		return fmt.Errorf("원인 확인 결과가 없음 (%s)", res.Reason)
+		return lang.Errorf("원인 확인 결과가 없음 (%s)", res.Reason)
 	}
 	review.Checks = res.Report.Checks
 	return r.opts.Store.SavePieceReview(r.task.ID, p.ID, "running", report)
 }
 
-func (r *run) saveSubmission(p *piece, report *pieceReport) error {
-	end, err := r.store.Snapshot(r.ctx)
+func (r *run) saveSubmission(ctx context.Context, p *piece, report *pieceReport) error {
+	end, err := r.store.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	diff, err := r.store.Diff(r.ctx, p.Start, end, 0)
+	diff, err := r.store.Diff(ctx, p.Start, end, 0)
 	if err != nil {
 		return err
 	}
@@ -139,8 +141,8 @@ func (r *run) pieceSession(id string, report *pieceReport, notice session.Messag
 		checkpoint = store.Checkpoint{}
 	}
 	if notice.Text != "" {
-		inbox := make(chan session.Message, 1)
-		inbox <- notice
+		inbox := make(chan []session.Message, 1)
+		inbox <- []session.Message{notice}
 		s.Inbox = inbox
 	}
 	return checkpoint, nil

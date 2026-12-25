@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,24 +11,25 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-func search(ctx context.Context, project, profile, pattern, path, glob string, around int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
+func search(ctx context.Context, project, profile, pattern, path, glob string, around, perFile int, canRead func(string) (bool, error)) (*sandbox.SearchResult, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("검색 정규식 오류: %w", err)
+		return nil, lang.Errorf("검색 정규식 오류: %w", err)
 	}
 	if _, err := filepath.Match(glob, ""); err != nil {
-		return nil, fmt.Errorf("검색 파일 패턴 오류: %w", err)
+		return nil, lang.Errorf("검색 파일 패턴 오류: %w", err)
 	}
 	root := permission.Absolute(project, profile, path)
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, err
 	}
-	var hits sandbox.SearchResult
+	hits := sandbox.SearchResult{PerFile: perFile}
 	visit := func(name string) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -98,20 +98,13 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 		}
 		root = actual
 	}
-	for dir := root; ; dir = filepath.Dir(dir) {
-		_, err := os.Lstat(filepath.Join(dir, ".git"))
-		if err == nil {
-			err := searchGitFiles(ctx, root, visit)
-			if !gitops.NotRepository(err) || dir == root {
-				return err
-			}
-			break
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+	top, err := gitTop(root)
+	if err != nil {
+		return err
+	}
+	if top != "" {
+		if err := searchGitFiles(ctx, root, visit); !gitops.NotRepository(err) || top == root {
 			return err
-		}
-		if filepath.Dir(dir) == dir {
-			break
 		}
 	}
 	return filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
@@ -132,14 +125,14 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 }
 
 func searchGitFiles(ctx context.Context, root string, visit func(string) error) error {
-	cmd, err := gitops.ProjectCommand(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
+	cmd, err := gitops.ProjectCommand(ctx, root, "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
 	if err != nil {
 		return err
 	}
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	data, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("git ls-files 실패: %w", err)
+		return lang.Errorf("git ls-files 실패: %w", err)
 	}
 	for name := range bytes.SplitSeq(bytes.TrimSuffix(data, []byte{0}), []byte{0}) {
 		if len(name) > 0 {

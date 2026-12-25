@@ -120,12 +120,12 @@ func (r *run) coordinate() (string, error) {
 	}
 	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
-	inbox := make(chan session.Message, 2)
+	inbox := make(chan []session.Message, 2)
 	if r.notice != "" {
-		inbox <- session.Message{From: "harness", Text: r.notice}
+		inbox <- []session.Message{{From: "harness", Text: r.notice}}
 	}
 	if r.previous != nil && r.previous.SpecNotice != "" {
-		inbox <- session.Message{From: "harness", Instruction: true, Text: r.previous.SpecNotice}
+		inbox <- []session.Message{{From: "harness", Instruction: true, Text: r.previous.SpecNotice}}
 	}
 	close(inbox)
 	s.Inbox = inbox
@@ -289,7 +289,7 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 		}
 		in.PreviousTimes = &times.Times
 	}
-	return gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
+	return gate.Run(ctx, in, r.gateDeps("후보 판정", atChecks))
 }
 
 // Retain batches from the preceding gate and final review and the latest local

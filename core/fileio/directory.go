@@ -5,7 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// Remote tells that a path which a folder's file names leads to another computer than the folder is on.
+func Remote(folder, path string) bool {
+	volume := func(path string) string { return filepath.VolumeName(filepath.FromSlash(path)) }
+	return len(volume(path)) > 2 && !strings.EqualFold(volume(path), volume(folder))
+}
 
 // EnsurePrivateDirectory preserves the DACL of an existing directory.
 func EnsurePrivateDirectory(dir string) error {

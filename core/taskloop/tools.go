@@ -97,8 +97,11 @@ func (r *run) tools() []session.HarnessTool {
 		harnessTool("spawn", "구현과 auto 기준별 회귀 테스트를 한 조각에 맡긴다. reason을 주면 배정 범위와 근거를 결정으로 함께 기록한다. wait=true면 시작 후 모든 조각 중 가장 오래된 질문이나 완료 보고를 받는다.", []string{"description"}, []string{"reason", "wait"}, func(ctx context.Context, a toolArgs) toolResult {
 			return r.waitAfterStart(ctx, a.wait, r.spawn(ctx, a.values["description"], a.values["reason"]))
 		}),
-		harnessTool("wait", "Receive the oldest pending completion or question.", nil, []string{"piece"}, func(ctx context.Context, a toolArgs) toolResult { return r.wait(ctx, a.values["piece"]) }),
+		harnessTool("wait", "Receive the oldest pending completion or question. It returns early when the person has said something to the Task.", nil, []string{"piece"}, func(ctx context.Context, a toolArgs) toolResult { return r.wait(ctx, a.values["piece"]) }),
 		harnessTool("answer", "Answer a waiting implementer. Supply reason to record the question and answer as a decision. With wait=true return the next pending question or completion from any piece.", []string{"piece", "text"}, []string{"reason", "wait"}, r.answer),
+		harnessTool("stop", "Stop a running piece and receive what it left. The files it changed stay as they are.", []string{"piece", "reason"}, nil, func(ctx context.Context, a toolArgs) toolResult {
+			return r.stopPiece(ctx, a.values["piece"], a.values["reason"])
+		}),
 		harnessTool("review", "Continue the read-only review of a finished piece with the requested focus.", []string{"piece", "focus"}, nil, func(ctx context.Context, a toolArgs) toolResult {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),

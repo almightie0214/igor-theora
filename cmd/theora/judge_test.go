@@ -35,7 +35,7 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	repo := projectRepo(t)
 	roles := allRoles(modelTarget("openai", "chat"))
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer}})
-	installDeskHTTP(t, profile)
+	installDeskHTTP(t, home, profile)
 	j := &judgeConsole{assistant: make(chatProvider)}
 	codexModel := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
 		"chat":       j.assistant.chatServe,
@@ -191,7 +191,7 @@ func (j *judgeConsole) check(q, failure string, output []string, models ...strin
 	j.fail, j.attempts = failure, nil
 	j.mu.Unlock()
 	j.sendMessage(j.path, q)
-	j.lookupResult(q, append([]string{"MCP 호출 막힘: desk/lookup"}, output...)...)
+	j.lookupResult(q, append([]string{"도구 호출 막힘: desk/lookup"}, output...)...)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if !slices.Equal(j.attempts, models) {

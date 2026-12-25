@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 // Only offsets stay resident after a turn leaves the live tail.
@@ -19,25 +20,31 @@ type transcript struct {
 	historyEnd int64 // End of the history section committed by the last memory record.
 	file       *os.File
 	ends       []int64
+	trail      trail        // The rows the conversation went back over.
 	refusals   []refusalRow // Attachments a provider refused, each from the row that took them out.
 	err        error
 }
 type entry[T any] struct {
-	At               string      `json:"at"`
-	ID               int         `json:"id"`
-	Source           string      `json:"source"`
-	Cut              bool        `json:"cut,omitzero"`
-	Seq              int         `json:"seq,omitzero"`
-	ReviewPatchBytes int         `json:"review_patch_bytes,omitzero"`
-	ReviewTurn       string      `json:"review_turn,omitempty"`
-	Instruction      string      `json:"instruction,omitempty"`
-	Usage            string      `json:"usage,omitempty"`
-	Item             T           `json:"item,omitempty"`
-	Image            *codex.Item `json:"image,omitempty"`
-	Segment          *segment    `json:"segment,omitempty"`
-	Refusal          *refusal    `json:"refusal,omitempty"`
-	Timing           *toolTiming `json:"timing,omitempty"`
-	Work             *WorkFact   `json:"work,omitempty"`
+	At               string           `json:"at"`
+	ID               int              `json:"id"`
+	Source           string           `json:"source"`
+	Cut              bool             `json:"cut,omitzero"`
+	Seq              int              `json:"seq,omitzero"`
+	Holds            bool             `json:"holds,omitzero"` // the turn went on with it after the model had answered
+	ReviewPatchBytes int              `json:"review_patch_bytes,omitzero"`
+	ReviewTurn       string           `json:"review_turn,omitempty"`
+	Instruction      string           `json:"instruction,omitempty"`
+	Usage            string           `json:"usage,omitempty"`
+	Item             T                `json:"item,omitempty"`
+	Image            *codex.Item      `json:"image,omitempty"`
+	Segment          *segment         `json:"segment,omitempty"`
+	Refusal          *refusal         `json:"refusal,omitempty"`
+	Rewind           *rewound         `json:"rewind,omitempty"`
+	Timing           *toolTiming      `json:"timing,omitempty"`
+	Work             *WorkFact        `json:"work,omitempty"`
+	Change           *linediff.Change `json:"change,omitempty"` // the lines a file tool changed, for the conversation's screen
+	Sections         []Section        `json:"sections,omitempty"`
+	LeftOut          []LeftOut        `json:"left_out,omitempty"`
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {
@@ -96,9 +103,17 @@ func (t *transcript) write(value exchangeRow[any]) int {
 	return id
 }
 
+// start is where row id begins in the file. A row that could not be written has no place.
+func (t *transcript) start(id int) int64 {
+	if id < 1 {
+		return 0
+	}
+	return t.ends[id-1]
+}
+
 func (t *transcript) get(id int) (entry[json.RawMessage], error) {
 	var e entry[json.RawMessage]
-	if id < 1 || id >= len(t.ends) {
+	if id < 1 || id >= len(t.ends) || t.trail.passed(id) {
 		return e, fmt.Errorf("unknown transcript id %d", id)
 	}
 	start, end := t.ends[id-1], t.ends[id]
@@ -109,8 +124,6 @@ func (t *transcript) get(id int) (entry[json.RawMessage], error) {
 	err := json.Unmarshal(data, &e)
 	return e, err
 }
-
-const excerptRunes = 80
 
 func (t *transcript) recall(a arguments) (string, error) {
 	term := a.text["word"]
@@ -133,11 +146,25 @@ func (t *transcript) recall(a arguments) (string, error) {
 	return t.searchHistory(term)
 }
 
+const excerptRunes = 80
+
+func excerpt(text string) string {
+	end := 0
+	for i := 0; i < excerptRunes && end < len(text); i++ {
+		_, n := utf8.DecodeRuneInString(text[end:])
+		end += n
+	}
+	return text[:end]
+}
+
 func (t *transcript) searchHistory(term string) (string, error) {
 	// Output rows carry only the call ID, which can be reused on a later turn.
 	recalls := map[string]bool{}
 	var hits strings.Builder
 	for id := 1; id < len(t.ends); id++ {
+		if t.trail.passed(id) {
+			continue
+		}
 		e, err := t.get(id)
 		if err != nil {
 			return "", err
@@ -160,13 +187,7 @@ func (t *transcript) searchHistory(term string) (string, error) {
 		if pos < 0 {
 			continue
 		}
-		snippet := content[pos:]
-		end := 0
-		for i := 0; i < excerptRunes && end < len(snippet); i++ {
-			_, n := utf8.DecodeRuneInString(snippet[end:])
-			end += n
-		}
-		fmt.Fprintf(&hits, "#%d %s\n", id, snippet[:end])
+		fmt.Fprintf(&hits, "#%d %s\n", id, excerpt(content[pos:]))
 	}
 	if hits.Len() == 0 {
 		if t.historyEnd == 0 {

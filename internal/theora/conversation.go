@@ -2,11 +2,11 @@ package theora
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -14,30 +14,27 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/judge"
-	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	if err := a.db.ResetConversationStatus(); err != nil {
-		return err
-	}
-	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.publishSandbox, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, CleanupChanged: a.settingsChanged,
+	opts := conversation.Options{Report: a.output.report, Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, ProgressChanged: a.progressChanged, CommandOutput: a.publishCommandOutput, JobsChanged: a.publishJobs, TerminalsChanged: a.publishTerminals, PagesChanged: a.publishPages, OwnPort: a.ownPort, FilesChanged: a.publishFiles, GitLine: a.publishGitLine, ReviewChanged: a.publishReview, CanvasChanged: a.publishCanvas, CleanupChanged: a.settingsChanged, MCPConnected: func(s config.MCPServer, status session.MCPStatus) { a.mcpConnected(status.Name, s, status.MCPProbe) }, Listed: a.publishList, AttentionChanged: a.attentionChanged, Digest: a.digest, SchedulesChanged: a.schedulesChanged, NothingToTell: a.nothingToTell, RunFailed: a.runFailed,
 		RunTask:  a.startDetached,
 		StopTask: a.signalStop,
+		Hold:     a.holdInTurn,
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
 			var args []string
 			if id != "" {
 				args = []string{id}
 			}
 			var b bytes.Buffer
-			err := status(ctx, args, a.db, &b)
+			err := status(ctx, lang.Korean, args, a.db, &b) // the model reads it
 			return b.String(), err
 		}}
 	var err error
@@ -65,22 +62,48 @@ func (a *consoleAPI) loadConversationRoles() error {
 	}
 	checker := judge.Checker{Home: a.home, Roles: roles, Problems: &a.judgeProblems}
 	a.conversations.SetProviders(chat, reader, design, checker, err)
-	return err
+	a.rolesUnread = roles.Unread != nil
+	return cmp.Or(err, roles.Unread)
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":              a.projectBranch,
-		"GET /api/projects/files":               a.projectFiles,
-		"GET /api/conversations/defaults":       a.conversationDefaults,
-		"GET /api/conversations":                a.listConversations,
-		"PUT /api/conversations/{id}/model":     a.changeModel,
-		"GET /api/folders":                      a.folders,
-		"POST /api/conversations":               a.createConversation,
-		"GET /api/conversations/{id}":           a.open(a.conversationView),
-		"GET /api/conversations/{id}/diff":      a.look(a.conversationDiff),
-		"GET /api/conversations/{id}/agents":    a.look(a.conversationAgents),
+		"GET /api/projects/branch":        a.projectBranch,
+		"GET /api/projects/git":           a.projectGit,
+		"GET /api/projects/files":         a.projectFiles,
+		"GET /api/projects/tree":          a.projectTree,
+		"GET /api/projects/changed":       a.projectChanged,
+		"GET /api/projects/search":        a.projectSearch,
+		"GET /api/conversations/defaults": a.conversationDefaults,
+		"GET /api/words": func(r *http.Request) (any, error) {
+			q := r.URL.Query()
+			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
+		},
+		"GET /api/conversations":             a.listConversations,
+		"PUT /api/conversations/{id}/model":  a.changeModel,
+		"GET /api/folders":                   a.folders,
+		"POST /api/conversations":            a.createConversation,
+		"GET /api/conversations/{id}":        a.visit(a.conversationView),
+		"GET /api/conversations/{id}/diff":   a.look(a.conversationDiff),
+		"GET /api/conversations/{id}/agents": a.look(a.conversationAgents),
+		"GET /api/conversations/{id}/overview": a.look(func(r *http.Request) (any, error) {
+			return a.conversations.Overview(r.Context(), r.PathValue("id"))
+		}),
+		"GET /api/conversations/{id}/first-word": a.look(func(r *http.Request) (any, error) {
+			return a.conversations.FirstWord(r.PathValue("id"))
+		}),
 		"POST /api/conversations/{id}/reveal":   a.revealFile,
 		"GET /api/conversations/{id}/file-path": a.look(a.filePath),
+		"POST /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
+			var b struct{ Path, Text string }
+			if err := decode(r, &b, 4<<20); err != nil {
+				return nil, err
+			}
+			err := a.conversations.NewFile(r.PathValue("id"), b.Path, b.Text)
+			if errors.Is(err, conversation.ErrFileExists) {
+				return nil, &apiError{409, err}
+			}
+			return okResult(err)
+		}),
 		"GET /api/conversations/{id}/file": a.look(func(r *http.Request) (any, error) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
@@ -89,146 +112,166 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			frames, err := a.conversations.Canvas(r.PathValue("id"))
 			return map[string]any{"frames": frames}, err
 		}),
-		"GET /api/conversations/{id}/visuals/{event}": a.look(func(r *http.Request) (any, error) {
-			event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
-			if err != nil {
-				return nil, &apiError{400, "그림 번호가 숫자가 아님"}
-			}
-			return a.conversations.Visual(r.Context(), r.PathValue("id"), event)
+		"GET /api/conversations/{id}/visuals/{event}": a.look(byEvent(a.conversations.Visual)),
+		"GET /api/conversations/{id}/steps/{event}":   a.look(byEvent(a.conversations.Step)),
+		"POST /api/conversations/{id}/steps/{event}/allow": a.open(byEvent(func(_ context.Context, id string, event int64) (any, error) {
+			return okResult(a.conversations.AllowStep(id, event))
+		})),
+		"POST /api/conversations/{id}/canvas":             a.look(a.putCanvas),
+		"PUT /api/conversations/{id}/canvas/{frame}":      a.look(a.placeFrame),
+		"POST /api/conversations/{id}/canvas/save":        a.look(a.saveCanvas),
+		"POST /api/conversations/{id}/messages":           a.onlyToWhatIsThere(a.sendWord),
+		"PUT /api/conversations/{id}/words":               a.open(a.orderWords),
+		"PUT /api/conversations/{id}/words/{seq}":         a.open(a.changeWord),
+		"GET /api/conversations/{id}/compactions/{event}": a.look(byEvent(a.conversations.Compacted)),
+		"GET /api/conversations/{id}/context":             a.look(a.contextParts),
+		"GET /api/conversations/{id}/context/text": a.look(func(r *http.Request) (any, error) {
+			q := r.URL.Query()
+			text, err := a.conversations.ContextText(r.Context(), r.PathValue("id"), q.Get("kind"), q.Get("name"))
+			return map[string]string{"text": text}, err
 		}),
-		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
-		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
-		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
-		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
-		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
-		"POST /api/conversations/{id}/interrupt":           func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
-		"POST /api/conversations/{id}/asks/{pid}":          a.replyAsk,
-		"PUT /api/conversations/{id}/mode":                 a.changeMode,
-		"PUT /api/conversations/{id}/todos":                a.changeTodos,
-		"POST /api/conversations/{id}/seen":                func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
-		"GET /api/permissions":                             func(*http.Request) (any, error) { return a.conversations.Permissions() },
-		"POST /api/permissions":                            a.addRule,
-		"DELETE /api/permissions/{n}":                      a.deleteRule,
-		"DELETE /api/tasks/{id}/messages/{mid}":            a.withdraw,
+		"POST /api/conversations/{id}/compact": a.look(a.compact),
+		"POST /api/conversations/{id}/retry":   a.open(onID(a.conversations.Retry)),
+		"PUT /api/conversations/{id}/retry":    a.open(onID(a.conversations.Resume)),
+		"DELETE /api/conversations/{id}/retry": a.look(onID(a.conversations.StayStopped)),
+		"POST /api/conversations/{id}/interrupt": a.look(func(r *http.Request) (any, error) {
+			returned, err := a.conversations.Interrupt(r.Context(), r.PathValue("id"))
+			return map[string]bool{"returned": returned}, clientError(err)
+		}),
+		"POST /api/conversations/{id}/asks/{pid}":       a.replyAsk,
+		"POST /api/conversations/{id}/asks/{pid}/files": a.attachFile,
+		"PUT /api/conversations/{id}/mode":              a.changeMode,
+		"PUT /api/conversations/{id}/todos":             a.changeTodos,
+		"PUT /api/conversations/{id}/title":             a.look(a.renameConversation),
+		"GET /api/conversations/{id}/allowed":           func(r *http.Request) (any, error) { return a.conversations.Allowed(r.PathValue("id")) },
+		"DELETE /api/conversations/{id}/allowed/{ask}": func(r *http.Request) (any, error) {
+			return okResult(a.conversations.TakeBack(r.PathValue("id"), r.PathValue("ask")))
+		},
+		"DELETE /api/tasks/{id}/messages/{mid}": a.withdraw,
 	} {
-		mux.HandleFunc(route, jsonHandler(fn))
+		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
+	a.permissionRoutes(mux)
+	a.draftRoutes(mux)
+	a.findRoutes(mux)
+	a.placeRoutes(mux)
+	a.commitRoutes(mux)
+	a.rewindRoutes(mux)
+	a.planRoutes(mux)
+	a.sideRoutes(mux)
+	a.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/conversations/{id}/images/{name}", a.conversationImage)
 	mux.HandleFunc("GET /api/conversations/{id}/files/{name}", a.conversationFile)
+	mux.HandleFunc("GET /api/conversations/{id}/raw", a.rawFile)
 }
 
 func decode(r *http.Request, v any, maxBytes int64) error {
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBytes))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return &apiError{400, "요청 본문 오류: " + err.Error()}
+		return &apiError{400, lang.Errorf("요청 본문 오류: %w", err)}
 	}
 	if !errors.Is(d.Decode(new(any)), io.EOF) {
-		return &apiError{400, "JSON 객체 하나가 필요함"}
+		return &apiError{400, lang.Errorf("JSON 객체 하나가 필요함")}
 	}
 	return nil
+}
+
+// onID serves what is done to one conversation or Task and gives nothing back.
+func onID(do func(id string) error) endpoint {
+	return func(r *http.Request) (any, error) { return okResult(do(r.PathValue("id"))) }
 }
 func okResult(err error) (any, error) { return map[string]bool{"ok": true}, clientError(err) }
 func clientError(err error) error {
 	if err == nil || errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return &apiError{400, err.Error()}
+	return &apiError{400, err}
 }
 
 type wordBody struct {
-	Text   string        `json:"text"`
-	Images []codex.Image `json:"images"`
-	Files  []codex.File  `json:"files"`
+	Text  string           `json:"text"`
+	Files []store.WordFile `json:"files"` // attached before with attachFile
+}
+
+// compact has the notes keep what the person says.
+func (a *consoleAPI) compact(r *http.Request) (any, error) {
+	var b struct {
+		Keep string `json:"keep"`
+	}
+	if err := decode(r, &b, 1<<16); err != nil {
+		return nil, err
+	}
+	later, err := a.conversations.Compact(r.PathValue("id"), strings.TrimSpace(b.Keep))
+	return map[string]bool{"later": later}, clientError(err)
 }
 
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Repo, Task, Mode string
-		Model            config.ChatTarget
+		Project, Task, Mode string
+		Planning            bool
+		Model               config.ChatTarget
+		LeftOut             store.LeftOut `json:"left_out"`
+		Apart               *store.Apart  // the worktree it is to have, if not the folder of the project
+		Box                 int64         // the number the words were kept under until now, if any
+		At                  string        // when the words go, if not now
 	}
-	if err := decode(r, &b, 80<<20); err != nil {
+	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
-	if err := a.checkChatModel(r.Context(), &b.Model); err != nil {
-		return nil, err
+	models := []*config.ChatTarget{&b.Model}
+	if b.Apart != nil {
+		for i := range b.Apart.Models {
+			models = append(models, &b.Apart.Models[i])
+		}
 	}
-	b.Model.ContextWindow = 0
-	b.Model.Thresholds = nil
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Model, b.Text, b.Images, b.Files)
+	for _, m := range models {
+		if err := a.checkChatModel(r.Context(), m); err != nil {
+			return nil, err
+		}
+		m.ContextWindow, m.Thresholds = 0, nil
+	}
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files, conversation.When{At: b.At})
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, &apiError{400, err.Error()}
+		return nil, &apiError{400, err}
 	}
-	return c, clientError(err)
-}
-
-// panelComment is a comment the person left in the panel: on one line of the file or
-// change view, or on a canvas frame (Canvas names it; Path and Line are then empty).
-type panelComment struct {
-	Canvas string `json:"canvas"`
-	Path   string `json:"path"`
-	Line   int    `json:"line"`
-	Turn   string `json:"turn"` // set for the change view: a turn number or "all"
-	// Deleted marks a line the change removed; Line is then its number before the change.
-	Deleted bool   `json:"deleted"`
-	Quote   string `json:"quote"`
-	Text    string `json:"text"`
-}
-
-// String is the comment as the assistant reads it, the one place its form is written.
-func (c panelComment) String() string {
-	if c.Canvas != "" {
-		return "[댓글] 캔버스 " + c.Canvas + "\n" + strings.TrimSpace(c.Text)
-	}
-	var where []string
-	switch c.Turn {
-	case "":
-	case "all":
-		where = append(where, "변경 대화 전체")
-	default:
-		where = append(where, "변경 턴 "+c.Turn)
-	}
-	if c.Deleted {
-		where = append(where, "지운 줄")
-	}
-	head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
-	if len(where) > 0 {
-		head += " (" + strings.Join(where, ", ") + ")"
-	}
-	return head + "\n> " + strings.TrimRight(c.Quote, "\r\n") + "\n" + strings.TrimSpace(c.Text)
+	return c, movedError(err)
 }
 
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later    bool           `json:"later"`
-		Comments []panelComment `json:"comments"`
+		conversation.When
+		Looking  string                 `json:"looking"` // a file and the lines in sight, or the address of a page
+		Comments []conversation.Comment `json:"comments"`
 	}
-	if err := decode(r, &b, 80<<20); err != nil {
+	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
-	// The comments go ahead of the words, in the form the assistant reads.
-	var blocks []string
-	for _, c := range b.Comments {
-		if (c.Canvas == "") == (c.Path == "" || c.Line < 1) || strings.TrimSpace(c.Text) == "" {
-			return nil, &apiError{400, "댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함"}
-		}
-		blocks = append(blocks, c.String())
+	text, err := conversation.WithComments(b.Comments, b.Text)
+	if err != nil {
+		return nil, &apiError{400, err}
 	}
-	if strings.TrimSpace(b.Text) != "" {
-		blocks = append(blocks, b.Text)
-	}
-	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Images, b.Files, b.Later))
+	return okResult(a.conversations.Send(r.PathValue("id"), text, b.Looking, b.Files, b.When))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()
-	turn := q.Get("turn")
-	if turn == "" {
-		return nil, &apiError{400, "turn이 필요함(턴 번호 또는 all)"}
+	id, between, file := r.PathValue("id"), q.Get("range"), q.Get("file")
+	switch {
+	case q.Has("patch"):
+		patch, left, err := a.conversations.Patch(r.Context(), id, between, file)
+		return map[string]any{"patch": patch, "left": left}, clientError(err)
+	case file != "":
+		change, err := a.conversations.FileChange(r.Context(), id, between, file, q.Has("full"))
+		return change, clientError(err)
 	}
-	changes, err := a.conversations.Changes(r.Context(), r.PathValue("id"), turn, q.Get("file"))
-	return changes, clientError(err)
+	if between == "work" || between == "staged" {
+		files, next, err := a.conversations.Uncommitted(r.Context(), id, between)
+		return map[string]any{"files": files, "next": next}, clientError(err)
+	}
+	files, err := a.conversations.Changes(r.Context(), id, between)
+	return map[string]any{"files": files}, clientError(err)
 }
 
 // conversationAgents is the agent graph's data: role models and Tasks from the store,
@@ -245,23 +288,43 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 		Background []conversation.Job `json:"background"`
 	}{agents, a.conversations.TerminalRun(), a.conversations.Background(id)}, nil
 }
-func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
-	seq, err := strconv.Atoi(r.PathValue("seq"))
-	if err != nil || seq < 1 {
-		return nil, &apiError{400, "잘못된 턴 순번"}
-	}
-	return okResult(a.conversations.RestoreTurn(r.Context(), r.PathValue("id"), seq))
-}
-func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
+func (a *consoleAPI) changeWord(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))
 	if err != nil {
-		return nil, &apiError{400, "잘못된 말 순번"}
+		return nil, &apiError{400, lang.Errorf("잘못된 말 순번")}
 	}
-	var b struct{ Delivery string }
-	if err := decode(r, &b, 1024); err != nil {
+	var b struct {
+		Delivery  string  `json:"delivery"`
+		Rewording bool    `json:"rewording"`
+		Was       string  `json:"was"`
+		Text      *string `json:"text"`
+		At        string  `json:"at"`
+	}
+	if err := decode(r, &b, 1<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.SetDelivery(r.PathValue("id"), seq, b.Delivery))
+	id := r.PathValue("id")
+	switch {
+	case b.Rewording:
+		err = a.conversations.KeepWord(id, seq)
+	case b.Text != nil:
+		err = a.conversations.LetWordGo(id, seq, b.Was, *b.Text)
+	case b.At != "":
+		err = a.conversations.SetTime(id, seq, b.At)
+	default:
+		err = a.conversations.SetDelivery(id, seq, b.Delivery)
+	}
+	return map[string]bool{"ok": true}, movedError(err)
+}
+
+func (a *consoleAPI) orderWords(r *http.Request) (any, error) {
+	var b struct {
+		Order []int `json:"order"`
+	}
+	if err := decode(r, &b, 64<<10); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, movedError(a.conversations.OrderWords(r.PathValue("id"), b.Order))
 }
 func (a *consoleAPI) replyAsk(r *http.Request) (any, error) {
 	var ans conversation.Answer
@@ -271,12 +334,22 @@ func (a *consoleAPI) replyAsk(r *http.Request) (any, error) {
 	return okResult(a.conversations.Reply(r.PathValue("id"), r.PathValue("pid"), ans))
 }
 func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
-	var b struct{ Mode string }
+	var b struct {
+		Mode     string
+		Planning bool // in the mode that it has
+	}
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	if err := a.conversations.SetMode(r.PathValue("id"), b.Mode); err != nil {
-		return okResult(err)
+	id := r.PathValue("id")
+	var err error
+	if b.Planning {
+		err = a.conversations.StartPlanning(id)
+	} else {
+		err = a.conversations.SetMode(id, b.Mode)
+	}
+	if err != nil {
+		return nil, movedError(err)
 	}
 	a.settingsChanged()
 	return okResult(nil)
@@ -302,12 +375,16 @@ func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	if err := a.checkChatModel(r.Context(), &b); err != nil {
+	if err := a.chosenModel(r.Context(), &b); err != nil {
 		return nil, err
 	}
-	b.ContextWindow = 0
-	b.Thresholds = nil
-	return okResult(a.conversations.SetModel(r.PathValue("id"), b))
+	return map[string]bool{"ok": true}, movedError(a.conversations.SetModel(r.PathValue("id"), b))
+}
+
+// chosenModel checks a model that a person picked for a conversation, and leaves out what only a role has.
+func (a *consoleAPI) chosenModel(ctx context.Context, t *config.ChatTarget) error {
+	t.ContextWindow, t.Thresholds = 0, nil
+	return a.checkChatModel(ctx, t)
 }
 
 func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {
@@ -316,27 +393,9 @@ func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if b.Items == nil {
-		return nil, &apiError{400, "items 배열이 필요함"}
+		return nil, &apiError{400, lang.Errorf("items 배열이 필요함")}
 	}
 	return okResult(a.db.SetTodos(r.PathValue("id"), b.Items, true))
-}
-func (a *consoleAPI) addRule(r *http.Request) (any, error) {
-	var b permission.Rule
-	if err := decode(r, &b, 1<<20); err != nil {
-		return nil, err
-	}
-	return okResult(a.conversations.AddRule(b))
-}
-func (a *consoleAPI) deleteRule(r *http.Request) (any, error) {
-	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil {
-		return nil, &apiError{400, "잘못된 규칙 번호"}
-	}
-	var expected permission.Rule
-	if err := decode(r, &expected, 1<<20); err != nil {
-		return nil, err
-	}
-	return okResult(a.conversations.DeleteRule(n, expected))
 }
 func (a *consoleAPI) withdraw(r *http.Request) (any, error) {
 	n, err := cursor(r.PathValue("mid"))
@@ -359,7 +418,7 @@ func (a *consoleAPI) conversationView(r *http.Request) (any, error) {
 	if q.Has("limit") {
 		limit, err = strconv.Atoi(q.Get("limit"))
 		if err != nil || limit < 1 || limit > 200 {
-			return nil, &apiError{400, "limit은 1~200 사이여야 함"}
+			return nil, &apiError{400, lang.Errorf("limit은 1~200 사이여야 함")}
 		}
 	}
 	view, err := a.conversations.View(r.Context(), r.PathValue("id"), before, limit)
@@ -371,7 +430,7 @@ func (a *consoleAPI) conversationView(r *http.Request) (any, error) {
 func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	img, err := a.conversations.Image(r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	attached(w, img.Mime, img.Data)
@@ -381,7 +440,7 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 func (a *consoleAPI) conversationFile(w http.ResponseWriter, r *http.Request) {
 	mime, data, err := a.conversations.AttachedFile(r.PathValue("id"), r.PathValue("name"))
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
 	attached(w, mime, data)
@@ -402,6 +461,26 @@ func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
+}
+
+// placeFrame moves a frame of the canvas, or gives it another size.
+func (a *consoleAPI) placeFrame(r *http.Request) (any, error) {
+	var at conversation.Place
+	if err := decode(r, &at, 1<<10); err != nil {
+		return nil, err
+	}
+	return okResult(a.conversations.PlaceFrame(r.PathValue("id"), r.PathValue("frame"), at))
+}
+
+// byEvent serves a reader of something a conversation keeps under an event id.
+func byEvent[T any](read func(context.Context, string, int64) (T, error)) endpoint {
+	return func(r *http.Request) (any, error) {
+		event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
+		if err != nil {
+			return nil, &apiError{400, lang.Errorf("기록 번호가 숫자가 아님")}
+		}
+		return read(r.Context(), r.PathValue("id"), event)
+	}
 }
 
 // saveCanvas copies frames into a folder of the project the person chose. Files already

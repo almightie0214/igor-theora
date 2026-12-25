@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -113,7 +114,7 @@ func (r *run) prepare(ctx context.Context) error {
 	}
 	// Ask before any model work: the landing commit carries this identity.
 	if r.ident, err = userIdentity(ctx, r.task.Repo); err != nil {
-		return fmt.Errorf("착륙 커밋에 쓸 Git 사용자 이름·메일 확인 실패: %w\n설정(이 저장소만): git -C \"%s\" config user.name \"이름\" / git -C \"%s\" config user.email \"메일\"\n설정(모든 저장소): git config --global user.name \"이름\" / git config --global user.email \"메일\"", err, r.task.Repo, r.task.Repo)
+		return lang.Errorf("착륙 커밋에 쓸 Git 사용자 이름·메일 확인 실패: %w\n설정(이 저장소만): git -C \"%s\" config user.name \"이름\" / git -C \"%s\" config user.email \"메일\"\n설정(모든 저장소): git config --global user.name \"이름\" / git config --global user.email \"메일\"", err, r.task.Repo, r.task.Repo)
 	}
 	r.heads = pinned.Heads
 	r.conflicts = pinned.Conflicts
@@ -213,11 +214,13 @@ func (r *run) checkoutBase(ctx context.Context) error {
 func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) error {
 	if pinned.Base != "" {
 		r.base, r.localFiles = pinned.Base, pinned.Local
-		if _, err := r.checkoutPaths(root); err != nil {
+		if _, err := checkoutPaths(root, r.store.Excluded); err != nil {
 			return err
 		}
-	} else if err := r.prepareLocalFiles(ctx, root); err != nil {
+	} else if copied, err := CopyLocalFiles(ctx, r.task.Repo, root, r.store.Excluded); err != nil {
 		return err
+	} else {
+		r.localFiles = copied
 	}
 	// Pin the base first: no snapshot or restore records or removes what its
 	// ignore rules skip, such as a dependency folder left by an earlier run.

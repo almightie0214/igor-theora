@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"io"
@@ -67,18 +67,18 @@ func limitFlags(args []string) (json.RawMessage, error) {
 		case "max_tokens", "max_seconds":
 			n, e := strconv.ParseInt(args[i+1], 10, 64)
 			if e != nil {
-				return nil, errors.New("토큰과 초는 정수로 입력하세요")
+				return nil, lang.Errorf("토큰과 초는 정수로 입력하세요")
 			}
 			fields[key] = n
 		default:
-			return nil, fmt.Errorf("알 수 없는 상한: %s", args[i])
+			return nil, lang.Errorf("알 수 없는 상한: %s", args[i])
 		}
 	}
 	return json.Marshal(fields)
 }
 func (a *consoleAPI) controlRoutes(mux *http.ServeMux) {
 	for _, action := range []string{"apply", "discard", "limits"} {
-		mux.HandleFunc("POST /api/tasks/{id}/"+action, jsonHandler(a.whenReady(a.look(func(r *http.Request) (any, error) {
+		mux.HandleFunc("POST /api/tasks/{id}/"+action, a.jsonHandler(a.whenReady(a.look(func(r *http.Request) (any, error) {
 			return a.control(r, action)
 		}))))
 	}
@@ -99,7 +99,7 @@ func (a *consoleAPI) control(r *http.Request, action string) (any, error) {
 		return nil, err
 	}
 	if body.ID == "" {
-		return nil, &apiError{400, "검토 번호가 필요합니다"}
+		return nil, &apiError{400, lang.Errorf("검토 번호가 필요합니다")}
 	}
 	if action == "discard" {
 		return controlled(taskloop.Discard(a.db, id, body.ID))
@@ -109,13 +109,13 @@ func (a *consoleAPI) control(r *http.Request, action string) (any, error) {
 }
 func controlled(err error) (any, error) {
 	if errors.Is(err, store.ErrTaskMissing) {
-		return nil, &apiError{404, err.Error()}
+		return nil, &apiError{404, err}
 	}
 	if errors.Is(err, taskloop.ErrLimitInput) {
-		return nil, &apiError{400, err.Error()}
+		return nil, &apiError{400, err}
 	}
 	if err != nil {
-		return nil, &apiError{409, err.Error()}
+		return nil, &apiError{409, err}
 	}
 	return okResult(nil)
 }

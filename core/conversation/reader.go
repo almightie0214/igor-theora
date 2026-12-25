@@ -1,17 +1,18 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -36,13 +37,13 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 			return "", err
 		}
 		if strings.TrimSpace(a.Question) == "" {
-			return "", errors.New("질문이 필요함")
+			return "", lang.Errorf("질문이 필요함")
 		}
-		r := reading{sources: map[string]bool{}}
+		var r reading
 		var tool session.HarnessTool
 		if name == "web_search" {
 			if strings.TrimSpace(a.Query) == "" {
-				return "", errors.New("검색어가 필요함")
+				return "", lang.Errorf("검색어가 필요함")
 			}
 			tool.ToolSpec.Builtin = "web_search"
 		} else {
@@ -54,12 +55,12 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 			if err != nil {
 				return "", err
 			}
-			p := webPage{live: l, host: host, site: domain, sources: r.sources}
+			p := webPage{live: l, host: host, site: domain, read: &r}
 			tool = harness("fetch", "같은 사이트의 글을 읽는다. offset은 글자 단위다.", map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)
 		if err != nil {
-			return "", fmt.Errorf("외부 자료를 읽지 못함: %w", err)
+			return "", lang.Errorf("외부 자료를 읽지 못함: %w", err)
 		}
 		return text, nil
 	})
@@ -68,7 +69,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 }
 
 func (l *live) externalMCP(ctx context.Context, question, output string) (string, error) {
-	r := reading{sources: map[string]bool{}}
+	var r reading
 	raw, err := json.Marshal(map[string]string{"question": question, "output": output})
 	if err != nil {
 		return "", err
@@ -78,66 +79,89 @@ func (l *live) externalMCP(ctx context.Context, question, output string) (string
 
 func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools ...session.HarnessTool) (string, error) {
 	if l.reader == nil {
-		return "", errors.New("provider: roles.reader 설정 없음")
+		return "", lang.Errorf("provider: roles.reader 설정 없음")
 	}
 	result, err := r.resultTool()
 	if err != nil {
 		return "", err
 	}
+	reader := l.reader
+	if l.reads() != nil {
+		reader = held{reader}
+	}
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
-	s := session.Session{Provider: l.reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+	step := l.step
+	s := session.Session{Provider: reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+		if e.Response != nil {
+			step.Model = cmp.Or(e.Response.Model, step.Model)
+		}
 		if search && e.Response != nil && e.Err == nil {
 			for _, item := range e.Response.Items {
 				r.searchSources(item)
 			}
 		}
 	}}
-	if err := l.runIsolated(ctx, "reader", filepath.Join(l.c.Dir, "readers"), s); err != nil {
+	err = l.runIsolated(ctx, "reader", filepath.Join(l.c.Dir, "readers"), s)
+	step.Pages = r.pages()
+	if err != nil {
 		return "", err
 	}
 	return r.output, nil
 }
 
-// runIsolated keeps the reader's transcript only while it runs: it holds external text.
-func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) (err error) {
+// runIsolated runs a reader that a turn waits for.
+func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) error {
 	if err := l.exec.claimFolders(ctx); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "transcript.jsonl")
-	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	record := s.Record
-	s.Role, s.Transcript = "reader", path
-	s.WorkDir, s.Worker = dir, l.Worker
 	s.Record = func(e session.Event) {
 		if e.Refused != nil {
 			l.record(e) // The person reads what this model's provider would not take.
+		}
+		if e.Delta != nil && (e.Delta.Retry != nil || e.Delta.Restart) {
+			l.retrying(e.Delta.Retry)
 		}
 		if e.Response == nil {
 			return
 		}
 		l.leftover(e.CLICleanupError())
 		l.serve(usageRole)
-		if err := l.Store.ConversationUsage(l.c.ID, usageRole, *e.Response); err != nil {
+		if err := l.spend(usageRole, *e.Response); err != nil {
 			cancel(err)
 		}
 		if record != nil {
 			record(e)
 		}
 	}
-	res, err := session.Run(ctx, s)
+	reason, err := isolated(ctx, l.Worker, dir, s)
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
 	if err != nil {
 		return readerFailure(err)
 	}
-	if res.Reason != session.Reported {
-		return fmt.Errorf("보고 없이 종료 (%s)", res.Reason)
+	return reported(reason)
+}
+
+// isolated keeps a reader's transcript only while it runs: it holds external text.
+func isolated(ctx context.Context, worker, dir string, s session.Session) (reason session.Reason, err error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "transcript.jsonl")
+	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
+	s.Role, s.Transcript = "reader", path
+	s.WorkDir, s.Worker = dir, worker
+	res, err := session.Run(ctx, s)
+	return res.Reason, err
+}
+
+func reported(reason session.Reason) error {
+	if reason != session.Reported {
+		return lang.Errorf("보고 없이 종료 (%s)", reason)
 	}
 	return nil
 }
@@ -147,14 +171,14 @@ func readerFailure(err error) error {
 	if unsupported, ok := errors.AsType[*codex.ErrWebSearchUnsupported](err); ok {
 		return unsupported
 	}
-	if errors.Is(err, provider.ErrAllBlocked) {
-		return errors.New("모든 provider 계정이 막힘")
-	}
 	if errors.Is(err, codex.ErrNotLoggedIn) {
-		return errors.New("사용 가능한 provider 계정이 없음")
+		return lang.Errorf("사용 가능한 provider 계정이 없음")
+	}
+	if errors.Is(err, provider.ErrAllBlocked) {
+		return lang.Errorf("모든 provider 계정이 막힘")
 	}
 	if rejected, ok := errors.AsType[*codex.ErrRequestRejected](err); ok && rejected.Status > 0 {
-		return fmt.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
+		return lang.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
 	}
-	return errors.New("모델 호출 실패")
+	return lang.Errorf("모델 호출 실패")
 }

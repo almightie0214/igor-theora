@@ -1,16 +1,20 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type writeScope struct {
@@ -22,8 +26,16 @@ func (s writeScope) paths() []string { return slices.Concat(s.Write, s.Create) }
 
 type shellPlan struct {
 	mode, dir, root string
+	agent           string // the agent CLI that runs the command itself
 	repo, missing   bool
+	reading         bool // nothing may be written
 }
+
+// bare says that the command runs in no sandbox.
+func (p shellPlan) bare() bool { return p.mode == "full" && !p.reading }
+
+// free says that no sandbox of Theora's holds the command.
+func (p shellPlan) free() bool { return p.bare() || p.agent != "" }
 
 func (s writeScope) expand(p shellPlan) (writeScope, bool) {
 	if p.root == "" || p.repo && slices.Contains(s.Write, p.root) || !p.repo && slices.Contains(s.Create, p.root) {
@@ -39,26 +51,31 @@ func (s writeScope) expand(p shellPlan) (writeScope, bool) {
 	return s, true
 }
 
+// placeOf is where the permission rules look at what a conversation does.
+func placeOf(c store.Conversation) permission.Place {
+	return permission.Place{Project: c.Project, Folder: c.Folder}
+}
+
 func inside(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func (l *live) shellPlan(ctx context.Context, dir, mode string) (shellPlan, permission.Decision, error) {
-	d, err := l.decision(Pending{Action: "write", Target: dir}, mode)
+func (l *live) shellPlan(ctx context.Context, asked Pending, mode string) (shellPlan, permission.Decision, error) {
+	d, err := l.decision(Pending{Action: "write", Target: asked.Dir}, mode)
 	if err != nil {
 		return shellPlan{}, d, err
 	}
 	if d.Effect == "deny" || d.Path == "" {
-		return shellPlan{}, d, fmt.Errorf("작업 폴더 쓰기 거부: %s", dir)
+		return shellPlan{}, d, lang.Errorf("작업 폴더 쓰기 거부: %s", asked.Dir)
 	}
-	p := shellPlan{dir: d.Path, mode: mode}
+	p := shellPlan{dir: d.Path, mode: mode, agent: cmp.Or(asked.agent.Name, asked.agent.ID)}
 	parent, err := existingDirectory(p.dir)
 	if err != nil {
 		return p, d, err
 	}
 	p.missing = parent != p.dir
-	if mode != "full" {
+	if !p.free() {
 		root, branch, err := l.resolveProject(ctx, parent)
 		if err != nil {
 			return p, d, err
@@ -82,43 +99,66 @@ func existingDirectory(dir string) (string, error) {
 			return "", err
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("작업 폴더가 아님: %s", dir)
+			return "", lang.Errorf("작업 폴더가 아님: %s", dir)
 		}
 		return dir, nil
 	}
 }
 
+// readsOnly asks the judge whether a command changes nothing. Its reason goes on the card when it may change something.
+func (l *live) readsOnly(ctx context.Context, p *Pending) bool {
+	if _, err := os.Stat(p.Dir); err != nil {
+		return false
+	}
+	r := l.judgeAction(ctx, *p, permission.Decision{Effect: "read_only"})
+	l.step.ruled(r)
+	p.why = r.Reason
+	return r.Effect == "allow"
+}
+
+// writeScope is where the command may write, and whether that is more than what the conversation can write to already.
+func (l *live) writeScope(plan shellPlan) (writeScope, bool) {
+	if plan.free() {
+		return writeScope{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.exec.scope.expand(plan) // Calls run one at a time, so this is what the command runs with.
+}
+
 func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
-	mode := l.currentMode()
-	if mode == "default" {
-		if _, err := os.Stat(p.Dir); err == nil {
-			effect, reason := l.judgeAction(ctx, p, permission.Decision{Effect: "read_only"})
-			if effect == "allow" {
-				l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
-				return "", nil
-			}
-			p.Reason = reason
+	mode := l.under.mode
+	plan, d, unplanned := l.shellPlan(ctx, p, mode)
+	var kept *store.Allowance
+	scope, expand := l.writeScope(plan)
+	if unplanned == nil {
+		p.Request = p.shellRequest(plan, scope)
+		var err error
+		if kept, err = l.kept(l.c, p); err != nil {
+			return "", err
 		}
 	}
-	plan, d, err := l.shellPlan(ctx, p.Dir, mode)
-	if err != nil {
-		return "error: " + err.Error(), nil
+	if mode == "default" && kept == nil && l.readsOnly(ctx, &p) {
+		l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
+		return "", nil
 	}
-	effect, judged := l.shellEffect(ctx, &p, plan, d)
+	if unplanned != nil {
+		return "error: " + unplanned.Error(), nil
+	}
+	p.Scope = scope.shown(l.language(), plan, expand)
+	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand)
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return "error: 도구 호출 막힘: 셸 — " + p.Reason, nil
+		return l.step.blocked("error: 도구 호출 막힘: 셸 — "+p.why.Error(), nil)
 	}
-	if mode != "full" && plan.root != "" {
+	if plan.root != "" {
 		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
 			return "error: " + l.exec.startFailed(err).Error(), nil
 		}
 	}
-	if effect == "ask" || judged {
-		if out, err := l.confirmShell(ctx, p, plan, d, effect); out != "" || err != nil {
-			return out, err
-		}
+	if out, err := l.confirmShell(ctx, p, plan, d, effect, judged); out != "" || err != nil {
+		return l.step.blocked(out, err)
 	}
 	if judged && l.judgeDenials > 0 {
 		l.judgeDenials, l.judgeChanged = 0, true
@@ -127,28 +167,36 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
-func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision) (string, bool) {
-	l.mu.Lock()
-	_, expand := l.exec.scope.expand(plan)
-	l.mu.Unlock()
-	p.Scope = plan.description(expand)
+func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance, expand bool) (string, bool) {
+	if kept != nil && !d.Fixed {
+		return "allow", false
+	}
 	if d.Effect == "ask" {
-		if d.Reason != "" {
-			p.Reason = d.Reason
+		if d.Reason != nil {
+			p.why = d.Reason
 		}
 		return "ask", false
 	}
-	if plan.mode == "auto" && d.Effect == "allow" && (!expand || inside(l.c.Repo, plan.root) || plan.repo && inside(plan.root, l.c.Repo)) {
+	if plan.mode == "auto" && !plan.free() && d.Effect == "allow" && (!expand || inside(l.c.Folder, plan.root) || plan.repo && inside(plan.root, l.c.Folder)) {
 		return "allow", false
 	}
-	effect, reason := l.judgeAction(ctx, *p, permission.Decision{Effect: "judge"})
-	p.Reason = reason
-	return effect, true
+	judged := *p
+	judged.Scope = plan.description(lang.Korean, expand)
+	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
+	p.why = r.Reason
+	if r.Effect == "deny" {
+		l.step.Scope = p.Scope
+	}
+	return r.Effect, true
 }
 
-func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string) (string, error) {
+// confirmShell asks the person when it is theirs to say. An answer took time, so what the command may write is read again after it.
+func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string, judged bool) (string, error) {
+	if effect != "ask" && !judged {
+		return "", nil
+	}
 	if effect == "ask" {
-		p.Kind = "permission"
+		p.Kind, p.Rule, p.fixed, p.Judge = "permission", d.Rule, d.Fixed, l.step.Judge
 		if out, err := l.ask(ctx, &p); err != nil || out != "" {
 			if errors.Is(err, errWords) {
 				return "error: " + err.Error(), nil
@@ -156,25 +204,41 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 			return out, err
 		}
 	}
-	now, check, err := l.shellPlan(ctx, p.Dir, plan.mode)
+	now, check, err := l.shellPlan(ctx, p, l.under.mode)
 	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
-		return "error: " + boundaryChanged, nil
+		return "error: " + errBoundaryChanged.Error(), nil
 	}
 	return "", nil
 }
 
-func (plan shellPlan) description(expand bool) string {
+// shown is what the card says of it: the place a yes adds, and the others the conversation can write to already.
+func (s writeScope) shown(l lang.Language, plan shellPlan, expand bool) string {
+	added := plan.description(l, expand)
+	others := slices.DeleteFunc(s.paths(), func(v string) bool { return v == plan.root })
+	if len(others) == 0 {
+		return added
+	}
+	also := l.Say("함께 쓸 수 있는 곳 %s", strings.Join(others, ", "))
+	if added == "" {
+		return also
+	}
+	return added + " · " + also
+}
+
+func (plan shellPlan) description(l lang.Language, expand bool) string {
 	switch {
-	case plan.missing && (expand || plan.mode == "full"):
-		label := plan.dir + "를 만들고 쓰기 허락"
+	case plan.agent != "":
+		return l.Say("%s 자체 셸에서 실행 · Theora가 쓰기 범위를 막지 않음", plan.agent)
+	case plan.missing && (expand || plan.free()):
+		label := l.Say("%s를 만들고 쓰기 허락", plan.dir)
 		if plan.repo {
-			label += " · 저장소 전체 " + plan.root
+			label += " · " + l.Say("저장소 전체 %s", plan.root)
 		}
 		return label
 	case expand && plan.repo:
-		return "저장소 전체 쓰기 허락 · " + plan.root
+		return l.Say("저장소 전체 쓰기 허락 · %s", plan.root)
 	case expand:
-		return "바로 아래 새 항목과 그 안에 쓰기 허락 · " + plan.root
+		return l.Say("바로 아래 새 항목과 그 안에 쓰기 허락 · %s", plan.root)
 	}
 	return ""
 }

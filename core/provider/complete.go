@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -15,17 +14,59 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
+// ErrAllBlocked says that no account can answer this request or the next: none is signed in, or each is blocked.
 var ErrAllBlocked = errors.New("all provider accounts blocked")
+
+// errWholeTurns is why an agent CLI cannot answer a request beside the turn, as one for notes.
+var errWholeTurns = errors.New("an agent CLI answers whole turns only")
+
+// ErrNoneHeld says that a request that must change nothing had no other account left than those of agents that run
+// commands of their own.
+var ErrNoneHeld = lang.Errorf("읽기만 하게 막을 수 있는 계정이 없습니다")
+
+// Blocked is ErrAllBlocked with the accounts that could not answer, for a person to choose what to do.
+type Blocked struct {
+	Accounts []BlockedAccount
+	last     error
+	open     bool // an account was left out that can answer another request
+	loose    bool // one was, for its agent runs commands of its own
+}
+
+type BlockedAccount struct {
+	Provider string    `json:"provider"`
+	Account  string    `json:"account"`
+	Kind     string    `json:"kind"`              // as in codex.FailureDetail
+	OpensAt  time.Time `json:"opens_at,omitzero"` // when its quota opens, if it says
+}
+
+func (b *Blocked) Error() string   { return ErrAllBlocked.Error() + ": " + b.last.Error() }
+func (b *Blocked) Unwrap() []error { return []error{ErrAllBlocked, b.last} }
+
+func (b *Blocked) note(t config.Target, a *account, err error) {
+	if !accountBlocked(err) {
+		return
+	}
+	b.last = err
+	if slices.ContainsFunc(b.Accounts, func(o BlockedAccount) bool { return o.Provider == t.Provider && o.Account == a.key }) {
+		return
+	}
+	row := BlockedAccount{Provider: t.Provider, Account: a.key, Kind: codex.DescribeFailure(err).Kind}
+	if row.Kind == "quota" {
+		row.OpensAt = a.full(t.Model).ResetsAt
+	}
+	b.Accounts = append(b.Accounts, row)
+}
 
 type accounts struct {
 	providers    Registry
 	measureLocks sync.Map // [provider, model] to *sync.Mutex
 	measured     sync.Map // [provider, model, account] measured in this process
-	reported     sync.Map // target check failures already written to progress
+	reported     sync.Map // target check failures already reported
 	states       StateStore
-	progress     io.Writer
+	report       func(error)
 	dir          string
 	http         *http.Client
 	mu           sync.Mutex
@@ -80,26 +121,38 @@ func (a *account) available(t config.Target, file accountFile, transport *http.C
 	if rejected != nil {
 		return nil, &codex.ErrProviderRejected{Status: rejected.Status, Body: rejected.Reason, AuthRevision: state.RejectedRevision}
 	}
-	if a.windowFull(t.Model) {
+	if _, full := a.fullWindow(t.Model); full {
 		return nil, &codex.ErrQuotaReached{Body: file.key}
 	}
 	return a.client, nil
 }
 
-// Provider window labels may limit only one model family (e.g. Claude Opus).
-func (a *account) windowFull(model string) bool {
+// fullWindow is the quota window that keeps the account from model, the one that opens last when several do.
+func (a *account) fullWindow(model string) (last codex.QuotaWindow, full bool) {
 	for _, w := range a.quota.Windows {
-		if w.UsedPercent < 100 || !w.ResetsAt.After(time.Now()) {
-			continue
+		if w.UsedPercent >= 100 && w.ResetsAt.After(time.Now()) && limits(w.Label, model) && w.ResetsAt.After(last.ResetsAt) {
+			last, full = w, true
 		}
-		_, family, scoped := strings.Cut(w.Label, " · ")
-		if !scoped {
+	}
+	return last, full
+}
+
+func (a *account) full(model string) codex.QuotaWindow {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	w, _ := a.fullWindow(model)
+	return w
+}
+
+// Provider window labels may limit only one model family (e.g. Claude Opus).
+func limits(label, model string) bool {
+	_, family, scoped := strings.Cut(label, " · ")
+	if !scoped {
+		return true
+	}
+	for part := range strings.SplitSeq(strings.ToLower(family), "/") {
+		if strings.Contains(strings.ToLower(model), part) {
 			return true
-		}
-		for part := range strings.SplitSeq(strings.ToLower(family), "/") {
-			if strings.Contains(strings.ToLower(model), part) {
-				return true
-			}
 		}
 	}
 	return false
@@ -122,7 +175,7 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		codex.MergeQuota(&a.quota, reached.Quota)
 		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
-		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
+		if _, full := a.fullWindow(model); !full && time.Since(a.queried) >= time.Minute {
 			a.queried = time.Now()
 			return true, true
 		}
@@ -166,15 +219,18 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		return codex.Response{}, err
 	}
 	var tried []codex.Tried
-	var last, blocked error
+	var last error
+	var blocked Blocked
+	var left *codex.Left
 	var attempted bool
 	skipped := map[string]bool{}
 	// A target its model's list refuses is skipped once, for every account, and shown as an attempt.
 	refused := map[[2]string]bool{}
-	list, err := r.candidates(ctx, order, req)
+	list, loose, err := r.candidates(ctx, order, req)
 	if err != nil {
 		return codex.Response{}, err
 	}
+	blocked.loose = loose
 	for _, candidate := range list {
 		t, f := candidate.target, candidate.file
 		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
@@ -189,6 +245,7 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		var advance bool
 		if p, _ := r.accounts.providers.Find(t.Provider); p.Transport() == "cli" {
 			if run == nil {
+				blocked.open = true
 				continue
 			}
 			res, err, advance = r.attemptCLI(ctx, &req, p, t, f, run, attempted)
@@ -197,26 +254,28 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		}
 		attempted = attempted || res.Account != ""
 		if !advance {
-			res.Tried = tried
+			res.Tried, res.Left = tried, left
 			return res, err
+		}
+		a := r.accounts.get(t.Provider, f.key)
+		if at := (codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}); at == req.Answered {
+			left = &codex.Left{Destination: at, Kind: codex.DescribeFailure(err).Kind, Window: a.full(t.Model).Label}
 		}
 		if trial, ok := attemptRecord(res, err); ok {
 			refused[target] = trial.Account == ""
 			tried = append(tried, trial)
 		}
 		last = err
-		if accountBlocked(err) {
-			blocked = err
-		}
+		blocked.note(t, a, err)
 	}
-	return codex.Response{Tried: tried}, exhaustedTargets(ctx, last, blocked)
+	return codex.Response{Tried: tried}, exhaustedTargets(ctx, last, &blocked)
 }
 
 func accountBlocked(err error) bool {
 	_, quota := errors.AsType[*codex.ErrQuotaReached](err)
 	_, rejected := errors.AsType[*codex.ErrProviderRejected](err)
 	_, credit := errors.AsType[*codex.ErrCreditExhausted](err)
-	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid)
+	return quota || rejected || credit || errors.Is(err, codex.ErrAuthFileInvalid) || errors.Is(err, codex.ErrNotLoggedIn)
 }
 
 // A catalog lookup has already tried the provider's available accounts.
@@ -225,20 +284,30 @@ func (pool *accounts) skipTarget(err error) bool {
 		return errors.Is(err, codex.ErrClientVersion) || accountBlocked(err)
 	}
 	if _, shown := pool.reported.LoadOrStore(err.Error(), true); !shown {
-		fmt.Fprintln(pool.progress, err)
+		pool.report(err)
 	}
 	return true
 }
 
-func exhaustedTargets(ctx context.Context, last, blocked error) error {
+func exhaustedTargets(ctx context.Context, last error, blocked *Blocked) error {
 	if ctx.Err() != nil {
-		last = ctx.Err()
-	} else if last == nil {
-		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
-	} else if blocked != nil {
-		last = fmt.Errorf("%w: %w", ErrAllBlocked, blocked)
+		return ctx.Err()
 	}
-	return last
+	switch {
+	case blocked.loose && last == nil:
+		return ErrNoneHeld
+	case blocked.loose && blocked.last == nil:
+		return fmt.Errorf("%w: %w", ErrNoneHeld, last)
+	case blocked.loose:
+		return fmt.Errorf("%w: %w", ErrNoneHeld, blocked)
+	case blocked.open && last == nil:
+		return errWholeTurns
+	case last == nil:
+		blocked.last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
+	case blocked.open || blocked.last == nil:
+		return last
+	}
+	return blocked
 }
 
 // attemptRecord is what a candidate that did not answer leaves in the attempt list: the
@@ -298,7 +367,8 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	}
 	if _, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		a.mu.Lock()
-		skipped[f.key] = !a.windowFull(t.Model)
+		_, full := a.fullWindow(t.Model)
+		skipped[f.key] = !full
 		a.mu.Unlock()
 	}
 	return res, err, advance

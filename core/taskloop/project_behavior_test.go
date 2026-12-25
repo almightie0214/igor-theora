@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -182,11 +184,22 @@ func checkLongCopy(t *testing.T, run, name string) {
 	}
 }
 
-// Behavior 37: restoring remote write access lets the same Task finish its pending landing.
+// Behavior 37: restoring remote write access lets the same Task finish its pending landing. It waits while the repository
+// has a setting that a model could have written and that could give a password away or name a program. A hook that a model could have set in
+// the repository that receives it on this PC does not run, however the address names that repository.
 func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	origin := f.remote()
+	address := filepath.VolumeName(origin) + "../" + filepath.Base(origin) // From the drive's current folder on.
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(testdir.New(t), "link")
+		if err := os.Symlink(f.task.Repo, link); err != nil {
+			t.Fatal(err)
+		}
+		address = link + "/../" + filepath.Base(origin)
+	}
+	f.git("config", "remote.origin.url", address)
 	f.gitAt(origin, "config", "receive.hideRefs", "refs/heads/main")
 	if err := f.run(); err == nil {
 		t.Fatal("landing unexpectedly succeeded")
@@ -196,9 +209,31 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 		t.Fatal("missing candidate for retry")
 	}
 	f.gitAt(origin, "config", "--unset", "receive.hideRefs")
+	folders := filepath.Join(f.opts.Home, "data", "sandbox-folders.json")
+	testdir.WriteJSON(t, folders, map[string][]string{fileio.NormalizedPath(f.task.Repo): {}})
+	for _, setting := range [][2]string{{"credential.trace", filepath.Join(f.task.Repo, "passwords.txt")}, {"diff.tool", "../../script"}, {"core.fsmonitor", "08"}} {
+		f.git("config", setting[0], setting[1])
+		if err := f.run(); err == nil || !strings.Contains(err.Error(), setting[0]) {
+			t.Fatalf("a setting that a model could have written was taken: %v", err)
+		}
+		f.git("config", "--unset", setting[0])
+	}
+	ran := filepath.Join(f.root, "ran")
+	hooks := testdir.New(t)
+	if err := testdir.WriteProgram(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\necho ran > '"+filepath.ToSlash(ran)+"'\n")); err != nil {
+		t.Fatal(err)
+	}
+	f.gitAt(origin, "config", "core.hooksPath", hooks)
+	testdir.WriteJSON(t, folders, map[string][]string{fileio.NormalizedPath(origin): {}})
 	f.finish()
 	if remote := f.gitAt(origin, "rev-parse", "main"); remote != candidate {
 		t.Fatalf("remote %s, pending commit %s", remote, candidate)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a hook that a model could have written ran: %v", err)
+	}
+	if !strings.Contains(f.log.String(), hooks) {
+		t.Fatalf("the landing does not name the hooks it left out:\n%s", f.log.String())
 	}
 }
 

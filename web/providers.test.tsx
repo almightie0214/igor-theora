@@ -241,7 +241,7 @@ it('Anthropic API 키 행에 해당 조직과 잔액만 보이고 잔액에서 �
     expect(document.querySelector('input[type=password]')).toBeNull()
 
     window.chrome = {...original, webview:{postMessage: message => sent.push(message)}}
-    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', registration:'', connectionError:''}
+    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', hotkey: '', connectionError:''}
     window.dispatchEvent(new Event('theora-desktop'))
     ;(await button('잔액 $12.34')).click()
     ;(await button('다시 연결')).click()

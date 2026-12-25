@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -96,13 +97,20 @@ func (c *testConsole) call(method, path string, body any, want int) []byte {
 }
 
 func (c *testConsole) request(method, path string, body any, want int) ([]byte, error) {
+	return c.requestFor(c.t.Context(), method, path, body, want)
+}
+
+// requestFor asks as a screen that goes when ctx ends.
+func (c *testConsole) requestFor(ctx context.Context, method, path string, body any, want int) ([]byte, error) {
 	var buf bytes.Buffer
-	if body != nil {
+	if raw, ok := body.([]byte); ok {
+		buf.Write(raw)
+	} else if body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
 			return nil, err
 		}
 	}
-	req, err := http.NewRequestWithContext(c.t.Context(), method, c.base+path, &buf)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, &buf)
 	if err != nil {
 		return nil, err
 	}
@@ -207,4 +215,20 @@ func waitConsole(t *testing.T, events consoleEvents, description string, check f
 			t.Fatalf("event stream closed while waiting for %s", description)
 		}
 	}
+}
+
+// turnOnPlugins does what the person does for plugins a test puts in their folder.
+func turnOnPlugins(t *testing.T, home string, names ...string) {
+	t.Helper()
+	testdir.WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string][]string{"plugins": names})
+}
+
+// mustGit runs the person's Git in a folder and gives what it says.
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := testdir.Git(dir, args...)
+	if err != nil {
+		t.Fatal(args, err, out)
+	}
+	return strings.TrimSpace(out)
 }

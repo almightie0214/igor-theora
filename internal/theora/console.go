@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -31,21 +32,23 @@ type consoleAPI struct {
 	output                 *consoleOutput
 	ctx                    context.Context
 	conversations          *conversation.Engine
-	streams                map[chan string]bool
+	streams                map[chan string]bool // true for a screen in the background, which hears only of new states
 	db                     *store.Store
 	addr, home, executable string
 	profile                string
 	mu                     sync.Mutex
 	changed                chan struct{}
-	waitErr                error
+	watchErr               error // why the screens may be late, written by watch only
 	client                 *http.Client
 	judgeProblems          judge.Problems
 	providerClient         *http.Client
 	retaining              map[string]*itemLock
-	archivePolicyMu        sync.Mutex
 	retentionErr           error
+	unarchived             map[string]error // why those that were to be archived by themselves stay, guarded by mu
 	portErr                error
 	rolesMu                sync.Mutex
+	rolesUnread            bool       // theora.json could not be read when the models were last bound
+	consoleSettingsMu      sync.Mutex // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob
@@ -55,6 +58,13 @@ type consoleAPI struct {
 	mcpTests               map[string]mcpTest
 	mcpLogging, mcpStates  map[string]*mcpLoginWait
 	lastPushFailure        *pushFailure
+	notices                map[string]Notice             // what the phones were told of and still waits
+	telling                map[string]context.CancelFunc // ends what tells of an item, used under the lock of the states only
+	touched                time.Time                     // when the person last touched a screen
+	moveMu                 sync.Mutex
+	moved                  movedImport
+	github                 gitHub
+	workChanged            chan struct{} // work may have begun or ended, or how long the PC stays awake was chosen
 }
 
 const firstConsolePort = 7317
@@ -67,10 +77,10 @@ type ConsolePort struct {
 }
 
 func ConsolePortFlag(flags *flag.FlagSet, port *ConsolePort) {
-	flags.Func("port", fmt.Sprintf("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
+	flags.Func("port", config.CurrentLanguage().Say("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
 		n, err := strconv.ParseUint(raw, 10, 16)
 		if err != nil {
-			return errors.New("포트는 0부터 65535까지의 십진수로 지정하세요")
+			return lang.Errorf("포트는 0부터 65535까지의 십진수로 지정하세요")
 		}
 		*port = ConsolePort{number: uint16(n), explicit: true}
 		return nil
@@ -87,7 +97,7 @@ func consoleCommand(ctx context.Context, home, profile string, args []string, cl
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("사용법: theora console [--port N]")
+		return lang.Errorf("사용법: theora console [--port N]")
 	}
 	return console(ctx, home, profile, port, client, os.Stderr, nil)
 }
@@ -117,7 +127,7 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	guard := startWatcher(exe)
-	output := &consoleOutput{terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
+	output := &consoleOutput{home: home, terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
 
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, output)
 	if err != nil {
@@ -168,15 +178,15 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint16) {
 	if ready == nil {
 		fmt.Fprint(a.output.terminal, "console: ")
-		writeLoginAddresses(a.output.terminal, "http://"+a.addr+a.codes.issue(), a.codes.issue())
+		writeLoginAddresses(a.output.terminal, a.language(), "http://"+a.addr+a.codes.issue(), a.codes.issue())
 	} else {
 		ready <- number
 	}
 	if a.portErr != nil {
-		a.output.failureNotice(a.portErr.Error())
+		a.output.failureNotice(a.portErr)
 	}
 	if previous != 0 && previous != number {
-		notice := fmt.Sprintf("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
+		notice := a.language().Say("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
 		fmt.Fprintln(a.output.terminal, notice)
 		a.output.publish(DesktopEvent{PortNotice: notice})
 	}
@@ -188,7 +198,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if err != nil {
 		return nil, "", nil, err
 	}
-	cursor, err := db.PushTip()
+	seen, err := db.LastEventID()
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -196,17 +206,20 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, telling: map[string]context.CancelFunc{}, workChanged: make(chan struct{}, 1), client: &pushClient, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
 		cancel()
 		return nil, "", nil, err
 	}
-	api.retaining = make(map[string]*itemLock)
+	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
-	api.wg.Go(func() { api.watch(ctx, cursor) })
+	api.wg.Go(func() { api.watch(ctx, seen) })
+	api.wg.Go(func() { api.keepAwake(ctx) })
+	console, _ := config.ReadConsole(home) // the settings screen tells of a file that cannot be read
+	api.conversations.SetDaily(console.Daily)
 	return api, token, func() {
 		api.catalogMu.Lock()
 		cancel()
@@ -224,11 +237,11 @@ func boundPort(listener net.Listener) uint16 {
 // Never overwrite settings we could not read. Persistence is optional for serving.
 func (port ConsolePort) remember(home string, number uint16) error {
 	if port.readErr != nil {
-		return fmt.Errorf("기억한 콘솔 포트를 읽지 못해 임시로 %d번을 사용합니다 · %w", number, port.readErr)
+		return lang.Errorf("기억한 콘솔 포트를 읽지 못해 임시로 %d번을 사용합니다 · %w", number, port.readErr)
 	}
 	if !port.explicit && number != port.number {
 		if err := config.SaveConsolePort(home, number); err != nil {
-			return fmt.Errorf("콘솔 포트 %d번을 저장하지 못했습니다 · %w", number, err)
+			return lang.Errorf("콘솔 포트 %d번을 저장하지 못했습니다 · %w", number, err)
 		}
 	}
 	return nil
@@ -261,7 +274,7 @@ func (port *ConsolePort) bind(home string) (net.Listener, error) {
 			return l, err
 		}
 	}
-	return nil, fmt.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
+	return nil, lang.Errorf("%d부터 65535까지 사용할 수 있는 콘솔 포트가 없습니다", firstConsolePort)
 }
 
 // Serialize competing startups until the actual port is published.
@@ -294,7 +307,7 @@ func listenConsole(home string, port *ConsolePort) (net.Listener, func() error, 
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, existingServer(published)
+		return nil, nil, alreadyRunning(published)
 	}
 	listener, err := port.bind(home)
 	if err != nil {
@@ -322,7 +335,7 @@ func readPort(path string) (uint16, error) {
 	}
 	port, err := strconv.ParseUint(strings.TrimSuffix(string(data[:n]), "\n"), 10, 16)
 	if err != nil || port == 0 || n == len(data) {
-		return 0, fmt.Errorf("%s: 콘솔 포트 번호가 올바르지 않습니다", path)
+		return 0, lang.Errorf("%s: 콘솔 포트 번호가 올바르지 않습니다", path)
 	}
 	return uint16(port), nil
 }
@@ -335,28 +348,57 @@ func publishPort(f *os.File, port uint16) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
-func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
-	var sends sync.WaitGroup
+// watch keeps what the screens show in step with the store. What fails is told and tried again, and the rest goes on.
+func (a *consoleAPI) watch(ctx context.Context, seen int64) {
 	var stages map[string]string
-	defer sends.Wait()
 	// From zero, a notice that came while no console ran is reported when this one starts.
 	var notices int64
-	for ctx.Err() == nil {
+	for {
 		notices = a.reportTasks(notices)
-		err := a.db.WaitChange(ctx)
-		if err == nil {
-			stages, err = a.publishStages(stages)
-		}
-		a.mu.Lock()
-		a.waitErr = err
-		close(a.changed)
-		a.changed = make(chan struct{})
-		a.mu.Unlock()
-		if err != nil {
+		wait := a.waitChange(ctx)
+		if ctx.Err() != nil {
 			return
 		}
-		cursor = a.dispatchPush(ctx, cursor, &sends)
+		var stage, follow error
+		stages, stage = a.publishStages(stages)
+		seen, follow = a.conversations.Follow(seen)
+		a.followed(errors.Join(wait, stage, follow))
 	}
+}
+
+// waitChange waits until the store changed. After a failure it waits no longer than until the next try, also for a store
+// that cannot tell of its changes.
+func (a *consoleAPI) waitChange(ctx context.Context) error {
+	if a.watchErr == nil {
+		return a.db.WaitChange(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := a.db.WaitChange(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	if err != nil {
+		<-ctx.Done()
+	}
+	return err
+}
+
+// followed lets the screens read what is new, and shows them why it may be late once for each reason.
+func (a *consoleAPI) followed(err error) {
+	a.mu.Lock()
+	before := a.watchErr
+	a.watchErr = err
+	close(a.changed)
+	a.changed = make(chan struct{})
+	a.mu.Unlock()
+	if fmt.Sprint(before) == fmt.Sprint(err) {
+		return
+	}
+	if err != nil {
+		a.output.report(lang.Textf("상태 갱신 실패, 5초마다 다시 시도함"), err)
+	}
+	a.settingsChanged()
 }
 
 // reportTasks wakes each conversation whose commissioned Task landed or stopped and that has not
@@ -364,28 +406,29 @@ func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)
 	if err != nil {
-		a.output.report("Task 결과 보고 확인 실패", err)
+		a.output.report(lang.Textf("Task 결과 보고 확인 실패"), err)
 		return after
 	}
 	for _, id := range ids {
-		if err := a.conversations.Wake(id); err != nil && a.ctx.Err() == nil {
-			a.output.report(id+": Task 결과 보고 시작 실패", err)
+		if err := a.conversations.ReportTask(id); err != nil && a.ctx.Err() == nil {
+			a.output.report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
 		}
 	}
 	return next
 }
 
-func (a *consoleAPI) subscription() (<-chan struct{}, error) {
+func (a *consoleAPI) nextChange() <-chan struct{} {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.changed, a.waitErr
+	return a.changed
 }
 
-// noFrameNavigation lets no frame of a console page load a URL. Drawings are srcdoc frames, which
-// this does not block, so a drawing cannot move itself to another site to send data or pose as a page.
+// noFrameNavigation lets a frame of a console page load only what that page or the frame itself made,
+// as a PDF needs. Drawings are srcdoc frames, which this does not block. A drawing cannot move itself to
+// another site to send data or pose as a page, and what it makes keeps its own policy without a network.
 func noFrameNavigation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-src 'none'")
+		w.Header().Set("Content-Security-Policy", "frame-src blob:")
 		next.ServeHTTP(w, r)
 	})
 }

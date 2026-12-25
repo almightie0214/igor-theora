@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var version string
@@ -113,7 +115,7 @@ func extract(archive, dest string, strip bool) error {
 
 func machine(actions []string) error {
 	if !windows.GetCurrentProcessToken().IsElevated() || !strings.EqualFold(filepath.Dir(payload), programs) {
-		return errors.New("Program Files의 관리자 사본으로 실행하세요")
+		return lang.Errorf("Program Files의 관리자 사본으로 실행하세요")
 	}
 	sys, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -136,7 +138,7 @@ func machine(actions []string) error {
 	err = errors.Join(err, removeFile(filepath.Join(payload, "download.txt")))
 	err = errors.Join(err, os.RemoveAll(dir))
 	if err != nil {
-		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(err.Error()), 0600))
+		return errors.Join(err, os.WriteFile(filepath.Join(payload, "failure.txt"), []byte(language.Error(err)), 0600))
 	}
 	return nil
 }
@@ -206,7 +208,7 @@ func register() error {
 		return err
 	}
 	if !after.Current() {
-		return errors.New("Windows 샌드박스 등록을 확인하지 못했습니다")
+		return lang.Errorf("Windows 샌드박스 등록을 확인하지 못했습니다")
 	}
 	if before.User.User.SID == after.User.SID {
 		return nil

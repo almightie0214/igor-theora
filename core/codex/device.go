@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const deviceBase = "https://auth.openai.com/api/accounts/deviceauth/"
@@ -30,7 +31,7 @@ func LoginDevice(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		return nil, err
 	}
 	if code.ID == "" || code.User == "" {
-		return nil, errors.New("기기 로그인 코드가 없습니다")
+		return nil, lang.Errorf("기기 로그인 코드가 없습니다")
 	}
 	interval, _ := strconv.Atoi(strings.Trim(string(code.Interval), "\""))
 	if interval <= 0 || interval > 900 {
@@ -81,10 +82,10 @@ func devicePost(ctx context.Context, client *http.Client, path string, fields ma
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, fmt.Errorf("기기 로그인 요청 실패 (HTTP %d)", resp.StatusCode)
+		return resp.StatusCode, lang.Errorf("기기 로그인 요청 실패 (HTTP %d)", resp.StatusCode)
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(reply) != nil {
-		return resp.StatusCode, errors.New("기기 로그인 응답을 읽을 수 없습니다")
+		return resp.StatusCode, lang.Errorf("기기 로그인 응답을 읽을 수 없습니다")
 	}
 	return resp.StatusCode, nil
 }

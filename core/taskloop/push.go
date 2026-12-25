@@ -3,24 +3,20 @@ package taskloop
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
-
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Give Git a private, command-scoped remote with one explicit push URL.
-// The address is a config value, never a repository argument to git push.
+// pushOnce sends the commit as the person's own Git would.
 func (r *run) pushOnce(ctx context.Context, t targetBase) (sent, rejected bool) {
-	l := r.landing
-	name := "theora-" + rand.Text()
-	key := "remote." + name
-	cmd, err := gitops.ProjectCommand(ctx, r.task.Repo, "-c", key+".url="+t.address, "-c", key+".pushurl="+t.address, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--force-with-lease="+l.Target.Ref+":"+t.remote, "--", name, l.Commit+":"+l.Target.Ref)
+	push := gitops.Push{Address: t.address, Commit: r.landing.Commit, Branch: r.task.Base, Was: &t.remote}
+	cmd, err := push.Command(ctx, r.task.Repo)
 	if err != nil {
 		return false, true
 	}
@@ -32,31 +28,16 @@ func (r *run) pushOnce(ctx context.Context, t targetBase) (sent, rejected bool) 
 	if cmd.Process == nil {
 		return false, true
 	}
-	return pushResult(out, diag.String(), err, l)
-}
-func pushResult(out []byte, diag string, err error, l store.Landing) (sent, rejected bool) {
-	var records, targets int
-	for line := range strings.SplitSeq(string(out), "\n") {
-		if strings.HasPrefix(line, "To ") {
-			targets++
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 3 || len(fields[0]) != 1 {
-			continue
-		}
-		records++
-		rejected = fields[0] == "!" && strings.HasSuffix(fields[1], ":"+l.Target.Ref) && (strings.HasPrefix(fields[2], "[rejected]") || strings.HasPrefix(fields[2], "[remote rejected]"))
-	}
-	if records > 1 || targets > 1 {
+	refused, records, targets := push.Answer(string(out))
+	switch {
+	case records > 1 || targets > 1:
 		return false, false
+	case err == nil:
+		return records == 1 && refused == "", false
+	case records == 1:
+		return false, refused != ""
 	}
-	if err == nil {
-		return records == 1 && !rejected, false
-	}
-	if records == 1 {
-		return false, rejected
-	}
-	return false, beforeUpdate(diag, l.Commit)
+	return false, beforeUpdate(diag.String(), push.Commit)
 }
 
 // A transport error alone never proves rejection once an update was sent.
@@ -116,7 +97,7 @@ func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, rem
 		return err
 	}
 	if state == nil || !state.Pending {
-		return errors.New("미확정 전송이 없습니다")
+		return lang.Errorf("미확정 전송이 없습니다")
 	}
 	r := run{opts: Options{Home: home, Store: db}, task: Task{ID: id}, dir: state.Dir}
 	if err = r.task.restoreSpec(state.Spec); err != nil {
@@ -137,18 +118,18 @@ func ConfirmUnpushed(ctx context.Context, db *store.Store, home, id, commit, rem
 		return err
 	}
 	if r.landing.Push != "sending" || r.landing.Commit != commit {
-		return errors.New("미확정 전송 커밋이 일치하지 않습니다")
+		return lang.Errorf("미확정 전송 커밋이 일치하지 않습니다")
 	}
-	return r.confirmRemote(ctx, remote)
+	return r.confirmRemote(ctx, remote, state)
 }
 
-func (r *run) confirmRemote(ctx context.Context, remote string) error {
+func (r *run) confirmRemote(ctx context.Context, remote string, state *store.TaskRun) error {
 	t, err := r.recoveryTarget(ctx)
 	if err != nil {
 		return err
 	}
 	if !t.origin || t.remote != remote {
-		return errors.New("확인한 원격 커밋이 변경되었습니다")
+		return lang.Errorf("확인한 원격 커밋이 변경되었습니다")
 	}
 	for _, head := range []string{t.local, t.remote} {
 		included, e := userAncestor(ctx, r.task.Repo, r.landing.Commit, head)
@@ -156,8 +137,12 @@ func (r *run) confirmRemote(ctx context.Context, remote string) error {
 			return e
 		}
 		if included {
-			return errors.New("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
+			return lang.Errorf("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
 		}
+	}
+	// With the landing settled the console would lock the Task to record this, just when the person archives it or runs it again.
+	if err := recordDeath(r.opts.Store, r.task.ID, state); err != nil {
+		return err
 	}
 	r.landing.Push = "rejected"
 	r.landing.Worktree = "미갱신"

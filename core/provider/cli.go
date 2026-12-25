@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func cliHome(dir, id, key string) string { return filepath.Join(dir, "cli-accounts", id, key) }
@@ -44,7 +45,7 @@ func cliAccounts(dir string, p codex.Provider, order orderDoc) ([]accountFile, i
 		}
 		f := accountFile{key: key, name: order.names[key], number: n, revision: p.CatalogKey(), path: cliHome(dir, p.ID, key)}
 		if !entry.IsDir() {
-			return nil, 0, fmt.Errorf("CLI 계정 폴더가 아님: %s", f.path)
+			return nil, 0, lang.Errorf("CLI 계정 폴더가 아님: %s", f.path)
 		}
 		generation, err := os.ReadFile(f.path + ".used")
 		if errors.Is(err, os.ErrNotExist) || err == nil && len(generation) == 0 {
@@ -64,16 +65,16 @@ func (f accountFile) command(p codex.Provider) agentcli.Command {
 func (f accountFile) cliInfo(p codex.Provider) AccountInfo {
 	info := AccountInfo{Provider: p.ID, Key: f.key, Name: f.name, Kind: "cli", Revision: f.revision}
 	if _, err := exec.LookPath(p.Command); err != nil {
-		info.AuthError = err.Error()
+		info.AuthError = err
 	}
 	return info
 }
 
 // Probe official commands only on user status requests. Custom agents authenticate externally.
-func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]AccountInfo, string, error) {
-	rows, warning, err := registry.Accounts(dir)
+func (registry Registry) AccountStatus(ctx context.Context, dir string) (rows []AccountInfo, warning, err error) {
+	rows, warning, err = registry.Accounts(dir)
 	for i, v := range rows {
-		if v.Kind != "cli" || strings.HasPrefix(v.Provider, "acp:") || v.AuthError != "" {
+		if v.Kind != "cli" || strings.HasPrefix(v.Provider, "acp:") || v.AuthError != nil {
 			continue
 		}
 		p, _ := registry.Find(v.Provider)
@@ -83,7 +84,7 @@ func (registry Registry) AccountStatus(ctx context.Context, dir string) ([]Accou
 			rows[i].Email, err = cmd.Status(ctx)
 			return err
 		}); e != nil {
-			rows[i].AuthError = p.ID + " 로그인 상태 확인 실패: " + e.Error()
+			rows[i].AuthError = lang.Errorf("%s 로그인 상태 확인 실패: %w", p.ID, e)
 		}
 	}
 	return rows, warning, err
@@ -102,7 +103,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 		return "", order, err
 	}
 	if highest == math.MaxInt {
-		return "", order, errors.New("계정 번호가 소진되었습니다")
+		return "", order, lang.Errorf("계정 번호가 소진되었습니다")
 	}
 	key := accountKey(p.ID, highest+1)
 	return key, order, appendAccount(dir, p, order, key)
@@ -110,7 +111,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 
 func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) (err error) {
 	if strings.HasPrefix(p.ID, "acp:") {
-		return errors.New("사용자 지정 ACP는 해당 에이전트에서 로그인하세요")
+		return lang.Errorf("사용자 지정 ACP는 해당 에이전트에서 로그인하세요")
 	}
 	if err = fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
@@ -167,7 +168,7 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
+			return lang.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
 		}
 		return errors.Join(forgetAccount(dir, order, p.Group(), key, func() error { return fileio.RemoveAll(home) }), unlock())
 	}
@@ -209,7 +210,7 @@ func (a *account) cliReady(ctx context.Context, p codex.Provider, t config.Targe
 	defer a.mu.Unlock()
 	q, state, _ := a.pool.states.Load(t.Provider, f.key)
 	a.quota = q
-	if a.windowFull(t.Model) {
+	if _, full := a.fullWindow(t.Model); full {
 		return &codex.ErrQuotaReached{Body: f.key}
 	}
 	// Custom agents authenticate outside Theora, so allow a retry after external login.
@@ -279,7 +280,7 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
 		if e := refreshQuota(ctx, cmd.Provider, f, nil, a.pool.states, nil); e != nil {
-			fmt.Fprintln(a.pool.progress, cmd.Provider.ID, e)
+			a.pool.report(fmt.Errorf("%s %w", cmd.Provider.ID, e))
 		}
 	}
 	return res, err, advance

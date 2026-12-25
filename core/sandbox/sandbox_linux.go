@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/unix"
 )
 
@@ -30,7 +31,18 @@ func startPlatform(ctx context.Context, executable, dir string, policy Policy, e
 	return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{"linux": map[string][]string{"allowEnv": {"LD_LIBRARY_PATH"}}})
 }
 
-func nodePath() string { return "node" }
+// NodePath is the Node.js that runs srt.
+func NodePath() string { return "node" }
+
+// checkSandbox looks for the programs that srt isolates with.
+func checkSandbox(context.Context) error {
+	for _, name := range []string{"bwrap", "socat"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return lang.Errorf("샌드박스에 필요한 %s가 없습니다: %w", name, err)
+		}
+	}
+	return nil
+}
 
 func srtRuntimeDir() (string, error) {
 	shim, err := exec.LookPath("theora-srt")

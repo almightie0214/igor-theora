@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"os"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const probe = `(async()=>{
@@ -20,7 +21,7 @@ const probe = `(async()=>{
  window.theoraMeasuring=true
  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
  const paths=['tasks','conversations','projects','accounts','health']
- while (!document.querySelector('main.main textarea') || !paths.every(p=>
+ while (!document.querySelector('main textarea') || !paths.every(p=>
    performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname==='/api/'+p && r.responseStatus===200))) await frame()
  await document.fonts.ready
  await frame()
@@ -115,7 +116,7 @@ func (d *desktop) measure() {
 	var err error
 	for i := 1; i <= d.cycles; i++ {
 		if err = d.cycle(i); err != nil {
-			err = fmt.Errorf("%d회 · %w", i, err)
+			err = lang.Errorf("%d회 · %w", i, err)
 			break
 		}
 	}
@@ -138,7 +139,7 @@ func (d *desktop) cycle(i int) error {
 	select {
 	case <-d.ready:
 	case <-time.After(20 * time.Second):
-		return errors.New("화면 준비 신호가 없습니다")
+		return lang.Errorf("화면 준비 신호가 없습니다")
 	}
 	family := map[uint32]bool{uint32(os.Getpid()): true}
 	n, total, err := webviews(family)
@@ -146,7 +147,7 @@ func (d *desktop) cycle(i int) error {
 		return err
 	}
 	if n == 0 {
-		return errors.New("WebView2 프로세스를 찾지 못했습니다")
+		return lang.Errorf("WebView2 프로세스를 찾지 못했습니다")
 	}
 	log.Printf("load %d %d %d %d", i, time.Since(start).Milliseconds(), n, total)
 	start = time.Now()
@@ -161,7 +162,7 @@ func (d *desktop) cycle(i int) error {
 			break
 		}
 		if time.Since(start) > 10*time.Second {
-			return fmt.Errorf("창을 닫은 뒤 WebView2 %d개, 창 %d개 남음", n, len(d.app.Window.GetAll()))
+			return lang.Errorf("창을 닫은 뒤 WebView2 %d개, 창 %d개 남음", n, len(d.app.Window.GetAll()))
 		}
 	}
 	log.Printf("zero %d %d", i, time.Since(start).Milliseconds())
@@ -191,7 +192,7 @@ func (d *desktop) observe(interval time.Duration) {
 					continue
 				}
 				if err := observeWindow(window); err != nil {
-					log.Print("창 측정 실패 · ", err)
+					log.Print("window measurement failed: ", err)
 				}
 			}
 		}
@@ -232,6 +233,6 @@ func metric(w *application.WebviewWindow, method string, dst any) error {
 		}
 		return json.Unmarshal([]byte(r.data), dst)
 	case <-time.After(10 * time.Second):
-		return fmt.Errorf("%s 응답 없음", method)
+		return lang.Errorf("%s 응답 없음", method)
 	}
 }

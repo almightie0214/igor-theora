@@ -570,11 +570,10 @@ func checkFileApproval(t *testing.T, c *sandboxChat, file string, restore func()
 		t.Fatal(got)
 	}
 	checkScopeFile(t, c.repo, "blocked.txt")
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
-	waitBoxes(t, c.home, c.profile, 0)
+	c.closeSandboxes("Retry file")
 	testdir.CheckKeptRepo(t, c.repo)
-	c.sandboxSend("After idle", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
-	if got := c.sandboxResult("After idle"); !strings.Contains(got, "exit_code=0") || strings.Contains(got, "샌드박스 쓰기 제한") {
+	c.sandboxSend("After closing", testdir.CallReply("shell", "command", "echo scope > sibling.txt"))
+	if got := c.sandboxResult("After closing"); !strings.Contains(got, "exit_code=0") || strings.Contains(got, "샌드박스 쓰기 제한") {
 		t.Fatal(got)
 	}
 }
@@ -641,7 +640,6 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.mode = "auto"
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
 	open := func() string {
 		t.Helper()
 		c.sandboxOpen()
@@ -649,7 +647,7 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 		if out := c.sandboxResult("Write"); !strings.Contains(out, "exit_code=0") {
 			t.Fatal(out)
 		}
-		waitBoxes(t, c.home, c.profile, 0)
+		c.closeSandboxes("Write")
 		testdir.CheckKeptRepo(t, c.repo)
 		testdir.CheckGrants(t, []string{c.home})
 		return c.path
@@ -665,7 +663,6 @@ func TestSRTIdleRepositoryLifetime(t *testing.T) {
 	testdir.CheckGrants(t, []string{c.repo})
 	c = sandboxConsole(t)
 	c.mode = "auto"
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
 	open()
 	c.stop()
 	testdir.CheckGrants(t, []string{c.repo, c.home})

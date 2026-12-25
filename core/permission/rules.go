@@ -4,7 +4,6 @@ package permission
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Rule struct {
@@ -23,21 +23,34 @@ type Rule struct {
 	Default bool   `json:"default,omitzero"`
 }
 
+// Same reports whether both rule the same thing, wherever each came from.
+func (r Rule) Same(other Rule) bool {
+	r.Locked, r.Default, other.Locked, other.Default = false, false, false, false
+	return r == other
+}
+
 type Decision struct {
-	Effect  string `json:"effect"`
-	Rule    *Rule  `json:"rule,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Outside bool   `json:"-"`
-	Path    string `json:"-"`
+	Effect  string
+	Rule    *Rule
+	Reason  *lang.Text
+	Outside bool
+	Path    string
+	// Fixed is an ask the person answers each time: a rule Theora locks asks, or the path may lead elsewhere next time.
+	Fixed bool
 }
 
 func (r *Rule) decision() Decision {
-	d := Decision{Effect: r.Effect, Rule: r}
+	d := Decision{Effect: r.Effect, Rule: r, Fixed: r.Locked}
 	if r.Locked && r.Effect == "ask" {
-		if r.Action == "write" {
-			d.Reason = "Git 설정이나 훅을 바꿀 수 있는 경로"
-		} else {
-			d.Reason = "Task 등록에는 승인이 필요함"
+		switch {
+		case r.Target == "schedule_add":
+			d.Reason = lang.Textf("예약을 만드는 데는 승인이 필요함")
+		case r.Action != "write":
+			d.Reason = lang.Textf("Task 등록에는 승인이 필요함")
+		case strings.HasPrefix(r.Target, gitTarget):
+			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")
+		default:
+			d.Reason = lang.Textf("켜 두면 다음 대화부터 모델이 따르는 글과 명령")
 		}
 	}
 	return d
@@ -56,45 +69,62 @@ type Rules struct {
 	lockPaths           map[string]string
 }
 
+// gitTarget is the Git folder of any project.
+const gitTarget = "**/.git"
+
 func Load(home, profile string) (*Rules, error) {
 	secrets, err := config.SecretsDir(profile)
 	if err != nil {
 		return nil, err
 	}
 	r := &Rules{home: home, file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	targets := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
-	for _, name := range config.ProfileSecrets {
-		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
-	}
-	for _, target := range targets {
-		name := Absolute("", profile, target)
-		root, tree := strings.CutSuffix(folded(name), "/**")
-		if real, err := physical(filepath.FromSlash(root)); err == nil && folded(real) != root {
-			if tree {
-				real = filepath.Join(real, "**")
-			}
+	lock := func(effect, target string, actions ...string) {
+		if real := realTarget(Absolute("", profile, target)); real != "" {
 			r.lockPaths[target] = real
 		}
-		for _, action := range []string{"read", "write"} {
-			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
+		for _, action := range actions {
+			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: effect, Locked: true})
 		}
+	}
+	secret := []string{filepath.Join(home, "data", "sandbox-parent.id"), filepath.Join(home, "data", "sandbox-records", "**"), filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
+	for _, name := range config.ProfileSecrets {
+		secret = append(secret, "~/"+name+"/**") // ** also matches the path itself, so files work too
+	}
+	for _, target := range secret {
+		lock("deny", target, "read", "write")
 	}
 	state, err := fileio.SandboxStateParent()
 	if err != nil {
 		return nil, err
 	}
-	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(state, "**"), Effect: "deny", Locked: true})
-	// Turn manifests are authority for a later restore, so tools cannot edit them.
-	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), Effect: "deny", Locked: true})
-	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
-	r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git", Effect: "ask", Locked: true})
+	lock("deny", filepath.Join(state, "**"), "write")
+	for _, place := range config.OwnPlaces(home) {
+		lock("deny", place, "write")
+	}
+	for _, kind := range []config.ItemKind{config.SkillKind, config.PluginKind} {
+		lock("ask", filepath.Join(kind.Dir(home), "**"), "write")
+	}
+	for _, tool := range []string{"task_add", "schedule_add"} {
+		r.entries = append(r.entries, Rule{Action: "theora", Target: tool, Effect: "ask", Locked: true})
+	}
+	r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget, Effect: "ask", Locked: true})
 	for _, entry := range gitEntries {
-		r.entries = append(r.entries, Rule{Action: "write", Target: "**/.git/**/" + entry, Effect: "ask", Locked: true})
+		r.entries = append(r.entries, Rule{Action: "write", Target: gitTarget + "/**/" + entry, Effect: "ask", Locked: true})
 	}
 	if err := r.loadFile(); err != nil {
 		return nil, err
 	}
 	return r, nil
+}
+
+// realTarget gives the target's own place when a link leads to its folder, and nothing otherwise.
+func realTarget(target string) string {
+	folder, _, _ := strings.Cut(target, string(filepath.Separator)+"*")
+	real, err := physical(folder)
+	if err != nil || folded(real) == folded(folder) {
+		return ""
+	}
+	return real + strings.TrimPrefix(target, folder)
 }
 
 func defaults() []Rule {
@@ -158,26 +188,36 @@ func (r *Rules) Add(rule Rule) error {
 	return r.append(rule)
 }
 
+// tooWide refuses what a rule cannot let through once and for all.
+func (r Rule) tooWide() error {
+	switch {
+	case r.Action == "mcp" && r.Effect != "deny":
+		return lang.Errorf("MCP는 거부 규칙만 저장할 수 있습니다")
+	case r.Action == "write" && r.Effect == "allow":
+		return lang.Errorf("쓰기 허용은 저장할 수 없습니다")
+	case r.Action == "theora" && r.Target == "git_push" && r.Effect == "allow":
+		return lang.Errorf("git_push 허용은 저장할 수 없습니다")
+	}
+	return nil
+}
+
 func (r *Rules) append(rule Rule) error {
 	if !slices.Contains([]string{"read", "write", "web", "mcp", "theora"}, rule.Action) ||
 		priority(rule.Effect) == 0 || strings.TrimSpace(rule.Target) == "" {
-		return errors.New("권한 규칙의 동작, 대상, 효과를 확인하세요")
+		return lang.Errorf("권한 규칙의 동작, 대상, 효과를 확인하세요")
 	}
-	if rule.Action == "mcp" && rule.Effect != "deny" {
-		return errors.New("MCP는 거부 규칙만 저장할 수 있습니다")
-	}
-	if rule.Action == "write" && rule.Effect == "allow" {
-		return errors.New("쓰기 허용은 저장할 수 없습니다")
+	if err := rule.tooWide(); err != nil {
+		return err
 	}
 	if rule.Project != "" && !filepath.IsAbs(rule.Project) {
-		return errors.New("규칙의 프로젝트는 절대 경로여야 합니다")
+		return lang.Errorf("규칙의 프로젝트는 절대 경로여야 합니다")
 	}
 	if err := rule.normalizeHost(); err != nil {
 		return err
 	}
 	for _, lock := range r.entries {
 		if lock.Locked && r.conflict(lock, rule) {
-			return fmt.Errorf("잠금 규칙과 충돌합니다: %s %s", lock.Action, lock.Target)
+			return lang.Errorf("잠금 규칙과 충돌합니다: %s %s", lock.Action, lock.Target)
 		}
 	}
 	r.entries = append(r.entries, rule)
@@ -186,13 +226,13 @@ func (r *Rules) append(rule Rule) error {
 
 func (r *Rules) Delete(index int, expected Rule) error {
 	if index < 0 || index >= len(r.entries) {
-		return errors.New("없는 규칙 번호입니다")
+		return lang.Errorf("없는 규칙 번호입니다")
 	}
 	if r.entries[index].Locked {
-		return errors.New("잠금 규칙은 지울 수 없습니다")
+		return lang.Errorf("잠금 규칙은 지울 수 없습니다")
 	}
 	if r.entries[index] != expected {
-		return errors.New("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
+		return lang.Errorf("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
 	}
 	entry := 1
 	for _, rule := range r.entries[:index] {

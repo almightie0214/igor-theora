@@ -18,16 +18,6 @@ CREATE TABLE IF NOT EXISTS item_sequences (
     last_number INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS sandbox_settings (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    idle_seconds INTEGER NOT NULL CHECK(idle_seconds>0)
-);
-
-CREATE TABLE IF NOT EXISTS archive_settings (
-    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-    days INTEGER NOT NULL CHECK(days>0)
-);
-
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY NOT NULL,
     repo TEXT NOT NULL,
@@ -78,6 +68,79 @@ CREATE TABLE IF NOT EXISTS human_words (
     delivery TEXT NOT NULL CHECK(delivery IN ('now','later','delivered','withdrawn')),
     recorded_at TEXT NOT NULL,
     PRIMARY KEY(conversation_id,seq)
+);
+-- What was in front of the person as they sent a word.
+CREATE TABLE IF NOT EXISTS looking (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(conversation_id,seq)
+);
+CREATE TABLE IF NOT EXISTS pins (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    pinned_at TEXT NOT NULL
+);
+-- Put off until a time, or with answer until the next answer. last_event is the conversation's newest event then: what came
+-- later is new.
+CREATE TABLE IF NOT EXISTS snoozes (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    until TEXT NOT NULL,
+    last_event INTEGER NOT NULL
+);
+-- When a waiting word goes. missed: the time passed while the console could not send it, so it waits for the person.
+CREATE TABLE IF NOT EXISTS timed (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    missed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(conversation_id,seq)
+);
+CREATE TABLE IF NOT EXISTS labels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS labeled (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    label_id INTEGER NOT NULL REFERENCES labels(id)
+);
+-- Where the person put a conversation among the pinned, or among those with its label.
+CREATE TABLE IF NOT EXISTS orders (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    place INTEGER NOT NULL
+);
+-- Words not sent yet: left in the message box (input), put aside (stash), or cleared from the box in one go (erased).
+-- Those for new conversations have no conversation_id: an input for each one not sent, and the others for all of them.
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT REFERENCES conversations(id),
+    place TEXT NOT NULL CHECK(place IN ('input','stash','erased')),
+    body TEXT NOT NULL,
+    files TEXT NOT NULL,
+    comments TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_drafts ON drafts(conversation_id,place);
+-- Where a new conversation begins once its words are sent.
+CREATE TABLE IF NOT EXISTS starts (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+    repo TEXT NOT NULL,
+    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    mode TEXT NOT NULL,
+    planning INTEGER NOT NULL CHECK(planning IN (0,1)),
+    model TEXT NOT NULL CHECK(json_valid(model)),
+    left_out TEXT NOT NULL CHECK(json_valid(left_out))
+);
+-- Those of them that begin in a new worktree, with the branch it starts from and whether it takes over what is not committed.
+CREATE TABLE IF NOT EXISTS start_places (
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+    branch TEXT NOT NULL,
+    changes INTEGER NOT NULL CHECK(changes IN (0,1)),
+    models TEXT NOT NULL CHECK(json_valid(models)) -- to compare, null for one conversation
+);
+-- The tabs a window of this kind was last left with, for the next one that opens without an address.
+CREATE TABLE IF NOT EXISTS layouts (
+    screen TEXT PRIMARY KEY NOT NULL CHECK(screen IN ('wide','phone')),
+    body TEXT NOT NULL CHECK(json_valid(body))
 );
 CREATE TABLE IF NOT EXISTS todos (
     conversation_id TEXT NOT NULL REFERENCES conversations(id),
@@ -176,21 +239,140 @@ CREATE TABLE IF NOT EXISTS events (
     UNIQUE (conversation_id, sequence)
 );
 
+CREATE TABLE IF NOT EXISTS stars (
+    event_id INTEGER PRIMARY KEY NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id)
+);
+CREATE INDEX IF NOT EXISTS conversation_stars ON stars(conversation_id);
+-- What a person went back over, row by row as it was in events, under the event of their going back. It returns there when
+-- they take that back.
+CREATE TABLE IF NOT EXISTS rewound (
+    id INTEGER PRIMARY KEY NOT NULL,
+    rewind INTEGER NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    data TEXT,
+    sequence INTEGER NOT NULL,
+    recorded_at TEXT NOT NULL,
+    role TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    starred INTEGER NOT NULL,
+    UNIQUE (conversation_id, sequence)
+);
+-- A conversation that began with the first part of another, up to an answer there. What the lists tell of the other is not in it.
+CREATE TABLE IF NOT EXISTS forks (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    origin_conversation TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    answer INTEGER NOT NULL,
+    carried INTEGER NOT NULL CHECK(carried IN (0,1)), -- it goes on from all of the other, compacted before the first request
+    unsaved TEXT NOT NULL -- the turns before it that changed files, for it has no backups of them
+);
+CREATE INDEX IF NOT EXISTS forked_off ON forks(origin_conversation);
+-- The conversations that only read until the person lets a plan begin, or picks another mode.
+CREATE TABLE IF NOT EXISTS planning (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id)
+);
+-- What the person kept out of a conversation when they began it. One without a row has everything.
+CREATE TABLE IF NOT EXISTS left_out (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    names TEXT NOT NULL CHECK(json_valid(names))
+);
+-- The conversations that work in a folder checked out of their project for them alone. The others work in the project's.
+CREATE TABLE IF NOT EXISTS worktrees (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    folder TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base TEXT NOT NULL, -- the commit it began at
+    origin TEXT NOT NULL, -- the branch that led there then
+    compared TEXT NOT NULL DEFAULT '', -- the first of the conversations that got the same words, to compare what their models do
+    state TEXT NOT NULL CHECK(state IN ('new','made','cleared')), -- new: nobody has written in the folder yet; cleared: it was removed, and turns.git keeps what was in there
+    line TEXT NOT NULL CHECK(json_valid(line)), -- the times that the folder was made, each from what was left of the one before; those with the same last one work in the same folder
+    behind INTEGER NOT NULL DEFAULT 0 CHECK(behind IN (0,1)) -- cleared, but others went on in the folder and know better what was in there
+);
+-- The folders of cleared worktrees that are still to be removed, under the names they got then.
+CREATE TABLE IF NOT EXISTS cleared_worktrees (
+    trash TEXT PRIMARY KEY NOT NULL,
+    folder TEXT NOT NULL,
+    project TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    kept INTEGER NOT NULL DEFAULT 0 CHECK(kept IN (0,1)) -- 0: no conversation has yet what is in there, so it gets its name back
+);
+-- The conversations in which the person asks something on the side of the one that they forked off. They only read, and no
+-- list of conversations has them. One that was closed goes after a while.
+CREATE TABLE IF NOT EXISTS side_questions (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    closed_at TEXT
+);
+-- What runs by itself at set times. body is what to say, every when, and since the time from which its turns count. One that
+-- was deleted can come back until the next cleanup.
+CREATE TABLE IF NOT EXISTS schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK(kind IN ('ask','task')),
+    name TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    body TEXT NOT NULL,
+    model TEXT NOT NULL CHECK(json_valid(model)),
+    every TEXT NOT NULL CHECK(json_valid(every)),
+    paused INTEGER NOT NULL DEFAULT 0,
+    since TEXT NOT NULL,
+    deleted_at TEXT
+);
+-- The turns of a schedule. item is the conversation or Task that a turn began, answer what the next turn hears of it, and
+-- archived_at when it was put away because there was nothing to tell.
+CREATE TABLE IF NOT EXISTS schedule_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    schedule INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    result TEXT NOT NULL CHECK(result IN ('running','answered','nothing','landed','unchanged','stopped','skipped','missed','failed')),
+    reason TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1,
+    item TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    answer TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    archived_at TEXT
+);
+CREATE INDEX IF NOT EXISTS runs_of_schedule ON schedule_runs(schedule);
+CREATE INDEX IF NOT EXISTS run_of_item ON schedule_runs(item);
+-- The conversations that a schedule began. held: the turn that it began, in which nobody is there to ask, is not over.
+CREATE TABLE IF NOT EXISTS scheduled (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
+    name TEXT NOT NULL,
+    held INTEGER NOT NULL
+);
+-- What was said in archived conversations, so that it is found without opening the archives.
+CREATE TABLE IF NOT EXISTS archived_texts (
+    event_id INTEGER PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    body TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    starred INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS archived_conversation_texts ON archived_texts(conversation_id);
+-- How many files the worktree of an archived conversation held that were not committed. Only its archive has them.
+CREATE TABLE IF NOT EXISTS archived_changes (
+    conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    files INTEGER NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS conversation_events ON events(conversation_id,kind,id);
 CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,role,id) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);
 CREATE INDEX IF NOT EXISTS task_decisions ON decisions(task_id, notified);
 
+-- What a Task or conversation took stays while it is archived, and goes when it is deleted for good.
 CREATE TABLE IF NOT EXISTS usage (
-    task_id TEXT REFERENCES tasks(id),
-    conversation_id TEXT REFERENCES conversations(id),
+    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
     round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     account TEXT NOT NULL,
-    session_id INTEGER REFERENCES sessions(id),
+    session_id INTEGER, -- of sessions, whose rows are not here while the Task is archived
     input INTEGER,
     cached_input INTEGER,
     output INTEGER,
@@ -272,6 +454,17 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE TRIGGER IF NOT EXISTS task_progress AFTER INSERT ON events WHEN new.task_id IS NOT NULL
 BEGIN
     UPDATE item_lifetimes SET opened_at=max(opened_at,new.recorded_at) WHERE id=new.task_id;
+END;
+
+-- The turn of a schedule goes as the Task goes that it began.
+CREATE TRIGGER IF NOT EXISTS scheduled_task AFTER UPDATE OF status,end_reason ON tasks
+BEGIN
+    UPDATE schedule_runs SET
+        result=CASE WHEN new.status<>'stopped' THEN 'running'
+            ELSE coalesce((SELECT iif(push_result='unchanged','unchanged','landed') FROM landings WHERE task_id=new.id AND complete=1),'stopped') END,
+        reason=iif(new.status='stopped' AND NOT EXISTS(SELECT 1 FROM landings WHERE task_id=new.id AND complete=1),coalesce(new.end_reason,''),''),
+        ended_at=iif(new.status='stopped',strftime('%Y-%m-%dT%H:%M:%f000000Z','now'),NULL)
+    WHERE item=new.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS word_sent AFTER INSERT ON human_words

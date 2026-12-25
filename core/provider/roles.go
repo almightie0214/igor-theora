@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Role struct {
@@ -27,13 +28,17 @@ type Roles struct {
 	Orchestrator, Implementer, Reviewer, Reader *Role
 	assistant, judge                            *Role
 	pool                                        *accounts
+	Unread                                      error // why theora.json gives no roles; the models of conversations still answer
 }
 
 // Chat binds the model a conversation chose.
 func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	p, ok := roles.pool.providers.Find(t.Provider)
+	if !ok && roles.Unread != nil {
+		return nil, roles.Unread
+	}
 	if !ok || p.EndpointKey() != t.Endpoint {
-		return nil, fmt.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
+		return nil, lang.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
 	}
 	role := roles.Target("assistant", t.Target)
 	if roles.assistant != nil {
@@ -54,19 +59,23 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
-	registry, err := Providers(home)
-	if err != nil {
-		return Roles{}, err
+	var configured config.Roles
+	registry, unread := Providers(home)
+	if unread != nil {
+		registry = slices.Clone(codex.Providers)
+	} else if configured, unread = registry.readCheckedRoles(home); errors.Is(unread, os.ErrNotExist) {
+		unread = nil
 	}
-	configured, err := registry.readCheckedRoles(home)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Roles{}, err
+	if unread != nil {
+		configured = config.Roles{}
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
-	if progress == nil {
-		progress = io.Discard
+	report := func(err error) {
+		if progress != nil {
+			fmt.Fprintln(progress, config.Language(home).Error(err))
+		}
 	}
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
@@ -80,10 +89,12 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	for _, a := range signedIn {
 		providers = append(providers, a.Provider)
 	}
-	if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
-		return Roles{}, err
+	if unread == nil {
+		if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
+			return Roles{}, err
+		}
 	}
-	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
+	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, report: report}
 	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil
@@ -93,7 +104,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool,
+		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, Unread: unread,
 	}, nil
 }
 
@@ -122,9 +133,9 @@ func (list Registry) CheckRoles(roles config.Roles) error {
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}
-			reason := list.targetProblem(name, t, seen[key], windows[key])
-			if reason != "" {
-				return &SettingError{name, fmt.Sprintf("%d번째 대상: %s", i+1, reason)}
+			problem := list.targetProblem(name, t, seen[key], windows[key])
+			if problem != nil {
+				return &SettingError{name, lang.Errorf("%d번째 대상: %w", i+1, problem)}
 			}
 			seen[key] = true
 			if t.ContextWindow > 0 {
@@ -136,29 +147,29 @@ func (list Registry) CheckRoles(roles config.Roles) error {
 }
 
 // targetProblem checks one target; window is the context_window another role gave the same model.
-func (list Registry) targetProblem(role string, t config.Target, duplicate bool, window int) string {
+func (list Registry) targetProblem(role string, t config.Target, duplicate bool, window int) error {
 	p, known := list.Find(t.Provider)
 	switch {
 	case !validThresholds(role, t.Thresholds):
-		return "thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다"
+		return lang.Errorf("thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다")
 	case !known:
-		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
+		return lang.Errorf("알 수 없는 provider %q", t.Provider)
 	case role == "judge" && p.Transport() == "cli":
-		return "판정 역할에는 직접 API만 사용할 수 있습니다"
+		return lang.Errorf("판정 역할에는 직접 API만 사용할 수 있습니다")
 	case p.JudgeOnly && role != "judge":
-		return p.Name + "은 판정 역할에서만 사용할 수 있습니다"
+		return lang.Errorf("%s은 판정 역할에서만 사용할 수 있습니다", p.Name)
 	case strings.TrimSpace(t.Model) == "":
-		return "model이 필요합니다"
+		return lang.Errorf("model이 필요합니다")
 	case t.ServiceTier != "" && !p.SupportsServiceTier():
-		return "service_tier는 openai, codex, codex-cli만 설정할 수 있습니다"
+		return lang.Errorf("service_tier는 openai, codex, codex-cli만 설정할 수 있습니다")
 	case duplicate:
-		return fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
+		return lang.Errorf("중복 대상 %s/%s", t.Provider, t.Model)
 	case t.ContextWindow < 0:
-		return "context_window는 0보다 커야 합니다"
+		return lang.Errorf("context_window는 0보다 커야 합니다")
 	case t.ContextWindow > 0 && window > 0 && window != t.ContextWindow:
-		return fmt.Sprintf("%s/%s의 context_window가 다른 역할(%d)과 다릅니다", t.Provider, t.Model, window)
+		return lang.Errorf("%s/%s의 context_window가 다른 역할(%d)과 다릅니다", t.Provider, t.Model, window)
 	}
-	return ""
+	return nil
 }
 
 func validThresholds(role string, th *config.Thresholds) bool {
@@ -191,7 +202,7 @@ func (roles Roles) targets(yield func(*Role, config.Target) bool) {
 
 // RefreshModels takes one before-and-after snapshot per provider across all roles
 // and reports targets the fresh catalog rejects.
-func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
+func (roles Roles) RefreshModels(ctx context.Context, l lang.Language, filter string, out io.Writer) error {
 	seen := map[[2]string]bool{}
 	byProvider := map[string]modelRefresh{}
 	var failures []error
@@ -208,29 +219,34 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 		}
 		old := catalog.before[t.Model].Window
 		info, note, err := roles.refreshedModel(t, catalog)
+		var line *lang.Text
 		if err != nil {
-			fmt.Fprintf(out, "%s/%s %d → 실패: %s%s\n", t.Provider, t.Model, old, strings.Join(strings.Fields(err.Error()), " "), note)
+			line = lang.Textf("%s/%s %d → 실패: %w", t.Provider, t.Model, old, err)
 			failures = append(failures, err)
 		} else {
 			efforts := featureList(info.Efforts)
 			if info.MeasuredEfforts != nil {
-				efforts += "(실측)"
+				efforts = lang.Textf("%w(실측)", efforts)
 			}
-			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers), note)
+			line = lang.Textf("%s/%s %d → %d · effort %w · tier %w", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers))
 		}
+		if note != nil {
+			line = lang.Textf("%w · %w", line, note)
+		}
+		fmt.Fprintln(out, strings.Join(strings.Fields(line.In(l)), " "))
 	}
 	if len(seen) == 0 {
-		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
+		return lang.Errorf("설정에 해당 모델이 없습니다: %s", filter)
 	}
 	return errors.Join(failures...)
 }
 
-func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.Model, string, error) {
+func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.Model, *lang.Text, error) {
 	info := catalog.after[t.Model]
 	if catalog.err != nil {
-		return info, "", catalog.err
+		return info, nil, catalog.err
 	}
-	note := ""
+	var note *lang.Text
 	if catalog.lookupErr != nil {
 		if errors.Is(catalog.lookupErr, ErrNoAccount) {
 			// The last logout deletes the catalog. CLI can still report the configured window.
@@ -242,9 +258,9 @@ func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.
 			}
 		}
 		if !info.Configured {
-			return info, "", catalog.lookupErr
+			return info, nil, catalog.lookupErr
 		}
-		note = " · 목록 조회 실패: " + strings.Join(strings.Fields(catalog.lookupErr.Error()), " ") + " · 지정값 사용"
+		note = lang.Textf("목록 조회 실패: %w · 지정값 사용", catalog.lookupErr)
 	}
 	info, err := usableModel(t.Provider, t.Model, info)
 	if err == nil {
@@ -265,7 +281,7 @@ func (roles Roles) checkModel(provider, model string, info codex.Model) error {
 }
 
 func checkModel(t config.Target, role string, info codex.Model) error {
-	if problem := settingProblem(t, info); problem != "" {
+	if problem := settingProblem(t, info); problem != nil {
 		return &codex.ErrTargetSetting{Role: role, Target: t.Provider + "/" + t.Model, Reason: problem}
 	}
 	return nil
@@ -281,18 +297,18 @@ func checkModel(t config.Target, role string, info codex.Model) error {
 //   - service tier: a listed set takes its values; an unknown list, empty and "default" pass.
 //
 // The reason leaves out the target, which every place that shows it already names.
-func settingProblem(t config.Target, info codex.Model) string {
-	if reason := effortProblem(t, info); reason != "" {
-		return reason
+func settingProblem(t config.Target, info codex.Model) error {
+	if problem := effortProblem(t, info); problem != nil {
+		return problem
 	}
 	if tiers := info.ServiceTiers; t.ServiceTier != "" && t.ServiceTier != "default" && tiers != nil && !slices.Contains(tiers, t.ServiceTier) {
-		return fmt.Sprintf("service_tier %q를 지원하지 않습니다(지원: %s)", t.ServiceTier, featureList(tiers))
+		return lang.Errorf("service_tier %q를 지원하지 않습니다(지원: %w)", t.ServiceTier, featureList(tiers))
 	}
-	return ""
+	return nil
 }
 
 // effortProblem is the effort half of settingProblem.
-func effortProblem(t config.Target, info codex.Model) string {
+func effortProblem(t config.Target, info codex.Model) error {
 	efforts := info.Efforts
 	p, _ := codex.ProviderByID(t.Provider)
 	switch {
@@ -302,11 +318,11 @@ func effortProblem(t config.Target, info codex.Model) string {
 	case info.MeasuredEfforts != nil && t.Effort != "" && !slices.ContainsFunc(info.MeasuredEfforts, func(m codex.MeasuredEffort) bool { return m.Effort == t.Effort }):
 		// A level the measurement could not decide is unknown, and an unknown level passes.
 	case efforts == nil && strings.TrimSpace(t.Effort) == "":
-		return "목록이 effort를 알려 주지 않아 effort를 적어야 합니다"
+		return lang.Errorf("목록이 effort를 알려 주지 않아 effort를 적어야 합니다")
 	case unsupportedEffort(efforts, t.Effort):
-		return fmt.Sprintf("effort %q를 지원하지 않습니다(지원: %s)", t.Effort, featureList(efforts))
+		return lang.Errorf("effort %q를 지원하지 않습니다(지원: %w)", t.Effort, featureList(efforts))
 	}
-	return ""
+	return nil
 }
 
 func unsupportedEffort(levels []string, effort string) bool {
@@ -317,19 +333,23 @@ func unsupportedEffort(levels []string, effort string) bool {
 }
 
 // SettingError identifies the role that needs correction.
-type SettingError struct{ Role, Reason string }
-
-func (e *SettingError) Error() string {
-	label := map[string]string{"assistant": "대화", "orchestrator": "조율자", "implementer": "구현자", "reviewer": "리뷰어", "reader": "읽기", "judge": "판정"}
-	return label[e.Role] + " · " + e.Reason
+type SettingError struct {
+	Role    string
+	Problem error
 }
+
+var roleNames = map[string]error{"assistant": lang.Errorf("대화 도우미"), "orchestrator": lang.Errorf("조율자"), "implementer": lang.Errorf("구현자"),
+	"reviewer": lang.Errorf("리뷰어"), "reader": lang.Errorf("읽기"), "judge": lang.Errorf("판정")}
+
+func (e *SettingError) Error() string { return e.Unwrap().Error() }
+func (e *SettingError) Unwrap() error { return lang.Errorf("%w · %w", roleNames[e.Role], e.Problem) }
 
 // TargetProblem is a target the setting rule turns away; calls skip it to the role's next target.
 type TargetProblem struct {
-	Role   string
-	Target config.Target
-	Index  int
-	Reason string
+	Role    string
+	Target  config.Target
+	Index   int
+	Problem error
 }
 
 // SettingProblems applies the setting rule to every target with the stored model lists.
@@ -347,8 +367,8 @@ func (registry Registry) SettingProblems(ctx context.Context, roles config.Roles
 				}
 				lists[t.Provider] = models
 			}
-			if reason := settingProblem(t, models[t.Model]); reason != "" {
-				problems = append(problems, TargetProblem{name, t, i, reason})
+			if problem := settingProblem(t, models[t.Model]); problem != nil {
+				problems = append(problems, TargetProblem{name, t, i, problem})
 			}
 		}
 	}
@@ -374,24 +394,25 @@ func (registry Registry) CheckNewSettings(ctx context.Context, roles, saved conf
 	}
 	for _, p := range problems {
 		if !held[key(p.Role, p.Target)] {
-			return &SettingError{p.Role, fmt.Sprintf("%d번째 대상 %s/%s: %s", p.Index+1, p.Target.Provider, p.Target.Model, p.Reason)}
+			return &SettingError{p.Role, lang.Errorf("%d번째 대상 %s/%s: %w", p.Index+1, p.Target.Provider, p.Target.Model, p.Problem)}
 		}
 	}
 	return nil
 }
 
-func featureList(values []string) string {
-	if values == nil {
-		return "모름"
+func featureList(values []string) *lang.Text {
+	switch named := slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" }); {
+	case values == nil:
+		return lang.Textf("모름")
+	case len(values) == 0:
+		return lang.Textf("없음")
+	case len(named) == 0:
+		return lang.Textf("기본")
+	case len(named) < len(values):
+		return lang.Textf("기본, %s", strings.Join(named, ", "))
+	default:
+		return lang.Textf("%s", strings.Join(named, ", "))
 	}
-	if len(values) == 0 {
-		return "없음"
-	}
-	if i := slices.Index(values, ""); i >= 0 {
-		values = slices.Clone(values)
-		values[i] = "기본"
-	}
-	return strings.Join(values, ", ")
 }
 
 // RetryTarget restricts a fresh conflict session to one configured model.

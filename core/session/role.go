@@ -10,25 +10,33 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type Tools struct {
-	ExternalMCP   func(ctx context.Context, question, output string) (string, error)
-	OpenExecutor  func() (Executor, error)
-	MCP           map[string]config.MCPServer
+	ExternalMCP  func(ctx context.Context, question, output string) (string, error)
+	OpenExecutor func() (Executor, error)
+	MCP          map[string]config.MCPServer
+	// CheckMCP tells why a server the session opened may not be called now. It is asked before every request and call.
+	CheckMCP      func(name string, opened config.MCPServer) error
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Review        bool
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
 	Stall         time.Duration
 	Harness       []HarnessTool
+	// Missing answers for the tools that the assistant had when the transcript began and Harness has not. It goes on
+	// seeing them, so that what the model keeps of the conversation still holds. Without it they are gone.
+	Missing func(context.Context, json.RawMessage) (ToolResult, error)
 }
 
 type ToolResult struct {
 	Text            string
 	End             Reason
 	InstructionFrom string // Set by the harness only when a sender actually supplied this output.
+	Picture         []byte // A JPEG that goes with the text.
 }
 
 type HarnessTool struct {
@@ -59,7 +67,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	switch role {
 	case "assistant":
 		builtins = slices.Clone(workspaceTools)
-		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다."
+		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다. 저장소의 Git 설정·훅은 바꾸지 못하니 필요하면 사용자에게 부탁한다."
 	case "implementer":
 		reporting := report
 		reporting.optional = []string{"dispositions"}
@@ -83,7 +91,7 @@ func (tools Tools) validateRole(role string) error {
 		return fmt.Errorf("MCP requires an implementer or assistant session")
 	}
 	if tools.ExternalMCP != nil && role != "assistant" {
-		return fmt.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
+		return lang.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
 	}
 	if (role == "orchestrator" || role == "reader") != (tools.OpenExecutor == nil) {
 		return fmt.Errorf("invalid executor for role %q", role)
@@ -99,7 +107,7 @@ func (tools Tools) validateNames(role string) error {
 	for _, h := range tools.Harness {
 		if h.Builtin != "" {
 			if role != "reader" || h.Builtin != "web_search" || names[h.Builtin] || h.Run != nil || h.Name != "" {
-				return fmt.Errorf("잘못된 내장 도구 %q", h.Builtin)
+				return lang.Errorf("잘못된 내장 도구 %q", h.Builtin)
 			}
 			names[h.Builtin] = true
 			continue
@@ -123,31 +131,65 @@ func (s *conversation) toolSpecs() []codex.ToolSpec {
 	return specs
 }
 
-func (s *conversation) permitTool(ctx context.Context, call codex.Item) (string, error) {
-	if s.Role == "assistant" {
-		if s.Permit == nil {
-			return "error: 대화 권한 판정이 설정되지 않음", nil
-		}
-		// MCP checks the arguments delivered to the server after extracting the reader question.
-		if !strings.HasPrefix(call.Name, "mcp__") {
-			var read func(string) (string, bool)
-			if call.Name == "shell" {
-				if _, err := s.builtinArgs(call); err != nil {
-					return "error: " + err.Error(), nil
-				}
-				e, err := s.Tools.OpenExecutor()
-				if err != nil {
-					return "", err
-				}
-				read = func(path string) (string, bool) { return s.read(e, path) }
+// Aid is what a permission check can learn of a call beyond its arguments.
+type Aid struct {
+	// Read runs the read tool, for a shell command that only prints a file.
+	Read func(path string) (string, bool)
+	// Change is what a file tool would do to its file. It gives nil when that cannot be told.
+	Change func(context.Context) *linediff.Change
+	// Agent runs the call by itself, with its own tools and outside Theora's sandbox. It is empty for a call Theora runs.
+	Agent codex.Provider
+}
+
+// Ask is a call to decide about before it runs.
+type Ask struct {
+	Call codex.Item
+	Aid
+}
+
+func (s *conversation) permitOne(ctx context.Context, call codex.Item, aid Aid) (string, error) {
+	refused, err := s.Permit(ctx, []Ask{{call, aid}})
+	if err != nil {
+		return "", err
+	}
+	return refused[0], nil
+}
+
+// permitTools gives the refusals of calls that run together, empty for one that may run.
+func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]string, error) {
+	refused := make([]string, len(calls))
+	if s.Role != "assistant" {
+		return refused, ctx.Err()
+	}
+	if s.Permit == nil {
+		return []string{"error: 대화 권한 판정이 설정되지 않음"}, nil
+	}
+	// MCP checks the arguments delivered to the server after extracting the reader question.
+	if strings.HasPrefix(calls[0].Name, "mcp__") {
+		return refused, ctx.Err()
+	}
+	asks := make([]Ask, len(calls))
+	for i, call := range calls {
+		asks[i].Call = call
+		switch call.Name {
+		case "write", "edit":
+			asks[i].Change = func(ctx context.Context) *linediff.Change { return s.plannedChange(ctx, call) }
+		case "shell":
+			if _, err := s.builtinArgs(call); err != nil {
+				return []string{"error: " + err.Error()}, nil
 			}
-			out, err := s.Permit(ctx, call, read)
-			if out != "" || err != nil {
-				return out, err
+			e, err := s.Tools.OpenExecutor()
+			if err != nil {
+				return nil, err
 			}
+			asks[i].Read = func(path string) (string, bool) { return s.read(e, path) }
 		}
 	}
-	return "", ctx.Err()
+	refused, err := s.Permit(ctx, asks)
+	if err == nil {
+		err = ctx.Err()
+	}
+	return refused, err
 }
 
 func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
@@ -158,6 +200,11 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 				return ToolResult{Text: "error: invalid JSON arguments"}, nil, nil
 			}
 			output, err := h.Run(ctx, args)
+			if err == nil && output.Picture != nil {
+				if wrong := s.addImage(call.Name, "jpeg", output.Picture); wrong != nil {
+					output.Text += "\nerror: " + wrong.Error()
+				}
+			}
 			return output, nil, err
 		}
 	}

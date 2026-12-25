@@ -11,3 +11,9 @@ func (s *Store) RunFolders() ([]RunFolders, error) {
 		return r.Scan(&f.ID, &f.Run, &f.Workspace, &f.Reason)
 	})
 }
+
+// OpenRuns lists Tasks recorded as running, except those whose landing is not settled.
+func (s *Store) OpenRuns() ([]string, error) {
+	return readRows(s.db, "SELECT id FROM tasks JOIN item_lifetimes USING(id) WHERE tasks.status IN ('running','landing') AND NOT landing_pending",
+		func(r *sql.Rows, id *string) error { return r.Scan(id) })
+}

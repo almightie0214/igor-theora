@@ -1,17 +1,31 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { Icon, IconButton } from './icons'
+import { say } from './text'
 
 /** A choice that would push the page if it opened in place floats over it instead. */
-export function Modal({title, close, children}: {title: string; close: () => void; children: ReactNode}) {
-  return <Dialog isOpen width={520} aria-label={title} onOpenChange={open => {if (!open) close()}}>
-    <div className="modal-head"><h3>{title}</h3><IconButton name="close" label="닫기" onClick={close}/></div>
+export function Modal({title, width = 520, close, children}: {title: string; width?: number; close: () => void; children: ReactNode}) {
+  return <Dialog isOpen width={width} aria-label={title} onOpenChange={open => {if (!open) close()}}>
+    <div className="modal-head"><h3>{title}</h3><IconButton name="close" label={say('닫기')} onClick={close}/></div>
     {children}
   </Dialog>
 }
 
-export function ConfirmAction({title,description,action,close,confirm}: {
-  title:string; description:string; action:'멈춤'|'지우기'; close:()=>void; confirm:()=>void
+/** Something small that cannot be undone takes a second press in the same place, and lets go after three seconds.
+ * Without sure words one press does it. An icon's button says its name. */
+export function SureButton({label, name, sure, className = 'btn', run}: {label: ReactNode; name?: string; sure: string; className?: string; run: () => void}) {
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    if (!asked) return
+    const timer = setTimeout(() => setAsked(false), 3000)
+    return () => clearTimeout(timer)
+  }, [asked])
+  return <button type="button" className={asked ? className + ' sure' : className} title={asked ? undefined : name} aria-label={asked ? undefined : name}
+    onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) return setAsked(true); if (!sure || e.detail < 2) { setAsked(false); run() }}}>{asked ? sure : label}</button>
+}
+
+export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,confirm}: {
+  title:string; description:ReactNode; action:'stop'|'delete'|'pr'; label?:string; close:()=>void; confirm:()=>void
 }) {
   return <Dialog isOpen className="s-dialog stop-dialog" width={420} role="alertdialog" aria-label={title}
     onOpenChange={open => {if (!open) close()}}
@@ -20,9 +34,9 @@ export function ConfirmAction({title,description,action,close,confirm}: {
     }}>
     <header>{title}</header>
     <div className="s-dialog-body">{description}</div>
-    <footer><small>Enter = 취소 · Esc = 닫기</small>
-      <button className="s-text" data-autofocus onClick={close}>취소</button>
-      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === '멈춤' ? 'stop' : 'trash'}/>{action}</button>
+    <footer><small>{say('Enter = 취소 · Esc = 닫기')}</small>
+      <button className="s-text" data-autofocus onClick={close}>{say('취소')}</button>
+      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'delete' ? 'trash' : action}/>{label}</button>
     </footer>
   </Dialog>
 }

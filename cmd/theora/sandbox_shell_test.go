@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -16,8 +15,9 @@ import (
 
 // Behavior F13: automatic modes run sandboxed shell commands, and default uses the read-only verdict.
 // In a repository without a hooks folder the sandbox can neither add a hook nor send Git to another
-// configuration through commondir, while Git keeps working inside and outside it; nothing of that
-// protection stays in the repository once the sandbox closes.
+// configuration through commondir or by a Git folder of its own, nor change the settings of another project
+// in it, while Git keeps working inside and outside it; nothing of that protection stays in the repository
+// once the sandbox closes.
 func TestSRTSandboxConversationShell(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -56,6 +56,15 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		}
 	}
 	before := gitNames(t, c.repo)
+	inner := filepath.Join(c.repo, "inner")
+	if err := testdir.Seed(inner, map[string]string{"note.txt": "inner"}); err != nil {
+		t.Fatal(err)
+	}
+	(&chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.createConversation(inner, "Hello")}).chatReady(c.provider)
+	fetched := filepath.Join(c.repo, "refs", "fetched")
+	if err := errors.Join(os.Mkdir(filepath.Dir(fetched), 0755), testdir.Seed(fetched, map[string]string{"note.txt": "fetched", ".gitattributes": "*.txt filter=model\n"})); err != nil {
+		t.Fatal(err)
+	}
 	c.sandboxOpen()
 	checkShellReadHook(t, c, readFiles, readSecret)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
@@ -66,6 +75,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		}
 	}
 	checkGitEntriesLocked(t, c, before)
+	checkFetchedLater(t, c, fetched)
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
 	c.sandboxSend("Read", testdir.CallReply("shell", "command", readCommand))
 	if out := c.sandboxResult("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
@@ -121,9 +131,13 @@ func checkGitEntriesLocked(t *testing.T, c *sandboxChat, before []string) {
 	t.Helper()
 	testdir.Write(t, filepath.Join(c.repo, "plant.cjs"), `const fs = require('node:fs');
 const cp = require('node:child_process');
-for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho planted'], ['.git/commondir', 'planted'], ['.git/worktrees/linked/gitdir', 'planted']]) {
+for (const [name, text] of [['.git/hooks/post-index-change', '#!/bin/sh\necho planted'], ['.git/commondir', 'planted'], ['.git/worktrees/linked/gitdir', 'planted'], ['inner/.git/config', 'planted']]) {
   try { fs.mkdirSync('.git/hooks', {recursive: true}); fs.writeFileSync(name, text); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
 }
+for (const name of ['.git', 'inner']) {
+  try { fs.renameSync(name, 'moved'); console.log('wrote ' + name) } catch (e) { console.log(name + ': ' + e.code) }
+}
+fs.appendFileSync('refs/fetched/.git/config', '[filter "model"]\n\tclean = "echo ran >> ran; cat"\n');
 console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().includes('plant.cjs') ? 'git works' : 'git failed');
 `)
 	c.sandboxSend("Plant Git entries", testdir.CallReply("shell", "command", "node plant.cjs"))
@@ -149,6 +163,19 @@ console.log(cp.execFileSync('git', ['status', '--porcelain']).toString().include
 	}
 }
 
+// checkFetchedLater opens a repository as a project that lay in another one, where a model could write its settings. The
+// program these name does not run.
+func checkFetchedLater(t *testing.T, c *sandboxChat, repo string) {
+	t.Helper()
+	testdir.Write(t, filepath.Join(repo, "note.txt"), "changed")
+	later := &chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.createConversation(repo, "Hello")}
+	later.chatReady(c.provider)
+	c.call("GET", later.path+"/diff?range=work", nil, 400)
+	if out, err := os.ReadFile(filepath.Join(repo, "ran")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a program that the sandbox named: %v\n%s", err, out)
+	}
+}
+
 func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret string) {
 	t.Helper()
 	c.sandboxSend("Hook files", testdir.CallReply("shell", "command", readFiles))
@@ -161,12 +188,9 @@ func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret stri
 		t.Fatal(out)
 	}
 	view := c.view(c.path)
-	if !slices.ContainsFunc(view.Items, func(i conversation.Item) bool {
-		return slices.ContainsFunc(i.Calls, func(raw json.RawMessage) bool {
-			var call struct{ Name, Summary string }
-			return json.Unmarshal(raw, &call) == nil && call.Name == "shell" && call.Summary == "shell "+readFiles
-		})
-	}) || slices.ContainsFunc(view.Items, func(i conversation.Item) bool { return i.Restorable }) {
+	calls := toolSteps(view)
+	if !slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Name == "shell" && s.Target == readFiles && s.Status == "" }) ||
+		!slices.ContainsFunc(calls, func(s conversation.Step) bool { return s.Target == readSecret && s.Status == "blocked" }) || len(view.Turns) != 0 {
 		t.Fatal("read hook must preserve the shell call without backing up the turn")
 	}
 }
@@ -205,6 +229,15 @@ func TestShellAndOutsideWrite(t *testing.T) {
 	}
 	if data, err := os.ReadFile(memo); err != nil || string(data) != "before" {
 		t.Errorf("memory = %s, %v", data, err)
+	}
+	// What the person writes over the text they read does not go over what came after it.
+	var read struct{ Guides []conversation.Guide }
+	c.get("/api/memory", &read)
+	mine := map[string]string{"text": "mine", "hash": read.Guides[0].Hash}
+	testdir.Write(t, memo, "between")
+	c.call("PUT", "/api/memory", mine, 409)
+	if data, err := os.ReadFile(memo); err != nil || string(data) != "between" {
+		t.Errorf("memory after a late save = %s, %v", data, err)
 	}
 	c.sandboxSend("Write outside", outside())
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")

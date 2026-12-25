@@ -107,7 +107,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	// An ACL restore can open the file and break the oplock before the
 	// archive reaches it. Let the worker exit with the repository grant
 	// still held, so the archive itself triggers the break.
-	c.call("PUT", "/api/sandbox/settings", map[string]int{"idle_seconds": 1}, 200)
+	c.goBack(first, startedTurn(t, c.view(first), "Use this repository."), "talk", 200)
 	waitBoxes(t, j.home, j.profile, 0)
 	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)
@@ -117,7 +117,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	file, want, text := attachment, http.StatusBadRequest, "보관 중 자료가 바뀜"
 	if publish {
 		file = oneArchivePath(t, j.home, "data", "sandbox-records", "repos-*.json")
-		want, text = http.StatusOK, `"ok":true`
+		want, text = http.StatusOK, `"sides":0`
 	}
 	resume, checkResult := pauseArchive(t, c, first, file, want, text)
 	defer resume()
@@ -155,7 +155,7 @@ func openArchiveChats(t *testing.T, j *consoleJob, c *testConsole, provider chat
 		t.Helper()
 		var created struct{ ID string }
 		c.listChatModels("openai")
-		data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "repo": j.repo, "task": j.id, "text": title, "mode": "auto"}, 200)
+		data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": j.repo, "task": j.id, "text": title, "mode": "auto"}, 200)
 		if err := json.Unmarshal(data, &created); err != nil {
 			t.Fatal(err)
 		}

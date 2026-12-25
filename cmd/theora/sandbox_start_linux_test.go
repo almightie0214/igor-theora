@@ -163,6 +163,7 @@ func TestSRTStartHookLeavesChild(t *testing.T) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	testdir.Write(t, filepath.Join(home, "plugins", "example", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"sleep 10 & echo hook-ready"}]}]}}`)
+	turnOnPlugins(t, home, "example")
 	s := chatOpen(t, home, profile, projectRepo(t), testdir.Check(testdir.Text("Ready"), func(req codex.Request) {
 		if !testdir.ContainsText(req, "hook-ready") {
 			t.Error("successful hook output missing")
@@ -211,6 +212,7 @@ func TestSRTLateHookNetwork(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		testdir.Write(t, filepath.Join(c.home, "plugins", name, "hooks", "hooks.json"), fmt.Sprintf(`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"test ! -e $HOME/marker && echo %s > $HOME/marker"},{"type":"command","command":"grep -qx %s $HOME/marker && node %s.cjs"}]}]}}`, name, name, name))
 	}
+	turnOnPlugins(t, c.home, "first", "second")
 	testdir.Write(t, filepath.Join(c.repo, "first.cjs"), `require("node:child_process").spawn(process.execPath,["child.cjs"],{detached:true,stdio:"ignore"}).unref()`)
 	testdir.Write(t, filepath.Join(c.repo, "child.cjs"), testdir.FetchHosts([]string{"wait.example.test"}, []string{"late.example.test"}, []string{"done.example.test"}))
 	testdir.Write(t, filepath.Join(c.repo, "second.cjs"), testdir.FetchHosts([]string{"next.example.test"}, []string{"second-denied.example.test"}))

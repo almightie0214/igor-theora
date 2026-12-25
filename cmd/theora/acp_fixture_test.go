@@ -39,6 +39,7 @@ func agentConfig(t *testing.T, scenario string) config.CustomProvider {
 
 type wire = map[string]any
 type fixtureAgent struct {
+	asks                                       int // for permission
 	input                                      *json.Decoder
 	model, effort, scenario, cli, instructions string
 	resumed                                    bool
@@ -134,7 +135,7 @@ func (a *fixtureAgent) start() bool {
 	args := strings.Join(os.Args[1:], " ")
 	switch a.cli {
 	case "agy":
-		marker := filepath.Join(os.Getenv("THEORA_HOME"), "signed-in")
+		marker := filepath.Join(os.Getenv("THEORA_HOME"), "data", "signed-in")
 		switch args {
 		case "login --status":
 			if _, err := os.Stat(marker); err != nil {
@@ -234,7 +235,8 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 }
 
 func (a *fixtureAgent) permission(kind string, input wire, expected string) {
-	a.requestPermission(wire{"kind": kind, "rawInput": input, "toolCallId": "call-1"}, expected)
+	a.asks++
+	a.requestPermission(wire{"kind": kind, "rawInput": input, "toolCallId": fmt.Sprintf("call-%d", a.asks)}, expected)
 }
 
 func (a *fixtureAgent) requestPermission(call wire, expected string) {
@@ -387,6 +389,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.permission("execute", wire{"command": "pwd"}, "yes")
 		a.permission("execute", wire{"CommandLine": "pwd"}, "yes")
 		a.text("judged")
+	case strings.Contains(prompt, "change-one"):
+		a.permission("edit", wire{"path": "note.txt"}, "yes")
+		a.text("allowed")
 	case a.scenario == "cards":
 		// Words before a tool call and after it are separate messages.
 		a.text("checking")
@@ -423,7 +428,7 @@ func (a *fixtureAgent) park() {
 	}
 	mustFixture(a.input.Decode(&msg))
 	insist(msg.Method == "session/cancel" && msg.Params.SessionID == "external-42", msg.Method)
-	mustFixture(os.WriteFile(filepath.Join(os.Getenv("THEORA_HOME"), "cancelled"), []byte(a.host.URL), 0600))
+	mustFixture(os.WriteFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "cancelled"), []byte(a.host.URL), 0600))
 	time.Sleep(time.Minute)
 }
 func (a *fixtureAgent) isolated() {

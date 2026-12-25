@@ -62,22 +62,13 @@ func (l *mcpStderr) started() {
 	l.progressLine = bytes.Buffer{}
 }
 
-func (l *mcpStderr) lines() []string {
+// last is the file with all that the server said, if it has one, and its last lines.
+func (l *mcpStderr) last() (path string, lines []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	lines := slices.Clone(l.completed)
+	lines = slices.Clone(l.completed)
 	if len(l.current) > 0 {
 		lines = append(lines, string(l.current))
 	}
-	return lines
-}
-
-func (l *mcpStderr) diagnostic() string {
-	l.mu.Lock()
-	path := l.path
-	l.mu.Unlock()
-	if path == "" {
-		return ""
-	}
-	return strings.Join(append([]string{"stderr: " + path}, l.lines()...), "\n")
+	return l.path, lines
 }

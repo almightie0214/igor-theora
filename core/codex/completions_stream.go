@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -52,6 +53,7 @@ func decodeCompletions(r io.Reader, stream Stream) (Response, error) {
 	result := Response{}
 	var body strings.Builder
 	calls := make(map[int]*completionCall)
+	var thinking Thinking
 	finished := false
 	err := Frames(r, func(_, data string) (bool, error) {
 		if strings.TrimSpace(data) == "[DONE]" {
@@ -79,6 +81,12 @@ func decodeCompletions(r io.Reader, stream Stream) (Response, error) {
 			return false, nil
 		}
 		choice := chunk.Choices[0]
+		if thought := cmp.Or(choice.Delta.ReasoningContent, choice.Delta.Reasoning); thought != "" {
+			thinking.Add(stream, thought)
+		}
+		if choice.Delta.Content != "" || len(choice.Delta.ToolCalls) > 0 || choice.FinishReason != nil {
+			thinking.End(stream)
+		}
 		stream.Text(choice.Delta.Content)
 		applyCompletionDelta(&body, calls, choice.Delta)
 		if choice.FinishReason != nil {

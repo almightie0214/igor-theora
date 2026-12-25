@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -23,16 +24,16 @@ func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out 
 	if p.Transport() == "cli" {
 		return loginCLI(ctx, dir, p, out)
 	}
-	code := lang.Current()
+	language := config.CurrentLanguage()
 	if p.ServiceAccount {
-		fmt.Fprintln(out, lang.Text(code, "Vertex 서비스 계정 JSON을 입력하세요:"))
+		fmt.Fprintln(out, language.Say("Vertex 서비스 계정 JSON을 입력하세요:"))
 		var service json.RawMessage
 		if json.NewDecoder(in).Decode(&service) != nil {
 			return codex.ErrAuthFileInvalid
 		}
 		return RegisterKey(ctx, dir, p, "", service)
 	}
-	fmt.Fprintln(out, p.Name, lang.Text(code, "API 키를 입력하세요:"))
+	fmt.Fprintln(out, p.Name, language.Say("API 키를 입력하세요:"))
 	key, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
@@ -40,7 +41,7 @@ func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out 
 	return RegisterKey(ctx, dir, p, key, nil)
 }
 
-var ErrEmptyKey = errors.New("API 키가 비어 있습니다")
+var ErrEmptyKey = lang.Errorf("API 키가 비어 있습니다")
 
 func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, service json.RawMessage) (err error) {
 	if p.Transport() == "cli" {
@@ -56,13 +57,13 @@ func RegisterKey(ctx context.Context, dir string, p codex.Provider, key string, 
 
 func LoginSubscription(ctx context.Context, dir, name string, device bool, client *http.Client, show func(string, string) error) error {
 	if !codex.IsSubscription(name) || device && name != "codex" {
-		return errors.New("지원하지 않는 구독 로그인 방식입니다")
+		return lang.Errorf("지원하지 않는 구독 로그인 방식입니다")
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	opts := codex.LoginOptions{Provider: name, Client: client, Show: show}
+	opts := codex.LoginOptions{Provider: name, Client: client, Show: show, Language: config.CurrentLanguage()}
 	login := codex.Login
 	if device {
 		login = codex.LoginDevice

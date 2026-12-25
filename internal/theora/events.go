@@ -17,24 +17,32 @@ func (a *consoleAPI) startCursor(r *http.Request) (int64, error) {
 	}
 	return a.db.LastEventID()
 }
+
+// events streams what happens. A screen in the background asks for the states of conversations and Tasks only.
 func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
-	updates, release := a.listenUpdates()
+	background := r.URL.Query().Get("only") == "attention"
+	updates, release := a.listenUpdates(background)
 	defer release()
 	after, err := a.startCursor(r)
 	if err != nil {
-		respond(w, nil, err)
+		a.respond(w, nil, err)
 		return
 	}
-	changed, err := a.subscription()
-	if err != nil {
-		respond(w, nil, err)
-		return
-	}
+	changed := a.nextChange()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	controller := http.NewResponseController(w)
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
+	if _, err := fmt.Fprint(w, attentionFrame(true, a.conversations.Attentions())); err != nil {
+		return
+	}
+	if background {
+		if controller.Flush() == nil {
+			waitForChange(r.Context(), nil, updates, ping.C, w, controller)
+		}
+		return
+	}
 	// ready ends the replay and carries the cursor even when nothing was missed.
 	after, err = a.sendEvents(w, after)
 	if err != nil {
@@ -44,9 +52,7 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for controller.Flush() == nil && waitForChange(r.Context(), changed, updates, ping.C, w, controller) {
-		if changed, err = a.subscription(); err != nil {
-			return
-		}
+		changed = a.nextChange()
 		if after, err = a.sendEvents(w, after); err != nil {
 			return
 		}

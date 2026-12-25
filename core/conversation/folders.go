@@ -1,12 +1,15 @@
 package conversation
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/permission"
 )
 
 type Folder struct {
@@ -29,7 +32,7 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 		return FolderList{Folders: roots()}, nil
 	}
 	if !filepath.IsAbs(path) {
-		return FolderList{}, errors.New("폴더 절대 경로가 필요함")
+		return FolderList{}, lang.Errorf("폴더 절대 경로가 필요함")
 	}
 	path = filepath.Clean(path)
 	e.settings.Lock()
@@ -39,11 +42,11 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 		return FolderList{}, err
 	}
 	locked := func(name string) bool {
-		d := rules.Decide("", "auto", "read", name)
+		d := rules.Decide(permission.Place{}, "auto", "read", name)
 		return d.Effect == "deny" && d.Rule != nil && d.Rule.Locked
 	}
 	if locked(path) {
-		return FolderList{}, errors.New("잠긴 폴더")
+		return FolderList{}, lang.Errorf("잠긴 폴더")
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
@@ -72,15 +75,11 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 			continue
 		}
 		// ponytail: one stat per child for the git mark; a folder with thousands of children pays for it.
-		list.Folders = append(list.Folders, Folder{Name: name, Path: full, Git: isGit(full)})
+		git, _ := gitops.HasGit(full) // One that cannot be read only misses its mark.
+		list.Folders = append(list.Folders, Folder{Name: name, Path: full, Git: git})
 	}
 	slices.SortFunc(list.Folders, func(a, b Folder) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return list, nil
-}
-
-func isGit(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil
 }
 
 func roots() []Folder {

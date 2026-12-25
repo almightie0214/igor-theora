@@ -1,13 +1,14 @@
 import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, isRunning, isStopped, panelPath, roleName, taskPath, type Task } from './api'
-import { modes, type View } from './conversation'
-import { Elapsed, timeOf } from './detail'
+import { conversationEndpoint, endReason, isRunning, isStopped, nothingToChange, panelPath, roleName, taskPath, type Task } from './api'
+import { leaveOf, leaves, type View } from './conversation'
+import { Elapsed, pieceName, timeOf } from './detail'
 import { Icon } from './icons'
 import { ErrorBand } from './Panel'
 import { VisibleClock } from './VisibleClock'
 import { useRead } from './useRead'
 import './agents.css'
+import { say } from './text'
 
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
 interface AgentSession { role: string; piece: string | null; ended_at: string | null; model: string }
@@ -18,29 +19,29 @@ export interface Agents { run: string; roles: RoleModel[]; tasks: AgentTask[]; b
 type State = 'run' | 'done' | 'fail' | ''
 interface Node {
   key: string; mark: string; name: string; sub: ReactNode; state: State; word: string
-  job?: Job; go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
+  job?: Job; go?: () => void; hint?: string; /** Opens what it and the orchestrator said to each other. */ said?: () => void; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
 }
 
 const mark = (model: string) => (model[0] || '?').toUpperCase()
-const words: Record<State, string> = {run: '도는 중', done: '끝남', fail: '멈춤', '': ''}
-const roleNames: Record<string, string> = {reader: '읽는 모델'}
-const readerOrder = ['reader', 'judge', 'design-review']
+const words: Record<State, string> = {run: say('도는 중'), done: say('끝남'), fail: say('멈춤#상태'), '': ''}
+const roleNames: Record<string, string> = {reader: say('읽는 모델')}
+const readerOrder = ['reader', 'judge', 'design-review', 'review']
 
 /** The conversation's agents as a tree: background commands, reading models, then Tasks with their sessions. */
 function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (call?: number) => void, go: (path: string) => void): Node {
   const assistant = data.roles.find(r => r.role === 'assistant')?.model || view.model.model
-  const busy = ['working', 'preparing', 'asking'].includes(view.status)
+  const busy = ['working', 'preparing', 'asking', 'rewinding'].includes(view.status)
   const node = (n: Partial<Node> & Pick<Node, 'key' | 'name' | 'sub'>): Node =>
     ({mark: '?', state: '', word: words[n.state || ''], kids: [], ...n})
   const jobs = data.background.map(j => {
     const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
     return node({key: 'bg' + j.n, job: j, mark: '>_', name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
       word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state],
-      go: () => go(panelPath(view.id, 'terminal', {job: j.n})), hint: '누르면 출력 보기 (터미널)'})
+      go: () => go(panelPath(view.id, 'terminal', {job: j.n, run: data.run})), hint: say('누르면 출력 보기 (터미널)')})
   })
   const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
-    name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: r.calls + '회',
-    go: r.call ? () => chat(r.call!) : undefined, hint: '누르면 그 도구 호출로'}))
+    name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: say('{calls}회', {calls: r.calls}),
+    go: r.call ? () => chat(r.call!) : undefined, hint: say('누르면 그 도구 호출로')}))
   const tasks = data.tasks.map(t => {
     const live = isRunning(t), path = taskPath(t.id, view.id)
     // A session or piece left open by a Task that no longer runs was cut off.
@@ -50,25 +51,25 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const orchestrators = t.sessions.filter(s => s.role === 'orchestrator'), orchestrator = orchestrators.at(-1)
     const pieces = t.pieces.map(p => {
       const implementer = last('implementer', p.id)
-      const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : 'fail'
-      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: p.id + ' · 구현자', sub: [implementer?.model, p.reviews > 0 && '리뷰 ' + p.reviews].filter(Boolean).join(' · '),
-        state, go: () => go(piecePath(p.id)), hint: '누르면 조각 상세'})
+      const state: State = p.status === 'running' || p.status === 'asking' ? (live ? 'run' : 'fail') : p.status === 'done' ? 'done' : p.status === 'stopped' ? '' : 'fail'
+      return node({key: t.id + '/' + p.id, mark: mark(implementer?.model || ''), name: pieceName(p.id), sub: [implementer?.model, p.reviews > 0 && say('리뷰 {reviews}', {reviews: p.reviews})].filter(Boolean).join(' · '),
+        state, go: () => go(piecePath(p.id)), hint: say('누르면 대화 보기'), said: () => go(path + '/record?said=' + encodeURIComponent(p.id))})
     })
     const reviewer = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
     return node({key: t.id, mark: 'T', name: t.id + ' ' + t.title, fold: true,
-      sub: [t.ended_at && endReason(t.end_reason), t.round > 0 && '회차 ' + t.round].filter(Boolean).join(' · ') || '기다림', state,
-      go: () => go(path), hint: '누르면 Task 보기',
+      sub: [t.ended_at && (t.unchanged ? nothingToChange : endReason(t.end_reason)), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
+      go: () => go(path), hint: say('누르면 Task 보기'),
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
-        sub: [orchestrator.model, '세션 ' + orchestrators.length].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(path), hint: '누르면 Task 진행 탭',
+        sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(piecePath('orchestrator')), hint: say('누르면 대화 보기'),
         kids: [...pieces, ...reviewer ? [node({key: t.id + '/reviewer', mark: mark(reviewer.model), name: roleName('reviewer'), sub: reviewer.model,
-          state: session(reviewer), go: () => go(path), hint: '누르면 Task 진행 탭'})] : []]})],
+          state: session(reviewer), go: () => go(piecePath('reviewer')), hint: say('누르면 대화 보기'), said: () => go(path + '/record?said=reviewer')})] : []]})],
     })
   })
-  return node({key: 'root', mark: mark(assistant), name: '대화 도우미', sub: assistant + ' · ' + modes[view.mode],
+  return node({key: 'root', mark: mark(assistant), name: say('대화 도우미'), sub: assistant + ' · ' + leaves[leaveOf(view)],
     state: busy ? 'run' : view.status === 'error' ? 'fail' : '',
-    word: view.sandbox_pending ? '샌드박스 준비 중' : {working: '작업 중', preparing: '준비 중', asking: '묻는 중', error: '오류'}[view.status] || '',
-    go: () => chat(), hint: '누르면 대화 맨 아래로', kids: [...jobs, ...readers, ...tasks]})
+    word: view.sandbox_pending ? say('샌드박스 준비 중') : {working: say('작업 중'), preparing: say('준비 중'), asking: say('묻는 중'), error: say('오류')}[view.status] || '',
+    go: () => chat(), hint: say('누르면 대화 맨 아래로'), kids: [...jobs, ...readers, ...tasks]})
 }
 
 /** §7 agent graph: a simple tree, one column per depth with siblings stacked, SVG elbows under HTML cards. */
@@ -110,11 +111,12 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
           <span className="mi">{n.mark}</span>
           <span className="tx"><b>{n.name}</b><span>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
+        {n.said && <button type="button" className="wire" style={{left: x - GX, top: y, width: GX, height: H}} title={say('조율자와 주고받은 말')} aria-label={say('{name}와 조율자가 주고받은 말', {name: n.name})} onClick={n.said}><Icon name="comment"/></button>}
         {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>
           <JobControls job={n.job} conversation={view.id} run={data.run}/></div>}
         {n.fold && data.tasks.find(t => t.id === n.key)?.sessions.some(s => s.role === 'orchestrator') &&
-          <button className="gexp" style={{left: x + W - 10, top: y + H / 2 - 10}} title={unfolded ? '접기' : '펼치기'}
-            aria-label={n.key + ' ' + (unfolded ? '접기' : '펼치기')} aria-expanded={unfolded}
+          <button className="gexp" style={{left: x + W - 10, top: y + H / 2 - 10}} title={unfolded ? say('접기') : say('펼치기')}
+            aria-label={n.key + ' ' + (unfolded ? say('접기') : say('펼치기'))} aria-expanded={unfolded}
             onClick={() => setFolds(f => ({...f, [n.key]: !unfolded}))}><Icon name={unfolded ? 'minus' : 'plus'}/></button>}
       </Fragment>
     })}
@@ -125,6 +127,6 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
 export function AgentPanel({view, version, ...rest}: {view: View; version: string; compact: boolean; chat: (call?: number) => void; go: (path: string) => void}) {
   const agents = useRead<Agents>(conversationEndpoint(view.id) + '/agents', version)
   return <div className="pbody">
-    {agents?.error && <ErrorBand stage="관계도" text={agents.error}/>}
+    {agents?.error && <ErrorBand stage={say('관계도')} text={agents.error}/>}
     {agents?.data && <AgentGraph view={view} data={agents.data} {...rest}/>}</div>
 }

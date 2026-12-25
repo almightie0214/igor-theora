@@ -34,7 +34,7 @@ func ReadReports(ctx context.Context, path string) ([]reportLine, error) {
 			var report Report
 			if json.Unmarshal([]byte(item.Arguments), &report) == nil {
 				pending[item.CallID] = len(lines)
-				lines = append(lines, reportLine{At: row.At, Text: report.consoleText()})
+				lines = append(lines, reportLine{At: row.At, Text: report.Text()})
 			}
 		case item.Kind == "function_call_output":
 			if i, ok := pending[item.CallID]; ok {
@@ -54,7 +54,8 @@ func ReadReports(ctx context.Context, path string) ([]reportLine, error) {
 	return slices.DeleteFunc(lines, func(l reportLine) bool { return l.Text == "" }), err
 }
 
-func (r Report) consoleText() string {
+// Text is the report as a person reads it.
+func (r Report) Text() string {
 	var lines []string
 	if r.Summary != "" {
 		lines = append(lines, r.Summary)

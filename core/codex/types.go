@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Tried struct {
@@ -20,6 +22,13 @@ type Tried struct {
 }
 
 type Destination struct{ Provider, Model, Account string }
+
+// Left is what answered last, and why it did not answer this request.
+type Left struct {
+	Destination
+	Kind   string // as in FailureDetail
+	Window string // the full quota window, when that is the reason
+}
 
 // Route keeps a turn's requests on the provider machine that holds the turn's
 // prompt cache. The token is valid only at the destination that issued it.
@@ -34,6 +43,26 @@ type StreamEvent struct {
 	Restart bool
 	// Part marks text that starts another message of the same turn, as a CLI agent writes between tool calls.
 	Part bool
+	// Retry tells of a wait before the request is sent again. Restart follows it.
+	Retry *Retry
+	// Thought tells that the model thinks or stopped thinking.
+	Thought *Thought
+}
+
+// Thought holds the next piece of the thinking's summary, or all of it when Done.
+// Many models send no summary, or only send it at the end.
+type Thought struct {
+	Text string
+	Done bool
+}
+
+// Retry is the wait before one more try. Busy says the provider had too much to do; otherwise
+// it could not be reached or the answer broke off.
+type Retry struct {
+	Busy bool      `json:"busy,omitzero"`
+	At   time.Time `json:"at"`
+	Try  int       `json:"try"`
+	Of   int       `json:"of"`
 }
 
 // Stream runs synchronously on the response reader goroutine. A slow callback delays reads.
@@ -45,6 +74,36 @@ func (s Stream) Text(text string) {
 	}
 }
 
+// Thinking tells a stream of one stretch of thinking after another.
+type Thinking struct {
+	on   bool
+	text string
+}
+
+// Add begins a stretch, with or without words, or adds words to the one that is on.
+func (t *Thinking) Add(s Stream, text string) {
+	if t.on && text == "" {
+		return
+	}
+	t.on = true
+	t.text += text
+	if s != nil {
+		s(StreamEvent{Thought: &Thought{Text: text}})
+	}
+}
+
+// End ends the stretch, if one is on.
+func (t *Thinking) End(s Stream) {
+	if !t.on {
+		return
+	}
+	text := t.text
+	*t = Thinking{}
+	if s != nil {
+		s(StreamEvent{Thought: &Thought{Text: text, Done: true}})
+	}
+}
+
 type Request struct {
 	Destination                        Destination `json:"-"`
 	Stream                             Stream      `json:"-"`
@@ -53,10 +112,16 @@ type Request struct {
 	Items                              []Item
 	Tools                              []ToolSpec
 	// LongCache marks zero-based input item endings.
-	LongCache         []int
-	Preferred         Destination
-	Route             Route `json:"-"`
-	DeveloperContract bool  `json:"-"`
+	LongCache []int
+	Preferred Destination
+	// Answered is what answered last, though the person may have chosen another model since.
+	Answered          Destination `json:"-"`
+	Route             Route       `json:"-"`
+	DeveloperContract bool        `json:"-"`
+	// Thoughts asks for a summary of the thinking, for a person to read.
+	Thoughts bool `json:"-"`
+	// ReadOnly leaves out the agents that run commands of their own: nothing may change by this request.
+	ReadOnly bool
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool
@@ -142,6 +207,7 @@ type Response struct {
 	AuthRevision             string         `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
+	Left                     *Left `json:"-"`
 	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage
@@ -226,8 +292,9 @@ func (e *ErrQuotaReached) Error() string {
 
 type ErrWebSearchUnsupported struct{ Provider string }
 
-func (e *ErrWebSearchUnsupported) Error() string {
-	return "웹 검색이 없는 provider: " + e.Provider
+func (e *ErrWebSearchUnsupported) Error() string { return e.Unwrap().Error() }
+func (e *ErrWebSearchUnsupported) Unwrap() error {
+	return lang.Errorf("웹 검색이 없는 provider: %s", e.Provider)
 }
 
 func (r Request) CheckBuiltin(provider string) error {
@@ -239,7 +306,7 @@ func (r Request) CheckBuiltin(provider string) error {
 			return &ErrWebSearchUnsupported{Provider: provider}
 		}
 		if tool.Builtin != "web_search" {
-			return fmt.Errorf("알 수 없는 내장 도구: %s", tool.Builtin)
+			return lang.Errorf("알 수 없는 내장 도구: %s", tool.Builtin)
 		}
 	}
 	return nil
@@ -426,7 +493,8 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 	case "openai":
 		openAICache(req, input, body)
 	case "coral":
-		body["prompt_cache_options"] = map[string]string{"ttl": "30m"}
+		ttl, _ := cacheKept(endpoint, req.Model)
+		body["prompt_cache_options"] = map[string]string{"ttl": ttl}
 	}
 	return json.Marshal(body)
 }

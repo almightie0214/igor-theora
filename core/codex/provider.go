@@ -82,6 +82,16 @@ func (p Provider) Isolation() string {
 	return "theora-srt"
 }
 
+// Held tells whether every tool the provider's model uses goes through Theora, which can then refuse it. The other agents
+// run commands of their own.
+func (p Provider) Held() bool { return p.Isolation() == "theora-srt" }
+
+// IsHeld is Held by the ID of a provider.
+func IsHeld(id string) bool {
+	p, _ := ProviderByID(id)
+	return p.Held() && !strings.HasPrefix(id, "acp:")
+}
+
 // EndpointKey binds credentials and conversations to a custom provider's actual
 // destination. Built-in providers have a fixed destination per ID.
 func (p Provider) EndpointKey() string {

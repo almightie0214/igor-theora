@@ -1,64 +1,31 @@
-async function latestNotice() {
-  const query = new URLSearchParams({ unread: '1' });
-  for (;;) {
-    const response = await fetch('/api/inbox?' + query, { cache: 'no-store' });
-    if (!response.ok) throw new Error(String(response.status));
-    const rows = await response.json();
-    const decision = rows.find(row => row.kind === 'landing' || row.kind === 'stop');
-    if (decision) return decision;
-    if (rows.length < 200) return null;
-    query.set('before', String(rows.at(-1).id));
-  }
-}
-
+// A push carries no words: the console tells what still waits for the person, one notice for each conversation. What this
+// device showed before does not come again, so the time of the last one is kept.
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
-    const [decision, conversations] = await Promise.all([
-      latestNotice().catch(() => null),
-      fetch('/api/conversations', { cache: 'no-store' })
-        .then(response => response.ok ? response.json() : []).catch(() => []),
-    ]);
-    const waiting = conversations.filter(row => row.status === 'asking' && row.ask_id);
-    for (const row of waiting) {
-      await self.registration.showNotification(row.ask_kind === 'question' ? '답 기다림' : '허락 기다림', {
-        body: (row.title || row.id) + ' · ' + row.ask_summary,
-        tag: row.id + '/' + row.ask_id,
-        data: { conversation: row.id },
-      });
-    }
-
-    if (!decision) {
-      if (waiting.length) return;
-      await self.registration.showNotification('Theora 알림', {
-        body: '콘솔을 열어 확인하세요',
-        data: { task: null },
-      });
+    const notices = await fetch('/api/push/notices', { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : []).catch(() => []);
+    // A browser asks for no notice while its own page has the person's eyes.
+    const front = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some(client => client.focused);
+    const cache = await caches.open('notices');
+    const last = Number(await (await cache.match('/last'))?.text() ?? 0);
+    const fresh = notices.filter(notice => Date.parse(notice.at) > last);
+    // The browser wants to see something for every push, also when the person has looked meanwhile.
+    if (!fresh.length) {
+      const latest = notices.at(-1);
+      if (!front) await self.registration.showNotification(latest?.title ?? 'Theora', { body: latest?.body, tag: latest?.id ?? 'theora', silent: true, data: latest?.path });
       return;
     }
-    await self.registration.showNotification(
-      decision.task + (decision.kind === 'landing' ? ' 착륙' : ' 멈춤'),
-      {
-        body: decision.choice === 'canceled' ? '' :
-          (decision.kind === 'stop' ? decision.choice + ' · ' + decision.reason : decision.choice).replace(/\s+/g, ' ').trim(),
-        tag: decision.task,
-        data: { task: decision.task, conversation: decision.origin_conversation },
-      },
-    );
+    for (const { id, path, title, body, always } of fresh) if (always || !front) await self.registration.showNotification(title, { body, tag: id, renotify: true, data: path });
+    await cache.put('/last', new Response(String(Date.parse(fresh.at(-1).at))));
   })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const task = event.notification.data?.task;
-  const conversation = event.notification.data?.conversation;
-  const prefix = conversation ? '/c/' + encodeURIComponent(conversation) : '';
-  const url = new URL(task ? prefix + '/task/' + encodeURIComponent(task) : prefix || '/inbox', self.location.origin);
+  const url = new URL(event.notification.data ?? '/now', self.location.origin);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const consoleWindow = windows.find(client => {
-      const current = new URL(client.url);
-      return current.origin === url.origin;
-    });
+    const consoleWindow = windows.find(client => new URL(client.url).origin === url.origin);
     if (consoleWindow) {
       const focused = await consoleWindow.focus().catch(() => null);
       if (focused && (focused.url === url.href || await focused.navigate(url.href).catch(() => null))) return;

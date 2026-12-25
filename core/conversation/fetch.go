@@ -4,37 +4,28 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"golang.org/x/net/html"
-	"golang.org/x/net/publicsuffix"
 )
 
 func site(u *url.URL) (host, domain string, err error) {
 	if (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
-		return "", "", errors.New("인증 정보 없는 HTTP 또는 HTTPS 주소가 필요함")
+		return "", "", lang.Errorf("인증 정보 없는 HTTP 또는 HTTPS 주소가 필요함")
 	}
 	host, err = permission.NormalizeHost(u.Hostname())
 	if err != nil {
 		return "", "", err
 	}
-	if net.ParseIP(host) != nil {
-		return host, host, nil
-	}
-	domain, err = publicsuffix.EffectiveTLDPlusOne(host)
-	if err != nil {
-		return host, host, nil
-	}
-	return host, domain, nil
+	return host, permission.Site(host), nil
 }
 
 type webPage struct {
@@ -42,7 +33,7 @@ type webPage struct {
 	host, site      string
 	request, source string
 	text            []rune
-	sources         map[string]bool
+	read            *reading
 }
 
 func (p *webPage) check(u *url.URL) error {
@@ -51,17 +42,17 @@ func (p *webPage) check(u *url.URL) error {
 		return err
 	}
 	if domain != p.site {
-		return errors.New("처음 주소와 다른 사이트")
+		return lang.Errorf("처음 주소와 다른 사이트")
 	}
 	d, err := p.live.decision(Pending{Action: "web", Target: host}, p.live.currentMode())
 	if err != nil {
 		return err
 	}
 	if d.Effect == "deny" {
-		return errors.New("웹 권한 규칙으로 거부됨")
+		return lang.Errorf("웹 권한 규칙으로 거부됨")
 	}
 	if d.Effect == "ask" && !permission.HostWithin(host, p.host) {
-		return errors.New("승인한 호스트 범위 밖의 주소")
+		return lang.Errorf("승인한 호스트 범위 밖의 주소")
 	}
 	return nil
 }
@@ -82,7 +73,7 @@ func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error
 		return "", err
 	}
 	if args.Offset < 0 {
-		return "", errors.New("offset은 0 이상이어야 함")
+		return "", lang.Errorf("offset은 0 이상이어야 함")
 	}
 	if p.request == args.URL && p.source != p.request {
 		final, err := url.Parse(p.source)
@@ -99,10 +90,10 @@ func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error
 			return "", err
 		}
 		p.request, p.source, p.text = args.URL, source, []rune(text)
-		p.sources[source] = true
+		p.read.addSource(source)
 	}
 	if args.Offset > len(p.text) {
-		return "", errors.New("offset이 글 길이를 넘음")
+		return "", lang.Errorf("offset이 글 길이를 넘음")
 	}
 	end := min(len(p.text), args.Offset+30000)
 	return fmt.Sprintf("출처 %s\noffset %d..%d / %d\n%s", p.source, args.Offset, end, len(p.text), string(p.text[args.Offset:end])), nil
@@ -114,11 +105,11 @@ const fetchStall = 30 * time.Second
 func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timer := time.AfterFunc(fetchStall, func() { cancel(errors.New("웹 응답이 30초 동안 진행되지 않음")) })
+	timer := time.AfterFunc(fetchStall, func() { cancel(lang.Errorf("웹 응답이 30초 동안 진행되지 않음")) })
 	defer timer.Stop()
 	client := http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
-			return errors.New("리다이렉트가 너무 많음")
+			return lang.Errorf("리다이렉트가 너무 많음")
 		}
 		return p.check(req.URL)
 	}}
@@ -133,14 +124,14 @@ func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
 	defer resp.Body.Close()
 	timer.Reset(fetchStall)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", "", fmt.Errorf("웹 응답 HTTP %d", resp.StatusCode)
+		return "", "", lang.Errorf("웹 응답 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(progressBody{resp.Body, timer}, fetchLimit+1))
 	if err != nil {
 		return "", "", err
 	}
 	if len(body) > fetchLimit {
-		return "", "", errors.New("웹 응답이 4 MiB를 넘음")
+		return "", "", lang.Errorf("웹 응답이 4 MiB를 넘음")
 	}
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
@@ -154,7 +145,7 @@ func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
 	case strings.HasPrefix(kind, "text/"), kind == "application/json", strings.HasSuffix(kind, "+json"):
 		text = string(body)
 	default:
-		err = errors.New("글이나 JSON 응답이 필요함")
+		err = lang.Errorf("글이나 JSON 응답이 필요함")
 	}
 	return resp.Request.URL.String(), text, err
 }
@@ -239,7 +230,7 @@ func htmlText(body []byte, base *url.URL) (string, error) {
 	}
 	walk(doc)
 	if out.Len() > fetchLimit {
-		return "", errors.New("추출한 글이 4 MiB를 넘음")
+		return "", lang.Errorf("추출한 글이 4 MiB를 넘음")
 	}
 	var lines []string
 	for line := range strings.SplitSeq(out.String(), "\n") {

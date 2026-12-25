@@ -1,0 +1,120 @@
+/* the words of the chat: an answer, or a message of the person. Only they take the size chosen for them, not what surrounds them. */
+:is(.msg,.answer-preview,.rewound-over) .markdown:not(.think *){font-size:var(--chat-size)}
+.markdown{overflow-wrap:anywhere}
+.markdown p{margin:0;font-size:inherit}
+.markdown p+p,.markdown :is(ul,ol,blockquote,.cb,.formula,.local-img){margin:8px 0}
+.markdown li>:is(ul,ol){margin:0}
+.markdown :is(h1,h2,h3,h4,h5,h6){margin:10px 0 4px;font-weight:600;line-height:1.4}
+.markdown h1{font-size:1.43em}.markdown h2{font-size:1.29em}.markdown h3{font-size:1.14em}
+.markdown :is(ul,ol){padding-inline-start:24px;list-style:revert}
+.markdown code{font-family:var(--mono);font-size:.9em}
+.markdown .flink{font-size:.893em}
+.markdown a{color:var(--accent-fg);text-decoration:underline}
+.markdown blockquote{padding:0 0 0 12px;border-left:3px solid var(--line-strong);color:var(--soft)}
+.markdown hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.markdown del{color:var(--muted)}
+.markdown ul.tasks{list-style:none;padding-left:4px}
+.markdown .tasks>li{display:flex;gap:8px;align-items:baseline}
+.markdown .tasks>li>div{min-width:0}
+.tick{width:14px;height:14px;border:1.5px solid var(--line-strong);border-radius:4px;display:inline-grid;place-items:center;flex:none;transform:translateY(2px)}
+.tick.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.tick svg.i{width:10px;height:10px;stroke-width:3}
+.markdown sup button{border:0;background:none;color:var(--accent-fg);font:11px var(--sans);cursor:pointer;padding:0 1px;user-select:none}
+.fnotes{margin-top:10px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;box-shadow:inset 0 0 0 1px var(--line)}
+.secret{font-family:var(--mono);font-size:.92em;background:var(--press);border-radius:4px;padding:0 2px 0 5px}
+/* The key stays there unseen, so that selecting it takes the key. text-security would hand out its dots. */
+.masked{background:radial-gradient(circle,currentColor 28%,transparent 36%) 0 50%/.58em .58em repeat-x}
+.masked>span{opacity:0}
+.secret button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;vertical-align:-2px}
+.secret svg.i{display:block;width:13px;height:13px}
+.fresh{animation:fade var(--t-slow) ease-out}
+.formula{display:block;overflow-x:auto;padding:6px 0;text-align:center;font-size:1.15em}
+/* pictures */
+.remote-img{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:4px 4px 4px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;color:var(--muted);margin:6px 0}
+.remote-img code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote-img .btn{flex:none}
+.local-img{display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px;overflow:hidden}
+.local-img img{display:block;max-width:min(360px,100%);max-height:360px}
+/* code and diagrams */
+.markdown .cb{border:1px solid var(--line);border-radius:8px;background:var(--recess);overflow:hidden}
+.cbh{display:flex;align-items:center;height:30px;padding:0 4px 0 12px;font:12px var(--mono);color:var(--muted)}
+.cbh .gap{flex:1}
+.frame .cbh .ib{width:26px;min-width:26px;height:26px;color:var(--muted)}
+.frame .cbh .ib[aria-pressed=true]{color:var(--accent-fg)}
+.markdown pre{margin:0;padding:2px 12px 10px;overflow:auto;font:.893em/1.6 var(--mono);white-space:pre;overflow-wrap:normal;tab-size:4}
+.markdown pre code{font:inherit}
+.markdown .wrapped pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.ln{display:block;min-height:1.6em}
+.ln:is(.a,.d){margin:0 -12px;padding:0 12px}
+.ln.a{background:color-mix(in oklab,var(--add) var(--tint),transparent)}
+.ln.d{background:color-mix(in oklab,var(--del) var(--tint),transparent)}
+.ln.h{color:var(--muted)}
+.more{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;height:28px;border:0;background:none;color:var(--soft);font-size:12px;cursor:pointer}
+.more:hover{background:var(--hover);color:var(--ink)}
+.cb>.more{border-top:1px solid var(--line)}
+.markdown .fig{border-radius:10px;background:var(--raised)}
+.fig .cbh{border-bottom:1px solid var(--line);height:32px}
+.fig pre{padding-block:10px;background:var(--recess)}
+.fig [role=alert]{padding:8px 12px;font-size:13px}
+.fig .draw{min-height:48px;padding:14px;overflow:auto;text-align:center}
+.fig .draw img{max-width:100%;height:auto}
+.drawing-page{position:fixed;left:-2000px;top:0;width:1200px;height:800px;border:0;visibility:hidden}
+/* tables */
+.tbw{position:relative;margin:2px 0 10px}
+.tbw .tools{display:flex;align-items:center;height:26px;opacity:0;transition:opacity var(--t-fast)}
+.tbw:is(:hover,:focus-within,.whole) .tools,.tools.on{opacity:1}
+.frame .tbw .tools .ib{width:26px;min-width:26px;height:26px;color:var(--muted)}
+.frame .tbw .tools .ib[aria-pressed=true]{color:var(--accent-fg)}
+.tools select{height:24px;margin-right:4px;border:0;border-radius:6px;background:transparent;color:var(--soft);font:12px var(--sans);cursor:pointer}
+.tools select:hover{background:var(--hover)}
+.tbl-c{container-type:inline-size}
+.md-table{overflow:auto}
+.md-table table{width:auto;table-layout:auto}
+.md-table td{white-space:normal;padding:0 10px 0 6px;cursor:cell}
+.md-table td.incell{background:var(--sel)}
+.md-table th{white-space:normal;padding:0}
+.md-table th button{display:flex;align-items:center;gap:4px;width:100%;min-height:28px;padding:0 10px 0 6px;border:0;border-radius:4px;background:none;font:500 12px var(--sans);color:var(--muted);text-align:inherit;cursor:pointer}
+.md-table th button:hover{background:var(--hover);color:var(--ink)}
+.md-table th svg.i{width:12px;height:12px}
+.md-table .amount{text-align:right;justify-content:flex-end;font-variant-numeric:tabular-nums}
+.md-table .mid{text-align:center;justify-content:center}
+@media(pointer:fine){.md-table table{user-select:none}}
+.kv{display:none}
+
+@container (max-width:460px){
+  .tbw:not(.whole) .md-table{display:none}
+  .kv{display:grid;gap:8px}
+  .kv dl{display:grid;gap:2px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+  .kv dl>div{display:flex;gap:12px}
+  .kv dt{flex:none;max-width:50%;color:var(--muted)}
+  .kv dd{flex:1;min-width:0;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+  .kv dl>div:first-child dd{font-weight:600}
+}
+/* charts: one colour for a measure; a pie's parts are the five, in this order */
+.light{--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac}
+.dark{--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b}
+.chart{padding:4px 0}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:11px var(--sans);fill:var(--muted)}
+.chart .val{fill:var(--ink)}
+.chart .hit{fill:transparent}
+.spot .mark{opacity:0}
+.spot:hover .mark{opacity:1}
+.piebox{display:flex;gap:28px;align-items:center;justify-content:center;flex-wrap:wrap;padding:6px 0}
+.chart .piebox svg{width:180px}
+.legend{display:grid;gap:4px;font-size:12px;color:var(--soft)}
+.legend span{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+.legend i{width:10px;height:10px;border-radius:3px;flex:none}
+.legend b{margin-left:auto;font-weight:500;color:var(--ink);padding-left:16px}
+/* what the person wrote keeps its lines */
+.msg.me :is(p,li){white-space:pre-wrap}
+.msg.me .cb{background:var(--bg)}
+.msg.me blockquote :is(h1,h2,h3,h4,h5,h6){margin:0;font-size:inherit}
+.words.cut{max-height:calc(12*21px);overflow:hidden;mask-image:linear-gradient(#000 78%,transparent)}
+.words+.more{border-radius:6px;margin-top:4px}
+@media(hover:none){.tbw .tools{opacity:1}}
+@media(max-width:759.98px){
+  .tbw .tools,.cbh,.fig .cbh{height:44px}
+  .more{height:44px}
+}

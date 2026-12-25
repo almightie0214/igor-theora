@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type RepoInit struct {
@@ -31,7 +32,7 @@ func (g Task) PlanRepoInit(ctx context.Context) (*RepoInit, error) {
 		return nil, err
 	}
 	if _, err := userIdentity(ctx, g.Repo); err != nil {
-		return nil, fmt.Errorf("첫 커밋의 Git 사용자 이름·메일 확인 실패: %w\n설정: git config --global user.name \"이름\" / git config --global user.email \"메일\"", err)
+		return nil, lang.Errorf("첫 커밋의 Git 사용자 이름·메일 확인 실패: %w\n설정: git config --global user.name \"이름\" / git config --global user.email \"메일\"", err)
 	}
 	include := ".gitignore가 없어 전부 담음"
 	if ignored {
@@ -66,7 +67,7 @@ func (p *RepoInit) scan(ctx context.Context) (ignored bool, paths []string, err 
 		for _, entry := range entries {
 			name := entry.Name()
 			if strings.EqualFold(name, ".git") {
-				return false, nil, fmt.Errorf("안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: %s)", dir)
+				return false, nil, lang.Errorf("안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: %s)", dir)
 			}
 			junction, err := fileio.IsJunction(parent, entry)
 			if err != nil {
@@ -104,7 +105,7 @@ func (p *RepoInit) Create(ctx context.Context) error {
 	for _, cmd := range p.commands {
 		if _, err := userGit(ctx, p.Folder, nil, cmd.input, append(opts, cmd.args...)...); err != nil {
 			if cleanup := os.RemoveAll(dir); cleanup != nil {
-				return errors.Join(err, fmt.Errorf("남은 Git 폴더 %s 정리 실패: %w", dir, cleanup))
+				return errors.Join(err, lang.Errorf("남은 Git 폴더 %s 정리 실패: %w", dir, cleanup))
 			}
 			return err
 		}

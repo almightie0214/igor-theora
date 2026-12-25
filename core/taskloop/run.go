@@ -2,6 +2,7 @@
 package taskloop
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +18,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -40,6 +41,8 @@ type Options struct {
 	roles   provider.Roles
 	stall   time.Duration
 	compact int
+	// thoughts asks for summaries of the thinking, which the person reads with what a session did.
+	thoughts bool
 }
 
 type Result struct {
@@ -88,6 +91,7 @@ type run struct {
 	startBase                      string // the base branch's commit when this process started the run
 	heads                          baseHeads
 	landing                        store.Landing
+	skippedHooks                   []string // folders of hooks that landing left out, as far as it got
 	landingErr                     error
 	noProgressDetail               string
 	agents, claude                 string
@@ -139,7 +143,7 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		return err
 	}
 	if previous == nil {
-		return fmt.Errorf("없는 Task: %s", id)
+		return lang.Errorf("없는 Task: %s", id)
 	}
 	if err := previous.Finished(id); err != nil && !previous.Pending {
 		return err
@@ -298,6 +302,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 	}()
+	if err = r.hearWords(); err != nil {
+		return result, err
+	}
 	if err = r.restoreNetwork(ctx); err != nil {
 		return result, err
 	}
@@ -402,24 +409,22 @@ func (opts *Options) configure() error {
 		return err
 	}
 	opts.stall, opts.compact = settings.Stall, settings.Compact
+	console, _ := config.ReadConsole(opts.Home) // the settings screen tells of a file that cannot be read
+	opts.thoughts = console.Think != "hide"
 	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
-	if err != nil {
+	if err = cmp.Or(err, opts.roles.Unread); err != nil {
 		return err
 	}
-	var missing []string
 	if opts.roles.Orchestrator == nil {
-		missing = append(missing, "조율자")
+		err = errors.Join(err, lang.Errorf("조율자 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Implementer == nil {
-		missing = append(missing, "구현자")
+		err = errors.Join(err, lang.Errorf("구현자 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Reviewer == nil {
-		missing = append(missing, "리뷰어")
+		err = errors.Join(err, lang.Errorf("리뷰어 모델이 없어 Task를 시작할 수 없습니다"))
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("%s 모델이 없어 Task를 시작할 수 없습니다", strings.Join(missing, "·"))
-	}
-	return nil
+	return err
 }
 
 func stopEarly(opts Options, state *store.TaskRun, cause error) error {

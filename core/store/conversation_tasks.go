@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type TaskOrigin struct {
@@ -15,8 +17,9 @@ type TaskOrigin struct {
 }
 
 // Words before the first waiting one are settled: the assistant received them or they were withdrawn.
-// A word sent later but delivered earlier waits with it, so no received word skips a registration.
-const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later')),
+// A word sent later but delivered earlier waits with it, so no received word skips a registration. One that waits for a time
+// holds up none, for it gets a new number when it goes.
+const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later') AND ` + untimed + `),
  (SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=?1))`
 const unregistered = "WHERE conversation_id=?1 AND delivery='delivered' AND seq>(SELECT registered_through FROM conversations WHERE id=?1) AND seq<=" + settledThrough
 
@@ -70,7 +73,7 @@ func (s *Store) AddConversationTask(id, repo, base string, spec any, words []int
 			return err
 		}
 		if received != len(words) {
-			return errors.New("도우미가 받지 않은 사람 원문 순번")
+			return lang.Errorf("도우미가 받지 않은 사람 원문 순번")
 		}
 		var err error
 		task, err = addTask(tx, repo, base, spec, id, words)
@@ -121,16 +124,12 @@ func readTodos(db queryer, id string) ([]Todo, error) {
 func (s *Store) Todos(id string) ([]Todo, error) { return readTodos(s.db, id) }
 func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 	return s.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM todos WHERE conversation_id=?", id); err != nil {
+		before, err := readTodos(tx, id)
+		if err != nil {
 			return err
 		}
-		for i, item := range items {
-			if strings.TrimSpace(item.Body) == "" {
-				return errors.New("할 일 본문이 비어 있음")
-			}
-			if _, err := tx.Exec("INSERT INTO todos(conversation_id,position,body,status,source_seq) VALUES(?,?,?,?,?)", id, i+1, item.Body, item.Status, item.SourceSeq); err != nil {
-				return err
-			}
+		if err := putTodos(tx, id, items); err != nil {
+			return err
 		}
 		role := "assistant"
 		if human {
@@ -139,8 +138,39 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 				return err
 			}
 		}
-		return conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), nil)
+		if err := conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), items); err != nil {
+			return err
+		}
+		if title := begun(before, items); title != "" && !human {
+			return conversationEvent(tx, id, "chapter", "turn", title, stamp(), struct{}{})
+		}
+		return nil
 	})
+}
+
+// begun is the one of several things to do that the assistant turned to. The chat shows it as the title of what follows.
+func begun(before, after []Todo) string {
+	for _, t := range after {
+		if len(after) > 1 && t.Status == "doing" && !slices.ContainsFunc(before, func(was Todo) bool { return was.Status == "doing" && was.Body == t.Body }) {
+			return t.Body
+		}
+	}
+	return ""
+}
+
+func putTodos(tx *sql.Tx, id string, items []Todo) error {
+	if _, err := tx.Exec("DELETE FROM todos WHERE conversation_id=?", id); err != nil {
+		return err
+	}
+	for i, item := range items {
+		if strings.TrimSpace(item.Body) == "" {
+			return lang.Errorf("할 일 본문이 비어 있음")
+		}
+		if _, err := tx.Exec("INSERT INTO todos(conversation_id,position,body,status,source_seq) VALUES(?,?,?,?,?)", id, i+1, item.Body, item.Status, item.SourceSeq); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func recordNotice(tx *sql.Tx, id, text string) error {
@@ -162,10 +192,11 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 // A Task's landing or stop notice is news the assistant reports without waiting for a human word.
 const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
 
-// TaskNoticeAfter reports whether a Task notice came after the last notice the assistant received.
-func (s *Store) TaskNoticeAfter(id string, after int64) (bool, error) {
+// NewsAfter reports whether something that starts a turn by itself came after the last notice the assistant received:
+// a Task notice, the person's leave for a call the judge blocked, or the browser that they give back.
+func (s *Store) NewsAfter(id string, after int64) (bool, error) {
 	var found bool
-	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND "+taskNotice+")", id, after).Scan(&found)
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR role='notice' AND kind='turn' AND data->>'browser' OR "+leave+"))", id, after).Scan(&found)
 	return found, err
 }
 
@@ -201,7 +232,9 @@ func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
 			return err
 		}
 	}
-	return nil
+	// From here on the conversation reports them.
+	_, err = tx.Exec("UPDATE decisions SET notified=1 WHERE task_id=? AND notified=0", task)
+	return err
 }
 
 type Notice struct {
@@ -209,7 +242,8 @@ type Notice struct {
 	Text string
 }
 
-// Notices folds pending human to-do edits into one snapshot just before the next model request.
+// Notices is what the assistant hears next. It folds pending human to-do edits into one snapshot just before the next model
+// request, and marks the leave it tells of as heard.
 func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -236,12 +270,18 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 			return nil, err
 		}
 	}
-	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`,
+	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND id>? AND (role='notice' AND kind='turn' OR role='answer' AND kind='permission' AND data->>'text' IS NOT NULL) ORDER BY id`,
 		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
 	if err != nil {
 		return nil, err
 	}
-	if changed {
+	res, err := tx.Exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE conversation_id=? AND id>? AND "+leave, id, after)
+	if err != nil {
+		return nil, err
+	}
+	if heard, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if changed || heard > 0 {
 		if err := s.commit(tx); err != nil {
 			return nil, err
 		}

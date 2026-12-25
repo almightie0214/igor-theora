@@ -1,8 +1,10 @@
 import type { Disposition, Finding, PieceReview } from './detail'
+import { withSecrets } from './Secret'
+import { say } from './text'
 
 function Treatment({ disposition }: { disposition: Disposition }) {
-  return <><div><b>처리 · {disposition.action === 'fixed' ? '수정' : '거절'}</b> {disposition.reason}</div>
-    {disposition.cause && <div><b>원인 조사</b> {disposition.cause}</div>}</>
+  return <><div><b>{say('처리')}{' · '}{disposition.action === 'fixed' ? say('수정') : say('거절')}</b> {withSecrets(disposition.reason)}</div>
+    {disposition.cause && <div><b>{say('원인 조사')}</b> {withSecrets(disposition.cause)}</div>}</>
 }
 
 export function Findings({ findings, review }: { findings: Finding[]; review?: PieceReview }) {
@@ -11,17 +13,17 @@ export function Findings({ findings, review }: { findings: Finding[]; review?: P
   return <ol className="review-findings">{findings.map(f => {
     const disposition = dispositions.get(f.number), check = checks.get(f.number)
     return <li key={f.number} value={f.number}><b>{f.location}</b>
-      {f.reraises != null && <span className="dim"> · 이전 지적 {f.reraises}번</span>}
-      <div><b>관찰</b> {f.observation}</div><div><b>기대</b> {f.expected}</div>
+      {f.reraises != null && <span className="dim">{' · '}{say('이전 지적 {reraises}번', {reraises: f.reraises})}</span>}
+      <div><b>{say('관찰')}</b> {withSecrets(f.observation)}</div><div><b>{say('기대')}</b> {withSecrets(f.expected)}</div>
       {disposition && <Treatment disposition={disposition}/>}
-      {check && <div><b>원인 확인 · {check.closed ? '해결' : '미해결'}</b> {check.reason}</div>}
+      {check && <div><b>{say('원인 확인')}{' · '}{check.closed ? say('해결') : say('미해결')}</b> {withSecrets(check.reason)}</div>}
     </li>
   })}</ol>
 }
 
 export function ReviewHistory({ reviews }: { reviews: PieceReview[] }) {
   return reviews.map((review, i) => <details key={i} className="review-history">
-    <summary>리뷰 {i + 1} · {review.findings.length ? '지적 ' + review.findings.length + '건' : '통과'}</summary>
+    <summary>{say('리뷰 {n}', {n: i + 1})}{' · '}{review.findings.length ? say('지적 {n}건', {n: review.findings.length}) : say('통과')}</summary>
     {!!review.findings.length && <Findings findings={review.findings} review={review}/>}
   </details>)
 }

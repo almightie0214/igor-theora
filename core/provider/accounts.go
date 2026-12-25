@@ -13,24 +13,25 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type AccountInfo struct {
-	Name      string `json:"name,omitempty"`
-	AuthError string `json:"auth_error,omitempty"`
-	Provider  string `json:"provider"`
-	Kind      string `json:"kind"`
-	Key       string `json:"key"`
-	Email     string `json:"email"`
-	Revision  string `json:"-"`
+	Name      string
+	AuthError error
+	Provider  string
+	Kind      string
+	Key       string
+	Email     string
+	Revision  string
 }
 
-var ErrNoAccount = errors.New("없는 계정")
+var ErrNoAccount = lang.Errorf("없는 계정")
 
-func (registry Registry) eachAccount(dir string, visit func(codex.Provider, accountFile)) (string, error) {
+func (registry Registry) eachAccount(dir string, visit func(codex.Provider, accountFile)) (warning, err error) {
 	order, warning, err := readOrder(dir)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	// Accounts come group by group, each group in the order calls try it.
 	visited := map[string]bool{}
@@ -41,7 +42,7 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 		visited[p.Group()] = true
 		all, err := registry.groupAccounts(dir, p, order)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		for _, a := range all {
 			visit(a.provider, a.file)
@@ -50,9 +51,10 @@ func (registry Registry) eachAccount(dir string, visit func(codex.Provider, acco
 	return warning, nil
 }
 
-func (registry Registry) Accounts(dir string) ([]AccountInfo, string, error) {
-	list := []AccountInfo{}
-	warning, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
+// Accounts carries on past an account order it cannot read; warning says why.
+func (registry Registry) Accounts(dir string) (list []AccountInfo, warning, err error) {
+	list = []AccountInfo{}
+	warning, err = registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
 		if info, ok := file.info(provider); ok {
 			list = append(list, info)
 		}
@@ -70,7 +72,7 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 		return info, false
 	}
 	if err != nil {
-		info.AuthError = err.Error()
+		info.AuthError = err
 	} else {
 		info.Revision = auth.Revision()
 		switch {
@@ -95,7 +97,7 @@ func (file accountFile) info(provider codex.Provider) (AccountInfo, bool) {
 func (file accountFile) auth(provider codex.Provider) (*codex.Auth, error) {
 	auth, err := codex.LoadAuth(file.path, provider)
 	if err != nil {
-		return nil, fmt.Errorf("인증 파일을 읽을 수 없습니다 (%s): %w", file.path, err)
+		return nil, lang.Errorf("인증 파일을 읽을 수 없습니다 (%s): %w", file.path, err)
 	}
 	return auth, nil
 }
@@ -143,7 +145,7 @@ func (registry Registry) Logout(ctx context.Context, dir, key string, states Sta
 		}
 		catalog.at, catalog.accounts, catalog.problem = time.Time{}, nil, nil
 		if err := states.DeleteAccount(selected, key, len(remaining) == 0); err != nil {
-			return "", fmt.Errorf("%s 인증 파일 제거 후 상태 정리 실패 (같은 계정으로 다시 로그아웃하세요): %w", key, err)
+			return "", lang.Errorf("%s 인증 파일 제거 후 상태 정리 실패 (같은 계정으로 다시 로그아웃하세요): %w", key, err)
 		}
 	}
 	return id, nil
@@ -212,18 +214,18 @@ func forgetAccount(dir string, order orderDoc, group, key string, remove func() 
 	return nil
 }
 
-func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore) (map[string]string, error) {
+func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore) (map[string]error, error) {
 	if states == nil {
 		return nil, errors.New("provider account state store is required")
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
-	failures := map[string]string{}
+	failures := map[string]error{}
 	consoles, consoleErr := readConsole(dir)
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
 		if provider.ID == "anthropic" && consoleErr != nil {
-			failures[file.key] = consoleErr.Error()
+			failures[file.key] = consoleErr
 			return
 		}
 		refresh := func() error { return refreshQuota(ctx, provider, file, client, states, consoles) }
@@ -234,7 +236,7 @@ func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *
 			err = refresh()
 		}
 		if err != nil {
-			failures[file.key] = err.Error()
+			failures[file.key] = err
 		}
 	})
 	return failures, err
@@ -246,7 +248,7 @@ func readQuota(ctx context.Context, provider codex.Provider, file accountFile, c
 	}
 	auth, err := file.auth(provider)
 	if err != nil {
-		return codex.Quota{}, &shownError{err.Error()}
+		return codex.Quota{}, &shownError{err}
 	}
 	c := codex.NewClient(auth, options(provider), client)
 	if provider.ID != "anthropic" || len(consoles) == 0 {
@@ -267,10 +269,10 @@ func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile
 		}
 	case err != nil:
 		if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok && rejected.Status > 0 {
-			return fmt.Errorf("한도 조회 거부됨 · HTTP %d", rejected.Status)
+			return lang.Errorf("한도 조회 거부됨 · HTTP %d", rejected.Status)
 		}
 		// Transport errors and response bodies may contain credentials.
-		return errors.New("한도·잔액을 조회할 수 없습니다")
+		return lang.Errorf("한도·잔액을 조회할 수 없습니다")
 	}
 	saved, _, _ := states.Load(provider.ID, file.key)
 	if len(q.Windows) > 0 {
@@ -279,7 +281,7 @@ func refreshQuota(ctx context.Context, provider codex.Provider, file accountFile
 	}
 	codex.MergeQuota(&saved, q)
 	if saveErr := states.Save(provider.ID, file.key, saved, nil); saveErr != nil {
-		return errors.Join(err, errors.New("한도·잔액을 저장할 수 없습니다"))
+		return errors.Join(err, lang.Errorf("한도·잔액을 저장할 수 없습니다"))
 	}
 	return err
 }

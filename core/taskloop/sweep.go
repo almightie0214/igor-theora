@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -33,10 +35,7 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 			err = errors.Join(err, lockErr)
 			continue
 		}
-		state, e := db.TaskRun(task.ID)
-		if e == nil && state != nil {
-			e = recordInterruption(db, task.ID, state)
-		}
+		state, e := endDeadRun(db, task.ID)
 		if e == nil && state != nil && !state.Pending {
 			task.Reason = state.EndReason
 			e = sweepTask(home, task)
@@ -56,6 +55,46 @@ func Sweep(home string, db *store.Store) (*StaleWorkspaces, error) {
 		return nil, err
 	}
 	return &StaleWorkspaces{dirs: stale}, err
+}
+
+// EndDeadRun stops a Task whose process died before it could record its end. A run that is starting holds the lock and stays.
+// A Task taken away meanwhile has no end to record.
+func EndDeadRun(db *store.Store, id string) error {
+	if running, err := db.Running(id); running || err != nil {
+		return err
+	}
+	release, held, err := db.TryLockTask(id)
+	if errors.Is(err, store.ErrTaskMissing) {
+		return nil
+	}
+	if !held {
+		return err
+	}
+	_, err = endDeadRun(db, id)
+	return errors.Join(err, release())
+}
+
+func endDeadRun(db *store.Store, id string) (*store.TaskRun, error) {
+	state, err := db.TaskRun(id)
+	if err != nil || state == nil {
+		return nil, err
+	}
+	if state.Pending {
+		return state, recordInterruption(db, id, state)
+	}
+	return state, recordDeath(db, id, state)
+}
+
+// recordDeath writes down the end of a run that died, if it did not itself.
+func recordDeath(db *store.Store, id string, state *store.TaskRun) error {
+	if err := recordInterruption(db, id, state); err != nil {
+		return err
+	}
+	if state.Status != "running" && state.Status != "landing" {
+		return nil
+	}
+	state.EndReason = cmp.Or(state.EndReason, "interrupted") // It can die after the result was saved.
+	return db.StopTask(id, state.EndReason, "실행 프로세스가 기록을 남기지 못하고 끝남", "")
 }
 
 // Only retry the abandoned workspace names captured under the startup lock.
@@ -103,7 +142,7 @@ func sweepTask(home string, task store.RunFolders) error {
 	rel, err := filepath.Rel(root, task.Run)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	if err != nil || !filepath.IsLocal(rel) || len(parts) != 3 || parts[1] != "runs" || !strings.HasPrefix(parts[2], task.ID+"-") {
-		return fmt.Errorf("잘못된 Task 실행 경로: %s", task.Run)
+		return lang.Errorf("잘못된 Task 실행 경로: %s", task.Run)
 	}
 	entries, err := readRunDirectory(home, task.Run)
 	if err != nil {
@@ -126,7 +165,7 @@ func readRunDirectory(home, dir string) ([]os.DirEntry, error) {
 	}
 	rel, err := filepath.Rel(home, dir)
 	if err != nil || !filepath.IsLocal(rel) || fileio.NormalizedPath(real) != fileio.NormalizedPath(filepath.Join(base, rel)) {
-		return nil, fmt.Errorf("잘못된 정리 경로: %s", dir)
+		return nil, lang.Errorf("잘못된 정리 경로: %s", dir)
 	}
 	return os.ReadDir(dir)
 }

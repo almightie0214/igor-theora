@@ -1,14 +1,12 @@
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/theora"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -24,35 +23,23 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-//go:embed links.js
-var links string
-
-type preferences struct {
-	X, Y, Width, Height    int
-	Maximised, QuitOnClose bool
-}
-
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-func (d *desktop) configPath() string { return filepath.Join(d.home, "config", "desktop.json") }
-func (d *desktop) load() error {
-	var p preferences
-	if _, err := fileio.ReadJSON(d.configPath(), &p, true); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	d.settings = p
-	return nil
-}
-func (d *desktop) save(p preferences) {
+// save leaves a file that cannot be read as it is, for the person to mend.
+func (d *desktop) save(p config.Desktop) {
 	if p == d.settings {
 		return
 	}
-	data, err := json.Marshal(p)
+	_, err := config.ReadDesktop(d.home)
+	var data []byte
 	if err == nil {
-		err = fileio.WriteFile(d.configPath(), data, 0600)
+		data, err = json.Marshal(p)
+	}
+	if err == nil {
+		err = fileio.WriteFile(config.DesktopPath(d.home), data, 0600)
 	}
 	if err != nil {
-		d.report("앱 설정 저장 실패 · " + err.Error())
+		d.report(lang.Errorf("앱 설정 저장 실패 · %w", err))
 		return
 	}
 	d.settings = p
@@ -95,7 +82,7 @@ func (d *desktop) startup(change *bool) (bool, error) {
 }
 
 func (d *desktop) options(login string) application.WebviewWindowOptions {
-	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320,
+	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320, Zoom: d.settings.Zoom,
 		Frameless: true, Windows: application.WindowsWindow{WebView2CompositionHosting: true}}
 	p := d.settings
 	if p.Maximised {
@@ -146,12 +133,13 @@ func (d *desktop) open() {
 	}
 	login, err := d.session.Login()
 	if err != nil {
-		d.problem("창 로그인 실패", err, d.open)
+		d.problem(d.language().Say("창 로그인 실패"), err, d.open)
 		return
 	}
 	// The login redirect preserves this fragment without sending it to the server.
 	w := application.NewWindow(d.options(login + "#theora-console"))
 	d.window = w
+	d.pages = d.pagesOf(w)
 	d.loaded = false
 	var allow atomic.Bool
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -200,7 +188,6 @@ func (d *desktop) open() {
 			}
 			maximised = w.IsMaximised()
 			d.loaded = true
-			d.script(links)
 			d.render()
 			d.navigate()
 			if measuring {
@@ -240,7 +227,11 @@ func (d *desktop) navigate() {
 		return
 	}
 	path, _ := json.Marshal(d.target)
-	d.script(fmt.Sprintf("history.pushState({},'',%s);dispatchEvent(new PopStateEvent('popstate'))", path))
+	state := "{}"
+	if d.target == newChat {
+		state = "{tab:true}"
+	}
+	d.script(fmt.Sprintf("history.pushState(%s,'',%s);dispatchEvent(new PopStateEvent('popstate'))", state, path))
 	d.target = ""
 }
 
@@ -248,11 +239,12 @@ type appError struct {
 	ID         int       `json:"id"`
 	Text       string    `json:"text"`
 	RecordedAt time.Time `json:"recorded_at"`
-	Read       bool      `json:"read"`
 }
 
-func (d *desktop) report(text string) {
-	d.addError(text)
+func (d *desktop) language() lang.Language { return config.Language(d.home) }
+
+func (d *desktop) report(err error) {
+	d.addError(d.language().Error(err))
 	d.render()
 }
 
@@ -263,8 +255,7 @@ func (d *desktop) addError(text string) {
 	if len(d.errors) == 32 {
 		d.errors = slices.Delete(d.errors, 0, 1)
 	}
-	// Task decision IDs are positive.
-	d.errorID--
+	d.errorID++
 	d.errors = append(d.errors, appError{ID: d.errorID, Text: text, RecordedAt: time.Now()})
 }
 
@@ -274,13 +265,14 @@ func (d *desktop) render() {
 	}
 	auto, err := d.startup(nil)
 	helper, problem := config.AdminProgram("theora-admin.exe")
-	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing, "registration": d.registration}
+	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing}
 	state["portNotice"] = d.portNotice
+	state["hotkey"], state["hotkeyError"] = hotkeyOf(d.settings), d.hotkeyError
 	if err != nil {
-		state["error"] = err.Error()
+		state["error"] = d.language().Error(err)
 	}
 	if problem != nil {
-		state["helperError"] = problem.Error()
+		state["helperError"] = d.language().Error(problem)
 	}
 	data, _ := json.Marshal(state)
 	d.script(fmt.Sprintf("window.theoraDesktop=%s;dispatchEvent(new Event('theora-desktop'))", data))
@@ -290,7 +282,7 @@ func (d *desktop) browser() {
 	if d.session != nil {
 		href, err := d.session.Login()
 		if err != nil {
-			d.problem("브라우저 로그인 실패", err, d.browser)
+			d.problem(d.language().Say("브라우저 로그인 실패"), err, d.browser)
 			return
 		}
 		d.external(href)
@@ -303,7 +295,7 @@ func (d *desktop) external(href string) {
 		return
 	}
 	if err := theora.OpenBrowser(href); err != nil {
-		d.report("기본 브라우저 열기 실패 · " + err.Error())
+		d.report(lang.Errorf("기본 브라우저 열기 실패 · %w", err))
 	}
 }
 
@@ -313,7 +305,7 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 			d.problemAction(msg)
 			return
 		}
-		if (d.window != w && !d.children[w]) || info == nil || d.session == nil {
+		if d.window != w || info == nil || d.session == nil {
 			return
 		}
 		prefix := d.origin() + "/"
@@ -321,33 +313,11 @@ func (d *desktop) receive(w application.Window, msg string, info *application.Or
 			return
 		}
 		if href, ok := strings.CutPrefix(msg, "open "); ok {
-			if strings.HasPrefix(href, prefix) {
-				d.openDocument(href)
-			} else {
-				d.external(href)
-			}
+			d.external(href)
 			return
 		}
-		if w == d.window {
-			d.command(msg)
-		}
+		d.command(msg)
 	})
-}
-
-func (d *desktop) openDocument(href string) {
-	w := application.NewWindow(application.WebviewWindowOptions{Title: "Theora", URL: href, Width: 920, Height: 700})
-	d.children[w] = true
-	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.post(func() { delete(d.children, w) }) })
-	w.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
-		d.post(func() {
-			if d.session == nil || !d.children[w] {
-				return
-			}
-			w.ExecJSNow(fmt.Sprintf("if(location.origin===%q){%s}", d.origin(), links))
-		})
-	})
-	d.app.Window.Add(w)
-	w.Run()
 }
 
 func (d *desktop) command(msg string) {
@@ -376,11 +346,9 @@ func (d *desktop) command(msg string) {
 	case "startup-on", "startup-off":
 		on := msg == "startup-on"
 		if _, err := d.startup(&on); err != nil {
-			d.report(err.Error())
+			d.report(err)
 		}
 		d.render()
-	case "sandbox-status":
-		d.checkRegistration()
 	case "register", "profile":
 		d.repair(msg)
 	default:
@@ -401,35 +369,27 @@ func (d *desktop) openers() map[string]func() {
 func (d *desktop) argument(msg string) {
 	if start, ok := strings.CutPrefix(msg, "pick-folder "); ok {
 		d.pickFolder(start)
-	} else if raw, ok := strings.CutPrefix(msg, "read-error "); ok {
-		d.readError(raw)
+	} else if raw, ok := strings.CutPrefix(msg, "seen-error "); ok {
+		d.seenError(raw)
+	} else if key, ok := strings.CutPrefix(msg, "hotkey "); ok {
+		d.changeHotkey(key)
+	} else if step, ok := strings.CutPrefix(msg, "zoom "); ok {
+		d.zoom(step)
+	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
+		d.showWaiting(raw)
+	} else if raw, ok := strings.CutPrefix(msg, "web "); ok {
+		d.pages.take(raw)
 	}
 }
 
-func (d *desktop) readError(raw string) {
+// seenError takes away an error the person has looked at.
+func (d *desktop) seenError(raw string) {
 	id, err := strconv.Atoi(raw)
 	if err != nil {
 		return
 	}
-	for i, e := range d.errors {
-		if id == 0 || e.ID == id {
-			d.errors[i].Read = true
-		}
-	}
+	d.errors = slices.DeleteFunc(d.errors, func(e appError) bool { return e.ID == id })
 	d.render()
-}
-
-func (d *desktop) checkRegistration() {
-	go func() {
-		err := sandbox.CheckRegistration(d.app.Context())
-		d.post(func() {
-			d.registration = ""
-			if err != nil {
-				d.registration = err.Error()
-			}
-			d.render()
-		})
-	}()
 }
 
 func (d *desktop) repair(action string) {
@@ -442,9 +402,8 @@ func (d *desktop) repair(action string) {
 		err := sandbox.RepairRegistration(d.app.Context(), d.home, action == "profile")
 		d.post(func() {
 			d.repairing = ""
-			d.checkRegistration()
 			if err != nil {
-				d.addError(err.Error())
+				d.addError(d.language().Error(err))
 			}
 			d.render()
 		})

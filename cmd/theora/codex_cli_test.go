@@ -152,6 +152,44 @@ func logoutCodexAccounts(t *testing.T, c *testConsole, profile string, keys []st
 	c.call("DELETE", "/api/accounts/"+third, nil, 200)
 }
 
+// A command allowed in the shell of an agent CLI is not one allowed in Theora's, which has a sandbox, and the agent's is
+// judged even where Theora's sandbox would do.
+func TestCodexCLIShellIsItsOwn(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(testdir.Text("asked again"))))
+	c := codexConsole(t, home, profile, server)
+	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
+	events := c.events(t.Context(), "")
+	c.listChatModels("openai")
+	path := c.createWithModel(projectRepo(t), "own-shell", "default", asCodex("astra"))
+	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
+	const own = "자체 셸에서 실행"
+	card := chat.sandboxPending()
+	if card.Target != "echo same" || !strings.Contains(card.Scope, own) {
+		t.Fatalf("card of the agent's shell: %+v", card)
+	}
+	chat.sandboxAnswer(card, "conversation")
+	c.waitReply(events, path, "ran twice")
+
+	c.call("PUT", path+"/model", modelTarget("openai", "chat"), 200)
+	c.sendMessage(path, "In your shell")
+	if card = chat.sandboxPending(); card.Target != "echo same" || strings.Contains(card.Scope, own) {
+		t.Fatalf("card of Theora's shell: %+v", card)
+	}
+	chat.sandboxAnswer(card, "deny")
+	c.waitReply(events, path, "asked again")
+
+	c.call("PUT", path+"/mode", map[string]string{"mode": "auto"}, 200)
+	c.call("PUT", path+"/model", asCodex("astra"), 200)
+	c.sendMessage(path, "judged-shell")
+	if card = chat.sandboxPending(); card.Target != "echo judged" || !strings.Contains(card.Reason, "판정") {
+		t.Fatalf("card in auto mode: %+v", card)
+	}
+	chat.sandboxAnswer(card, "deny")
+	c.waitReply(events, path, "judged")
+}
+
 func TestCodexCLIReader(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)

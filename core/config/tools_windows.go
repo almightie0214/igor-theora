@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
 
@@ -36,6 +37,11 @@ type ToolPaths struct {
 	SandboxError string `json:"sandbox_error,omitempty"`
 }
 
+// GitProblem is why setup left no usable Git.
+func (t ToolPaths) GitProblem() error {
+	return lang.Errorf("Git을 사용할 수 없습니다. 설치 프로그램을 다시 실행하세요 · %s", t.GitError)
+}
+
 // Never derive an elevation target from the user's home, PATH or tools.json.
 func AdminDir() (string, error) {
 	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
@@ -58,10 +64,10 @@ func AdminProgram(name string) (string, error) {
 	for _, p := range []string{dir, path} {
 		info, err := os.Lstat(p)
 		if err != nil {
-			return "", fmt.Errorf("설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요 · %w", err)
+			return "", lang.Errorf("설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요 · %w", err)
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
-			return "", fmt.Errorf("관리자 프로그램 경로가 연결입니다 · %s", p)
+			return "", lang.Errorf("관리자 프로그램 경로가 연결입니다 · %s", p)
 		}
 	}
 	return path, nil
@@ -82,7 +88,7 @@ func ConfigureTools(home string) error {
 			continue
 		}
 		if !filepath.IsAbs(tool.path) || !strings.EqualFold(filepath.Base(tool.path), tool.name) || strings.ContainsAny(tool.path, ";\r\n\"") {
-			return fmt.Errorf("%s · %s 절대 경로가 필요합니다", path, tool.name)
+			return lang.Errorf("%s · %s 절대 경로가 필요합니다", path, tool.name)
 		}
 		dirs = append(dirs, filepath.Dir(tool.path))
 	}

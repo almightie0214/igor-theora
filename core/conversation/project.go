@@ -12,65 +12,87 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (e *Engine) resolveProject(ctx context.Context, path string) (string, string, error) {
 	if strings.TrimSpace(path) == "" {
-		return "", "", errors.New("프로젝트 폴더를 지정하세요")
+		return "", "", lang.Errorf("프로젝트 폴더를 지정하세요")
 	}
-	path, err := filepath.Abs(path)
+	path, err := existingFolder(path)
 	if err != nil {
 		return "", "", err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", "", err
-	}
-	if !info.IsDir() {
-		return "", "", fmt.Errorf("프로젝트 폴더가 아님: %s", path)
-	}
-	e.projects.Lock()
-	defer e.projects.Unlock()
 	key := fileio.NormalizedPath(path)
-	if head := e.heads[key]; head != "" {
-		if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
-			branch, err := currentBranch(head)
-			if !errors.Is(err, os.ErrNotExist) {
-				return key, branch, err
-			}
-		}
-		delete(e.heads, key)
+	git, err := gitops.HasGit(path)
+	if err != nil {
+		return "", "", err
 	}
+	if git {
+		branch, err := e.knownBranch(key)
+		if !errors.Is(err, os.ErrNotExist) {
+			return key, branch, err
+		}
+	}
+	// Other projects do not wait for the disk of this one.
 	cmd, err := gitops.ProjectCommand(ctx, path, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "HEAD")
 	if err != nil {
 		return "", "", err
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		if gitops.NotRepository(err) {
-			if _, markerErr := os.Lstat(filepath.Join(path, ".git")); errors.Is(markerErr, os.ErrNotExist) {
-				return key, "", nil
-			}
+		if gitops.NotRepository(err) && !git {
+			return key, "", nil
 		}
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			err = gitops.CommandError(cmd.Args[1:], err, exit.Stderr)
 		}
-		return "", "", fmt.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
+		return "", "", lang.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
 	}
-	root, head, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	if !ok {
-		return "", "", errors.New("Git HEAD 경로를 찾을 수 없음")
+	lines := strings.Split(string(out), "\n")
+	if len(lines) != 3 { // One for each path and the end, or a folder's name has such a sign.
+		return "", "", lang.Errorf("Git HEAD 경로를 찾을 수 없음")
 	}
 	// Preserve the registered project spelling when it is a linked directory.
-	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
-		key = fileio.NormalizedPath(strings.TrimSpace(root))
+	if !git {
+		key = fileio.NormalizedPath(lines[0])
 	}
-	e.heads[key] = strings.TrimSpace(head)
-	branch, err := currentBranch(e.heads[key])
+	e.projects.Lock()
+	e.heads[key] = lines[1]
+	e.projects.Unlock()
+	branch, err := e.knownBranch(key)
 	return key, branch, err
+}
+
+// knownBranch reads the branch of a project from where its HEAD was found before.
+func (e *Engine) knownBranch(project string) (string, error) {
+	e.projects.Lock()
+	defer e.projects.Unlock()
+	head := e.heads[project]
+	if head == "" {
+		return "", os.ErrNotExist
+	}
+	return currentBranch(head)
+}
+
+func existingFolder(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = lang.Errorf("프로젝트 폴더를 찾을 수 없음 · %s", path)
+	case err == nil && !info.IsDir():
+		err = lang.Errorf("프로젝트 폴더가 아님: %s", path)
+	}
+	return path, err
 }
 
 func (e *Engine) ProjectBranch(ctx context.Context, path string) (string, error) {
@@ -122,79 +144,119 @@ func currentBranch(head string) (string, error) {
 	branch := strings.TrimSpace(string(data))
 	if ref, ok := strings.CutPrefix(branch, "ref: refs/heads/"); ok {
 		if ref == "" {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		branch = ref
 	} else {
 		if len(branch) != 40 && len(branch) != 64 {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		if _, err := hex.DecodeString(branch); err != nil {
-			return "", errors.New("Git HEAD 형식 오류")
+			return "", lang.Errorf("Git HEAD 형식 오류")
 		}
 		branch = branch[:12]
 	}
 	return branch, nil
 }
 
-func (l *live) firstInput(branch string) (brief, agents, claude string, err error) {
+// firstInput is what the assistant reads before the first word, with what each stretch of it came from.
+type firstInput struct {
+	text     strings.Builder
+	sections []session.Section
+	leftOut  []session.LeftOut
+}
+
+func (f *firstInput) add(kind, name, text string) {
+	if text != "" {
+		f.text.WriteString(text)
+		f.sections = append(f.sections, session.Section{Kind: kind, Name: name, Bytes: len(text)})
+	}
+}
+
+// keepOut notes what the person kept out.
+func (f *firstInput) keepOut(names store.LeftOut) {
+	for _, name := range names {
+		kind := name
+		if server, ok := strings.CutPrefix(name, store.LeftServer); ok {
+			kind, name = "server", server
+		} else {
+			name = ""
+		}
+		f.leftOut = append(f.leftOut, session.LeftOut{Kind: kind, Name: name, Why: "person"})
+	}
+}
+
+// read takes a file in whole. One that a rule bars is told apart from one that is not there.
+func (l *live) read(f *firstInput, kind, name, path string) (text string, missing bool, err error) {
+	text, missing, barred, err := l.optionalText(path)
+	if barred {
+		f.leftOut = append(f.leftOut, session.LeftOut{Kind: kind, Name: name, Why: "rule"})
+	}
+	return text, missing, err
+}
+
+// writeFirstInput gives a new conversation its first input, but for what its plugins add.
+func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput) error {
 	home, c := l.Home, l.c
 	if err := os.MkdirAll(filepath.Join(home, "memory"), 0700); err != nil {
-		return "", "", "", err
+		return err
 	}
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
-	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Repo), c.Repo)
-	if branch != "" {
+	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project)
+	if branch != "" && c.Worktree == nil { // The last part tells of a worktree.
 		fmt.Fprintf(&b, "브랜치 %s\n", branch)
 	}
-	fmt.Fprintf(&b, "언어 %s\n", lang.Read(home))
+	fmt.Fprintf(&b, "언어 %s\n", config.Language(home))
 	if c.Task != "" {
 		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
 	}
-	for _, p := range []struct{ title, path string }{{"사용자 기억", filepath.Join(home, "memory", "user.md")}, {"프로젝트 기억", filepath.Join(parent, "memory.md")}} {
-		fmt.Fprintf(&b, "%s 경로 %s\n", p.title, p.path)
-		body, missing, err := l.optionalText(p.path)
+	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
+		name := contractNames[i]
+		body, missing, err := l.read(f, "file", name, filepath.Join(c.Folder, name))
 		if err != nil {
-			return "", "", "", err
+			return err
 		}
-		if body != "" {
-			fmt.Fprintf(&b, "# %s\n%s\n", p.title, body)
-		} else if missing {
-			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", p.title)
-		}
-	}
-	b.WriteString(skillInput(home))
-	for i, name := range contractNames {
-		body, missing, err := l.optionalText(filepath.Join(c.Repo, name))
-		if err != nil {
-			return "", "", "", err
-		}
-		if missing {
+		if *text = body; missing {
 			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", name)
 		}
-		if i == 0 {
-			agents = body
-		} else {
-			claude = body
-		}
 	}
-	return b.String(), agents, claude, nil
+	user, project := userMemoryPath(home), projectMemoryPath(parent)
+	if f.keepOut(l.leftOut); l.leftOut.Has(store.LeftMemory) {
+		fmt.Fprintf(&b, "사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project)
+		f.add("project", "", b.String())
+		return nil
+	}
+	f.add("project", "", b.String())
+	for _, p := range []struct{ kind, title, path string }{{"user_memory", "사용자 기억", user}, {"project_memory", "프로젝트 기억", project}} {
+		body, missing, err := l.read(f, p.kind, "", p.path)
+		if err != nil {
+			return err
+		}
+		text := p.title + " 경로 " + p.path + "\n"
+		if body != "" {
+			text += "# " + p.title + "\n" + body + "\n"
+		} else if missing {
+			text += "(" + p.title + " 파일 없음; 읽을 필요 없음)\n"
+		}
+		f.add(p.kind, "", text)
+	}
+	return nil
 }
 
-func (l *live) optionalText(path string) (text string, missing bool, err error) {
+func (l *live) optionalText(path string) (text string, missing, barred bool, err error) {
 	l.settings.Lock()
 	rules, err := l.loadRules()
 	l.settings.Unlock()
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	if rules.Decide(l.c.Repo, l.c.Mode, "read", path).Effect != "allow" {
-		return "", false, nil
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return "", true, false, nil
+	}
+	if rules.Decide(placeOf(l.c), l.c.Mode, "read", path).Effect != "allow" {
+		return "", false, true, nil
 	}
 	b, err := fileio.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", true, nil
-	}
-	return string(b), false, err
+	return string(b), false, false, err
 }

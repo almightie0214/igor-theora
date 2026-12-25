@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -51,7 +52,7 @@ func (l *live) retainRepos(roots []string, stall time.Duration) error {
 		return err
 	}
 	if err = fileio.WriteFile(g.name, data, 0600); err != nil {
-		return fmt.Errorf("저장소 권한 회수 기록 %s: %w", g.name, err)
+		return lang.Errorf("저장소 권한 회수 기록 %s: %w", g.name, err)
 	}
 	g.roots = next
 	l.retained[l.c.ID] = g
@@ -92,7 +93,7 @@ func (e *Engine) forgetRepos(ctx context.Context, name string, roots []string, s
 		}
 	}
 	if e.ctx.Err() != nil && len(unused) > 0 {
-		e.Report("저장소 쓰기 권한 회수 중 · "+strings.Join(unused, " · "), nil)
+		e.Report(lang.Textf("저장소 쓰기 권한 회수 중 · %s", strings.Join(unused, " · ")), nil)
 	}
 	err := sandbox.Forget(ctx, stall, unused...)
 	if err == nil {

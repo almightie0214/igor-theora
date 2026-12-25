@@ -7,6 +7,8 @@ import { OrderHandle, reordered } from './SettingsControls'
 import { byCompany, checkUsedModels, connections, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
 import { ContextDialog, ModelPicker, modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
+import { Loading } from './Loading'
+import { say } from './text'
 
 const roles = ['orchestrator','implementer','reviewer','reader','assistant','judge'] as const
 type Role = typeof roles[number]
@@ -16,7 +18,7 @@ type Settings = {roles: Targets; judge_problems?: Record<string,string>; target_
 type Editing = {kind: 'model'|'context'; role: Role; original?: Target}
 const endpoint = '/api/settings/roles'
 const emptyHint: Partial<Record<Role,string>> = {
-  assistant:'선택한 대화 모델만 사용', reader:'없으면 웹 읽기 없음', judge:"없으면 목록 밖 접속과 '자동'의 MCP 호출을 거부",
+  assistant:say('선택한 대화 모델만 사용'), reader:say('없으면 웹 읽기 없음'), judge:say('없으면 목록 밖 접속과 \'자동\'의 MCP 호출을 거부'),
 }
 
 function useRoleSettings(version: number, refresh: () => void) {
@@ -60,8 +62,8 @@ function useRoleSettings(version: number, refresh: () => void) {
 
 function InlineSelect({name, value, options, save}: {name: string; value: string; options: string[]; save: (s: string) => void}) {
   return <select className="s-quiet" aria-label={name} value={value} onChange={e => save(e.target.value)}>
-    {!options.includes(value) && <option value={value}>{value || '고르기'}</option>}
-    {options.map(v => <option key={v} value={v}>{v || '기본'}</option>)}
+    {!options.includes(value) && <option value={value}>{value || say('고르기')}</option>}
+    {options.map(v => <option key={v} value={v}>{v || say('기본')}</option>)}
   </select>
 }
 
@@ -104,7 +106,7 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
   problems?: Record<string,string>; skipped?: Record<string,string>; error?: string; edit: (kind: Editing['kind'], original?: Target) => void
   place: (next: Target, original?: Target) => void; change: (fn: (list: Target[]) => Target[]) => void
 }) {
-  const label = role === 'assistant' ? '대화 대체' : roleName(role)
+  const label = role === 'assistant' ? say('대화 대체') : roleName(role)
   const judge = role === 'judge'
   const {show, setShow, box, onKeyDown} = useMenu<HTMLElement>()
   const [replacing,setReplacing] = useState<Target>()
@@ -139,44 +141,44 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
     trigger.current?.focus()
   }
   const menu = (original?: Target) => isOpen(original) &&
-    <RoleMenu label={label+' 모델'} used={used || []} failure={usedFailure} taken={targets} original={original} choose={m => choose(m,original)}/>
+    <RoleMenu label={say('{label} 모델', {label})} used={used || []} failure={usedFailure} taken={targets} original={original} choose={m => choose(m,original)}/>
   return <section className="s-group model-group" aria-labelledby={'role-'+role} ref={box} onKeyDown={keys}>
     <div className="s-head"><h2 id={'role-'+role}>{label}</h2>
-      {!targets.length && <small>{emptyHint[role] ?? '없으면 Task를 돌릴 수 없음'}</small>}
-      {(judge || used?.length !== 0 || usedFailure) && <div className="s-end"><IconButton name="plus" label={label+' 모델 추가'} aria-haspopup={judge ? undefined : 'menu'}
+      {!targets.length && <small>{emptyHint[role] ?? say('없으면 Task를 돌릴 수 없음')}</small>}
+      {(judge || used?.length !== 0 || usedFailure) && <div className="s-end"><IconButton name="plus" label={say('{label} 모델 추가', {label})} aria-haspopup={judge ? undefined : 'menu'}
         aria-expanded={judge ? undefined : show && !replacing} onClick={e => pick(e)}/>{menu()}</div>}
     </div>
-    {role === 'assistant' && <p className="s-note">대화에서 선택한 모델을 먼저 시도하고 한도 소진·인증 거부 시 아래 순서로 대화와 도구 기록을 넘깁니다.</p>}
+    {role === 'assistant' && <p className="s-note">{say('대화에서 선택한 모델을 먼저 시도하고 한도 소진·인증 거부 시 아래 순서로 대화와 도구 기록을 넘깁니다.')}</p>}
     {error && <div className="banner err" role="alert"><span>{error}</span>
-      <IconButton name="refresh" label={label+' 설정 다시 저장'} onClick={() => change(list => list)}/></div>}
+      <IconButton name="refresh" label={say('{label} 설정 다시 저장', {label})} onClick={() => change(list => list)}/></div>}
     <div>{targets.map((t,i) => {
       const model = models.find(m => sameModel(m,t))
       const provider = providers.find(p => p.id === t.provider)
       const size = t.context_window || providerWindow(model)
       const problem = role === 'judge' && problems?.[t.provider+'/'+t.model] || skipped?.[t.provider+'/'+t.model]
-      const prefix = label+' '+(i+1)+'번째 '
+      const prefix = say('{label} {n}번째', {label, n: i+1}) + ' '
       function update(patch: Partial<Target>) {
         change(list => list.map(other => sameModel(other,t) ? {...other,...patch} : other))
       }
       const tiers = model?.service_tiers?.filter(v => v && v !== 'default') ?? []
       const fast = t.service_tier === 'priority'
-      const sizeLabel = modelLabel(t.model,t.provider)+' 컨텍스트 크기 지정'
+      const sizeLabel = say('{name} 컨텍스트 크기 지정', {name: modelLabel(t.model,t.provider)})
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
-        <OrderHandle label={prefix+'순서 변경'} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
+        <OrderHandle label={prefix+say('순서 변경')} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
         {(fast || tiers.includes('priority')) && tiers.every(v => v === 'priority') ? <IconButton name="fast" className={fast ? 'model-fast' : undefined} aria-pressed={fast}
-          label={prefix+'우선 처리'} title={fast ? '우선 처리 · 누르면 기본' : '기본 · 누르면 우선 처리'}
+          label={prefix+say('우선 처리')} title={fast ? say('우선 처리 · 누르면 기본') : say('기본 · 누르면 우선 처리')}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
-        <button className="model-pick" title={(provider?.name || t.provider)+' · '+t.model+' 모델 바꾸기'} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
+        <button className="model-pick" title={(provider?.name || t.provider)+' · '+say('{name} 모델 바꾸기', {name: t.model})} aria-haspopup={judge ? undefined : 'menu'} onClick={e => pick(e,t)}>
           <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}{provider?.transport === 'cli' ? ' · CLI' : ' · API'}</span></button>
         <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={provider?.transport === 'cli' || t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => edit('context',t)}
-          title={'컨텍스트 '+size.toLocaleString()+' 토큰'+(t.context_window ? ' (지정한 값)' : ' (provider 값)')+' · 누르면 바꾸기'}>{shortWindow(size)}</button> :
-          provider?.judge_only ? <span/> : <IconButton name="pencil" className="s-hide" label={sizeLabel} title="컨텍스트 크기 모름 · 누르면 지정" onClick={() => edit('context',t)}/>}
-        <IconButton name="trash" className="s-hide" label={prefix+'지우기'} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>
+          title={(t.context_window ? say('컨텍스트 {size} 토큰 (지정한 값)', {size: size.toLocaleString()}) : say('컨텍스트 {size} 토큰 (provider 값)', {size: size.toLocaleString()}))+' · '+say('누르면 바꾸기')}>{shortWindow(size)}</button> :
+          provider?.judge_only ? <span/> : <IconButton name="pencil" className="s-hide" label={sizeLabel} title={say('컨텍스트 크기 모름 · 누르면 지정')} onClick={() => edit('context',t)}/>}
+        <IconButton name="trash" className="s-hide" label={prefix+say('지우기')} onClick={() => change(list => list.filter(other => !sameModel(other,t)))}/>
         {menu(t)}
-      </div>{tiers.some(v => v !== 'priority') && <label className="s-note">서비스 등급 <InlineSelect name={prefix+'서비스 등급'} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
+      </div>{tiers.some(v => v !== 'priority') && <label className="s-note">{say('서비스 등급')}{' '}<InlineSelect name={prefix+say('서비스 등급')} value={t.service_tier === 'default' ? '' : t.service_tier || ''}
         options={['',...tiers]} save={tier => update({service_tier:tier || undefined})}/></label>}
       {problem && <p className="model-error">{problem}</p>}</Fragment>
     })}</div>
@@ -215,16 +217,16 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
     })
     close()
   }
-  return <div className="model-settings">
+  return <div className="model-settings" data-setting="roles">
     <UsedModels list={used} providers={providers} refresh={refresh}/>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}
-    {!settings || !displayed ? !result?.error && <p role="status">모델 설정을 읽는 중…</p> : <>
+    {!settings || !displayed ? !result?.error && <Loading label={say('모델 설정을 읽는 중…')}/> : <>
       {roles.map(role => <ModelGroup key={role} role={role} targets={displayed[role]} providers={providers} models={models}
         used={used?.data?.models.filter(m => m.used)} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
         problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}
         change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>)}
-      {editing?.kind === 'model' && <ModelPicker title={roleName(editing.role)+' 모델'} original={editing.original}
+      {editing?.kind === 'model' && <ModelPicker title={say('{name} 모델', {name: roleName(editing.role)})} original={editing.original}
         providers={providers.filter(p => p.transport!=='cli' && (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
         targets={displayed[editing.role]} models={catalog?.data} changed={refresh} close={close} commit={replace}/>}
       {editing?.kind === 'context' && editing.original && <ContextDialog target={editing.original}

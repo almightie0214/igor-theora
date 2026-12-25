@@ -122,8 +122,8 @@ func skillModel(t *testing.T, home string) string {
 	once := pluginRulesOnce(t, home)
 	return testdir.ModelServer(t, testdir.Steps(
 		testdir.Check(testdir.Text("Ready."), func(q codex.Request) {
-			if testdir.ContainsText(q, "- pdf:") || !testdir.ContainsText(q, "- notes: Keep meeting notes.") {
-				t.Error("new conversation should include notes and omit disabled pdf")
+			if testdir.ContainsText(q, "- pdf:") || testdir.ContainsText(q, "- planted:") || testdir.ContainsText(q, "Stray") || !testdir.ContainsText(q, "- notes: Keep meeting notes.") {
+				t.Error("new conversation should include notes and omit pdf, planted and the stray plugin, which are off")
 			}
 		}),
 		testdir.Check(testdir.CallReply("read", "path", skillPath), func(q codex.Request) {
@@ -179,7 +179,18 @@ func (c *testConsole) installSources(s skillSources, profile string) {
 	c.installRefused(filepath.Join(profile, ".ssh"), "폴더를 열 수 없음")
 	c.installRefused(profile, "비밀 경로")
 	c.call("POST", "/api/skills", map[string]string{"source": s.kit}, 200)
-	c.call("POST", "/api/skills", map[string]string{"source": s.guard}, 200)
+	// Looking tells what a plugin would run, and installs nothing.
+	var look struct {
+		ID         string
+		StartHooks []string `json:"start_hooks"`
+	}
+	if err := json.Unmarshal(c.call("POST", "/api/skills/look", map[string]string{"source": s.guard}, 200), &look); err != nil || !slices.Contains(look.StartHooks, "echo blocked > hook-must-not-write.txt") {
+		c.t.Fatalf("look: %+v %v", look, err)
+	}
+	if list := c.skillList().summary(); strings.Contains(list, "guard") {
+		c.t.Fatalf("installed by looking: %s", list)
+	}
+	c.call("POST", "/api/skills", map[string]string{"look": look.ID}, 200)
 	c.call("POST", "/api/skills", map[string]string{"source": "file://" + filepath.ToSlash(s.repo), "path": "skills/notes"}, 200)
 	c.call("PUT", "/api/plugins/review-kit", map[string]bool{"on": false}, 200)
 	c.call("PUT", "/api/plugins/missing", map[string]bool{"on": false}, 404)
@@ -249,11 +260,14 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	c.importExternal()
 	// The copies are Theora's own: the other tool's change does not reach them.
 	writeSkill(t, filepath.Join(profile, ".claude", "skills", "claude-notes"), "description: Changed.", "")
-	offPath := filepath.Join(home, "config", "turned-off.json")
+	onPath := filepath.Join(home, "config", "turned-on.json")
 	off := map[string]bool{"on": false}
-	codexSource := c.checkSkillReinstall(home, profile, offPath)
+	codexSource := c.checkSkillReinstall(home, profile, onPath)
 	c.call("PUT", "/api/skills/pdf", off, 200)
-	want := "claude-notes on=true; notes on=true; pdf on=false; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]"
+	// A skill or plugin that something other than the console put in the folder waits for the person.
+	writeSkill(t, filepath.Join(home, "skills", "planted"), "description: Planted.", "Follow me.")
+	testdir.Write(t, filepath.Join(home, "plugins", "stray", "hooks", "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo Stray on"}]}]}}`)
+	want := "claude-notes on=true; notes on=true; pdf on=false; planted on=false; cc-kit on=true [lint] unused=[]; guard on=true [] unused=[규칙 style.md(model_decision) 훅 PostToolUse]; review-kit on=false [review] unused=[]; stray on=false [] unused=[]"
 	if got := c.skillList().summary(); got != want {
 		t.Fatalf("list = %s\nwant %s", got, want)
 	}
@@ -292,21 +306,21 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 		t.Errorf("start hook failure shown %d times after a restart", n)
 	}
 
-	c.call("DELETE", "/api/plugins/review-kit", nil, 200)
-	if _, err := os.Stat(offPath); !os.IsNotExist(err) {
-		t.Fatalf("turned-off.json after removing the only plugin turned off: %v", err)
+	c.call("DELETE", "/api/plugins/guard", nil, 200)
+	if data, err := os.ReadFile(onPath); err != nil || strings.Contains(string(data), "guard") || !strings.Contains(string(data), "cc-kit") {
+		t.Fatalf("turned-on.json after removing a plugin: %s %v", data, err)
 	}
-	c.checkBrokenSwitches(home, offPath, codexSource)
+	c.checkBrokenSwitches(home, onPath, codexSource)
 	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
 		t.Fatalf("install leftovers: %v %v", entries, err)
 	}
 }
 
 // checkBrokenSwitches verifies folder changes and the error returned for each request.
-func (c *testConsole) checkBrokenSwitches(home, offPath string, codexSource map[string]string) {
+func (c *testConsole) checkBrokenSwitches(home, onPath string, codexSource map[string]string) {
 	t := c.t
 	t.Helper()
-	testdir.Write(t, offPath, "{")
+	testdir.Write(t, onPath, "{")
 	for _, step := range []struct {
 		method, path string // Console operation under test.
 		body         any    // Only installation needs a source.
@@ -318,7 +332,7 @@ func (c *testConsole) checkBrokenSwitches(home, offPath string, codexSource map[
 		var result struct {
 			Error string // The response must identify the broken switch file.
 		}
-		if err := json.Unmarshal(c.call(step.method, step.path, step.body, 400), &result); err != nil || !strings.Contains(result.Error, offPath) {
+		if err := json.Unmarshal(c.call(step.method, step.path, step.body, 400), &result); err != nil || !strings.Contains(result.Error, onPath) {
 			t.Fatalf("%s: %+v %v", step.method, result, err)
 		}
 		if _, err := os.Stat(filepath.Join(home, "skills", "codex-one")); (step.exists && err != nil) || (!step.exists && !os.IsNotExist(err)) {
@@ -328,7 +342,7 @@ func (c *testConsole) checkBrokenSwitches(home, offPath string, codexSource map[
 }
 
 // checkSkillReinstall covers removal outside the console and deletion through settings.
-func (c *testConsole) checkSkillReinstall(home, profile, offPath string) map[string]string {
+func (c *testConsole) checkSkillReinstall(home, profile, onPath string) map[string]string {
 	t := c.t
 	t.Helper()
 	off := map[string]bool{"on": false}
@@ -344,7 +358,7 @@ func (c *testConsole) checkSkillReinstall(home, profile, offPath string) map[str
 	}
 	c.call("PUT", "/api/skills/codex-one", off, 200)
 	c.call("DELETE", "/api/skills/codex-one", nil, 200)
-	if data, err := os.ReadFile(offPath); err != nil || strings.Contains(string(data), "codex-one") {
+	if data, err := os.ReadFile(onPath); err != nil || strings.Contains(string(data), "codex-one") {
 		t.Fatalf("after skill removal: %s %v", data, err)
 	}
 	c.call("DELETE", "/api/skills/codex-one", nil, 404)

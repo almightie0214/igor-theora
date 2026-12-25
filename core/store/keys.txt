@@ -1,0 +1,1 @@
+\b(?:(?:[srp]k[-_]|xai-|hf_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|AIza)[\w-]{16,}|AKIA[0-9A-Z]{16}\b|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})

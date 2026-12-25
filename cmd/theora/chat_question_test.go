@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,9 +10,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -70,8 +73,26 @@ func askEvent(t *testing.T, view conversation.View, kind, id, decision string) c
 func TestSRTChatAnswerQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	s, provider, path := openQuestion(t)
-	checkQuestionCard(t, s)
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
+	told := make(chan notice, 1)
+	app := json.NewDecoder(s.desktopRequest("GET", "events").Body)
+	go func() {
+		var event struct{ Notice *notice }
+		for event.Notice == nil {
+			if app.Decode(&event) != nil {
+				return
+			}
+		}
+		told <- *event.Notice
+	}()
+	s.sendMessage(s.path, "Choose the next step.")
+	req := receive(t, provider, s.events, "model request")
+	// A question brings back at once the conversation the person put off.
+	s.call("PUT", s.path+"/snooze", map[string]any{"until": time.Now().Add(time.Hour)}, 200)
+	req.reply <- testdir.CallReply("ask_human", "questions", cardQuestions())
+	path := s.chatAskPath("ask_human")
+	checkQuestionCard(t, s, receive(t, told, s.events, "notice of the question"))
 	rejectAnswers(t, s, path)
 	qs := cardQuestions()
 	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
@@ -90,17 +111,30 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	}
 }
 
-func checkQuestionCard(t *testing.T, s *chatSession) {
+type notice struct{ Path, Title, Body string }
+
+func checkQuestionCard(t *testing.T, s *chatSession, told notice) {
 	t.Helper()
 	v := s.view(s.path)
 	p := v.Pending
 	if v.Status != "asking" || p == nil || p.Kind != "question" || p.Action != "" || !reflect.DeepEqual(p.Questions, cardQuestions()) {
 		t.Fatalf("question card: %+v", p)
 	}
-	var rows []conversation.ListEntry
-	s.get("/api/conversations", &rows)
-	if len(rows) != 1 || rows[0].Status != "asking" || rows[0].AskID != p.ID || rows[0].AskKind != "question" || rows[0].AskSummary != "표지 · 인쇄" {
-		t.Fatalf("list: %+v", rows)
+	at := s.waitAttention(s.events, s.path, "wait")
+	if at.Ask != p.ID || at.Kind != "question" || at.Line != "어떤 표지로 할까요?" {
+		t.Fatalf("list: %+v", at)
+	}
+	// Looking at the conversation does not settle a question.
+	s.call("POST", "/api/seen", map[string]any{"ids": []string{v.ID}}, 200)
+	if again := s.waitAttention(s.events, s.path, "wait"); again != at {
+		t.Fatalf("list after a look: %+v", again)
+	}
+	// Archiving many at once leaves it out.
+	if out := s.call("POST", "/api/archives", map[string]any{"ids": []string{v.ID}}, 200); string(bytes.TrimSpace(out)) != `{"done":[],"sides":0}` {
+		t.Fatalf("archived a question: %s", out)
+	}
+	if told != (notice{"/c/" + v.ID, "답을 기다림 · " + v.Title, at.Line}) {
+		t.Fatalf("notice outside the console: %+v", told)
 	}
 	askEvent(t, v, "question", p.ID, "")
 }
@@ -118,6 +152,32 @@ func rejectAnswers(t *testing.T, s *chatSession, path string) {
 		if v.Pending == nil || v.Pending.ID != filepath.Base(path) || v.Status != "asking" {
 			t.Fatal("rejected reply closed card")
 		}
+	}
+}
+
+// Behavior: an answer of one's own takes files, which the model reads right after it. What the person writes in the
+// message box meanwhile stays.
+func TestSRTChatAnswerWithFiles(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	s, provider, path := openQuestion(t)
+	var note store.WordFile
+	if err := json.Unmarshal(s.call("POST", path+"/files?name=list.txt", []byte("a map and an index"), 200), &note); err != nil {
+		t.Fatal(err)
+	}
+	box := map[string]any{"text": "half written", "files": s.attach(s.path, codex.File{Name: "own.txt", Data: []byte("kept")})}
+	s.call("PUT", s.path+"/drafts", map[string]any{"input": box}, 200)
+	qs := cardQuestions()
+	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: map[string][]string{qs[0].Question: {"이 그림처럼"}, qs[1].Question: {}},
+		Files: map[string][]store.WordFile{qs[1].Question: {note}}}, 200)
+	next := receive(t, provider, s.events, "answered request")
+	if !strings.Contains(testdir.ToolOutput(next.input, ""), "직접 씀: 이 그림처럼") || !strings.Contains(next.input.Items[len(next.input.Items)-1].Text, "a map and an index") {
+		t.Fatalf("the model did not get the answer with its file: %+v", next.input.Items)
+	}
+	next.reply <- testdir.Text("인쇄하겠습니다.")
+	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
+	if d := s.drafts(s.path).Input; d.Text != "half written" || len(d.Files) != 1 || string(s.call("GET", s.path+"/drafts/files/"+d.Files[0].Stored, nil, 200)) != "kept" {
+		t.Fatalf("message box after the answer: %+v", d)
 	}
 }
 

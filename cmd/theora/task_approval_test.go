@@ -24,8 +24,8 @@ func taskApprovalCard(c *testConsole, events consoleEvents, path, contract strin
 		if p == nil {
 			return false
 		}
-		if p.Tool != "task_add" || !strings.Contains(p.ContractText, contract) || !strings.Contains(p.GateText, `"checks"`) {
-			c.t.Fatalf("unexpected approval card: %s %q %q", p.Tool, p.ContractText, p.GateText)
+		if p.Tool != "task_add" || !strings.Contains(p.Tasks[0].ContractText, contract) || !strings.Contains(p.Tasks[0].GateText, `"checks"`) {
+			c.t.Fatalf("unexpected approval card: %s %+v", p.Tool, p.Tasks)
 		}
 		id = p.ID
 		return true
@@ -76,7 +76,7 @@ func taskApprovedRunStarted(c *testConsole, task store.TaskSummary, working bool
 	return false
 }
 
-// Behavior 20: approving the specification in chat starts its linked Task, and a changed base contract requires fresh approval.
+// Behavior 20: approving the specification in chat starts its linked Task, leaves alone what the person takes out, and a changed base contract requires fresh approval.
 func TestSRTTaskApproveSpec(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -91,7 +91,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		return author(r, q)
 	}
 	verdict := testdir.Fixed(testdir.CallReply("verdict", "missing", []string{}))
-	answers["review"] = testdir.Steps(verdict, verdict, verdict, review)
+	answers["review"] = testdir.Steps(verdict, verdict, verdict, verdict, review)
 	answers["chat"] = testdir.Steps(
 		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의 파일이 필요합니다."), "theora.gate.json", `"prepare"`, "검사를 직접 돌려 확인하지 않아도 된다"),
 		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의 형식이 잘못됐습니다."), "검사 정의 형식 오류"),
@@ -99,7 +99,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		testdir.Fixed(taskProposal()),
 		chatToolReply(t, "", testdir.Text("계약을 다시 확인해 주세요."), "계약", "확인"),
 		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의를 다시 확인해 주세요."), "승인 대기 중 검사 정의가 바뀜", "확인한 뒤 다시 등록"),
-		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작"))
+		testdir.Fixed(taskProposal("Cover design")), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작", "Cover design: 사람이 카드에서 빼서 등록하지 않음"))
 	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -145,7 +145,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	checkRejectedTask(t, c, events, path, "검사 정의를 다시 확인해 주세요.")
 	c.sendMessage(path, "Register after reviewing the revised definition.")
 	last := taskApprovalCard(c, events, path, revised)
-	if p := c.view(path).Pending; p == nil || !strings.Contains(p.GateText, "echo revised") {
+	if p := c.view(path).Pending; p == nil || !strings.Contains(p.Tasks[0].GateText, "echo revised") {
 		t.Fatalf("registration card did not show the revised definition: %+v", p)
 	}
 	approveWhileReading(t, c, path, last)
@@ -164,6 +164,9 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	c.get("/api/tasks/"+runID, &detail)
 	if detail.Controls.Tokens != 100000 {
 		t.Fatal(detail)
+	}
+	if tasks := c.view(path).Tasks; len(tasks) != 1 {
+		t.Fatalf("registered what the person took out: %+v", tasks)
 	}
 }
 
@@ -224,23 +227,25 @@ func approveWhileReading(t *testing.T, c *testConsole, path, last string) {
 			if err == nil {
 				var v struct {
 					Pending *struct {
-						Spec struct {
-							Controls struct {
-								Tokens int `json:"max_tokens"`
-							} `json:"controls"`
+						Tasks []struct {
+							Spec struct {
+								Controls struct {
+									Tokens int `json:"max_tokens"`
+								} `json:"controls"`
+							}
 						}
 					}
 				}
 				err = json.NewDecoder(resp.Body).Decode(&v)
 				resp.Body.Close()
-				if v.Pending != nil && v.Pending.Spec.Controls.Tokens != 0 {
+				if v.Pending != nil && v.Pending.Tasks[0].Spec.Controls.Tokens != 0 {
 					err = errors.New("공개한 등록 명세가 바뀌었습니다")
 				}
 			}
 			reads <- err
 		}()
 	}
-	c.call("POST", last, map[string]any{"decision": "allow_once", "controls": map[string]int{"max_tokens": 100000}}, http.StatusOK)
+	c.call("POST", last, map[string]any{"decision": "allow_once", "skip": []int{1}, "controls": map[string]int{"max_tokens": 100000}}, http.StatusOK)
 	for range cap(reads) {
 		if err := <-reads; err != nil {
 			t.Error(err)

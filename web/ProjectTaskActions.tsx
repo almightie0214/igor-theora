@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { canStart, errorText, isRunning, request, taskEndpoint, type Task } from './api'
 import { IconButton } from './icons'
 import { Modal } from './Modal'
+import { say } from './text'
 
 type Batch = { action: 'run' | 'stop'; targets: Task[] }
 
@@ -27,16 +28,16 @@ export function ProjectTaskActions({tasks}: {tasks: Task[]}) {
     setFailures(failures)
     if (!Object.keys(failures).length) setBatch(undefined)
   }
-  const label = batch?.action === 'run' ? 'Task 전체 시작' : 'Task 전체 정지'
+  const label = batch?.action === 'run' ? say('Task 전체 시작') : say('Task 전체 정지')
   return <span className="task-actions">
-    {start.length > 0 && <IconButton name="play" label="Task 전체 시작" onClick={() => open('run', start)}/>}
-    {stop.length > 0 && <IconButton name="stop" label="Task 전체 정지" onClick={() => open('stop', stop)}/>}
+    {start.length > 0 && <IconButton name="play" label={say('Task 전체 시작')} onClick={() => open('run', start)}/>}
+    {stop.length > 0 && <IconButton name="stop" label={say('Task 전체 정지')} onClick={() => open('stop', stop)}/>}
     {batch && <Modal title={label} close={() => {if (!busy) setBatch(undefined)}}>
       <ul className="batch-tasks">{batch.targets.map(task => <li key={task.id}>
         <span className="id">{task.id}</span> {task.title}
         {failures[task.id] && <div role="alert">{failures[task.id]}</div>}
       </li>)}</ul>
-      {!Object.keys(failures).length && <button className="btn" disabled={busy} onClick={confirm}>{busy ? '처리 중…' : label}</button>}
+      {!Object.keys(failures).length && <button className="btn" disabled={busy} onClick={confirm}>{busy ? say('처리 중…') : label}</button>}
     </Modal>}
   </span>
 }

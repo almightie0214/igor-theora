@@ -55,18 +55,8 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	}
 
 	defaults("default", nil)
-	const settings = "/api/sandbox/settings"
-	var sandbox struct {
-		Seconds int `json:"idle_seconds"`
-	}
-	c.get(settings, &sandbox)
-	if sandbox.Seconds != 600 {
-		t.Fatal(sandbox)
-	}
-	c.call("PUT", settings, map[string]int{"idle_seconds": 0}, 400)
-	c.call("PUT", settings, map[string]int{"idle_seconds": 35}, 200)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
-	c.call("POST", "/api/conversations", map[string]string{"repo": firstRepo, "text": "Hello"}, 400)
+	c.call("POST", "/api/conversations", map[string]string{"project": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
 	c.call("PUT", first+"/model", map[string]string{}, 400)
 	chat := config.Target{Provider: "openai", Model: "chat", Effort: "low"}
@@ -94,10 +84,6 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	c.stop()
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
-	c.get(settings, &sandbox)
-	if sandbox.Seconds != 35 {
-		t.Fatal(sandbox)
-	}
 	c.call("POST", last+"/archive", nil, 200)
 	defaults("full", &chat)
 	c.call("DELETE", "/api/accounts/openai", nil, 200)
@@ -108,7 +94,7 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 func checkUnavailableChat(t *testing.T, c *testConsole, path, repo string, target config.Target) {
 	t.Helper()
 	for _, reason := range [][]byte{
-		c.call("POST", "/api/conversations", map[string]any{"repo": repo, "model": target, "text": "Hello"}, 400),
+		c.call("POST", "/api/conversations", map[string]any{"project": repo, "model": target, "text": "Hello"}, 400),
 		c.call("PUT", path+"/model", target, 400),
 	} {
 		if !strings.Contains(string(reason), "대화에 쓸 수 없습니다") {
@@ -181,10 +167,7 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 	result.reply <- testdir.Text("Draft revised.")
 	view := s.chatFinish(edit)
-	i := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == edit })
-	if i < 0 || !view.Items[i].Restorable || !view.Items[i].FileRestore {
-		t.Fatal("missing file restore action for the edit turn")
-	}
+	first := changedTurn(t, view, edit)
 	check := func(name, want string) {
 		t.Helper()
 		entries, err := os.ReadDir(repo)
@@ -198,10 +181,15 @@ func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 	check(draft, "after")
 	check(added, "new file")
-	first := view.Items[i].Seq
 	commentAndCompare(s, provider, draft, added, first)
-	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, first), nil, 200)
+	restoreTwice(c, path, first, func() string {
+		check(draft, "final")
+		check(added, "new file")
+		check("empty.txt", "filled")
+		return ""
+	})
 	check(draft, "before")
+	check("empty.txt", "") // the turn after it changed this one
 	if _, err := os.Stat(filepath.Join(repo, added)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("created file after restore: %v", err)
 	}
@@ -228,26 +216,26 @@ func commentAndCompare(s *chatSession, provider chatProvider, draft, added strin
 	t.Helper()
 	// A line comment goes ahead of the words it was sent with, quoting its line.
 	const finish = "Finish the draft."
-	comment := map[string]any{"path": draft, "line": 1, "turn": strconv.Itoa(first), "quote": "after", "text": "Make it final."}
+	comment := map[string]any{"path": draft, "line": 1, "range": "turn:" + strconv.Itoa(first), "quote": "after", "text": "Make it final."}
 	// A removed line keeps its number from before the change and its indentation.
-	removed := map[string]any{"path": draft, "line": 1, "turn": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
+	removed := map[string]any{"path": draft, "line": 1, "range": "all", "deleted": true, "quote": "  before\n", "text": " Keep its tone. "}
 	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment, removed}}, 200)
-	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> after\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n>   before\nKeep its tone.\n\n%s", draft, first, draft, finish)
+	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> `after`\n\nMake it final.\n\n[댓글] %s:1 (변경 대화 전체, 지운 줄)\n> `  before`\n\nKeep its tone.\n\n%s", draft, first, draft, finish)
 	req := receive(t, provider, events, finish)
 	if !testdir.ContainsText(req.input, sent) {
 		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
 	}
 	// The turn also fills an empty file: its backup holds empty content.
-	testdir.Write(t, filepath.Join(c.view(path).Repo, "empty.txt"), "")
+	testdir.Write(t, filepath.Join(c.view(path).Folder, "empty.txt"), "")
 	req.reply <- testdir.Reply(testdir.Call("write", "path", draft, "content", "final"), testdir.Call("write", "path", "empty.txt", "content", "filled"))
 	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
 	view := s.chatFinish(sent)
 	second := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == sent })].Seq
-	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
-	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1", "empty.txt +1 -0")
-	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1", "empty.txt +1 -0")
+	checkChanges(t, c, path, "turn:"+strconv.Itoa(first), first, added+" +1 -0", draft+" +1 -1")
+	checkChanges(t, c, path, "turn:"+strconv.Itoa(second), second, draft+" +1 -1", "empty.txt +1 -0")
+	checkChanges(t, c, path, "all", first, added+" +1 -0", draft+" +1 -1", "empty.txt +1 -0")
 	checkPatch(t, c, path, "all", "empty.txt", "@@ -0,0 +1,1 @@\n+filled\n\\ No newline at end of file\n")
-	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
+	checkPatch(t, c, path, "turn:"+strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after\n\\ No newline at end of file\n")
 	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+final\n\\ No newline at end of file\n")
 	checkFileView(t, c, path, draft)
 }
@@ -275,7 +263,7 @@ func checkFileView(t *testing.T, c *testConsole, path, draft string) {
 	if got := open(filepath.Join(dir, "data.bin")); !got.Binary || got.Text != "" {
 		t.Fatalf("binary file: %+v", got)
 	}
-	if got := open(filepath.Join(dir, "dot.png")); got.Image != "data:image/png;base64,iVBORw0K" {
+	if got := open(filepath.Join(dir, "dot.png")); got.Type != "image/png" || got.Text != "" {
 		t.Fatalf("image: %+v", got)
 	}
 	// Links and junctions are followed to local files only.
@@ -287,7 +275,9 @@ func checkFileView(t *testing.T, c *testConsole, path, draft string) {
 		}
 	}
 	for _, file := range append(refused, dir) {
-		c.call("GET", path+"/file?path="+url.QueryEscape(file), nil, 400)
+		for _, route := range []string{"/file", "/raw"} {
+			c.call("GET", path+route+"?path="+url.QueryEscape(file), nil, 400)
+		}
 	}
 }
 
@@ -339,7 +329,7 @@ func proposeOtherRepo(repo string) codex.Response {
 	if repo != "" {
 		args = append(args, "repo", repo, "deny_read", []string{"private"})
 	}
-	return testdir.CallReply("task_add", args...)
+	return testdir.Reply(taskAdd(args...))
 }
 
 func (c repoInitChat) checkOtherRepoRefusals(req chatRequest, start, file, home string) chatRequest {
@@ -375,8 +365,8 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 	judge.reply <- testdir.CallReply("verdict", "missing", []string{})
 	ask := taskApprovalCard(c.testConsole, c.events, c.path, "Contract "+filepath.Base(repo))
 	repo = fileio.NormalizedPath(repo)
-	p := c.view(c.path).Pending
-	if p.Spec == nil || p.Spec.Repo != repo || !slices.Equal(p.Spec.DenyRead, []string{filepath.Join(repo, "private")}) {
+	p := c.view(c.path).Pending.Tasks[0]
+	if p.Spec.Repo != repo || !slices.Equal(p.Spec.DenyRead, []string{filepath.Join(repo, "private")}) {
 		t.Fatalf("registration card for %s: %+v", given, p.Spec)
 	}
 	if init != (p.RepoInit != nil) || p.RepoInit != nil && p.RepoInit.Folder != repo {
@@ -419,8 +409,8 @@ func (c repoInitChat) checkRegisteredOrigin(id, repo, word string) {
 func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start string, repos, ids []string) {
 	t := c.t
 	t.Helper()
-	if view.Repo != start || len(view.Tasks) != len(ids) {
-		t.Fatalf("reopened conversation: %s, %+v", view.Repo, view.Tasks)
+	if view.Project != start || len(view.Tasks) != len(ids) {
+		t.Fatalf("reopened conversation: %s, %+v", view.Project, view.Tasks)
 	}
 	var projects []store.Project
 	c.get("/api/projects", &projects)
@@ -479,8 +469,8 @@ func (c repoInitChat) resultFor(want string) string {
 func (c repoInitChat) propose(word string) {
 	c.t.Helper()
 	c.sendMessage(c.path, word)
-	receive(c.t, c.provider, c.events, word).reply <- testdir.CallReply("task_add", "title", "Index publication", "base", repoInitBranch,
-		"outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
+	receive(c.t, c.provider, c.events, word).reply <- testdir.Reply(taskAdd("title", "Index publication", "base", repoInitBranch,
+		"outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"}))
 }
 
 func (c repoInitChat) ask() string {
@@ -594,8 +584,7 @@ func (c repoInitChat) checkApproval() {
 
 func (c repoInitChat) checkPreview() {
 	c.t.Helper()
-	// empty.txt, filled by a turn after the restored one, keeps its content.
-	files, size := 6, 1000000+len(c.contract)+len("before")+len("filled")+len("ignored.bin\n")+len(plainGate)
+	files, size := 6, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")+len(plainGate)
 	stage := "폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음"
 	if runtime.GOOS == "windows" {
 		stage += " · 정션 1개는 담지 않음"
@@ -607,7 +596,7 @@ func (c repoInitChat) checkPreview() {
 		files++
 		size += len(target)
 	}
-	setup := c.view(c.path).Pending.RepoInit
+	setup := c.view(c.path).Pending.Tasks[0].RepoInit
 	if setup == nil || !strings.EqualFold(setup.Folder, c.repo) || setup.Files != files || setup.Bytes != int64(size) ||
 		!slices.Equal(setup.Steps, []string{"이 폴더에 git 저장소를 만듦 (git init, 브랜치 publication)", stage, "원격은 만들지 않음 · push하지 않음"}) {
 		c.t.Fatalf("repository preview: %+v", setup)
@@ -647,21 +636,13 @@ func (c repoInitChat) checkRestore(register string) {
 	seq := func(word string) int {
 		return view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word })].Seq
 	}
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1", "ignored.bin +1 -1")
-	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(next)), seq(next), 0, "README.md +1 -1")
-	first := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Restorable })].Seq
-	checkChanges(t, c.testConsole, c.path, "all", first, 0, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), seq(register), "README.md +1 -1", "ignored.bin +1 -1")
+	checkPatch(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
+	checkChanges(t, c.testConsole, c.path, "turn:"+strconv.Itoa(seq(next)), seq(next), "README.md +1 -1")
+	checkChanges(t, c.testConsole, c.path, "all", view.Turns[0].Seq, "README.md +1 -1", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
-	for _, turn := range []struct {
-		word, content string
-		files         bool
-	}{{next, "after registration", false}, {register, "before", true}} {
-		i := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == turn.word })
-		if i < 0 || !view.Items[i].Restorable || view.Items[i].FileRestore != turn.files {
-			t.Fatalf("wrong restore action for %q", turn.word)
-		}
-		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, view.Items[i].Seq), nil, 200)
+	for _, turn := range []struct{ word, content string }{{next, "after registration"}, {register, "before"}} {
+		c.goBack(c.path, changedTurn(t, view, turn.word), "files", 200)
 		data, err := os.ReadFile(filepath.Join(c.repo, "README.md"))
 		if err != nil || string(data) != turn.content || c.git("branch", "--show-current") != repoInitBranch {
 			t.Fatalf("restored %q with the approved repository: %q (%v)", turn.word, data, err)

@@ -1,0 +1,19 @@
+/* A plan: its line in the chat, and its text in the panel. */
+.planline .what { gap: 8px; font: inherit; color: inherit; text-align: left; }
+.planline .what b { min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.planline .what span { flex: none; }
+.planline .what:hover :is(b), .planline .what.dim:hover { text-decoration: underline; text-underline-offset: 3px; }
+.planbar { gap: 4px; }
+.planbar .gap { flex: 1; }
+.planbar .btn:disabled { cursor: default; }
+.planbar .btn svg.i { width: 13px; height: 13px; }
+.planbar .btn[aria-pressed=true] { background: var(--sel); color: var(--ink); }
+.plan-parts { max-width: 760px; }
+.plan-part { position: relative; padding: 1px 34px 1px 8px; border-radius: 6px; }
+.plan-part:is(:hover, :focus-within, .has) { background: var(--hover); }
+.plan-part > .ib { position: absolute; top: 1px; right: 2px; opacity: 0; }
+.plan-part:is(:hover, :focus-within, .has) > .ib { opacity: 1; }
+.plan-part .markdown > :first-child { margin-top: 4px; }
+.plan-part .markdown > :last-child { margin-bottom: 4px; }
+.cbubble.under-part { position: static; max-width: 440px; margin: 4px 0 8px; box-shadow: none; }
+@media (hover: none) { .plan-part > .ib { top: -8px; opacity: .75; } }

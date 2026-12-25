@@ -2,12 +2,16 @@ package agentcli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 type codexStream struct {
@@ -71,10 +75,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 	s.callbacks.Lock()
 	defer s.callbacks.Unlock()
 	s.active = false
-	for _, call := range s.pending {
-		err = errors.Join(err, s.turn.Observe(call, "결과 확인 불가"))
-	}
-	if err != nil {
+	if err = s.unfinished(err); err != nil {
 		s.resp.Status = "failed"
 		return s.resp, err
 	}
@@ -86,7 +87,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 
 func (s *codexStream) start(id string) error {
 	if id == "" || s.turnID != "" && id != s.turnID {
-		return errors.New("잘못된 Codex 턴 ID")
+		return lang.Errorf("잘못된 Codex 턴 ID")
 	}
 	s.turnID = id
 	s.interrupt.Store(&object{"id": "interrupt", "method": "turn/interrupt", "params": object{"threadId": s.thread, "turnId": id}})
@@ -100,6 +101,7 @@ type codexEvent struct {
 	Changes                         []codexChange
 	Error                           *turnError
 	WillRetry                       bool
+	SummaryIndex                    int
 	TokenUsage                      json.RawMessage
 }
 
@@ -109,7 +111,7 @@ func (s *codexStream) handle(msg packet) error {
 		switch msg.Method {
 		case "account/rateLimits/updated":
 			return s.rateUpdate(msg.Params)
-		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/started", "item/completed", "item/fileChange/patchUpdated", "thread/tokenUsage/updated":
+		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/started", "item/completed", "item/fileChange/patchUpdated", "thread/tokenUsage/updated":
 		default:
 			return nil
 		}
@@ -120,7 +122,7 @@ func (s *codexStream) handle(msg packet) error {
 func (s *codexStream) event(msg packet) error {
 	var p codexEvent
 	if err := json.Unmarshal(msg.Params, &p); err != nil {
-		return fmt.Errorf("잘못된 Codex 사건 %s: %w", msg.Method, err)
+		return lang.Errorf("잘못된 Codex 사건 %s: %w", msg.Method, err)
 	}
 	active := s.active && !s.done && s.ctx.Err() == nil && p.ThreadID == s.thread && s.thread != ""
 	if len(msg.ID) != 0 {
@@ -156,6 +158,8 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 			s.split, s.message = true, p.ItemID
 		}
 		s.say(p.Delta)
+	case "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded":
+		s.summary(p, method == "item/reasoning/summaryPartAdded")
 	case "item/started", "item/completed":
 		return s.item(p.Item, method == "item/completed")
 	case "item/fileChange/patchUpdated":
@@ -167,24 +171,46 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 			s.problem = p.Error.classify()
 		}
 	case "turn/completed":
-		s.done = true
-		s.active = false
-		if len(p.Turn.TokenUsage) > 0 {
-			s.tokens(p.Turn.TokenUsage)
-		} else if len(p.TokenUsage) > 0 {
-			s.tokens(p.TokenUsage)
-		}
-		if p.Turn.Error != nil {
-			return p.Turn.Error.classify()
-		}
-		if s.problem != nil {
-			return s.problem
-		}
-		if p.Turn.Status != "completed" {
-			return fmt.Errorf("Codex 턴 종료: %s", p.Turn.Status)
-		}
+		return s.turnEnded(p)
 	}
 	return nil
+}
+
+func (s *codexStream) turnEnded(p codexEvent) error {
+	s.done = true
+	s.active = false
+	if len(p.Turn.TokenUsage) > 0 {
+		s.tokens(p.Turn.TokenUsage)
+	} else if len(p.TokenUsage) > 0 {
+		s.tokens(p.TokenUsage)
+	}
+	if p.Turn.Error != nil {
+		return p.Turn.Error.classify()
+	}
+	if s.problem != nil {
+		return s.problem
+	}
+	if p.Turn.Status != "completed" {
+		return lang.Errorf("Codex 턴 종료: %s", p.Turn.Status)
+	}
+	return nil
+}
+
+// summary adds words of a summary of the thinking, or the gap ahead of its next part.
+func (s *codexStream) summary(p codexEvent, part bool) {
+	if part && p.SummaryIndex > 0 {
+		s.thinking.Add(s.turn.Request.Stream, "\n\n")
+	} else {
+		s.thinking.Add(s.turn.Request.Stream, p.Delta)
+	}
+}
+
+func (s *codexStream) reasoning(completed bool) {
+	if completed {
+		s.thinking.End(s.turn.Request.Stream)
+	} else {
+		s.thinking.Add(s.turn.Request.Stream, "")
+	}
 }
 
 type tokenCounts struct {
@@ -236,11 +262,18 @@ func (s *codexStream) tokens(raw json.RawMessage) {
 }
 
 type codexItem struct {
-	ID, Type, Text, Phase, Status  string
-	Command, Cwd, AggregatedOutput string
-	Server, Tool, EnvironmentID    string
-	Arguments, Result, Error       json.RawMessage
-	Changes                        []codexChange
+	ID, Type, Text, Phase, Status string
+	AggregatedOutput              string
+	Server, Tool, EnvironmentID   string
+	Arguments, Result, Error      json.RawMessage
+	Changes                       []codexChange
+	whole                         json.RawMessage
+}
+
+func (item *codexItem) UnmarshalJSON(data []byte) error {
+	type fields codexItem
+	item.whole = slices.Clone(data)
+	return json.Unmarshal(data, (*fields)(item))
 }
 
 type codexChange struct {
@@ -249,6 +282,31 @@ type codexChange struct {
 		Type string
 		Move string `json:"move_path"`
 	}
+}
+
+// codexEdit reads what a file change does: a patch for a changed file, the whole text for an added or a deleted one.
+func codexEdit(ctx context.Context, changes []codexChange) *linediff.Change {
+	var all linediff.Change
+	for _, c := range changes {
+		var one linediff.Change
+		var err error
+		switch c.Kind.Type {
+		case "add":
+			one, err = linediff.Diff(ctx, nil, []byte(c.Diff), true)
+		case "delete":
+			one, err = linediff.Diff(ctx, []byte(c.Diff), nil, true)
+		default:
+			one = linediff.Parse(strings.TrimSuffix(c.Diff, "\n") + "\n")
+		}
+		if err != nil {
+			return nil
+		}
+		if len(changes) > 1 {
+			one.Patch = c.Path + "\n" + one.Patch
+		}
+		all.Join(one)
+	}
+	return &all
 }
 
 func (change codexChange) moved() bool { return change.Kind.Move != "" || change.Kind.Type == "move" }
@@ -263,32 +321,63 @@ func (s *codexStream) trackHostCall(item codexItem, completed bool) {
 	}
 }
 
+// codexFiles takes the files a patch touches and returns its text.
+func (call *ToolCall) codexFiles(changes []codexChange) string {
+	call.Kind = "edit"
+	var diff strings.Builder
+	for _, change := range changes {
+		call.Locations = append(call.Locations, struct{ Path string }{change.Path})
+		if change.moved() {
+			call.Kind = "move"
+			call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
+		}
+		fmt.Fprintln(&diff, change.Path, change.Diff)
+	}
+	call.RawInput, _ = json.Marshal(object{"changes": changes})
+	return diff.String()
+}
+
+// aboutCommand names what Codex says of a command that is not what the command is run with: which item or request it is,
+// how to show it and how it went. What Codex may say one day beyond these counts as an argument.
+var aboutCommand = []string{"id", "type", "status", "source", "processId", "pluginId", "scriptPath", "commandActions", "aggregatedOutput", "exitCode", "durationMs",
+	"threadId", "turnId", "itemId", "approvalId", "environmentId", "startedAtMs", "kind", "reason", "availableDecisions",
+	"networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"}
+
+// giveCommand adds what an item or an approval of Codex says that the command is run with.
+func (t *ToolCall) giveCommand(data json.RawMessage) {
+	var given map[string]json.RawMessage
+	_ = json.Unmarshal(data, &given) // read before
+	maps.DeleteFunc(given, func(name string, value json.RawMessage) bool {
+		return string(value) == "null" || slices.Contains(aboutCommand, name)
+	})
+	args, _ := json.Marshal(given)
+	t.give(args)
+}
+
+// elsewhere tells an environment of Codex that is not this machine.
+func elsewhere(environment string) bool { return environment != "" && environment != "local" }
+
 func (s *codexStream) item(item codexItem, completed bool) error {
-	call := ToolCall{ToolCallID: item.ID, Status: item.Status}
+	known := s.pending[item.ID]
+	call := ToolCall{ToolCallID: item.ID, Status: item.Status, Started: known.Started, asked: known.asked, refused: known.refused,
+		remote: known.remote || elsewhere(item.EnvironmentID)}
 	var out string
 	switch item.Type {
+	case "reasoning":
+		s.reasoning(completed)
+		return nil
 	case "agentMessage":
 		if completed && item.Phase != "commentary" {
 			s.final = item.Text
 		}
 		return nil
 	case "commandExecution":
-		call.Kind = "execute"
-		call.RawInput, _ = json.Marshal(object{"command": item.Command, "cwd": item.Cwd})
+		call.Kind, call.RawInput = "execute", known.RawInput
+		call.giveCommand(item.whole)
 		out = item.AggregatedOutput
 	case "fileChange":
-		call.Kind = "edit"
-		var diff strings.Builder
-		for _, change := range item.Changes {
-			call.Locations = append(call.Locations, struct{ Path string }{change.Path})
-			if change.moved() {
-				call.Kind = "move"
-				call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
-			}
-			fmt.Fprintln(&diff, change.Path, change.Diff)
-		}
-		call.RawInput, _ = json.Marshal(object{"changes": item.Changes})
-		out = diff.String()
+		out = call.codexFiles(item.Changes)
+		call.Change = codexEdit(s.ctx, item.Changes)
 	case "mcpToolCall":
 		if item.Server == "theora" {
 			s.trackHostCall(item, completed)
@@ -307,36 +396,33 @@ func (s *codexStream) item(item codexItem, completed bool) error {
 		return err
 	}
 	if !completed {
-		s.pending[item.ID] = call
+		s.announced(call)
 		return nil
 	}
-	delete(s.pending, item.ID)
 	if call.Status == "failed" || call.Status == "declined" {
 		out = "error: " + call.Status + " " + out
 	}
-	return s.turn.Observe(call, cmp.Or(out, call.Status))
+	return s.ended(call, cmp.Or(out, call.Status))
 }
 
 func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
 	var p struct {
-		Kind, Command, EnvironmentID string
-		NetworkApprovalContext       *object
+		Kind, EnvironmentID    string
+		NetworkApprovalContext *object
 	}
-	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && (p.EnvironmentID == "" || p.EnvironmentID == "local")
 	call := s.pending[id]
+	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && !call.remote && !elsewhere(p.EnvironmentID)
 	switch msg.Method {
 	case "item/commandExecution/requestApproval":
-		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command")
-		if p.Command != "" {
-			call = ToolCall{ToolCallID: id, Kind: "execute", RawInput: msg.Params}
-		}
-		active = active && call.Kind == "execute"
+		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command") && (call.Kind == "" || call.Kind == "execute")
+		call.ToolCallID, call.Kind = id, "execute"
+		call.giveCommand(msg.Params)
 	case "item/fileChange/requestApproval":
 		// Only accept this item, never a session grant under grantRoot.
 		// The pending item carries the paths, including any patchUpdated event.
 		active = active && call.Kind == "edit" && len(call.Locations) > 0
 	}
-	return s.permit(active, call)
+	return s.ask(active, call)
 }
 
 // Codex does not send an item ID in an elicitation. Consume one pending

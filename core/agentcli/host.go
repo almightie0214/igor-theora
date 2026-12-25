@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type object = map[string]any
@@ -205,7 +206,7 @@ func Bridge(ctx context.Context, in io.Reader, out io.Writer) error {
 	u, err := url.Parse(os.Getenv("THEORA_MCP_URL"))
 	auth := os.Getenv("THEORA_MCP_AUTH")
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.Path != "/mcp" || auth == "" {
-		return errors.New("잘못된 MCP 중계 주소 또는 인증")
+		return lang.Errorf("잘못된 MCP 중계 주소 또는 인증")
 	}
 	client := http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
@@ -239,7 +240,7 @@ func relay(res *http.Response, out io.Writer) error {
 		return nil
 	case 200:
 	default:
-		return fmt.Errorf("MCP 중계 실패: %d", res.StatusCode)
+		return lang.Errorf("MCP 중계 실패: %d", res.StatusCode)
 	}
 	s := bufio.NewScanner(res.Body)
 	s.Buffer(nil, 32<<20)
@@ -264,7 +265,7 @@ func relay(res *http.Response, out io.Writer) error {
 		return err
 	}
 	if len(data) > 0 {
-		return errors.New("MCP 중계 실패: 응답이 끝나지 않음")
+		return lang.Errorf("MCP 중계 실패: 응답이 끝나지 않음")
 	}
 	return nil
 }

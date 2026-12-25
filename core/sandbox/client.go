@@ -33,15 +33,15 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 			printed := w.printed
 			command := w.commands[res.Printed]
 			w.mu.Unlock()
-			if command != nil && command.preview != nil {
-				command.preview(res.Data)
+			if command != nil && command.printed != nil {
+				command.printed(res.Data)
 			} else if printed != nil {
 				printed(res.Printed, res.Data)
 			}
 			continue
 		}
 		if c := w.commands[res.Finished]; c != nil {
-			c.active = false
+			c.end()
 		}
 		finished := w.finished
 		ch := w.pending[res.ID]
@@ -65,13 +65,13 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	}
 	switch req.Op {
 	case "run", "background":
-		cmd := &runningCommand{line: req.Line, active: true}
-		if req.PreviewOutput {
-			cmd.preview = req.Preview
+		cmd := &runningCommand{line: req.Line, ended: make(chan struct{})}
+		if req.PrintOutput {
+			cmd.printed = req.Printed
 		}
 		w.commands[req.ID] = cmd
 	case "spawn":
-		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), active: true}
+		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), ended: make(chan struct{})}
 	}
 	w.pending[req.ID] = ch
 	w.mu.Unlock()
@@ -115,7 +115,7 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 		return Result{}, false, err
 	}
 	id := w.next.Add(1)
-	ch, err := w.send(request{ID: id, Op: "run", Command: c, PreviewOutput: c.Preview != nil})
+	ch, err := w.send(request{ID: id, Op: "run", Command: c, PrintOutput: c.Printed != nil})
 	if err != nil {
 		return Result{}, false, err
 	}

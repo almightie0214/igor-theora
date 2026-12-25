@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sync/atomic"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type runningJob struct {
@@ -85,7 +87,7 @@ func (j *runningJob) exit() *jobExit {
 
 // Watch only the operation holding up startup or teardown. Between them
 // an idle worker or a quiet background command may run indefinitely.
-func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan struct{}, limit time.Duration, out *atomic.Uint64, operation string) error {
+func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan struct{}, limit time.Duration, out *atomic.Uint64, operation error) error {
 	a := activity{since: time.Now(), limit: cmp.Or(limit, DefaultStall)}
 	tick := time.NewTicker(a.interval())
 	defer tick.Stop()
@@ -110,9 +112,9 @@ func (j *runningJob) watch(ctx context.Context, exited *jobExit, ready <-chan st
 			default:
 			}
 			if stalled {
-				err = fmt.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
+				err = lang.Errorf("%s 동안 출력·입출력 진전 없음", a.limit)
 			}
-			return errors.Join(fmt.Errorf("%s (PID %d): %w", operation, j.pid, err), j.kill(a.limit))
+			return errors.Join(fmt.Errorf("%w (PID %d): %w", operation, j.pid, err), j.kill(a.limit))
 		}
 	}
 }
@@ -127,12 +129,12 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 	}
 	defer job.close()
 	exited := job.exit()
-	name := "대화 워커"
+	name := lang.Errorf("대화 워커")
 	if init.Op == "init" {
-		name = "theora-srt"
+		name = errors.New("theora-srt")
 	}
-	path := fmt.Sprintf("%s · 작업 폴더 %s · 상태 %s", name, init.Dir, init.Folders.State)
-	err = job.watch(ctx, exited, w.ready, init.Stall, &w.transferred, path+" 시작")
+	place := lang.Errorf("%w · 작업 폴더 %s · 상태 %s", name, init.Dir, init.Folders.State)
+	err = job.watch(ctx, exited, w.ready, init.Stall, &w.transferred, lang.Errorf("%w 시작", place))
 	if err == nil {
 		select {
 		case <-exited.done:
@@ -144,7 +146,7 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 			w.input.Close()
 		case <-w.closing:
 		}
-		err = job.watch(context.Background(), exited, nil, init.Stall, &w.transferred, path+" 종료")
+		err = job.watch(context.Background(), exited, nil, init.Stall, &w.transferred, lang.Errorf("%w 종료", place))
 		if err == nil {
 			if ctx.Err() != nil {
 				return nil

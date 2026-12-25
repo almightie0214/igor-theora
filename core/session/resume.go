@@ -2,6 +2,8 @@ package session
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,11 +48,16 @@ func (s *conversation) open(mcpWarnings string) error {
 	} else {
 		if mcpWarnings != "" {
 			s.Brief += "\n" + mcpWarnings
+			if s.Sections != nil {
+				s.Sections = append(s.Sections, Section{Kind: "mcp", Bytes: len(mcpWarnings) + 1})
+			}
 		}
 		s.started = time.Now()
 		s.writeHead()
 		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.started}, nil)
-		err = s.log.err
+		if err = s.log.err; err == nil && s.Rewind != nil { // The process stopped before it wrote anything.
+			s.record(Event{Rewound: true})
+		}
 	}
 	if err != nil {
 		return errors.Join(err, f.Close())
@@ -62,15 +69,19 @@ type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
 	*conversation
-	taskBrief string       // Latest registered specification recorded in this transcript.
-	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
+	taskBrief string           // Latest registered specification recorded in this transcript.
+	tools     []codex.ToolSpec // The latest recorded, which the session may have others than now.
+	remaining []codex.Item     // Items in the response envelope still awaiting numbered rows.
 	calls     []codex.Item
 	cutReason string // The first interrupted tool in this reply, including a prior recovery.
 	nudge     bool
 	response  codex.Response
 }
 
-func (s *conversation) restore() error {
+func (s *conversation) restore() (err error) {
+	if s.log.trail, err = readTrail(context.Background(), s.Transcript, s.Rewind); err != nil {
+		return err
+	}
 	r := replay{conversation: s}
 	reader := bufio.NewReader(s.log.file)
 	var end int64
@@ -105,8 +116,16 @@ func (s *conversation) restore() error {
 		}
 		end += int64(len(line))
 		s.log.ends = append(s.log.ends, end)
+		if s.log.trail.passed(row.ID) {
+			continue
+		}
 		if err := r.read(row); err != nil {
 			return fmt.Errorf("transcript line %d: %w", row.ID, err)
+		}
+	}
+	if s.Rewind != nil {
+		if err := r.rewind(); err != nil {
+			return err
 		}
 	}
 	return r.completeRestore()
@@ -125,7 +144,35 @@ func (r *replay) completeRestore() error {
 	}
 	r.finish()
 	r.restoreTaskBrief()
+	if err := r.recordTools(); err != nil {
+		return err
+	}
 	return s.log.err
+}
+
+func (r *replay) readTools(row transcriptRow) error {
+	if row.Source == "tools" {
+		return json.Unmarshal(row.Item, &r.tools)
+	}
+	var tool codex.ToolSpec
+	if err := json.Unmarshal(row.Item, &tool); err != nil {
+		return err
+	}
+	r.head.Tools, r.tools = append(r.head.Tools, tool), append(r.tools, tool)
+	return nil
+}
+
+// recordTools keeps the transcript telling what the model is given, after the session opened with other tools.
+func (r *replay) recordTools() error {
+	then, err := json.Marshal(r.tools)
+	if err != nil {
+		return err
+	}
+	now, err := json.Marshal(r.head.Tools)
+	if err == nil && !bytes.Equal(then, now) {
+		r.log.add("tools", r.head.Tools, nil)
+	}
+	return err
 }
 
 func (r *replay) restoreTaskBrief() {
@@ -163,12 +210,8 @@ func (r *replay) readRecord(row transcriptRow) error {
 		return json.Unmarshal(row.Item, &r.head.Instructions)
 	case "head", "task_brief", "project_instructions":
 		return r.readHead(row)
-	case "tool":
-		var tool codex.ToolSpec
-		if err := json.Unmarshal(row.Item, &tool); err != nil {
-			return err
-		}
-		r.head.Tools = append(r.head.Tools, tool)
+	case "tool", "tools":
+		return r.readTools(row)
 	case "session":
 		return r.bind(row.Item)
 	case "model_request":
@@ -183,21 +226,42 @@ func (r *replay) readRecord(row transcriptRow) error {
 	case "window":
 		return json.Unmarshal(row.Item, &r.window)
 	case "overflow_window":
-		if err := json.Unmarshal(row.Item, &r.window); err != nil {
-			return err
-		}
-		r.pin = destination(r.response)
-		r.input = max(r.input, r.response.Usage.Input, r.window)
-		r.prepared, r.replaced = false, false
+		return r.readOverflow(row)
 	case "refused":
 		return r.readRefusal(row)
 	case "turn_end":
 		r.waiting = true
+	case "rewind", "fork":
+		return r.readTurn(row)
 	case "status", "memo_request", "memo_response":
 		// These are available to recall but do not enter the live tail.
 	default:
 		return r.readItem(row)
 	}
+	return nil
+}
+
+// readOverflow has the conversation compacted for the model whose window the last request did not fit.
+func (r *replay) readOverflow(row transcriptRow) error {
+	if err := json.Unmarshal(row.Item, &r.window); err != nil {
+		return err
+	}
+	r.pin = destination(r.response)
+	r.input = max(r.input, r.response.Usage.Input, r.window)
+	r.prepared = false
+	return nil
+}
+
+// readTurn has the conversation go on from another place than its last row, or another one go on from here.
+func (r *replay) readTurn(row transcriptRow) error {
+	var item codex.Item
+	if err := json.Unmarshal(row.Item, &item); err != nil {
+		return err
+	}
+	if row.Rewind == nil && row.Source == "rewind" {
+		return fmt.Errorf("transcript row %d does not say where the conversation went back to", row.ID)
+	}
+	r.turnBack(row.ID, item, row.Rewind != nil && row.Rewind.Again)
 	return nil
 }
 
@@ -210,6 +274,19 @@ func (r *replay) readRefusal(row transcriptRow) error {
 	r.tail = row.Refusal.stripAll(r.tail, new(Refused))
 	r.memory = row.Refusal.stripAll(r.memory, new(Refused))
 	return nil
+}
+
+func (r *replay) keepMissing() {
+	if r.Tools.Missing == nil {
+		return
+	}
+	now := r.toolSpecs()
+	r.Tools.Harness = slices.Clip(r.Tools.Harness)
+	for _, spec := range r.head.Tools {
+		if !slices.ContainsFunc(now, func(t codex.ToolSpec) bool { return t.Name == spec.Name }) {
+			r.Tools.Harness = append(r.Tools.Harness, HarnessTool{ToolSpec: spec, Run: r.Tools.Missing})
+		}
+	}
 }
 
 func (r *replay) bind(data json.RawMessage) error {
@@ -228,6 +305,7 @@ func (r *replay) bind(data json.RawMessage) error {
 		if err != nil {
 			return err
 		}
+		r.keepMissing()
 		r.head.Tools = r.toolSpecs()
 		if r.Contract != "" {
 			r.head.Instructions = r.instructions()
@@ -274,7 +352,7 @@ func (r *replay) beginResponse(row transcriptRow) error {
 	}
 	r.remaining = r.response.Items
 	r.acceptResponse(r.response)
-	r.prepared, r.replaced = false, false
+	r.prepared = false
 	r.idle++
 	for i, item := range r.remaining {
 		switch item.Kind {
@@ -301,7 +379,6 @@ func (r *replay) readItem(row transcriptRow) error {
 	}
 	switch row.Source {
 	case "memory":
-		r.replaced = true
 		return r.installMemory(item, row.Segment)
 	case "agent_call":
 		r.external = ""
@@ -343,6 +420,9 @@ func (r *replay) readHarness(row transcriptRow, item codex.Item) codex.Item {
 	}
 	r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 	r.nudge = false
+	if row.Seq != 0 || row.Holds {
+		r.waiting = false // A word that came with it did not begin the turn.
+	}
 	if len(item.Images) > 0 && len(r.images) > 0 {
 		r.images = r.images[1:]
 	}
@@ -439,9 +519,14 @@ func (r *replay) finish() {
 	}
 	for _, call := range r.calls {
 		out, cut := r.missingOutput(call)
+		if cut && r.Role == "assistant" {
+			// What the conversation knew of this call ended with the last process.
+			i := slices.IndexFunc(r.tail, func(item codex.Item) bool { return item.Kind == "function_call" && item.CallID == call.CallID })
+			r.record(Event{Item: &call, Offset: r.log.start(r.ids[i])})
+		}
 		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: cut})
 		r.appendTail(id, out, "")
-		r.record(Event{Item: &out})
+		r.record(Event{Item: &out, Offset: r.log.start(id), Interrupted: true})
 	}
 	r.appendImages()
 	if r.nudge {

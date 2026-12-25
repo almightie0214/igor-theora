@@ -10,14 +10,17 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/oauth2"
 )
 
 var (
 	// ErrMCPLogin means the server asked for OAuth and nobody has logged in.
-	ErrMCPLogin = errors.New("로그인 필요")
+	ErrMCPLogin = lang.Errorf("로그인 필요")
+	// ErrMCPToken means the server asked for OAuth, and where one logs in takes no program that it does not know.
+	ErrMCPToken = lang.Errorf("토큰 필요")
 	// ErrMCPRelogin means the saved login stopped working.
-	ErrMCPRelogin = errors.New("다시 로그인 필요")
+	ErrMCPRelogin = lang.Errorf("다시 로그인 필요")
 )
 
 // MCPLogin is one URL server's client registration and tokens in secrets/mcp-oauth/<server>.json.
@@ -57,7 +60,7 @@ func readMCPLogin(profile, name string, s MCPServer) (*MCPLogin, error) {
 	}
 	l, err := loadLogin(path)
 	if err != nil {
-		return nil, errors.New("로그인 정보를 읽을 수 없음: " + filepath.Base(path))
+		return nil, lang.Errorf("로그인 정보를 읽을 수 없음: %s", filepath.Base(path))
 	}
 	if l == nil || l.URL != s.URL {
 		return nil, nil
@@ -89,7 +92,7 @@ func SaveMCPLogin(ctx context.Context, profile, name, address string, c *oauth2.
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	if !still() {
-		return nil, errors.New("로그인이 취소됨")
+		return nil, lang.Errorf("로그인이 취소됨")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
@@ -168,7 +171,7 @@ func (l *MCPLogin) token(ctx context.Context, rejected string) (_ *oauth2.Token,
 		return nil, fmt.Errorf("%w: %v", l.clear(), err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("토큰을 갱신하지 못함: %w", err)
+		return nil, lang.Errorf("토큰을 갱신하지 못함: %w", err)
 	}
 	l.Grant = fresh
 	return fresh, l.write()
