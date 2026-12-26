@@ -1155,7 +1155,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   reply('/api/usage', (_: RequestInit, url: URL) => {
     const by = url.searchParams.get('by')
     asked.push(url.searchParams)
-    if (by === 'role') return Response.json({total:totals(3000,2100,100,120,1,2),rows:[
+    if (by === 'role') return Response.json({archive_errors:{'T-1':'T-1.tar.gz: 읽기 실패'},total:totals(3000,2100,100,120,1,2),rows:[
       {key:'assistant',usage:{...codex, cli:1, subscriptions:1, unknown:1}},
       {key:'implementer',usage:{...claude, cli:1, host_cli:1, subscriptions:1}},
       {key:'reviewer',usage:{...codex, calls:2, cli:1, subscriptions:1}},
@@ -1182,6 +1182,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(document.querySelector('.set-dlg table a')).toBeNull()
   ;(await element('[aria-label="묶는 기준"] button','역할')).click()
   await element('.usage-name b','대화')
+  expect((await element('[role="alert"]', '일부만 집계')).textContent).toContain('T-1.tar.gz: 읽기 실패')
   expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건',
     'CLI · 격리 모드에서 theora-srt · 구독 한도 · 보고됨', 'API + CLI · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 구독 한도 · 보고됨'])
   expect([...new Set(asked.map(q => q.get('by')))].sort()).toEqual(['account', 'date', 'model', 'role'])

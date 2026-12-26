@@ -65,7 +65,8 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' AND t.end_reason!='canceled' ORDER BY rowid DESC LIMIT 1)
 ,t.created_at,t.opened_at,t.archived,(SELECT landing_pending FROM item_lifetimes WHERE id=t.id),
  EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0),
- coalesce((SELECT model FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),''),
+ coalesce((SELECT model FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),
+ (SELECT calls->>'$[#-1].model' FROM archived_usage WHERE item=t.id),''),
  coalesce((SELECT (meter->>'elapsed_ns')/1000000 FROM tasks WHERE id=t.id),0),(SELECT meter->>'started_at' FROM tasks WHERE id=t.id)
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
 		var end []byte

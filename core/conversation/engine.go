@@ -313,6 +313,9 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 	if err != nil {
 		return err
 	}
+	if _, busy := e.halted[id]; busy && c.Side {
+		return lang.Errorf("이미 지우는 중인 곁질문입니다")
+	}
 	if e.chatModels != nil {
 		if _, err := e.chatModels(c.Model); err != nil {
 			return err

@@ -23,6 +23,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
       - uses: actions/download-artifact@v8
         with:
           name: windows
@@ -30,5 +34,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          file="docs/releases/$GITHUB_REF_NAME.md"
+          notes=(--generate-notes)
+          if [[ -s "$file" ]]; then
+            notes=(--notes-file "$file")
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --generate-notes --title "Theora $GITHUB_REF_NAME" Theora-*-x64.exe
+            "${notes[@]}" --title "Theora $GITHUB_REF_NAME" Theora-*-x64.exe

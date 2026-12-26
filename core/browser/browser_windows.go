@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -28,6 +30,12 @@ func Find() string {
 // lead has a program about to start take what it is told from read and answer on write. What it returns takes back that
 // programs inherit the two, for after the start.
 func lead(cmd *exec.Cmd, read, write *os.File) (func(), error) {
+	// A compatibility layer applied to the console can make Edge exit before
+	// answering on the pipes. Leave the console and its other children alone.
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return strings.EqualFold(key, "__COMPAT_LAYER")
+	})
 	var given [2]windows.Handle
 	free := func() {
 		for _, h := range given {

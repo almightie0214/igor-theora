@@ -130,6 +130,7 @@ func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
 	c.waitReply(c.eventsCh, c.path, "Hello.")
 
 	nothing := testdir.CallReply("nothing_to_report")
+	nothing.Usage = codex.Usage{Input: 51, Output: 17}
 	for what, leave := range map[string]func(){
 		"a draft": func() { c.call("PUT", c.path+"/drafts", wire{"input": wire{"text": "Unsent"}}, 200) },
 		"a word for later": func() {
@@ -147,9 +148,19 @@ func (c *sandboxChat) heldAlone(calls map[string]codex.Response) {
 		left := c.path
 		c.turnAlone(schedule.ID).reply <- nothing
 		waitConsole(c.t, c.eventsCh, "archive of the turn after "+what, func() bool { return c.archived(c.path) })
+		c.checkArchivedRun(nothing.Usage)
 		if c.archived(left) {
 			c.t.Fatalf("archived with %s", what)
 		}
+	}
+}
+
+func (c *sandboxChat) checkArchivedRun(want codex.Usage) {
+	c.t.Helper()
+	var list []conversation.Schedule
+	c.get("/api/schedules", &list)
+	if r := list[0].Runs[0]; !r.Archived || r.Item != filepath.Base(c.path) || r.Usage.Input != int64(want.Input) || r.Usage.Output != int64(want.Output) || r.UsageError != "" {
+		c.t.Fatalf("archived run: %+v", r)
 	}
 }
 

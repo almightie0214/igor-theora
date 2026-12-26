@@ -162,7 +162,8 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	}
 	if n := policyRows(t, db, `SELECT (SELECT count(*) FROM conversations WHERE id=?1)+(SELECT count(*) FROM tasks WHERE id=?2)
 	+(SELECT count(*) FROM human_words WHERE conversation_id=?1)+(SELECT count(*) FROM sessions WHERE task_id=?2)
-	+(SELECT count(*) FROM events WHERE conversation_id=?1 OR task_id=?2)`, chat, j.id); n != 0 {
+	+(SELECT count(*) FROM events WHERE conversation_id=?1 OR task_id=?2)
+	+(SELECT count(*) FROM usage WHERE conversation_id=?1 OR task_id=?2)`, chat, j.id); n != 0 {
 		t.Fatalf("%d live records left", n)
 	}
 }

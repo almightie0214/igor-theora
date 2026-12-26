@@ -132,6 +132,50 @@ func (e *Engine) GrowSide(id string) (origin string, err error) {
 	return origin, errors.Join(err, e.goOn(id))
 }
 
+// HoldSides stops writers before the parent snapshot, including a question still closing.
+// Only the archive transaction takes their calls. If it fails the questions still belong to the parent.
+func (e *Engine) HoldSides(id string, automatic bool) (open int, release func(bool) error, err error) {
+	e.mu.Lock()
+	all, open, err := e.Store.AllSides(id)
+	if err != nil || automatic && open > 0 {
+		e.mu.Unlock()
+		return 0, nil, err
+	}
+	for _, side := range all {
+		if _, busy := e.halted[side]; busy {
+			e.mu.Unlock()
+			return 0, nil, nil
+		}
+	}
+	var ends []func()
+	for _, side := range all {
+		ends = append(ends, e.haltLocked(side))
+	}
+	e.mu.Unlock()
+	for _, end := range ends {
+		end()
+	}
+	return open, func(archived bool) error {
+		if len(all) == 0 {
+			return nil
+		}
+		if !archived {
+			var err error
+			for _, side := range all {
+				err = errors.Join(err, e.goOn(side))
+			}
+			return err
+		}
+		e.mu.Lock()
+		for _, side := range all {
+			delete(e.halted, side)
+		}
+		e.mu.Unlock()
+		e.wg.Go(e.RemoveSides)
+		return nil
+	}, nil
+}
+
 // RemoveSides removes the questions on the side that were closed a while ago, and those whose conversation is no longer
 // here. What cannot be removed is told of and goes when the console starts next.
 func (e *Engine) RemoveSides() {

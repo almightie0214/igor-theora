@@ -13,7 +13,7 @@ export interface Every { unit: 'day' | 'weekday' | 'week' | 'minutes' | 'once'; 
 /** One turn of a schedule. item: the conversation or Task that it began. blocked: how many calls nobody was there to allow. */
 export interface Run {
   id: number; at: string; result: keyof typeof results; reason?: string; /** The turns that were missed in a row. */ count: number
-  item?: string; blocked: number; started_at: string; ended_at?: string; usage: UsageTotals
+  item?: string; blocked: number; started_at: string; ended_at?: string; usage: UsageTotals; usage_error?: string
 }
 /** ask: it says body in a new conversation each time. task: it registers the Task of spec again and starts it. */
 export interface Schedule {

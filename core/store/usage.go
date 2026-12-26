@@ -1,9 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -49,7 +49,15 @@ const usageTotals = `json_object(
  'cache_unknown', count(*) - count(cached_input),
  'cache_write_unknown', count(*) - count(cache_write))`
 
-const taskTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=t.id)`
+// Item lists and the schedule history need totals, including those of a packed item.
+func itemTotals(id, direct string) string {
+	const fields = "provider,input,cached_input,cache_write,output"
+	return `(SELECT ` + usageTotals + ` FROM (SELECT ` + fields + ` FROM usage WHERE ` + direct + `
+ UNION ALL SELECT ` + fields + ` FROM (` + archivedUsage + ` WHERE a.item=` + id + `)))`
+}
+
+var taskTotals = itemTotals("t.id", "task_id=t.id")
+
 const roundTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=r.task_id AND round=r.number)`
 const pieceTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=p.task_id AND piece_id=p.id)`
 const sessionTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE session_id=s.id)`
@@ -78,8 +86,9 @@ type UsageRow struct {
 }
 
 type UsageReport struct {
-	Rows  []UsageRow  `json:"rows"`
-	Total UsageTotals `json:"total"`
+	Rows  []UsageRow   `json:"rows"`
+	Total UsageTotals  `json:"total"`
+	Calls []ModelCalls `json:"-"`
 }
 
 // usageGroups holds, per grouping, the key and the columns shown beside it.
@@ -87,13 +96,13 @@ var usageGroups = map[string]string{
 	"provider": "u.provider,'','','',''",
 	"model":    "u.model,u.provider,'','',''",
 	"account":  "u.account,u.provider,'','',''",
-	"role":     "iif(i.id<>coalesce(u.task_id,u.conversation_id),'side',u.role),'','','',''", // as RemoveSide leaves it
-	"owner":    "i.id,'',iif(u.task_id IS NULL,'conversation','task'),coalesce(t.spec->>'title',c.title,i.title,''),coalesce(t.repo,c.repo,i.repo,'')",
+	"role":     "u.role,'','','',''",
+	"owner":    "i.id,'',iif(i.id LIKE 'C-%','conversation','task'),coalesce(t.spec->>'title',c.title,i.title,''),coalesce(t.repo,c.repo,i.repo,'')",
 	"date":     "date(u.recorded_at,'localtime'),'','','',''",
 }
 
-// ErrUsageGroup reports a grouping the usage report does not know.
-var ErrUsageGroup = errors.New("unknown usage grouping")
+// ValidGroup rejects unknown groupings before any archives are read.
+func (scope UsageScope) ValidGroup() bool { return usageGroups[scope.By] != "" }
 
 // UsageScope is the calls of a project from a time until another, zero for no end, grouped as By names.
 type UsageScope struct {
@@ -102,13 +111,7 @@ type UsageScope struct {
 	By           string
 }
 
-// grouped is the calls of a scope with the group of each. An archived item is known by what its lifetime keeps of it, and
-// what a question on the side took counts for its conversation.
-func (scope UsageScope) grouped() (query string, args []any, err error) {
-	columns, ok := usageGroups[scope.By]
-	if !ok {
-		return "", nil, ErrUsageGroup
-	}
+func (scope UsageScope) args() []any {
 	start, end := "", "9"
 	if !scope.Since.IsZero() {
 		start = scope.Since.UTC().Format(stampLayout)
@@ -116,20 +119,36 @@ func (scope UsageScope) grouped() (query string, args []any, err error) {
 	if !scope.Until.IsZero() {
 		end = scope.Until.UTC().Format(stampLayout)
 	}
-	return `WITH grouped(key,group_provider,kind,title,repo,archived,provider,model,input,cached_input,cache_write,output) AS (
+	return []any{scope.Project, start, end}
+}
+
+// An archived item keeps its title and project in its lifetime. A question on
+// the side is charged to its parent even before the question goes away.
+func (scope UsageScope) grouped() string {
+	columns := usageGroups[scope.By]
+	return `WITH calls AS (
+ SELECT coalesce(u.task_id,f.origin_conversation,u.conversation_id) item, u.provider,u.model,u.account,
+ iif(f.origin_conversation IS NULL,u.role,'side') role,u.recorded_at,u.input,u.cached_input,u.cache_write,u.output
+ FROM usage u LEFT JOIN side_questions q ON q.conversation_id=u.conversation_id LEFT JOIN forks f ON f.conversation_id=q.conversation_id
+ WHERE u.recorded_at>=?2 AND u.recorded_at<?3
+ UNION ALL ` + archivedUsage + ` WHERE a.item IN (SELECT i.id FROM item_lifetimes i WHERE ` + archiveScope + `)),
+ grouped(key,group_provider,kind,title,repo,archived,provider,model,input,cached_input,cache_write,output) AS (
  SELECT ` + columns + `,i.archived_at IS NOT NULL,u.provider,u.model,u.input,u.cached_input,u.cache_write,u.output
- FROM usage u JOIN item_lifetimes i ON i.id=coalesce(u.task_id,(SELECT f.origin_conversation FROM forks f JOIN side_questions USING(conversation_id) WHERE conversation_id=u.conversation_id),u.conversation_id)
+ FROM calls u JOIN item_lifetimes i ON i.id=u.item
  LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id
  WHERE (?1='' OR coalesce(t.repo,c.repo,i.repo)=?1) AND u.recorded_at>=?2 AND u.recorded_at<?3)
-`, []any{scope.Project, start, end}, nil
+`
 }
 
 // UsageReport sums the calls of a scope. Dates come newest first, the rest by input, largest first.
-func (s *Store) UsageReport(scope UsageScope) (UsageReport, error) {
-	query, args, err := scope.grouped()
+func (s *Store) UsageReport(scope UsageScope, priced bool) (UsageReport, error) {
+	// Keep the price breakdown and the displayed totals on the same snapshot.
+	tx, err := s.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return UsageReport{}, err
 	}
+	defer tx.Rollback()
+	query, args := scope.grouped(), scope.args()
 	order := "sum(input) DESC,key"
 	if scope.By == "date" {
 		order = "key DESC"
@@ -137,9 +156,12 @@ func (s *Store) UsageReport(scope UsageScope) (UsageReport, error) {
 	query += `SELECT key,group_provider,kind,max(title),max(repo),max(archived) AND kind<>'',` + usageTotals + `,(SELECT ` + usageTotals + ` FROM grouped)
 FROM grouped GROUP BY key,group_provider,kind ORDER BY ` + order + ` LIMIT 500`
 	var report UsageReport
-	report.Rows, err = readRows(s.db, query, func(r *sql.Rows, u *UsageRow) error {
+	report.Rows, err = readRows(tx, query, func(r *sql.Rows, u *UsageRow) error {
 		return r.Scan(&u.Key, &u.Provider, &u.Kind, &u.Title, &u.Repo, &u.Archived, &u.Usage, &report.Total)
 	}, args...)
+	if err == nil && priced {
+		report.Calls, err = readRows(tx, scope.grouped()+"SELECT key,group_provider,kind,"+modelCalls+" FROM grouped GROUP BY key,group_provider,kind,"+byModelCalls, scanModelCalls, args...)
+	}
 	return report, err
 }
 
@@ -162,19 +184,10 @@ func scanModelCalls(r *sql.Rows, c *ModelCalls) error {
 		&u.Input, &u.Output, &u.CachedInput, &u.CacheWrite)
 }
 
-// UsageByModel is the calls behind each row of the report.
-func (s *Store) UsageByModel(scope UsageScope) ([]ModelCalls, error) {
-	query, args, err := scope.grouped()
-	if err != nil {
-		return nil, err
-	}
-	return readRows(s.db, query+"SELECT key,group_provider,kind,"+modelCalls+" FROM grouped GROUP BY key,group_provider,kind,"+byModelCalls, scanModelCalls, args...)
-}
-
 // ConversationCalls is every call of a conversation and of the questions on its side.
 func (s *Store) ConversationCalls(id string) ([]ModelCalls, error) {
 	return readRows(s.db, "SELECT '','','',"+modelCalls+` FROM usage
- WHERE conversation_id=?1 OR conversation_id IN (SELECT conversation_id FROM side_questions JOIN forks USING(conversation_id) WHERE origin_conversation=?1) GROUP BY `+byModelCalls, scanModelCalls, id)
+ WHERE conversation_id=?1 OR conversation_id IN (`+sidesOf+`) GROUP BY `+byModelCalls, scanModelCalls, id)
 }
 
 func (s *Store) TaskUsage(id string) ([]UsageRow, error) {
