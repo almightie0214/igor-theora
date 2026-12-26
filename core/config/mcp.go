@@ -27,7 +27,7 @@ type MCPServer struct {
 	Env      map[string]string `json:"env,omitempty"`
 	URL      string            `json:"url,omitempty"`
 	Token    string            `json:"token,omitempty"`
-	Tools    []string          `json:"tools,omitempty"`
+	Tools    []string          `json:"tools,omitzero"` // nil selects all, including future tools; an empty list selects none.
 	// Login is the console OAuth login of a URL server without a fixed token.
 	Login *MCPLogin `json:"-"`
 }

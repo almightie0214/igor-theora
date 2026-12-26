@@ -51,7 +51,7 @@ type movedServer struct {
 	Env      map[string]string `json:"env,omitempty"`
 	URL      string            `json:"url,omitempty"`
 	Token    *string           `json:"token,omitempty"`
-	Tools    []string          `json:"tools,omitempty"`
+	Tools    []string          `json:"tools,omitzero"`
 }
 
 // movedLine is one thing that a file has. Settings and roles take the place of those here, and the rest is added.

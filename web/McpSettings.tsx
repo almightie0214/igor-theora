@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConfirmAction } from './Modal'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request } from './api'
@@ -14,10 +14,11 @@ import { say } from './text'
 interface Server {
   name: string; command?: string[]; env?: Record<string, string>; url?: string; token?: string; tools?: string[]; external?: boolean
 }
-/** offers: the tools that the model gets, which size characters tell it of. Both are left out when not known. */
-export interface Row extends Server { on: boolean; state: string; detail?: string; offers?: Offer[]; size?: number }
-interface Offer { name: string; description: string }
-interface TestResult { state: string; tools: Offer[] | null; stderr: string[] | null; error?: string }
+/** available comes from the server. offers is what a conversation can use after selection. */
+interface GitHub { github?: string; read_only?: boolean }
+export interface Row extends Server, GitHub { on: boolean; state: string; detail?: string; available?: Offer[]; offers?: Offer[]; size?: number }
+interface Offer { name: string; description: string; unsupported?: boolean }
+interface TestResult extends GitHub { state: string; tools: Offer[] | null; stderr: string[] | null; error?: string }
 interface Pasted { name: string; server: Server; problem?: string; taken?: boolean }
 
 const mask = '••••'
@@ -52,23 +53,22 @@ function target(s: Server) {
 }
 const pastedText = (s: Server) => s.command?.length ? s.command.map(quote).join(' ') + (s.env ? ' · env ' + Object.keys(s.env).length : '') : s.url || ''
 
-interface Form {
+interface Form extends GitHub {
   from?: string; name: string; kind: 'cmd' | 'url'; target: string; env: string; token: string; ext: boolean
   /** Logging in does not work with the server: it takes a token. */ needs?: boolean; /** The person came to put it in. */ asked?: boolean
-  saved?: string[]; tools?: {n: string; what: string; on: boolean}[]; err?: string; stderr?: string[]; testing?: boolean
+  selection?: string[]; tools?: Offer[]; err?: string; stderr?: string[]; testing?: boolean
 }
 const blank = (): Form => ({name: '', kind: 'cmd', target: '', env: '', token: '', ext: true})
 const fromRow = (r: Row): Form => ({from: r.name, name: r.name, kind: r.url ? 'url' : 'cmd', target: r.url || (r.command || []).map(quote).join(' '),
-  env: envText(r.env), token: r.token || '', needs: r.state === 'token', ext: r.external !== false, saved: r.tools})
+  env: envText(r.env), token: r.token || '', needs: r.state === 'token', ext: r.external !== false, selection: r.tools, tools: r.available, github: r.github, read_only: r.read_only})
 
 function server(f: Form): Server & {from?: string} {
   const s: Server & {from?: string} = {name: f.name.trim(), from: f.from}
   if (f.kind === 'url') { s.url = f.target.trim(); if (f.token) s.token = f.token }
   else { s.command = argv(f.target); const env = envMap(f.env); if (Object.keys(env).length) s.env = env }
   if (!f.ext) s.external = false
-  // Every tool picked is the same as no list: new tools of the server come through too.
-  const picked = f.tools ? f.tools.filter(t => t.on).map(t => t.n) : f.saved
-  if (picked?.length && !(f.tools && picked.length === f.tools.length)) s.tools = picked
+  // Only an explicit choice of all includes tools that appear later.
+  if (f.selection !== undefined) s.tools = f.selection
   return s
 }
 
@@ -84,17 +84,38 @@ function githubOf(address: string) {
   return host === 'api.githubcopilot.com' ? 'https://github.com' : /^copilot-api\.[^.]+\.ghe\.com$/.test(host) ? 'https://' + host.slice('copilot-api.'.length) : ''
 }
 
-function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () => void}) {
-  const picked = f.tools?.filter(t => t.on).length ?? 0, github = githubOf(f.target)
+const prWrites = ['create_pull_request', 'update_pull_request', 'merge_pull_request']
+
+function GitHubTools({tools, selected, choose, readOnly}: {readOnly?: boolean; tools: Offer[]; selected: (t: Offer) => boolean; choose?: (names: string[]) => void}) {
+  if (readOnly) return <p className="hint">{say('GitHub 연결이 읽기 전용입니다. 도구를 선택해도 PR을 만들거나 병합할 수 없습니다. 서버 주소나 실행 설정을 확인하세요.')}</p>
+  const missing = prWrites.filter(name => !tools.some(t => t.name === name))
+  const off = tools.filter(t => prWrites.includes(t.name) && !selected(t)).map(t => t.name)
   return <>
-    <label className="s-field">{say('이름')}<input value={f.name} autoComplete="off" spellCheck={false} onChange={e => set({...f, name: e.target.value})}/></label>
+    {!!missing.length && <p className="hint">{say('GitHub 서버가 제공하지 않는 PR 도구: {names}. 서버의 읽기 전용 설정, 도구 목록과 계정 권한을 확인한 뒤 다시 연결하세요.', {names: missing.join(', ')})}</p>}
+    {!!off.length && <p className="hint">{say('대화에 선택하지 않은 PR 도구: {names}', {names: off.join(', ')})}{' '}
+      {choose && <button type="button" onClick={() => choose(off)}>{say('PR 변경 도구 선택')}</button>}</p>}
+    {!missing.length && !off.length && <p className="hint">{say('PR 만들기·수정·병합 도구를 선택했습니다. 실제 실행 권한은 저장소마다 다릅니다.')}</p>}
+  </>
+}
+
+function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () => void}) {
+  const github = githubOf(f.target)
+  const changeConnection = (update: Partial<Form>) => set({...f, ...update, tools: undefined, github: undefined, read_only: undefined, err: undefined, stderr: undefined, testing: false})
+  const selected = (tool: Offer) => !tool.unsupported && (f.selection === undefined || f.selection.includes(tool.name))
+  const picked = f.tools?.filter(selected).length ?? 0
+  const toggle = (tool: Offer, on: boolean) => {
+    const names = f.selection ?? f.tools!.filter(selected).map(t => t.name)
+    set({...f, selection: on ? [...names, tool.name] : names.filter(n => n !== tool.name)})
+  }
+  return <>
+    <label className="s-field">{say('이름')}<input value={f.name} autoComplete="off" spellCheck={false} onChange={e => changeConnection({name: e.target.value})}/></label>
     <div className="s-seg" role="group" aria-label={say('종류')}>{([['cmd', say('명령')], ['url', say('주소')]] as const).map(([k, l]) =>
-      <button key={k} type="button" aria-pressed={f.kind === k} onClick={() => set({...f, kind: k, tools: undefined, err: undefined, stderr: undefined})}>{l}</button>)}</div>
+      <button key={k} type="button" aria-pressed={f.kind === k} onClick={() => changeConnection({kind: k})}>{l}</button>)}</div>
     <label className="s-field">{f.kind === 'cmd' ? say('명령과 인자') : say('주소')}<input className="mono-in" value={f.target} spellCheck={false} autoComplete="off"
-      onChange={e => set({...f, target: e.target.value})}/></label>
+      onChange={e => changeConnection({target: e.target.value})}/></label>
     <div className="xbox">{f.kind === 'cmd'
-      ? <label className="s-field">env<textarea spellCheck={false} placeholder={say('키=값')} value={f.env} onChange={e => set({...f, env: e.target.value})}/></label>
-      : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} data-autofocus={f.asked || undefined} placeholder={github ? 'github_pat_…' : undefined} onChange={e => set({...f, token: e.target.value})}/></label>}</div>
+      ? <label className="s-field">env<textarea spellCheck={false} placeholder={say('키=값')} value={f.env} onChange={e => changeConnection({env: e.target.value})}/></label>
+      : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} data-autofocus={f.asked || undefined} placeholder={github ? 'github_pat_…' : undefined} onChange={e => changeConnection({token: e.target.value})}/></label>}</div>
     {f.kind === 'url' && (f.needs || github) && f.token !== mask && <p className="hint">{say('이 서버는 로그인 단추를 쓸 수 없습니다. 토큰을 만들어 넣으세요.')}
       {github && <> {say('이 저장소의 내용과 PR에 읽기와 쓰기, 검사에 읽기 권한이 필요합니다.')} <button type="button" className="lnk" onClick={() => openOutside(github + '/settings/personal-access-tokens/new')}>{say('GitHub에서 토큰 만들기')}</button></>}</p>}
     <div className="swrow"><span id="mcp-ext">{say('결과를 읽는 모델을 거쳐 받기')}</span>
@@ -102,11 +123,12 @@ function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () =
     <div className="trow"><button type="button" className="btn" disabled={f.testing} onClick={test}>
       {f.testing ? <><span className="dot run pulse"/>{say('시험 중')}</> : <><Icon name="play"/>{say('연결 시험')}</>}</button>
       <span className="dim">{f.tools ? say('도구 {n} · 고른 {picked}', {n: f.tools.length, picked}) : ''}</span>
-      {f.tools && <label className="ck mall"><input type="checkbox" checked={picked === f.tools.length}
-        onChange={e => set({...f, tools: f.tools!.map(t => ({...t, on: e.target.checked}))})}/>{say('모두')}</label>}</div>
+      {f.tools && <label className="ck mall"><input type="checkbox" checked={f.selection === undefined}
+        onChange={e => set({...f, selection: e.target.checked ? undefined : []})}/>{say('새 도구까지 모두')}</label>}</div>
+    {f.tools && (github || f.github) && <GitHubTools tools={f.tools} readOnly={f.read_only} selected={selected} choose={add => set({...f, selection: [...new Set([...(f.selection ?? []), ...add])]})}/>}
     <div className="tres">{f.err || f.stderr ? <pre className="errt">{f.stderr?.length ? <>{say('stderr 마지막 줄')}{'\n'}<span className="e">{f.stderr.join('\n')}</span></> : <span className="e">{f.err}</span>}</pre>
-      : f.tools && <div className="grid2">{f.tools.map((t, i) => <label className="ck" key={t.n}><input type="checkbox" checked={t.on}
-        onChange={e => set({...f, tools: f.tools!.map((x, j) => j === i ? {...x, on: e.target.checked} : x)})}/><code title={t.what}>{t.n}</code></label>)}</div>}</div>
+      : f.tools && <div className="grid2">{f.tools.map(t => <label className="ck" key={t.name}><input type="checkbox" checked={selected(t)} disabled={t.unsupported}
+        onChange={e => toggle(t, e.target.checked)}/><code title={t.description}>{t.name}</code></label>)}</div>}</div>
   </>
 }
 
@@ -148,14 +170,15 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
     return () => { clearTimeout(timer); controller.abort() }
   }, [tab, text])
   const chosen = pasted.rows.filter(r => !r.problem && picks.has(r.name))
+  const attempt = useRef(0)
   async function test() {
+    const id = ++attempt.current
     set({...f, testing: true, tools: undefined, err: undefined, stderr: undefined})
     try {
       const r = await request<TestResult>('/api/mcp/test', server(f))
-      const on = (n: string) => !f.saved?.length || f.saved.includes(n)
-      set({...f, testing: false, tools: r.state === 'ok' ? (r.tools || []).map(t => ({n: t.name, what: t.description, on: on(t.name)})) : undefined,
-        needs: f.needs || r.state === 'token', err: r.state === 'ok' ? undefined : loginWords[r.state] || r.error, stderr: r.state === 'fail' ? r.stderr || [] : undefined})
-    } catch (e) { set({...f, testing: false, err: errorText(e)}) }
+      set(prev => !prev.testing || id !== attempt.current ? prev : {...prev, testing: false, github: r.github, read_only: r.read_only, tools: r.state === 'ok' ? r.tools ?? [] : undefined,
+        needs: prev.needs || r.state === 'token', err: r.state === 'ok' ? undefined : loginWords[r.state] || r.error, stderr: r.state === 'fail' ? r.stderr || [] : undefined})
+    } catch (e) { set(prev => !prev.testing || id !== attempt.current ? prev : {...prev, testing: false, err: errorText(e)}) }
   }
   async function save() {
     setBusy(true)
@@ -184,12 +207,12 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
       : tab === 'tool' ? <OtherTools tools={tools} setTools={setTools} taken={taken} setTaken={setTaken} refused={refused}/>
       : <ServerForm f={f} set={set} test={test}/>}</div>
     <footer><button type="button" className="btn" onClick={close}>{say('취소')}</button>
-      <button type="button" className="btn primary" disabled={busy || tab === 'paste' && !chosen.length || tab === 'tool' && !taken.size} onClick={save}>{tab === 'tool' ? say('가져오기') : tab === 'paste' ? say('저장 {n}', {n: chosen.length}) : say('저장')}</button></footer>
+      <button type="button" className="btn primary" disabled={busy || tab === 'form' && !!f.testing || tab === 'paste' && !chosen.length || tab === 'tool' && !taken.size} onClick={save}>{tab === 'tool' ? say('가져오기') : tab === 'paste' ? say('저장 {n}', {n: chosen.length}) : say('저장')}</button></footer>
   </Dialog>
 }
 
 /** What is known of a server from its last connection. */
-function ServerStatus({r, failure, close, connect, login, cancelLogin, enter}: {r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void; /** Lets the person put in a token. */ enter: () => void}) {
+function ServerStatus({r, failure, close, connect, login, cancelLogin, enter, edit}: {edit: () => void; r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void; /** Lets the person put in a token. */ enter: () => void}) {
   const [dot, word] = standing(r)
   return <Dialog isOpen width={520} className="mdlg" aria-label={r.name} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{r.name} <small><span className={'dot ' + dot}/>{word}</small></h2></header>
@@ -199,7 +222,12 @@ function ServerStatus({r, failure, close, connect, login, cancelLogin, enter}: {
       {r.on && (r.state === 'login' || r.state === 'relogin') && <p>{say('이 서버는 로그인해야 연결됩니다.')}</p>}
       {r.on && r.state === 'token' && <p>{say('이 서버는 로그인 단추를 쓸 수 없습니다. 토큰을 만들어 넣으세요.')}</p>}
       {r.state === 'logging' && <p>{say('새로 열린 창에서 로그인하세요.')}</p>}
-      {!!r.offers?.length && <ul>{r.offers.map(t => <li key={t.name}>{t.name}{t.description && <small>{t.description}</small>}</li>)}</ul>}
+      {r.available && <>
+        <h3>{say('서버 도구 {total}개 · 대화에 선택한 도구 {picked}개', {total: r.available.length, picked: r.offers?.length ?? 0})}</h3>
+        {r.github && <GitHubTools tools={r.available} readOnly={r.read_only} selected={t => !!r.offers?.some(o => o.name === t.name)}/>}
+        <button type="button" className="btn" onClick={edit}>{say('대화 도구 고르기')}</button>
+        <ul>{r.available.map(t => <li key={t.name}>{t.name}{!r.offers?.some(o => o.name === t.name) && <small>{t.unsupported ? say('모델에 보낼 수 없는 도구 이름') : say('선택하지 않음')}</small>}{t.description && <small>{t.description}</small>}</li>)}</ul>
+      </>}
     </div>
     <footer><span className="dim">{sizeWord(r)}</span><button type="button" className="btn" onClick={close}>{say('닫기')}</button>
       {!r.on || r.state === 'err' ? null : r.state === 'login' || r.state === 'relogin' ? <button type="button" className="btn primary" onClick={login}>{say('로그인')}</button>
@@ -251,7 +279,7 @@ export function McpSettings({version, open}: {version: number; /** The server to
         <button type="button" className="mst" title={r.on ? sizeWord(r) : undefined} aria-label={r.name + ' ' + word} onClick={() => setSeen(r.name)}><span className={'dot ' + dot}/>{word}</button>
         <button type="button" className="sw" role="switch" aria-checked={r.on} aria-label={r.on ? say('{name} 끄기', {name: r.name}) : say('{name} 켜기', {name: r.name})} onClick={() => void attempt(() => put(r.name, '/on', {on: !r.on}))}/></div>
     })}
-    {shown && <ServerStatus r={shown} failure={failure} close={() => { setSeen(undefined); setFailure('') }} connect={() => void connect(shown)} login={() => void attempt(() => logIn(shown.name))}
+    {shown && <ServerStatus r={shown} edit={() => { setSeen(undefined); setForm(fromRow(shown)) }} failure={failure} close={() => { setSeen(undefined); setFailure('') }} connect={() => void connect(shown)} login={() => void attempt(() => logIn(shown.name))}
       enter={() => { setSeen(undefined); setForm({...fromRow(shown), asked: true}) }} cancelLogin={() => void attempt(() => put(shown.name, '/login', undefined, 'DELETE'))}/>}
     {form && <ServerDialog initial={form} close={() => setForm(undefined)} saved={() => { setForm(undefined); setLocal(v => v + 1) }}/>}
     {remove && <ConfirmAction action="delete" close={() => setRemove(undefined)} confirm={async () => { await attempt(() => put(remove, '', undefined, 'DELETE')); setRemove(undefined) }}

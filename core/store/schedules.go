@@ -96,16 +96,17 @@ type Run struct {
 	At       string `json:"at"` // the time that it was for
 	// Result is running, answered, nothing when there was nothing to tell, stopped, skipped, missed or failed, and landed or
 	// unchanged for a Task.
-	Result   string      `json:"result"`
-	Reason   string      `json:"reason,omitempty"`
-	Count    int         `json:"count"`          // the turns that were missed in a row
-	Item     string      `json:"item,omitempty"` // the conversation or Task that it began
-	Blocked  int         `json:"blocked"`        // the calls that nobody was there to allow
-	Started  string      `json:"started_at"`
-	Ended    string      `json:"ended_at,omitempty"`
-	Archived bool        `json:"archived,omitzero"` // the item is
-	Usage    UsageTotals `json:"usage"`
-	name     string      // of the schedule
+	Result     string      `json:"result"`
+	Reason     string      `json:"reason,omitempty"`
+	Count      int         `json:"count"`          // the turns that were missed in a row
+	Item       string      `json:"item,omitempty"` // the conversation or Task that it began
+	Blocked    int         `json:"blocked"`        // the calls that nobody was there to allow
+	Started    string      `json:"started_at"`
+	Ended      string      `json:"ended_at,omitempty"`
+	Archived   bool        `json:"archived,omitzero"` // the item is
+	Usage      UsageTotals `json:"usage"`
+	UsageError string      `json:"usage_error,omitempty"`
+	name       string      // of the schedule
 }
 
 // Turn is a turn that a schedule begins.
@@ -179,7 +180,7 @@ const keptRuns = 30
 // Runs lists the last turns of a schedule, the latest first.
 func (s *Store) Runs(schedule int64) ([]Run, error) {
 	return readRows(s.db, `SELECT id,at,result,reason,count,coalesce(item,''),blocked,started_at,coalesce(ended_at,''),
- EXISTS(SELECT 1 FROM item_lifetimes i WHERE i.id=r.item AND i.archived_at IS NOT NULL),(SELECT `+usageTotals+` FROM usage WHERE conversation_id=r.item OR task_id=r.item)
+ EXISTS(SELECT 1 FROM item_lifetimes i WHERE i.id=r.item AND i.archived_at IS NOT NULL),`+itemTotals("r.item", "conversation_id=r.item OR task_id=r.item")+`
  FROM schedule_runs r WHERE schedule=? ORDER BY id DESC LIMIT ?`, func(r *sql.Rows, v *Run) error {
 		return r.Scan(&v.ID, &v.At, &v.Result, &v.Reason, &v.Count, &v.Item, &v.Blocked, &v.Started, &v.Ended, &v.Archived, &v.Usage)
 	}, schedule, keptRuns)

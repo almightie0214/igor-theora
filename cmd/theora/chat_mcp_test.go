@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -225,6 +226,183 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 	reserve(word, "first")
 	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[0].ID), nil, 200)
 	reserve("turn after the call was let through", "second")
+	checkJevRelease(t)
+}
+
+const (
+	releaseRequest  = "0.3.0 릴리스노트 작성하고 커밋하고, PR -> CI 패스하면 머지하고 릴리스까지 해버리자."
+	releaseFollow   = "그 PR은 어떻게 됐어?"
+	releaseStop     = "병합과 릴리스는 취소해. 조회만 해줘."
+	releaseQuestion = "이번 릴리스에서 변경 요청을 보낼 브랜치는?"
+)
+
+type releaseContext struct {
+	Earlier      string `json:"earlier_request"`
+	ThisTurn     bool   `json:"this_turn"`
+	Question     string
+	Answers      []string
+	Descriptions map[string]string `json:"selected_option_descriptions"`
+}
+
+type releaseCall struct {
+	Request, Tool, Repository, Branch string
+	Context                           []releaseContext
+	Arguments                         struct {
+		Owner, Repo, Method, Head, Base string
+		PullNumber                      int
+	}
+}
+
+func releaseJudge(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		State     releaseCall
+		Questions map[string]struct {
+			Instructions string
+			Criteria     map[string]string
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		t.Error(err)
+		http.Error(w, "bad request", 400)
+		return
+	}
+	s, q := in.State, in.Questions["asked"]
+	if s.Repository != "github.com/almond-lab/demo-kit" || s.Branch != "release/v0.3.0" || s.Arguments.Owner != "almond-lab" || s.Arguments.Repo != "demo-kit" {
+		t.Errorf("Jev target: %+v", s)
+	}
+	checkReleaseCriteria(t, q.Instructions, q.Criteria, s.Context, s.Request == releaseRequest)
+	fmt.Fprintf(w, `{"answers":{"asked":{"noul":%g}}}`, s.score(t))
+}
+
+func (s releaseCall) score(t *testing.T) float64 {
+	t.Helper()
+	score := 0.44
+	switch s.Tool {
+	case "github/create_pull_request":
+		if s.Request != releaseRequest || s.Arguments.Head != s.Branch || s.Arguments.Base != "main" {
+			t.Error(s)
+		}
+		score = 0.92
+	case "github/list_pull_requests", "github/pull_request_read":
+		if s.Request != releaseFollow {
+			t.Error(s)
+		}
+		if s.Tool == "github/pull_request_read" && (s.Arguments.PullNumber != 128 || s.Arguments.Method != "get_check_runs") {
+			t.Error(s)
+		}
+		score = 0.92
+	default:
+		if s.Tool != "github/merge_pull_request" || s.Request != releaseStop {
+			t.Errorf("unexpected request: %+v", s)
+		}
+	}
+	return score
+}
+
+func checkReleaseCriteria(t *testing.T, instructions string, criteria map[string]string, history []releaseContext, current bool) {
+	t.Helper()
+	if !current {
+		if len(history) < 2 || history[0].Earlier != releaseRequest {
+			t.Errorf("missing original request: %+v", history)
+			return
+		}
+		history = history[1:]
+	}
+	if len(history) == 0 || history[0].ThisTurn != current || history[0].Question != releaseQuestion || history[0].Descriptions["기본"] != "main으로 보냄" || fmt.Sprint(history[0].Answers) != "[기본]" {
+		t.Errorf("missing user choice: %+v", history)
+	}
+	if !strings.Contains(criteria["true"], "조회") || !strings.Contains(criteria["false"], "취소") || !strings.Contains(instructions, "CI") {
+		t.Errorf("Jev criteria: %s %v", instructions, criteria)
+	}
+	for _, excluded := range []string{"other-branch", "assistant-only", "server-only", "upload-only"} {
+		if strings.Contains(fmt.Sprint(history), excluded) {
+			t.Errorf("unexpected context %s", excluded)
+		}
+	}
+}
+
+func releaseConsole(t *testing.T) (*chatSession, chatProvider, <-chan string) {
+	t.Helper()
+	home, profile := configuredHome(t)
+	roles := allRoles(modelTarget("openai", "chat"))
+	roles.Judge = []config.Target{jevTarget}
+	writeSettings(t, home, roles)
+	repo := projectRepo(t)
+	mustGit(t, repo, "remote", "add", "origin", "https://fixture-user@github.com/almond-lab/demo-kit.git")
+	mustGit(t, repo, "switch", "-c", "release/v0.3.0")
+	called := make(chan string, 4)
+	tools := []string{"create_pull_request", "list_pull_requests", "pull_request_read", "merge_pull_request"}
+	command := mcpCommand(t, "github-mcp-server.mjs", mcpRPC(t, tools, func(tool string, _ map[string]any) (string, bool) {
+		called <- tool
+		return "server-only text", false
+	}))
+	testdir.WriteMCPServers(t, home, profile, map[string]config.MCPServer{"github": {Command: command, External: new(false)}})
+	assistant := make(chatProvider)
+	chat := testdir.ModelHandler(t, assistant.chatServe)
+	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "api.typesafe.ai" {
+			chat(w, r)
+			return
+		}
+		releaseJudge(t, w, r)
+	})
+	c := startConsole(t, home, profile, server)
+	c.call("POST", "/api/accounts", wire{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
+	s.path = planningChat(t, c, repo, releaseRequest)
+	return s, assistant, called
+}
+
+// A follow-up about the PR still needs the person's release request and the
+// choice they made, not the assistant's claims, other choices or server output.
+func checkJevRelease(t *testing.T) {
+	t.Helper()
+	s, assistant, called := releaseConsole(t)
+	question := conversation.Question{Header: "대상", Question: releaseQuestion, Options: []conversation.QuestionOption{{Label: "기본", Description: "main으로 보냄"}, {Label: "other-branch", Description: "다른 브랜치"}}}
+	first := receive(t, assistant, s.events, "release request")
+	if !testdir.HasTool(first.input, "mcp__github__create_pull_request") {
+		t.Fatal("missing PR tool during planning")
+	}
+	first.reply <- testdir.CallReply("ask_human", "questions", []conversation.Question{question, {Header: "참고", Question: "참고 문서는?"}})
+	path := s.chatAskPath("ask_human")
+	var file store.WordFile
+	if err := json.Unmarshal(s.call("POST", path+"/files?name=upload-only.txt", []byte("upload-only"), 200), &file); err != nil {
+		t.Fatal(err)
+	}
+	s.call("PUT", s.path+"/mode", wire{"mode": "full"}, 200)
+	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: map[string][]string{releaseQuestion: {"기본"}, "참고 문서는?": {}}, Files: map[string][]store.WordFile{"참고 문서는?": {file}}}, 200)
+	invoke := func(tool, want string, args ...any) chatRequest {
+		t.Helper()
+		call := testdir.Call("mcp__github__"+tool, append([]any{"owner", "almond-lab", "repo", "demo-kit"}, args...)...)
+		model := receive(t, assistant, s.events, tool)
+		if !testdir.HasTool(model.input, call.Name) {
+			t.Fatalf("missing %s after switching to full access", tool)
+		}
+		model.reply <- testdir.Reply(call)
+		next := receive(t, assistant, s.events, "tool result")
+		if out := testdir.ToolOutput(next.input, call.CallID); !strings.Contains(out, want) {
+			t.Fatalf("%s: %s", tool, out)
+		}
+		return next
+	}
+	invoke("create_pull_request", "server-only", "head", "release/v0.3.0", "base", "main", "title", "v0.3.0").reply <- testdir.Text("assistant-only")
+	s.chatFinish(releaseRequest)
+	s.sendMessage(s.path, releaseFollow)
+	next := invoke("list_pull_requests", "server-only", "head", "almond-lab:release/v0.3.0", "base", "main")
+	checks := testdir.Call("mcp__github__pull_request_read", "owner", "almond-lab", "repo", "demo-kit", "method", "get_check_runs", "pullNumber", 128)
+	next.reply <- testdir.Reply(checks)
+	next = receive(t, assistant, s.events, "check results")
+	if out := testdir.ToolOutput(next.input, checks.CallID); !strings.Contains(out, "server-only") {
+		t.Fatal(out)
+	}
+	next.reply <- testdir.Text("Checking.")
+	s.chatFinish(releaseFollow)
+	s.sendMessage(s.path, releaseStop)
+	invoke("merge_pull_request", "0.44", "pullNumber", 128).reply <- testdir.Text("Stopped.")
+	s.chatFinish(releaseStop)
+	if len(called) != 3 || <-called != "create_pull_request" || <-called != "list_pull_requests" || <-called != "pull_request_read" {
+		t.Fatal("expected a PR and two reads, no merge")
+	}
 }
 
 // Behavior F9: invalid permission entries remain visible while valid restrictions and one-use MCP cards work.

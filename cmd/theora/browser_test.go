@@ -82,7 +82,12 @@ func strangeSite(t *testing.T, came chan<- string) string {
 // gets the login of Windows.
 func TestConsoleBrowser(t *testing.T) {
 	t.Parallel()
-	c := actionConsole(t, nil)
+	var env []string
+	if runtime.GOOS == "windows" {
+		// Windows can give the console a compatibility layer that makes Edge exit before its first reply.
+		env = append(env, "__COMPAT_LAYER=DetectorsAppHealth")
+	}
+	c := actionConsole(t, nil, env...)
 	// Edge looks for this folder of the person's profile before it starts.
 	if err := os.MkdirAll(filepath.Join(c.profile, "AppData", "Local"), 0o755); err != nil {
 		t.Fatal(err)

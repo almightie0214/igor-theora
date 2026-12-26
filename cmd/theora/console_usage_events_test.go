@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -93,6 +94,69 @@ func TestSRTConsoleUsageScope(t *testing.T) {
 		}
 	}
 	c.call("GET", "/api/usage", nil, 400)
+	checkUsageInArchive(c, current, stored, period, usageFigures(claude))
+}
+
+// The same calls are priced at today's rates even while archived. A missing projection
+// can be rebuilt without reopening the chat, and an unreadable pack affects only its own totals.
+func checkUsageInArchive(c *testConsole, id, repo string, period url.Values, figures string) {
+	t := c.t
+	path := "/api/conversations/" + id
+	cost := func(rate string, want float64) {
+		c.call("PUT", "/api/settings/prices", wire{"provider": "anthropic", "model": "chat", "price": wire{"input": rate, "output": rate, "cached_input": rate, "cache_write": rate}}, 200)
+		var report struct {
+			Worth struct{ USD float64 }
+			Rows  []struct{ Worth struct{ USD float64 } }
+		}
+		c.get("/api/usage?by=model&"+period.Encode(), &report)
+		if report.Worth.USD != want || len(report.Rows) != 1 || report.Rows[0].Worth.USD != want {
+			t.Fatalf("price %s: %+v", rate, report)
+		}
+	}
+	cost("1", 0.000099)
+	c.waitCleanup()
+	c.call("POST", path+"/archive", nil, 200)
+	cost("2", 0.000198)
+	pack := oneArchivePath(t, c.home, "archive", "*", id+".tar.gz")
+	if _, err := policyDB(t, c.home).Exec("DELETE FROM archived_usage WHERE item=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(pack, pack+".away"); err != nil {
+		t.Fatal(err)
+	}
+	var partial struct {
+		Total         store.UsageTotals
+		ArchiveErrors map[string]string `json:"archive_errors"`
+	}
+	c.get("/api/usage?by=date", &partial)
+	if partial.Total.Input != 185 || !strings.Contains(partial.ArchiveErrors[id], pack) {
+		t.Fatalf("partial report: %+v", partial)
+	}
+	if err := os.Rename(pack+".away", pack); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		if got := usageRead(c, "owner", period, repo); got != figures+" | "+id+" conversation Current edition "+figures {
+			t.Fatalf("after archiving: %s", got)
+		}
+	}
+	check()
+	if err := os.Rename(pack, pack+".away"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := os.Rename(pack+".away", pack); err != nil {
+		t.Fatal(err)
+	}
+	c.call("GET", path, nil, 200)
+	check()
+	c.call("POST", path+"/archive", nil, 200)
+	c.call("POST", "/api/archives/delete", wire{"ids": []string{id}}, 200)
+	var after store.UsageReport
+	c.get("/api/usage?by=model&"+period.Encode(), &after)
+	if after.Total.Calls != 0 || len(after.Rows) != 0 {
+		t.Fatal(after)
+	}
 }
 
 // usageModelServer answers Claude calls with cache reads and writes, and Responses calls without cache writes.

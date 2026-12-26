@@ -19,10 +19,10 @@ type itemTable struct{ name, owner string }
 
 func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
-		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"looking", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"timed", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"rewound", "conversation_id"}, {"forks", "conversation_id"}, {"planning", "conversation_id"}, {"left_out", "conversation_id"}, {"worktrees", "conversation_id"}, {"scheduled", "conversation_id"}}
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"looking", "conversation_id"}, {"pins", "conversation_id"}, {"snoozes", "conversation_id"}, {"timed", "conversation_id"}, {"labeled", "conversation_id"}, {"orders", "conversation_id"}, {"drafts", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"stars", "conversation_id"}, {"rewound", "conversation_id"}, {"forks", "conversation_id"}, {"planning", "conversation_id"}, {"left_out", "conversation_id"}, {"worktrees", "conversation_id"}, {"scheduled", "conversation_id"}, {"usage", "conversation_id"}}
 	}
 	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
-		{"decisions", "task_id"}, {"events", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}}
+		{"decisions", "task_id"}, {"events", "task_id"}, {"messages", "task_id"}, {"landings", "task_id"}, {"usage", "task_id"}}
 }
 
 type archiveRow struct {
@@ -31,8 +31,18 @@ type archiveRow struct {
 }
 
 type archiveRows struct {
-	tx *sql.Tx
-	id string
+	tx    *sql.Tx
+	id    string
+	calls *archivedCalls
+}
+
+// The same selection is exported, rechecked, and finally removed. Side questions go
+// away with their parent, but the calls they made belong to it.
+func (t itemTable) selection() string {
+	if t.name == "usage" && t.owner == "conversation_id" {
+		return "conversation_id=?1 OR conversation_id IN (" + sidesOf + ")"
+	}
+	return t.owner + "=?1"
 }
 
 type countedWriter struct {
@@ -58,7 +68,7 @@ func (a archiveRows) WriteTo(w io.Writer) (int64, error) {
 }
 
 func (a archiveRows) exportTable(t itemTable, enc *json.Encoder) error {
-	rows, err := a.tx.Query("SELECT * FROM "+t.name+" WHERE "+t.owner+"=? ORDER BY rowid", a.id)
+	rows, err := a.tx.Query("SELECT * FROM "+t.name+" WHERE "+t.selection()+" ORDER BY rowid", a.id)
 	if err != nil {
 		return err
 	}
@@ -79,6 +89,14 @@ func (a archiveRows) exportTable(t itemTable, enc *json.Encoder) error {
 		for i, name := range names {
 			row.Values[name] = values[i]
 		}
+		if t.name == "usage" {
+			if row.Values[t.owner] != a.id {
+				row.Values[t.owner], row.Values["role"] = a.id, "side"
+			}
+			if a.calls != nil {
+				a.calls.add(row)
+			}
+		}
 		if err := enc.Encode(row); err != nil {
 			return err
 		}
@@ -90,6 +108,7 @@ type archiveSnapshot struct {
 	db     *sql.DB
 	item   ArchiveItem
 	digest []byte
+	calls  archivedCalls
 }
 
 // Keep the read transaction only while streaming the database rows. Compression,
@@ -104,7 +123,8 @@ func (a *archiveSnapshot) WriteTo(w io.Writer) (int64, error) {
 		return 0, err
 	}
 	hash := sha256.New()
-	n, err := (archiveRows{tx, a.item.ID}).WriteTo(io.MultiWriter(w, hash))
+	a.calls = archivedCalls{}
+	n, err := (archiveRows{tx, a.item.ID, &a.calls}).WriteTo(io.MultiWriter(w, hash))
 	if err == nil {
 		a.digest = hash.Sum(nil)
 	}
@@ -159,7 +179,7 @@ func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save fu
 		// A read receipt, pending word edit or another writer may have changed
 		// rows without changing the item's last-opened time.
 		hash := sha256.New()
-		if _, err := (archiveRows{tx, item.ID}).WriteTo(hash); err != nil {
+		if _, err := (archiveRows{tx, item.ID, nil}).WriteTo(hash); err != nil {
 			return err
 		}
 		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
@@ -184,10 +204,17 @@ func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save fu
 				return err
 			}
 		}
+		if _, err := tx.Exec("INSERT INTO archived_usage(item,calls) VALUES(?,?)", item.ID, jsonText{snapshot.calls}); err != nil {
+			return err
+		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
-			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
+			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.selection(), item.ID); err != nil {
 				return err
 			}
+		}
+		// Do not reattach a question if the person reopens the parent before cleanup runs.
+		if _, err := tx.Exec("UPDATE forks SET origin_conversation=NULL WHERE conversation_id IN ("+sidesOf+")", item.ID); err != nil {
+			return err
 		}
 		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,pack_hash=?,repo=?,title=?,status=? WHERE landing_pending=0 AND id=?", stamp(), packHash, item.Repo, item.Title, item.Status, item.ID))
 	})
@@ -198,39 +225,51 @@ func (s *Store) RestoreRows(id string, in io.Reader) error {
 		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL,linked_item=NULL WHERE id=?", stamp(), id)); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM archived_usage WHERE item=?", id); err != nil {
+			return err
+		}
 		for _, table := range []string{"archived_texts", "archived_changes"} {
 			if _, err := tx.Exec("DELETE FROM "+table+" WHERE conversation_id=?", id); err != nil {
 				return err
 			}
 		}
-		dec := json.NewDecoder(in)
-		dec.UseNumber()
-		tables := itemTables(id)
 		columns := make(map[string][]string)
-		hasRoot := false
-		for {
-			var row archiveRow
-			err := dec.Decode(&row)
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return err
-			}
-			index := slices.IndexFunc(tables, func(t itemTable) bool { return t.name == row.Table })
-			if index < 0 || row.Values[tables[index].owner] != id {
-				return lang.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
-			}
-			if err := restoreRow(tx, row, columns); err != nil {
-				return fmt.Errorf("%s: %w", row.Table, err)
-			}
-			hasRoot = hasRoot || index == 0
-		}
-		if !hasRoot {
-			return lang.Errorf("%s 보관 파일에 본문 행이 없음", id)
+		if err := readArchiveRows(id, in, func(row archiveRow) error {
+			return restoreRow(tx, row, columns)
+		}); err != nil {
+			return err
 		}
 		return rejoin(tx, id)
 	})
+}
+
+func readArchiveRows(id string, in io.Reader, visit func(archiveRow) error) error {
+	dec := json.NewDecoder(in)
+	dec.UseNumber()
+	tables := itemTables(id)
+	hasRoot := false
+	for {
+		var row archiveRow
+		err := dec.Decode(&row)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		index := slices.IndexFunc(tables, func(t itemTable) bool { return t.name == row.Table })
+		if index < 0 || row.Values[tables[index].owner] != id {
+			return lang.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
+		}
+		if err := visit(row); err != nil {
+			return fmt.Errorf("%s: %w", row.Table, err)
+		}
+		hasRoot = hasRoot || index == 0
+	}
+	if !hasRoot {
+		return lang.Errorf("%s 보관 파일에 본문 행이 없음", id)
+	}
+	return nil
 }
 
 func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {

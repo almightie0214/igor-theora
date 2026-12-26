@@ -14,7 +14,7 @@ import { Loading } from './Loading'
 import { say } from './text'
 
 type Row = {key: string; provider?: string; kind?: 'task' | 'conversation'; title?: string; repo?: string; archived?: boolean; usage: UsageTotals; worth?: Worth; /** A model paid by the token, and the price written down for it. */ payable?: boolean; price?: Price}
-type Report = {rows: Row[]; total: UsageTotals; /** There once any model has a price. */ worth?: Worth; wrong_prices?: Record<string, string>}
+type Report = {rows: Row[]; total: UsageTotals; /** There once any model has a price. */ worth?: Worth; wrong_prices?: Record<string, string>; archive_errors?: Record<string, string>}
 
 const groupings = {provider: say('프로바이더'), model: say('모델#하나'), account: say('계정#하나'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
 type Grouping = keyof typeof groupings
@@ -95,6 +95,8 @@ export function Usage({project, version, providers, accounts}: {project: string;
         {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
       </select></div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
+    {Object.entries({...bars?.data?.archive_errors, ...report?.archive_errors}).map(([id, why]) =>
+      <p className="banner err priv" role="alert" key={id}>{say('보관한 {id}의 사용량을 읽지 못해 일부만 집계했습니다: {why}', {id, why})}</p>)}
     {!!total?.unknown && <p className="s-note">{say('사용량 확인 불가 {unknown}건 · 합계에는 제공자가 보고한 토큰만 포함합니다.', {unknown: total.unknown})}</p>}
     {total && <div className="usage-tiles">
       <div><small>{say('입력 (캐시 포함)')}</small><b><Count n={total.input}/></b></div>

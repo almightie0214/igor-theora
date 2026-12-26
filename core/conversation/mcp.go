@@ -16,8 +16,9 @@ import (
 type mcpServers struct {
 	servers map[string]config.MCPServer
 	// opened tells how each server that the person did not take away since was opened, nil for a session that opens none.
-	opened map[string]string
-	lost   map[string]error // why a server cannot be called
+	opened  map[string]string
+	lost    map[string]error // why a server cannot be called
+	refresh map[string]bool  // re-list tools without interrupting the current turn
 }
 
 // mcpTurnedOn is without the servers that the person kept out of this conversation.
@@ -38,12 +39,19 @@ func (l *live) openMCP(s *session.Session) {
 		opened[name] = s.Key()
 	}
 	l.mu.Lock()
-	l.mcp = mcpServers{servers, opened, map[string]error{}}
+	l.mcp = mcpServers{servers: servers, opened: opened, lost: map[string]error{}, refresh: map[string]bool{}}
 	l.mu.Unlock()
 	for name, problem := range warnings {
 		s.Brief += "\nMCP " + name + ": " + problem.Error()
 	}
 	s.Tools.MCP = servers
+	s.Tools.RefreshMCP = func(name string) bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		refresh := l.mcp.refresh[name]
+		delete(l.mcp.refresh, name)
+		return refresh
+	}
 	s.Tools.CheckMCP = func(name string, opened config.MCPServer) error {
 		err := config.CheckMCP(l.Home, l.Profile, name, opened)
 		if errors.Is(err, config.ErrMCPWithdrawn) { // The session closes it, and does not open it again.
@@ -93,14 +101,17 @@ func (l *live) outdated() bool {
 	return false
 }
 
-// MCPWorks tells that a server can be reached. The sessions that lost it open it again for their next words.
+// MCPWorks follows an explicit reconnect or login. A working connection can
+// also have an outdated tool list or authorization. Never restart a session
+// because it reported its own successful connection.
 func (e *Engine) MCPWorks(name string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, l := range e.active {
 		l.mu.Lock()
-		if l.mcp.lost[name] != nil {
+		if _, opened := l.mcp.servers[name]; opened {
 			delete(l.mcp.opened, name)
+			l.mcp.refresh[name] = true
 		}
 		l.mu.Unlock()
 	}

@@ -22,7 +22,23 @@ func (a *consoleAPI) scheduleRoutes(mux *http.ServeMux) {
 		}
 	}
 	for route, fn := range map[string]endpoint{
-		"GET /api/schedules": func(*http.Request) (any, error) { return a.conversations.Schedules() },
+		"GET /api/schedules": func(r *http.Request) (any, error) {
+			ids, err := a.db.MissingRunUsage()
+			if err != nil {
+				return nil, err
+			}
+			failures, err := a.indexUsage(r.Context(), ids)
+			if err != nil {
+				return nil, err
+			}
+			list, err := a.conversations.Schedules()
+			for _, s := range list {
+				for i := range s.Runs {
+					s.Runs[i].UsageError = failures[s.Runs[i].Item]
+				}
+			}
+			return list, err
+		},
 		"POST /api/schedules": func(r *http.Request) (any, error) {
 			return a.saveSchedule(r, 0)
 		},

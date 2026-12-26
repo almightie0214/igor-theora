@@ -235,6 +235,13 @@ func (l *live) setMode(mode string) (after func(), err error) {
 	if err := l.Store.SetConversationMode(l.c.ID, mode); err != nil {
 		return nil, err
 	}
+	// The server can grant more tools while a plan is being discussed. An
+	// approved plan continues in this very turn, without restarting the session.
+	if l.planning {
+		for name := range l.mcp.servers {
+			l.mcp.refresh[name] = true
+		}
+	}
 	l.mode, l.planning = mode, false
 	if mode != "full" {
 		return func() {}, nil

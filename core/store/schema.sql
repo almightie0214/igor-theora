@@ -362,17 +362,17 @@ CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,ro
 CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);
 CREATE INDEX IF NOT EXISTS task_decisions ON decisions(task_id, notified);
 
--- What a Task or conversation took stays while it is archived, and goes when it is deleted for good.
+-- The original calls travel with the item and its sessions.
 CREATE TABLE IF NOT EXISTS usage (
-    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
-    conversation_id TEXT REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    task_id TEXT REFERENCES tasks(id),
+    conversation_id TEXT REFERENCES conversations(id),
     round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     account TEXT NOT NULL,
-    session_id INTEGER, -- of sessions, whose rows are not here while the Task is archived
+    session_id INTEGER REFERENCES sessions(id),
     input INTEGER,
     cached_input INTEGER,
     output INTEGER,
@@ -384,6 +384,12 @@ CREATE TABLE IF NOT EXISTS usage (
 CREATE INDEX IF NOT EXISTS conversation_usage ON usage(conversation_id);
 CREATE INDEX IF NOT EXISTS session_usage ON usage(session_id);
 CREATE INDEX IF NOT EXISTS task_usage ON usage(task_id);
+
+-- Reporting fields of the calls in the pack. An empty array is a known zero, not a missing projection.
+CREATE TABLE IF NOT EXISTS archived_usage (
+    item TEXT PRIMARY KEY NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,
+    calls TEXT NOT NULL CHECK(json_type(calls)='array')
+);
 
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

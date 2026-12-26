@@ -11,6 +11,23 @@ import (
 // notOnSide keeps the questions on the side out of what tells of conversations.
 const notOnSide = " NOT IN (SELECT conversation_id FROM side_questions)"
 
+const sidesOf = `SELECT conversation_id FROM side_questions JOIN forks USING(conversation_id) WHERE origin_conversation=?1`
+
+// AllSides includes closed questions still within their undo period.
+func (s *Store) AllSides(id string) (ids []string, open int, err error) {
+	ids, err = readRows(s.db, `SELECT conversation_id, closed_at IS NULL FROM side_questions WHERE conversation_id IN (`+sidesOf+`)`, func(r *sql.Rows, id *string) error {
+		var visible bool
+		if err := r.Scan(id, &visible); err != nil {
+			return err
+		}
+		if visible {
+			open++
+		}
+		return nil
+	}, id)
+	return ids, open, err
+}
+
 // Asked is what begins a question on the side.
 type Asked struct {
 	Word  HumanWord
@@ -52,7 +69,7 @@ func (s *Store) CloseSide(id string, closed bool) (origin string, err error) {
 }
 
 func sideOf(tx *sql.Tx, id string) (origin string, err error) {
-	err = tx.QueryRow("SELECT coalesce(origin_conversation,'') FROM side_questions JOIN forks USING(conversation_id) WHERE conversation_id=?", id).Scan(&origin)
+	err = tx.QueryRow("SELECT origin_conversation FROM side_questions JOIN forks USING(conversation_id) WHERE conversation_id=? AND origin_conversation IS NOT NULL", id).Scan(&origin)
 	return origin, err
 }
 
@@ -83,11 +100,10 @@ func (s *Store) GoneSides(before time.Time) ([]GoneSide, error) {
 // RemoveSide removes all of a question but what it took, which its conversation took.
 func (s *Store) RemoveSide(id string) error {
 	return s.write(func(tx *sql.Tx) error {
-		origin, err := sideOf(tx, id)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec("UPDATE usage SET conversation_id=?2,role='side' WHERE conversation_id=?1 AND ?2 IN (SELECT id FROM item_lifetimes)", id, origin); err != nil {
+		// The archive already owns the calls of detached questions. A question
+		// expiring on its own transfers its calls to the still-live parent.
+		if _, err := tx.Exec(`UPDATE usage SET conversation_id=f.origin_conversation,role='side' FROM forks f JOIN conversations c ON c.id=f.origin_conversation
+ WHERE usage.conversation_id=? AND f.conversation_id=usage.conversation_id`, id); err != nil {
 			return err
 		}
 		tables := slices.Concat([]itemTable{{"item_lifetimes", "id"}}, itemTables(id), []itemTable{{"side_questions", "conversation_id"}})

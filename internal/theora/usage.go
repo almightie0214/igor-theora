@@ -1,7 +1,6 @@
 package theora
 
 import (
-	"errors"
 	"math/big"
 	"net/http"
 	"time"
@@ -64,8 +63,9 @@ type pricedReport struct {
 	Rows  []pricedRow       `json:"rows"`
 	Total store.UsageTotals `json:"total"`
 	// Worth is there once any price is.
-	Worth       *worth            `json:"worth,omitempty"`
-	WrongPrices map[string]string `json:"wrong_prices,omitempty"`
+	Worth         *worth            `json:"worth,omitempty"`
+	WrongPrices   map[string]string `json:"wrong_prices,omitempty"`
+	ArchiveErrors map[string]string `json:"archive_errors,omitempty"`
 }
 
 func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
@@ -79,10 +79,14 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 			}
 		}
 	}
-	report, err := a.db.UsageReport(scope)
-	if errors.Is(err, store.ErrUsageGroup) {
+	if !scope.ValidGroup() {
 		return nil, &apiError{400, lang.Errorf("by에 provider·model·account·role·owner·date 중 하나가 필요합니다")}
 	}
+	ids, err := a.db.MissingUsage(scope)
+	if err != nil {
+		return nil, err
+	}
+	failures, err := a.indexUsage(r.Context(), ids)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +94,11 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	priced := pricedReport{Rows: []pricedRow{}, Total: report.Total, WrongPrices: map[string]string{}}
+	report, err := a.db.UsageReport(scope, len(prices) > 0)
+	if err != nil {
+		return nil, err
+	}
+	priced := pricedReport{Rows: []pricedRow{}, Total: report.Total, WrongPrices: map[string]string{}, ArchiveErrors: failures}
 	for name, err := range wrong {
 		priced.WrongPrices[name] = a.language().Error(err)
 	}
@@ -102,16 +110,12 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 		priced.Rows = append(priced.Rows, p)
 	}
 	if len(prices) > 0 {
-		err = a.addWorth(&priced, prices, scope)
+		priced.addWorth(prices, report.Calls)
 	}
-	return priced, err
+	return priced, nil
 }
 
-func (a *consoleAPI) addWorth(report *pricedReport, prices config.Prices, scope store.UsageScope) error {
-	calls, err := a.db.UsageByModel(scope)
-	if err != nil {
-		return err
-	}
+func (report *pricedReport) addWorth(prices config.Prices, calls []store.ModelCalls) {
 	type group struct{ key, provider, kind string }
 	of := map[group]*worth{}
 	report.Worth = &worth{}
@@ -128,7 +132,6 @@ func (a *consoleAPI) addWorth(report *pricedReport, prices config.Prices, scope 
 			report.Rows[i].Worth = w
 		}
 	}
-	return nil
 }
 
 // contextParts is what fills the model's context, with what the conversation has cost.

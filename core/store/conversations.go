@@ -198,13 +198,13 @@ func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conver
 	return c, nil
 }
 
-const conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM side_questions WHERE conversation_id=c.id),c.model,c.dir,
+var conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.created_at,c.active_at,c.seen_at,c.mode,EXISTS(SELECT 1 FROM planning WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM side_questions WHERE conversation_id=c.id),c.model,c.dir,
  coalesce(c.archived_status,s.role,'preparing'),iif(s.role='error',s.summary,''),coalesce(iif(s.role='idle',(SELECT recorded_at FROM events WHERE conversation_id=c.id AND kind='status' AND role='idle'
   AND id>coalesce((SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status' AND role NOT IN ('idle','asking')),0) ORDER BY id LIMIT 1),s.recorded_at),c.created_at),
  coalesce(s.id,0),coalesce(a.id,0),coalesce(a.summary,''),
  iif(s.role='error',s.recorded_at>c.seen_at,coalesce(a.recorded_at>c.seen_at,0)),
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
- (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),
+ ` + itemTotals("c.id", "conversation_id=c.id") + `,
  (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done' AND recorded_at>=c.created_at),c.opened_at,c.archived,
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
@@ -302,7 +302,9 @@ func (s *Store) EndLeftTurns(end func(LeftTurn) (why string, failure any)) error
 }
 
 func (s *Store) Conversation(id string) (Conversation, error) {
-	rows, err := readConversations(s.db, " WHERE c.id=? AND NOT c.archived", id)
+	// A detached side question is awaiting cleanup, not available for another turn.
+	rows, err := readConversations(s.db, ` WHERE c.id=? AND NOT c.archived AND NOT EXISTS(
+ SELECT 1 FROM side_questions JOIN forks USING(conversation_id) WHERE conversation_id=c.id AND origin_conversation IS NULL)`, id)
 	if err == nil && len(rows) == 0 {
 		err = sql.ErrNoRows
 	}
@@ -384,7 +386,7 @@ func (w *HumanWord) readAttachments(images, files []byte) error {
 // TurnWords is what the person has asked for since the word that began their last turn.
 func (s *Store) TurnWords(id string, first int) (string, error) {
 	words, err := readRows(s.db, `SELECT w.body FROM events e JOIN human_words w ON w.conversation_id=e.conversation_id AND w.seq=e.data->>'seq'
- WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn'
+ WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn' AND w.body<>''
  AND e.id>=(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2) ORDER BY e.id`,
 		func(r *sql.Rows, w *string) error { return r.Scan(w) }, id, first)
 	return strings.Join(words, "\n"), err

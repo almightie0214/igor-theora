@@ -53,7 +53,8 @@ export function Schedules({project, repo, projects, version, navigate}: {
             <div className="runs">{s.runs.map(r => <div key={r.id}><time>{soon(r.at)}</time>
               {r.item ? <button type="button" className={'went' + (wentWrong(r) ? ' bad' : '')} onClick={() => navigate(s.kind === 'task' ? taskPath(r.item!) : conversationPath(r.item!))}>{outcome(r)}</button> : <span className={'went' + (wentWrong(r) ? ' bad' : '')}>{outcome(r)}</span>}
               {r.result === 'missed' && r === last && <button type="button" className="btn" onClick={() => run(s)}>{say('지금 돌리기')}</button>}
-              <span className="dim">{took(r)}</span><span className="dim">{r.usage.new_input + r.usage.output > 0 && say('토큰 {n}', {n: compact(r.usage.new_input + r.usage.output)})}</span></div>)}</div>
+              <span className="dim">{took(r)}</span>{r.usage_error ? <span className="bad priv" role="alert">{say('사용량 확인 불가: {why}', {why: r.usage_error})}</span> :
+                <span className="dim">{r.usage.new_input + r.usage.output > 0 && say('토큰 {n}', {n: compact(r.usage.new_input + r.usage.output)})}</span>}</div>)}</div>
             <div className="acts"><button type="button" className="btn" disabled={last?.result === 'running'} onClick={() => run(s)}>{say('지금 돌리기')}</button>
               <button type="button" className="btn" onClick={() => setEditing(s)}>{say('고치기#예약')}</button><button type="button" className="btn" onClick={() => void drop(s)}>{say('지우기')}</button></div></td></tr>}
         </Fragment>

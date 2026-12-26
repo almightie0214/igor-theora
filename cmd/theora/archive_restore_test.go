@@ -60,8 +60,10 @@ func TestConsoleOpenArchive(t *testing.T) {
 	c.stop()
 	c = startConsole(t, j.home, j.profile, model)
 	c.waitCleanup()
+	usage := beforeArchiving(t, c, path)
 	c.call("POST", path+"/archive", nil, 200)
 	c.call("POST", task+"/archive", nil, 200)
+	usage()
 	chatPack := oneArchivePath(t, j.home, "archive", "*", filepath.Base(path)+".tar.gz")
 	taskPack := oneArchivePath(t, j.home, "archive", "*", j.id+".tar.gz")
 	c.call("DELETE", label, nil, 200)
@@ -102,7 +104,50 @@ func TestConsoleOpenArchive(t *testing.T) {
 	if got := c.call("GET", path+"/drafts", nil, 200); !bytes.Equal(got, unsent) {
 		t.Fatalf("restored words not sent: %s, want %s", got, unsent)
 	}
+	usage()
+	if len(view.Sides) != 0 {
+		t.Fatalf("side questions came back: %+v", view.Sides)
+	}
 	checkPacksGone(t, c, path, chatPack, taskPack)
+}
+
+// A failed archive leaves the questions, and a successful one keeps their calls under the parent.
+func beforeArchiving(t *testing.T, c *testConsole, path string) func() {
+	t.Helper()
+	events := c.events(t.Context(), "")
+	for _, closed := range []bool{true, false} {
+		var side struct{ ID string }
+		if err := json.Unmarshal(c.call("POST", path+"/side", wire{"text": "Aside", "model": modelTarget("openai", "chat")}, 200), &side); err != nil {
+			t.Fatal(err)
+		}
+		asked := "/api/conversations/" + side.ID
+		c.waitReply(events, asked, "Edition ready.")
+		if closed {
+			c.call("PUT", asked+"/side", wire{"closed": true}, 200)
+		}
+	}
+	roles := func() []byte { return c.call("GET", "/api/usage?by=role", nil, 200) }
+	before := roles()
+	if !bytes.Contains(before, []byte(`"key":"side"`)) {
+		t.Fatal(string(before))
+	}
+	db := policyDB(t, c.home)
+	if _, err := db.Exec(`CREATE TRIGGER refuse_archive BEFORE UPDATE OF archived_at ON item_lifetimes BEGIN SELECT raise(ABORT,'not now'); END`); err != nil {
+		t.Fatal(err)
+	}
+	c.call("POST", path+"/archive", nil, 400)
+	if _, err := db.Exec("DROP TRIGGER refuse_archive"); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.view(path).Sides) != 1 || !bytes.Equal(before, roles()) {
+		t.Fatal("failed archive changed questions or usage")
+	}
+	return func() {
+		t.Helper()
+		if got := roles(); !bytes.Equal(got, before) {
+			t.Fatalf("usage changed: %s, want %s", got, before)
+		}
+	}
 }
 
 // checkPacksGone checks that what was opened has no pack any more, and that a conversation leaves nothing once it is deleted.

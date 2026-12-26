@@ -293,13 +293,24 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 
 var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
-// checkLeft keeps an item from being archived by itself, whatever asks for that, while it waits for the person or has something
-// in it that they left. Questions on the side would go with it, and nobody is there to be told.
-func (a *consoleAPI) checkLeft(id string, asked []store.SideQuestion) error {
-	if len(asked) > 0 || a.conversations.Attentions()[id].State == "wait" {
-		return errActive
+// Automatic retention leaves open questions alone. Manual retention also holds
+// their writers until the pack is committed, including recently closed tabs.
+func (a *consoleAPI) holdForArchive(p archivePaths, automatic bool) (int, func(bool) error, error) {
+	if !automatic {
+		a.takenUp(p.id)
+	} else if a.conversations.Attentions()[p.id].State == "wait" {
+		return 0, nil, errActive
+	} else if err := a.db.CheckLeft(p.id); err != nil {
+		return 0, nil, err
 	}
-	return a.db.CheckLeft(id)
+	if p.isTask() {
+		return 0, func(bool) error { return nil }, nil
+	}
+	n, release, err := a.conversations.HoldSides(p.id, automatic)
+	if release == nil && err == nil {
+		err = errActive
+	}
+	return n, release, err
 }
 
 // archiveItem tells how many questions on the side go with the conversation: those are not kept.
@@ -322,15 +333,12 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
 		return 0, err
 	}
-	asked, err := a.db.SideQuestions(p.id)
+	sides, release, err := a.holdForArchive(p, automatic)
 	if err != nil {
 		return 0, err
 	}
-	if !automatic {
-		a.takenUp(p.id)
-	} else if err := a.checkLeft(p.id, asked); err != nil {
-		return 0, err
-	}
+	var archived bool
+	defer func() { err = errors.Join(err, release(archived)) }()
 	said, err := a.conversations.Said(ctx, p.id, func(store.Said) bool { return true })
 	if err != nil {
 		return 0, err
@@ -341,7 +349,8 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	}
 	err = p.save(ctx, a.db, item, store.Left{Said: said, Changes: files}, automatic)
 	now, readErr := a.db.ArchiveItem(p.id)
-	err = errors.Join(err, done(readErr != nil || now.ArchivedAt != ""))
+	archived = now.ArchivedAt != ""
+	err = errors.Join(err, readErr, done(readErr != nil || archived))
 	a.attend(p.id)
 	if err != nil || p.isTask() {
 		return 0, err
@@ -350,9 +359,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
 	a.conversations.CloseTerminals(p.id)
 	a.conversations.Browser.Forget(p.id)
-	// One that cannot be removed now goes when the console starts next.
-	a.wg.Go(a.conversations.RemoveSides)
-	return len(asked), nil
+	return sides, nil
 }
 
 // reserve keeps an item at rest until finish, which is given what came of it.

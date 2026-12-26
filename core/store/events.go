@@ -34,6 +34,32 @@ func (s *Store) DrawnAndRead(id string) ([]Event, error) {
 	return s.events(`conversation_id=? AND kind='turn' AND role='tool' AND (data->>'kind'='web' OR data->>'visual'<>'') ORDER BY id DESC LIMIT 300`, id)
 }
 
+// RequestPart is a delivered message or the two sides of an answered card.
+type RequestPart struct {
+	Earlier      string
+	ThisTurn     bool
+	Card, Answer json.RawMessage
+}
+
+// RequestContext reads only the current conversation's own history. Copied events
+// predate its creation. Waiting words, tool output and notices are not user intent.
+func (s *Store) RequestContext(id string, first int) ([]RequestPart, error) {
+	return readRows(s.db, `WITH start AS (
+ SELECT max(id) AS at FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2
+), recent AS (
+ SELECT e.id,e.id>=start.at AS current,e.role,e.kind,e.data FROM events e JOIN conversations c ON c.id=e.conversation_id CROSS JOIN start
+ WHERE e.conversation_id=?1 AND start.at IS NOT NULL AND e.recorded_at>=c.created_at AND (
+ (e.role='human' AND e.kind='turn' AND e.id<start.at) OR
+ (e.role='answer' AND ((e.kind='question' AND e.data->>'decision'='answer') OR (e.kind='plan' AND e.data->>'decision'='approve'))))
+ ORDER BY e.id DESC LIMIT 6
+) SELECT coalesce(w.body,''), r.current, cast(q.data AS blob),cast(r.data AS blob)
+ FROM recent r LEFT JOIN human_words w ON r.role='human' AND w.conversation_id=?1 AND w.seq=r.data->>'seq'
+ LEFT JOIN events q ON r.role='answer' AND q.id=(SELECT max(a.id) FROM events a WHERE a.conversation_id=?1 AND a.role='ask' AND a.kind=r.kind AND a.id<r.id AND a.data->>'id'=r.data->>'id')
+ ORDER BY r.id`, func(r *sql.Rows, p *RequestPart) error {
+		return r.Scan(&p.Earlier, &p.ThisTurn, (*[]byte)(&p.Card), (*[]byte)(&p.Answer))
+	}, id, first)
+}
+
 // Keep the last five human words and the final visible reply between each pair.
 func (s *Store) RecentConversationWords(id string) ([]Event, error) {
 	return s.events(`id IN (
