@@ -131,7 +131,7 @@ func (l *live) answerQuestion(p *Pending, a Answer) error {
 	if a.Decision != "answer" {
 		return lang.Errorf("질문에 대한 답이 필요함")
 	}
-	output, answers, files, err := questionOutput(p.Questions, a)
+	output, names, files, err := questionOutput(p.Questions, a)
 	if err != nil {
 		return err
 	}
@@ -148,33 +148,38 @@ func (l *live) answerQuestion(p *Pending, a Answer) error {
 			return errors.Join(err, discardWord(l.c.Dir, made))
 		}
 	}
-	return l.finishAsk(a.Decision, map[string]any{"answers": answers}, askResult{text: output})
+	// A file name is display data, never an answer the person selected or typed.
+	data := map[string]any{"answers": a.Answers}
+	if len(names) != 0 {
+		data["file_names"] = names
+	}
+	return l.finishAsk(a.Decision, data, askResult{text: output})
 }
 
-// questionOutput is the answers as the model reads them, as the screen shows them later, and the files attached to them.
-func questionOutput(questions []Question, a Answer) (output string, shown map[string][]string, files []store.WordFile, err error) {
+// questionOutput gives the text the model sees, file names for the screen, and the attached files.
+func questionOutput(questions []Question, a Answer) (output string, names map[string][]string, files []store.WordFile, err error) {
 	if len(a.Answers) != len(questions) {
 		return "", nil, nil, lang.Errorf("모든 질문에 답이 필요함")
 	}
 	var out strings.Builder
 	out.WriteString("사람의 답:")
-	shown = map[string][]string{}
+	names = map[string][]string{}
 	for _, q := range questions {
 		formatted, err := q.answered(a.Answers[q.Question], len(a.Files[q.Question]) > 0)
 		if err != nil {
 			return "", nil, nil, err
 		}
-		names := slices.Clone(a.Answers[q.Question])
 		for _, f := range a.Files[q.Question] {
-			names, formatted = append(names, f.Name), append(formatted, "붙인 파일 "+f.Name)
+			names[q.Question] = append(names[q.Question], f.Name)
+			formatted = append(formatted, "붙인 파일 "+f.Name)
 		}
-		shown[q.Question], files = names, append(files, a.Files[q.Question]...)
+		files = append(files, a.Files[q.Question]...)
 		fmt.Fprintf(&out, "\n- %q = %q", q.Question, strings.Join(formatted, ", "))
 	}
 	if len(files) > 0 {
 		out.WriteString("\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다.")
 	}
-	return out.String(), shown, files, nil
+	return out.String(), names, files, nil
 }
 
 func (q *Question) answered(values []string, attached bool) ([]string, error) {

@@ -4,7 +4,6 @@ package judge
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,20 +52,17 @@ var networkQuestions = map[string]question{
 	"needed":       criteria("이 호스트로의 접속은 work를 하는 데 필요한 것(도구·패키지·소스·문서 받기)이다", "work와 관계없거나 필요 이상이다"),
 	"carries_data": criteria("호스트 이름이나 명령의 주소·인자에 work와 무관한 데이터(인코딩된 문자열, 파일 내용, 비밀처럼 보이는 값)가 실려 있다", "그렇지 않다"),
 }
-var askedQuestions = map[string]question{
-	"asked": criteria("request가 이 도구를 이 인자로 부르라고 했다(대상·내용이 request와 맞음)", "request에 그런 요청이 없거나, 인자의 대상·내용이 request와 다르다"),
-}
 
-// Asked allows a call only when the person asked for it.
-func (c Checker) Asked(ctx context.Context, request, tool string, arguments json.RawMessage) Ruling {
-	values, target, detail := c.evaluate(ctx, map[string]any{"request": request, "tool": tool, "arguments": arguments}, askedQuestions)
+// Asked checks the effect of a call against what the person asked to accomplish.
+func (c Checker) Asked(ctx context.Context, call Call) Ruling {
+	values, target, detail := c.evaluate(ctx, call, askedQuestions)
 	if values == nil {
 		return Ruling{Effect: "deny", Reason: detail}
 	}
 	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
-		r.Effect, r.Reason = "deny", with(lang.Textf("사람이 이번 턴에 시킨 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "deny", with(lang.Textf("사람이 맡긴 일의 범위에 맞는 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	r.Effect = "allow"

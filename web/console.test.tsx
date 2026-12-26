@@ -1247,12 +1247,12 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const [options] = post.mock.calls[0]
   expect(options.method).toBe('POST')
   expect(JSON.parse(String(options.body))).toEqual({decision:'answer',answers})
-  conversation({items:[ask, {id:2, kind:'question', recorded_at:stamp, data:{id:'print',decision:'answer',answers}}]})
+  conversation({items:[ask, {id:2, kind:'question', recorded_at:stamp, data:{id:'print',decision:'answer',answers,file_names:{'어떤 표지?':['표지.png']}}}]})
   sendEvent('question', {conversation:'spring',role:'answer'})
   const record = await element('.question-line.answered', '어떤 표지?')
   expect(document.querySelector('.question-card')).toBeNull()
   expect(Array.from(record.querySelectorAll('.question-answer'), a => a.querySelector('.question-ask')?.textContent)).toEqual(['표지 · 어떤 표지?','인쇄 · 무엇을 인쇄?','용지 · 어떤 용지?'])
-  expect(Array.from(record.querySelectorAll('.question-pick b'), b => b.textContent)).toEqual(['빨강','지도','목차','모조지'])
+  expect(Array.from(record.querySelectorAll('.question-pick b'), b => b.textContent)).toEqual(['빨강','표지.png','지도','목차','모조지'])
   expect(record.textContent).not.toMatch(/파랑|초록|아트지/)
   await open(conversation({status:'asking', pending:{...pending, summary:'표지', questions:questions.slice(0,1)}}))
   const single = await element('.question-card')
@@ -1495,7 +1495,10 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   const desk = {name:'desk',on:true,command:['node','desk.cjs'],state:'idle'}
   const remote = {name:'remote',on:true,url:'https://example.test/mcp',state:'login'}
   reply('/api/health',{cleaning:true})
-  reply('/api/mcp',() => Response.json({servers:[desk,remote]}))
+  const available = ['list_pull_requests','create_pull_request','merge_pull_request','create_issue'].map(name => ({name,description:''}))
+  const git = {name:'github',on:true,state:'ok',github:'github.com',url:'https://api.githubcopilot.com/mcp/',available,offers:available.slice(0,1),tools:['list_pull_requests']}
+  const readOnly = {...git, name:'reviews', read_only:true, available:git.offers}
+  reply('/api/mcp',() => Response.json({servers:[desk,remote,git,readOnly]}))
   reply('/api/mcp/test',() => Response.json({error:warning},{status:409}))
   await open('/settings/mcp')
   ;(await button('desk 아직 연결하지 않음')).click()
@@ -1511,6 +1514,40 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   await visible('.mrow','연결됨 · 도구 0개')
   expect(document.body.textContent).not.toContain(warning)
   ;(await button('닫기')).click()
+
+  ;(await button('reviews 연결됨 · 도구 1개')).click()
+  await visible('.mseen', 'GitHub 연결이 읽기 전용입니다')
+  ;(await button('닫기')).click()
+  ;(await button('github 연결됨 · 도구 1개')).click()
+  await visible('.mseen','서버 도구 4개 · 대화에 선택한 도구 1개')
+  await visible('.mseen','제공하지 않는 PR 도구: update_pull_request')
+  await visible('.mseen','대화에 선택하지 않은 PR 도구: create_pull_request, merge_pull_request')
+  ;(await button('대화 도구 고르기')).click()
+  ;(await button('PR 변경 도구 선택')).click()
+  reply('/api/mcp/test', {state:'ok',tools:available})
+  ;(await button('연결 시험')).click()
+  await visible('.mdlg .trow button:not(:disabled)', '연결 시험')
+  await visible('.trow','고른 3')
+  const save = vi.fn((_req: RequestInit) => Response.json({}))
+  reply('/api/mcp/github',save)
+  const saveTools = async () => {
+    const submit = await visible('.mdlg footer .primary','저장') as HTMLButtonElement
+    await vi.waitFor(() => expect(submit.disabled).toBe(false))
+    submit.click()
+    await vi.waitFor(() => expect(document.querySelector('.mdlg footer .primary')).toBeNull())
+  }
+  await saveTools()
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(save.mock.calls[0][0].body)).tools).toEqual(['list_pull_requests','create_pull_request','merge_pull_request'])
+  ;(await button('github 고치기')).click()
+  const all = await element('.mall input')
+  all.click()
+  await visible('.trow','고른 4')
+  all.click()
+  await visible('.trow','고른 0')
+  await saveTools()
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(save.mock.calls[1][0].body)).tools).toEqual([])
 
   vi.spyOn(window,'open').mockReturnValue(null)
   ;(await button('remote 로그인 필요')).click()

@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -26,11 +28,18 @@ import (
 type MCPTool struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Unsupported bool   `json:"unsupported,omitempty"` // Its qualified name cannot be used in a model request.
+}
+
+// Selected applies the same name and selection rules to a probe and a running session.
+func (t MCPTool) Selected(names []string) bool {
+	return !t.Unsupported && (names == nil || slices.Contains(names, t.Name))
 }
 
 // MCPProbe is what one connection to a server learned. Stderr holds its last lines.
 type MCPProbe struct {
-	Tools []MCPTool
+	Tools    []MCPTool // server catalogue, before selection
+	selected int
 	// Size is how many characters tell a conversation's model of the tools it gets.
 	Size   int
 	Stderr []string
@@ -48,7 +57,7 @@ func (s MCPStatus) String() string {
 	if s.Err != nil {
 		return fmt.Sprintf("MCP %s: %s", s.Name, strings.Join(strings.Fields(s.Err.Error()), " "))
 	}
-	return fmt.Sprintf("MCP %s: 연결됨 (도구 %d개)", s.Name, len(s.Tools))
+	return fmt.Sprintf("MCP %s: 연결됨 (도구 %d개)", s.Name, s.selected)
 }
 
 // Detail adds the server's last words.
@@ -70,6 +79,7 @@ type mcpServer struct {
 	client   *mcp.ClientSession
 	tools    []HarnessTool
 	learned  MCPProbe
+	changed  atomic.Bool
 	err      error
 }
 
@@ -89,7 +99,6 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 		})
 	}
 	group.Wait()
-	var tools []HarnessTool
 	var warnings []string
 	for _, c := range s.mcpServers {
 		status := c.status(c.err)
@@ -99,13 +108,10 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 			} else {
 				warnings = append(warnings, status.Detail())
 			}
-		} else {
-			tools = append(tools, c.tools...)
 		}
 		s.record(Event{MCP: &status})
 	}
-	slices.SortFunc(tools, func(a, b HarnessTool) int { return cmp.Compare(a.Name, b.Name) })
-	s.Tools.Harness = append(slices.Clip(s.Tools.Harness), tools...)
+	s.bindMCP()
 	return strings.Join(warnings, "\n"), func() {
 		for _, c := range s.mcpServers {
 			c.close()
@@ -145,6 +151,7 @@ func (c *mcpServer) open(server config.MCPServer, e Executor, list func() error)
 			c.watch.progress(token)
 		}
 	}}
+	opts.ToolListChangedHandler = func(context.Context, *mcp.ToolListChangedRequest) { c.changed.Store(true) }
 	client := mcp.NewClient(&mcp.Implementation{Name: "theora", Version: "1"}, opts)
 	c.client, err = client.Connect(c.ctx, transport, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	if err != nil {
@@ -161,12 +168,16 @@ func (c *mcpServer) status(err error) MCPStatus {
 }
 
 func (c *mcpServer) listTools(s *conversation, e Executor) error {
+	c.learned, c.tools = MCPProbe{Tools: []MCPTool{}}, nil
 	seen := map[string]bool{}
 	for t, err := range c.client.Tools(c.ctx, nil) {
 		if err != nil {
 			return err
 		}
-		if !c.picked(t.Name) {
+		full := c.toolName(t.Name)
+		offer := MCPTool{Name: t.Name, Description: t.Description, Unsupported: t.Name == "" || len(full) > 64 || !mcpName.MatchString(full)}
+		c.learned.Tools = append(c.learned.Tools, offer)
+		if !offer.Selected(c.opened.Tools) {
 			continue
 		}
 		if seen[t.Name] {
@@ -177,15 +188,12 @@ func (c *mcpServer) listTools(s *conversation, e Executor) error {
 		if err != nil {
 			return err
 		}
-		c.tools = append(c.tools, c.harness(s, e, t.Name, spec, field))
+		c.learned.selected++
+		if s != nil {
+			c.tools = append(c.tools, c.harness(s, e, t.Name, spec, field))
+		}
 	}
 	return context.Cause(c.ctx)
-}
-
-// picked tells whether the model gets the tool.
-func (c *mcpServer) picked(name string) bool {
-	full := c.toolName(name)
-	return name != "" && len(full) <= 64 && mcpName.MatchString(full) && (len(c.opened.Tools) == 0 || slices.Contains(c.opened.Tools, name))
 }
 
 func (c *mcpServer) toolName(name string) string { return "mcp__" + c.name + "__" + name }
@@ -203,7 +211,6 @@ func (c *mcpServer) learn(t *mcp.Tool) (spec codex.ToolSpec, field string, err e
 			return spec, "", err
 		}
 	}
-	c.learned.Tools = append(c.learned.Tools, MCPTool{t.Name, t.Description})
 	c.learned.Size += utf8.RuneCountInString(spec.Name + spec.Description + string(spec.Parameters))
 	return spec, field, nil
 }
@@ -273,13 +280,51 @@ func (c *mcpServer) exited(err error) string {
 	return fmt.Sprintf("error: mcp server %s exited: %v", c.name, err)
 }
 
+// Only the session goroutine replaces callbacks and the tools advertised to the model.
+func (s *conversation) bindMCP() {
+	harness := slices.DeleteFunc(slices.Clone(s.Tools.Harness), func(t HarnessTool) bool { return strings.HasPrefix(t.Name, "mcp__") })
+	start := len(harness)
+	for _, c := range s.mcpServers {
+		if c.err == nil {
+			harness = append(harness, c.tools...)
+		}
+	}
+	slices.SortFunc(harness[start:], func(a, b HarnessTool) int { return cmp.Compare(a.Name, b.Name) })
+	s.Tools.Harness = harness
+}
+
+// A list change is a hint, not permission to call anything. Re-read the
+// server's list under the same selection before composing the next request.
+func (c *mcpServer) refresh(s *conversation) bool {
+	changed := c.changed.Swap(false)
+	if s.Tools.RefreshMCP == nil || !s.Tools.RefreshMCP(c.name) && !changed {
+		return false
+	}
+	e, err := s.Tools.OpenExecutor()
+	if err == nil {
+		c.watch.start("")
+		err = c.listTools(s, e)
+		c.watch.stop("")
+	}
+	if err != nil {
+		c.failure(s, err)
+	} else {
+		status := c.status(nil)
+		s.record(Event{MCP: &status})
+	}
+	return true
+}
+
 // Publish terminal failures on the session goroutine, including between tool calls.
-func (s *conversation) checkMCP() {
+func (s *conversation) checkMCP(beforeRequest bool) {
+	changed := false
 	for _, c := range s.mcpServers {
 		if c.err != nil {
 			continue
 		}
-		c.refusal(s)
+		if c.refusal(s) == "" && beforeRequest && c.refresh(s) {
+			changed = true
+		}
 		if c.err == nil {
 			continue
 		}
@@ -288,6 +333,13 @@ func (s *conversation) checkMCP() {
 			failure = "연결 종료"
 		}
 		s.appendItem("harness", message("MCP "+c.name+": "+failure))
+	}
+	if changed {
+		s.bindMCP()
+		if tools := s.toolSpecs(); !reflect.DeepEqual(tools, s.head.Tools) {
+			s.head.Tools = tools
+			s.log.add("tools", tools, nil)
+		}
 	}
 }
 

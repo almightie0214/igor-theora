@@ -44,17 +44,7 @@ func (h MCPHost) open(life context.Context, name string, server config.MCPServer
 // Probe connects the way a conversation does, lists every tool the server offers and disconnects.
 func (h MCPHost) Probe(ctx context.Context, name string, server config.MCPServer) (MCPProbe, error) {
 	c, end, err := h.open(ctx, name, server, func(c *mcpServer) error {
-		for t, err := range c.client.Tools(c.ctx, nil) {
-			if err != nil {
-				return err
-			}
-			if !c.picked(t.Name) {
-				c.learned.Tools = append(c.learned.Tools, MCPTool{t.Name, t.Description})
-			} else if _, _, err := c.learn(t); err != nil {
-				return err
-			}
-		}
-		return context.Cause(c.ctx)
+		return c.listTools(nil, nil)
 	})
 	if err == nil {
 		err = c.close()

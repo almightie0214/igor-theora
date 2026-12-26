@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 )
 
@@ -75,7 +76,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		for mode := l.currentMode(); permission.Unruled(mode) == "judge"; { // With full leave only a command that changes nothing is in a sandbox.
-			work, err := l.turnWords()
+			work, err := l.Store.TurnWords(l.c.ID, l.humanTurn())
 			if err != nil {
 				return false, err.Error()
 			}
@@ -101,12 +102,11 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	return allow, reason
 }
 
-// turnWords is what the person asked for. A turn that a notice began goes on with the words of the one before.
-func (l *live) turnWords() (string, error) {
+// A turn begun by a notice continues the last human turn.
+func (l *live) humanTurn() int {
 	l.mu.Lock()
-	first := l.turnSeq
-	l.mu.Unlock()
-	return l.Store.TurnWords(l.c.ID, first)
+	defer l.mu.Unlock()
+	return l.turnSeq
 }
 
 // permitAsked decides on a call that acts outside this computer, which may not be undone. No mode lets one through: the
@@ -139,11 +139,13 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 			return out, err
 		}
 	} else {
-		work, err := l.turnWords()
-		if err != nil {
-			return "", err
-		}
-		r := l.review(request, func() judge.Ruling { return l.actionJudge(true).Asked(ctx, work, tool, args) })
+		r := l.review(request, func() judge.Ruling {
+			call, err := l.requestedCall(ctx, tool, args)
+			if err != nil {
+				return judge.Ruling{Effect: "deny", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+			}
+			return l.actionJudge(true).Asked(ctx, call)
+		})
 		if r.Effect == "deny" {
 			return blocked + r.Reason.Error(), nil
 		}

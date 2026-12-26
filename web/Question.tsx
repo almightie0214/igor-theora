@@ -158,8 +158,8 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard, folde
 }
 
 export function QuestionLine({questions, answer, at}: {questions?: Question[]; answer?: Answer; at: string}) {
-  const rows = questions?.map(q => ({header:q.header, question:q.question, values:answer?.answers?.[q.question] || []}))
-    ?? Object.entries(answer?.answers || {}).map(([question, values]) => ({header:question, question, values}))
+  const items = questions ?? Object.keys(answer?.answers ?? {}).map(question => ({header: question, question}))
+  const rows = items.map(({header, question}) => ({header, question, values: [...(answer?.answers?.[question] ?? []), ...(answer?.file_names?.[question] ?? [])]}))
   const result = answer?.decision === 'answer' ? '' : answer?.decision === 'words' ? say('말로 답함') : answer ? say('취소됨') : say('답 없이 끝남')
   // The answered card shrinks to the rows the person picked, so the pick reads as their decision, not as a muted log line.
   return <section className={'card question-line' + (result ? '' : ' answered')}>

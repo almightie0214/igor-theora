@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,22 +31,44 @@ type mcpTest struct {
 	probe  session.MCPProbe
 }
 
+// mcpGitHub describes the server, not the permissions of a particular repository.
+type mcpGitHub struct {
+	GitHub   string `json:"github,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
+}
+
+func githubSettings(s config.MCPServer) mcpGitHub {
+	g := mcpGitHub{GitHub: s.GitHub()}
+	if g.GitHub == "" {
+		return g
+	}
+	if s.URL != "" {
+		u, _ := url.Parse(s.URL) // GitHub already parsed it.
+		g.ReadOnly = strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/readonly")
+	} else {
+		g.ReadOnly = slices.Contains(s.Command, "--read-only") || slices.Contains(s.Command, "--read-only=true") || s.Env["GITHUB_READ_ONLY"] == "1" || strings.EqualFold(s.Env["GITHUB_READ_ONLY"], "true")
+	}
+	return g
+}
+
 type mcpRow struct {
-	Name     string            `json:"name"`
-	On       bool              `json:"on"` // The person lets sessions use it.
-	Command  []string          `json:"command,omitempty"`
-	Env      map[string]string `json:"env,omitempty"`
-	URL      string            `json:"url,omitempty"`
-	Token    string            `json:"token,omitempty"`
-	Tools    []string          `json:"tools,omitempty"`
-	External bool              `json:"external"`
+	Name    string            `json:"name"`
+	On      bool              `json:"on"` // The person lets sessions use it.
+	Command []string          `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Token   string            `json:"token,omitempty"`
+	Tools   []string          `json:"tools,omitzero"`
+	mcpGitHub
+	External bool `json:"external"`
 	// State is idle, ok, fail, login, token, logging, in, relogin, or err for an entry that cannot be used.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	err    error  // what Detail begins with
 	// Offers are the tools that the model gets, and Size how many characters tell it of them. Both are left out when not known.
-	Offers []session.MCPTool `json:"offers,omitempty"`
-	Size   int               `json:"size,omitempty"`
+	Available []session.MCPTool `json:"available,omitzero"`
+	Offers    []session.MCPTool `json:"offers,omitzero"`
+	Size      int               `json:"size,omitempty"`
 }
 
 // launch identifies what a test connected to; picking tools or the reader does not change it.
@@ -85,7 +108,7 @@ func (a *consoleAPI) readMCP() mcpList {
 }
 
 func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
-	row := mcpRow{Name: name, Command: s.Command, URL: s.URL, Tools: s.Tools, External: throughReader(s), State: "idle"}
+	row := mcpRow{Name: name, Command: s.Command, URL: s.URL, Tools: s.Tools, mcpGitHub: githubSettings(s), External: throughReader(s), State: "idle"}
 	if s.Token != "" {
 		row.Token = mask
 	}
@@ -110,8 +133,9 @@ func (a *consoleAPI) mcpRow(name string, s config.MCPServer) mcpRow {
 		row.err = test.probe.Err
 	}
 	if tested && test.probe.Err == nil {
-		row.Offers = slices.DeleteFunc(slices.Clone(test.probe.Tools), func(t session.MCPTool) bool { return len(s.Tools) > 0 && !slices.Contains(s.Tools, t.Name) })
-		if slices.Equal(test.server.Tools, s.Tools) && throughReader(test.server) == row.External {
+		row.Available = test.probe.Tools
+		row.Offers = slices.DeleteFunc(slices.Clone(row.Available), func(t session.MCPTool) bool { return !t.Selected(s.Tools) })
+		if reflect.DeepEqual(test.server.Tools, s.Tools) && throughReader(test.server) == row.External {
 			row.Size = test.probe.Size
 		}
 	}
@@ -127,9 +151,6 @@ func (a *consoleAPI) mcpConnected(name string, s config.MCPServer, p session.MCP
 	a.mcpTests[name] = mcpTest{s, p}
 	changed := !reflect.DeepEqual(before, a.mcpRow(name, s))
 	a.mcpMu.Unlock()
-	if p.Err == nil {
-		a.conversations.MCPWorks(name)
-	}
 	if changed {
 		a.settingsChanged()
 	}
@@ -360,6 +381,7 @@ func (a *consoleAPI) changeMCPFile(name string, change func(*savedMCP) error) er
 }
 
 type mcpTestResult struct {
+	mcpGitHub
 	State  string            `json:"state"`
 	Tools  []session.MCPTool `json:"tools"`
 	Stderr []string          `json:"stderr"`
@@ -391,8 +413,11 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 	// A test describes a saved row only when it connected with that row's own settings.
 	if saved, _ := config.LoadMCP(a.profile); e.From == e.Name && named && launch(saved[e.Name]) == launch(s) {
 		a.mcpConnected(e.Name, s, p)
+		if p.Err == nil {
+			a.conversations.MCPWorks(e.Name)
+		}
 	}
-	res := mcpTestResult{Tools: p.Tools, Stderr: p.Stderr}
+	res := mcpTestResult{mcpGitHub: githubSettings(s), Tools: p.Tools, Stderr: p.Stderr}
 	res.State, _ = a.probeState(p)
 	if p.Err != nil {
 		res.Error = a.language().Error(p.Err)

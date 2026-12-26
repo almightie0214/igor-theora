@@ -87,6 +87,9 @@ func (a *consoleAPI) loginMCP(r *http.Request) (any, error) {
 		a.mcpMu.Unlock()
 		if current {
 			a.mcpConnected(name, s, p)
+			if p.Err == nil {
+				a.conversations.MCPWorks(name)
+			}
 		}
 		w.err = p.Err
 		close(w.done)

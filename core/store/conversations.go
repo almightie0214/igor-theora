@@ -386,7 +386,7 @@ func (w *HumanWord) readAttachments(images, files []byte) error {
 // TurnWords is what the person has asked for since the word that began their last turn.
 func (s *Store) TurnWords(id string, first int) (string, error) {
 	words, err := readRows(s.db, `SELECT w.body FROM events e JOIN human_words w ON w.conversation_id=e.conversation_id AND w.seq=e.data->>'seq'
- WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn'
+ WHERE e.conversation_id=?1 AND e.role='human' AND e.kind='turn' AND w.body<>''
  AND e.id>=(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2) ORDER BY e.id`,
 		func(r *sql.Rows, w *string) error { return r.Scan(w) }, id, first)
 	return strings.Join(words, "\n"), err

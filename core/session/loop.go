@@ -173,7 +173,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	}
 	result, err := run(ctx)
 	if ctx.Err() == nil {
-		s.checkMCP()
+		s.checkMCP(false)
 	}
 	cancel()
 	s.collectPending()
@@ -193,7 +193,7 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err := ctx.Err(); err != nil {
 			return Result{Reason: Canceled}, err
 		}
-		s.checkMCP()
+		s.checkMCP(true)
 		req, err := s.nextRequest(ctx)
 		if err != nil {
 			return failed(ctx, err)

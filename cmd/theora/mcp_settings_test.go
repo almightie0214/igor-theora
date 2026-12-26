@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,12 +21,16 @@ import (
 )
 
 type mcpListRow struct {
-	Name   string
-	Env    map[string]string
-	On     bool
-	State  string
-	Detail string
-	Offers []mcpOffer
+	GitHub    string
+	ReadOnly  bool `json:"read_only"`
+	Name      string
+	Env       map[string]string
+	On        bool
+	State     string
+	Detail    string
+	Offers    []mcpOffer
+	Available []mcpOffer
+	Tools     []string
 }
 
 type mcpOffer struct{ Name string }
@@ -129,7 +134,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	c.rowTest("desk", desk)
 	c.mcpTest(map[string]any{"name": "desk", "url": desk + "/other"})
 	rows := c.mcpRows()
-	if r := rows["desk"]; r.summary() != "ok 1" {
+	if r := rows["desk"]; r.summary() != "ok 1" || len(r.Available) != 2 {
 		t.Fatalf("desk row: %+v", r)
 	}
 	if r := rows["gh"]; fmt.Sprint(r.summary(), r.Env) != "idle -map[GH_TOKEN:••••]" {
@@ -481,6 +486,82 @@ func TestConsoleMCPLogin(t *testing.T) {
 	}
 }
 
+func planningChat(t *testing.T, c *testConsole, repo, word string) string {
+	t.Helper()
+	c.listChatModels("openai")
+	var made struct{ ID string }
+	if err := json.Unmarshal(c.call("POST", "/api/conversations", wire{"project": repo, "model": modelTarget("openai", "chat"), "planning": true, "text": word}, 200), &made); err != nil {
+		t.Fatal(err)
+	}
+	return "/api/conversations/" + made.ID
+}
+
+// GitHub may offer different tools after a permission change even though the server setting is unchanged.
+func checkGitHubTools(t *testing.T, repo string) {
+	t.Helper()
+	home, profile := configuredHome(t)
+	var writes atomic.Bool
+	tools := []string{"list_pull_requests", "create_pull_request", "merge_pull_request"}
+	cmd := mcpCommand(t, "github-mcp-server.mjs", func(w http.ResponseWriter, r *http.Request) {
+		offers := tools[:1]
+		if writes.Load() {
+			offers = tools
+		}
+		mcpRPC(t, offers, func(name string, _ map[string]any) (string, bool) {
+			t.Errorf("unexpected call %s", name)
+			return "", true
+		})(w, r)
+	})
+	provider := make(chatProvider)
+	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	c.waitCleanup()
+	entry := wire{"name": "github", "from": "github", "command": cmd}
+	c.call("PUT", "/api/mcp/github", wire{"url": "https://api.githubcopilot.com/mcp/readonly"}, 200)
+	if row := c.mcpRows()["github"]; row.GitHub != "github.com" || !row.ReadOnly {
+		t.Fatalf("read-only server: %+v", row)
+	}
+	c.call("PUT", "/api/mcp/github", wire{"from": "github", "command": cmd}, 200)
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
+	s.path = planningChat(t, c, repo, "Plan")
+	check := func(word string, count int) {
+		t.Helper()
+		q := receive(t, provider, s.events, word)
+		for i, tool := range tools {
+			if testdir.HasTool(q.input, "mcp__github__"+tool) != (i < count) {
+				t.Errorf("%s: wrong availability of %s", word, tool)
+			}
+		}
+		q.reply <- testdir.Text("Ready.")
+		s.chatFinish(word)
+	}
+	initial := receive(t, provider, s.events, "plan")
+	if !testdir.HasTool(initial.input, "mcp__github__list_pull_requests") || testdir.HasTool(initial.input, "mcp__github__create_pull_request") {
+		t.Fatal("expected only reads before access changed")
+	}
+	initial.reply <- testdir.CallReply("plan", "title", "Prepare a release", "body", "Create the pull request.")
+	card := s.chatAskPath("plan")
+	writes.Store(true)
+	c.call("POST", card, wire{"decision": "approve", "mode": "full"}, 200)
+	check("Plan", 3)
+	turn := func(word string, n int) { s.sendMessage(s.path, word); check(word, n) }
+	writes.Store(false)
+	c.mcpTest(entry)
+	turn("Read only again", 1)
+	writes.Store(true)
+	c.mcpTest(entry)
+	turn("After reconnect", 3)
+	c.call("PUT", "/api/mcp/github", wire{"from": "github", "command": cmd, "tools": tools[:1]}, 200)
+	turn("Only selected", 1)
+	if row := c.mcpRows()["github"]; row.ReadOnly || row.GitHub != "github.com" || len(row.Available) != 3 || len(row.Offers) != 1 {
+		t.Errorf("server and selection: %+v", row)
+	}
+	c.call("PUT", "/api/mcp/github", wire{"from": "github", "command": cmd, "tools": []string{}}, 200)
+	turn("Nothing selected", 0)
+	if row := c.mcpRows()["github"]; row.Tools == nil || len(row.Offers) != 0 || len(row.Available) != 3 {
+		t.Errorf("empty selection: %+v", row)
+	}
+}
+
 // Behavior M3: a server added, edited and removed in the MCP settings changes the tools of the next
 // conversation; a server whose login refresh was refused leaves only itself out. A conversation that has the
 // removed server open cannot call it.
@@ -504,6 +585,7 @@ func TestSRTChatMCPSettings(t *testing.T) {
 		testdir.Fixed(testdir.Reply(again)), chatToolReply(t, again.CallID, testdir.Text("Back.")), offered(false, false), offered(false, false))))
 	c.waitCleanup()
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
+	checkGitHubTools(t, repo)
 	path := filepath.Join(profile, ".theora", "secrets", "mcp.json")
 	vault := newAuthDesk(t)
 	c.call("PUT", "/api/mcp/vault", map[string]any{"url": vault.url}, 200)

@@ -65,7 +65,7 @@ Choose **Choose model → Compare several models**, select two to four models, a
 
 - **Terminal:** This is your own shell, not the model’s sandbox. In an existing chat, `!git status` runs the command as you. Check the output in the message box before sending it.
 - **Browser:** Theora uses Edge, Chrome, or Chromium installed on the host. Open a development server, try phone, tablet, and desktop widths, and use **Pick from page** to point out a problem. Select **Take over** to interact with a page the model is using.
-- **GitHub:** In the PR tab, select **Connect** to configure the GitHub MCP server. Create a pull request, check test results and review threads, or merge if authorized. Rules for model calls to MCP tools do not govern actions you take directly in the UI.
+- **GitHub:** In the PR tab, select **Connect** to configure the GitHub MCP server. Create a pull request, check test results and review threads, or merge if authorized. Rules for model calls to MCP tools do not govern actions you take directly in the UI. If chat cannot create a PR, click the GitHub connection status in **Settings → MCP**. For available but unselected tools, use **Choose chat tools → Select PR write tools → Save**. If the server does not offer them, check read-only settings and repository permissions, then reconnect. Switching to Full access does not grant GitHub permissions.
 - **Settings → Memory and instructions:** Keep preferences for all projects separate from notes for one project. They take effect in new chats. Use skills, plugins, and MCP to configure reusable instructions and external tools.
 
 ## Connect models
