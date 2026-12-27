@@ -119,6 +119,8 @@ en.KeptNext=Make sure no other user needs it, then run theora-srt windows-uninst
 ko.KeptNext=다른 사용자가 쓰지 않는지 확인한 뒤 등록 판에 맞는 Theora용 샌드박스 도구로 theora-srt windows-uninstall을 실행하세요. 관리자 승인이 필요합니다.
 en.RemoveProblems=Some items could not be removed. Fix the cause, then run the uninstaller again.
 ko.RemoveProblems=일부 항목을 지우지 못했습니다. 원인을 해결한 뒤 제거를 다시 실행하세요.
+en.NotUpdated=The update did not go through.
+ko.NotUpdated=업데이트하지 못했습니다.
 
 [Files]
 Source: "{#Payload}\theora-setup.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
@@ -144,9 +146,9 @@ const
   NL = #13#10;
   WebKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 var
-  Helper, Plan, AdminArgs, Sid, ProtectedDir, LastStep, Problems: String;
+  Helper, Plan, AdminArgs, Sid, ProtectedDir, LastStep, Problems, Refusal: String;
   Profile: TNewCheckBox;
-  NeedWeb, NeedCopies: Boolean;
+  NeedWeb, NeedCopies, Installed: Boolean;
 
 function Has(Item: String): Boolean;
 begin
@@ -270,6 +272,28 @@ begin
   if Code <> 0 then RaiseException(FmtMessage(CustomMessage('QuitFailed'), [App, LastStep]));
 end;
 
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+// An update has nobody to ask about a program that is in use. It finds out before it replaces the first one, so that no
+// two releases mix.
+procedure RequireFree(Path: String);
+var
+  I: Integer;
+begin
+  if not FileExists(Path) then exit;
+  for I := 1 to 20 do
+    try
+      TFileStream.Create(Path, fmOpenReadWrite or fmShareExclusive).Free;
+      exit;
+    except
+      if I = 20 then RaiseException(GetExceptionMessage);
+      Sleep(250);
+    end;
+end;
+
 function WebInstalled(Root: Integer): Boolean;
 var
   V: String;
@@ -356,10 +380,15 @@ begin
         RaiseException(CustomMessage('NoWeb'));
     end;
     StopApp;
+    if Updating then begin
+      RequireFree(ExpandConstant('{app}\bin\theora-app.exe'));
+      RequireFree(ExpandConstant('{app}\bin\theora-worker.exe'));
+    end;
     if Has('npm') and not FileExists(ExpandConstant('{tmp}\offline.tgz')) then ExtractTemporaryFile('offline.tgz');
   except
     Result := GetExceptionMessage;
   end;
+  Refusal := Result;
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
@@ -367,6 +396,7 @@ var
   Args: String;
 begin
   if Step <> ssPostInstall then exit;
+  Installed := True;
   Args := 'apply';
   WizardForm.StatusLabel.Caption := CustomMessage('Preparing');
   if NeedCopies or (AdminArgs <> '') then begin
@@ -386,6 +416,25 @@ begin
     Problem(GetExceptionMessage);
   end;
   if Problems <> '' then SuppressibleMsgBox(CustomMessage('InstalledWithProblems') + NL + Problems, mbError, MB_OK, IDOK);
+end;
+
+// The app that asked for this setup has quit, or waits to hear why it did not have to. Open it whatever became of the
+// setup. It reads what went wrong from beside the setup, and removes both.
+procedure DeinitializeSetup;
+var
+  App, Why: String;
+  Code: Integer;
+begin
+  if not Updating then exit;
+  if not Installed then Why := CustomMessage('NotUpdated') + NL + Refusal
+  else if Problems <> '' then Why := CustomMessage('InstalledWithProblems') + NL + Problems;
+  if Why <> '' then begin
+    Log(Why);
+    SaveStringToFile(ExpandConstant('{src}\failure.txt'), UTF8Encode(Why), False);
+  end;
+  App := ExpandConstant('{localappdata}\Programs\Theora\bin\theora-app.exe');
+  if not Exec(App, '', ExtractFileDir(App), SW_SHOWNORMAL, ewNoWait, Code) then
+    Log(App + ' · ' + SysErrorMessage(Code));
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

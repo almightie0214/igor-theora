@@ -271,6 +271,9 @@ func (d *desktop) render() {
 	if err != nil {
 		state["error"] = d.language().Error(err)
 	}
+	if d.update != nil {
+		state["update"] = d.update
+	}
 	if problem != nil {
 		state["helperError"] = d.language().Error(problem)
 	}
@@ -375,6 +378,8 @@ func (d *desktop) argument(msg string) {
 		d.changeHotkey(key)
 	} else if step, ok := strings.CutPrefix(msg, "zoom "); ok {
 		d.zoom(step)
+	} else if what, ok := strings.CutPrefix(msg, "update "); ok {
+		d.updateAsked(what)
 	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
 		d.showWaiting(raw)
 	} else if raw, ok := strings.CutPrefix(msg, "web "); ok {

@@ -172,6 +172,18 @@ func (t *TerminalTab) see() string {
 // Hidden says that nobody can tell from here what the shell runs.
 func (t *TerminalTab) Hidden() bool { return t.term.Opaque }
 
+// busy names what the end of the shell would cut now, and the shell itself where nobody can tell.
+func (t *TerminalTab) busy() string {
+	if t.Ended() != nil {
+		return ""
+	}
+	running := t.see()
+	if t.Hidden() {
+		return cmp.Or(running, t.Name())
+	}
+	return running
+}
+
 func (t *TerminalTab) Input(p []byte) error {
 	t.look()
 	_, err := t.term.Write(p)
@@ -297,9 +309,9 @@ var (
 // CloseTerminal ends a shell tab: the shell and every process it started, and removes it.
 // While something runs in it, it does so only when told anyway.
 func (e *Engine) CloseTerminal(id string, n int, anyway bool) error {
-	if tab, err := e.Terminal(id, n); err == nil && !anyway && tab.Ended() == nil {
-		if running := tab.see(); running != "" || tab.Hidden() {
-			return fmt.Errorf("%w: %s", ErrRunning, cmp.Or(running, tab.Name()))
+	if tab, err := e.Terminal(id, n); err == nil && !anyway {
+		if running := tab.busy(); running != "" {
+			return fmt.Errorf("%w: %s", ErrRunning, running)
 		}
 	}
 	e.terms.mu.Lock()

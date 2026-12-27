@@ -40,6 +40,7 @@ import { PointMenu } from './PointMenu'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
+import { UpdateBanner, UpdateQuestion } from './Update'
 import { Usage } from './Usage'
 import { showWaiting } from './badge'
 import { DesktopStatus, inApp, useDesktop } from './Desktop'
@@ -445,6 +446,7 @@ function App({desktop}: {desktop: boolean}) {
   const headTabs = !desktop && tabBar, tabDrop = phone ? undefined : tabs.bar.drop.handlers
   const notices = <>
     <DesktopStatus/>
+    <UpdateBanner/>
     {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
     {health?.data?.notification_error && <ErrorBand stage={say('상태 갱신')} text={health.data.notification_error}/>}
   </>
@@ -537,6 +539,7 @@ function App({desktop}: {desktop: boolean}) {
       {rows.over}
       <PointMenu/>
       <Going/>
+      <UpdateQuestion/>
     </div>
     <Toast/>
   </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>

@@ -5,6 +5,7 @@ import { wipeOwn } from './ownPages'
 import { CheckSetting, Setting } from './Setting'
 import { say } from './text'
 import { toast, toastFailure } from './Toast'
+import { UpdateSetting } from './Update'
 
 function PhoneLogin() {
   const [reply, setReply] = useState<{image?:string;error?:string}>()
@@ -25,6 +26,7 @@ export function DesktopSettings() {
   const [phone, showPhone] = useState(false)
   if (!app) return null
   return <section className="s-group"><div className="s-head"><h2>{say('앱')}</h2></div>
+    <UpdateSetting/>
     <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다. 예약도 다시 켤 때까지 돌지 않습니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
     <CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
     {app.error && <p role="alert">{app.error}</p>}

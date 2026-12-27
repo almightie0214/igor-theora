@@ -51,6 +51,7 @@ const table = {
   reveal: {section: 'general', name: say('답이 나타나는 단위'), words: say('글자 낱말 문단')},
   smooth: {section: 'general', name: say('부드럽게 떠오르기'), words: say('움직임 애니메이션')},
   wrap: {section: 'general', name: say('코드 줄바꿈'), words: say('긴 줄 wrap')},
+  update: {section: 'general', name: say('업데이트'), words: say('새 판 버전 최신 설치'), here: inApp},
   quit: {section: 'general', name: say('창을 닫으면 끝내기'), words: say('트레이 종료'), here: inApp},
   startup: {section: 'general', name: say('로그인할 때 켜기'), words: say('자동 시작 부팅'), here: inApp},
   hotkey: {section: 'keys', name: say('어디서나 새 대화 부르기'), words: say('전역 핫키 단축키 hotkey'), here: inApp},

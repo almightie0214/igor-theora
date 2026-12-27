@@ -84,6 +84,7 @@ type desktop struct {
 	finished          atomic.Bool
 	closing           atomic.Bool
 	quitting          quitStatus
+	update            *update // nil for an app from source
 	actions           chan func()
 	ready             chan struct{}
 	cycles            int
@@ -177,6 +178,7 @@ func (d *desktop) start(interval time.Duration) error {
 
 	d.app.Event.OnApplicationEvent(events.Windows.ApplicationStarted, func(*application.ApplicationEvent) {
 		d.connect()
+		d.watchUpdates()
 		if interval > 0 {
 			go d.observe(interval)
 		}

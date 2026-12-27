@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -31,6 +32,17 @@ func (s *DesktopSession) Closed() bool { return s.ctx.Err() != nil }
 func (s *DesktopSession) Origin() string { return s.origin }
 
 func (s *DesktopSession) Login() (string, error) { return s.login(s.ctx) }
+
+// AtWork lists what the end of the console would cut now.
+func (s *DesktopSession) AtWork() ([]conversation.Work, error) {
+	resp, err := s.request(s.ctx, "GET", "work")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var list []conversation.Work
+	return list, json.NewDecoder(resp.Body).Decode(&list)
+}
 
 func Connect(ctx context.Context, home, profile string, port ConsolePort) (*DesktopSession, error) {
 	if _, err := taskloop.PrepareHome(home); err != nil {

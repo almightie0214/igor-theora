@@ -71,11 +71,15 @@ Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Ob
 }
 $flags = "-s -w -X main.version=$srt"
 Invoke-BuildStep go @('build','-ldflags',$flags,'-o',"$out\theora-setup.exe",'./installer/windows')
-Invoke-BuildStep go @('build','-ldflags','-s -w -H=windowsgui','-o',"$out\theora-app.exe",'./cmd/theora-app')
+Invoke-BuildStep go @('build','-ldflags',"-s -w -H=windowsgui -X main.version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
 Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
 $helper = (Get-FileHash "$out\srt-win.exe").Hash
 $admin = (Get-FileHash "$out\theora-setup.exe").Hash
 $source = [IO.File]::ReadAllText("$PSScriptRoot\bootstrap.ps1").Replace('@SRT@',$helper).Replace('@ADMIN@',$admin)
 $bootstrap = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($source))
 Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DBootstrap=$bootstrap","/DAdminHash=$admin","/DHelperHash=$helper","/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
-Get-FileHash "$out\Theora-$Version-x64.exe"
+# The app of an older release reads this beside the setup in the newest release.
+$setup = Get-FileHash "$out\Theora-$Version-x64.exe"
+$oldest = (Get-Content -Raw "$PSScriptRoot\reads-from.txt").Trim()
+[IO.File]::WriteAllText("$out\update.json", (@{version=$Version; reads_from=$oldest; sha256=$setup.Hash.ToLowerInvariant()} | ConvertTo-Json -Compress))
+$setup
