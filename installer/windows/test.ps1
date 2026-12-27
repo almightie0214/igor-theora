@@ -123,6 +123,17 @@ Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }
 
 # The setup as the app starts it for an update. It ends the app and opens it again, also when it could not install.
+function Stop-Update($Log, $Why) {
+    Get-Content "$env:RUNNER_TEMP\$Log.log" -Tail 80 -ErrorAction SilentlyContinue | Out-Host
+    throw $Why
+}
+function Wait-Gone($Path) {
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $Path) {
+        if ($idle.Elapsed.TotalSeconds -gt 90) { throw "The app kept $Path" }
+        Start-Sleep -Milliseconds 200
+    }
+}
 function Invoke-Update($Old, $Log) {
     $updates = (New-Item -Type Directory -Force "$root\setup\update").FullName
     Copy-Item $setup "$updates\Theora-update-x64.exe"
@@ -131,27 +142,26 @@ function Invoke-Update($Old, $Log) {
         "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG=en /LOG=""$env:RUNNER_TEMP\$Log.log""")
     $null = $proc.Handle
     $proc.WaitForExit()
-    if (!$Old.HasExited) { throw 'The update did not end the app' }
+    if (!$Old.HasExited) { Stop-Update $Log "The update did not end the app: $($proc.ExitCode)" }
     $opened = Get-Process theora-app | Where-Object { $_.Path -eq $app -and $_.Id -ne $Old.Id } | Sort-Object StartTime | Select-Object -First 1
-    if (!$opened) { throw 'The update did not open the app again' }
+    if (!$opened) { Stop-Update $Log 'The update did not open the app again' }
     $null = $opened.Handle
     Wait-Server $opened
-    $idle = [Diagnostics.Stopwatch]::StartNew()
-    while (Test-Path -LiteralPath $updates) {
-        if ($idle.Elapsed.TotalSeconds -gt 90) { throw 'The opened app kept the setup' }
-        Start-Sleep -Milliseconds 200
-    }
+    Wait-Gone $updates
     return $opened, $proc.ExitCode
 }
+# The app removes what a past update left when it starts. Only after that does it download the next setup.
+New-Item -Force "$root\setup\update\past.exe" | Out-Null
 $live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
 Wait-Server $live
+Wait-Gone "$root\setup\update"
 $live, $code = Invoke-Update $live update
-if ($code) { throw "Update failed: $code" }
+if ($code) { Stop-Update update "Update failed: $code" }
 Assert-Installed $true
 $busy = [IO.File]::Open("$root\bin\theora-worker.exe",'Open','Read','Read')
 try { $live, $code = Invoke-Update $live update-refused } finally { $busy.Dispose() }
 if (!$code -or !(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\update-refused.log" -Pattern 'The update did not go through.')) {
-    throw 'The update did not tell why it failed'
+    Stop-Update update-refused "The update did not tell why it failed: $code"
 }
 $peer = New-Item -Type Directory "$env:ProgramFiles\Theora-S-1-5-21-11025-11026-11027-11028"
 $sharedSid = (Get-SandboxStatus).user.marker_user_sid
