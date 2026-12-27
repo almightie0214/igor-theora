@@ -3,11 +3,67 @@ package provider
 import (
 	"context"
 	"errors"
+	"os"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+// Judges are the models that judge, in order: those the settings name or, while none of them has an account, a model of
+// each judge-only provider that has one and then the models of work, which are at it already. For a text to write, a
+// judge-only model counts as one without an account.
+func (roles Roles) Judges(ctx context.Context, home string, work *Role, write bool) ([]config.Target, error) {
+	settings, err := ReadCheckedRoles(home)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	pool := roles.pool
+	order, _, err := readOrder(pool.dir)
+	if err != nil {
+		return nil, err
+	}
+	serving := func(t config.Target) ([]candidate, error) {
+		if p, _ := pool.providers.Find(t.Provider); p.JudgeOnly && write {
+			return nil, nil
+		}
+		return pool.serving(ctx, order, t, true)
+	}
+	for _, t := range settings.Judge {
+		if able, err := serving(t); err != nil || len(able) > 0 {
+			return settings.Judge, err
+		}
+	}
+	var others, judges []config.Target
+	for _, p := range pool.providers {
+		if p.JudgeOnly {
+			others = append(others, config.Target{Provider: p.ID, Model: p.Models[0]})
+		}
+	}
+	if work != nil {
+		others = append(others, work.targets...)
+	}
+	for _, t := range others {
+		able, err := serving(t)
+		if err != nil {
+			return nil, err
+		}
+		if len(able) == 0 {
+			continue
+		}
+		p, _ := pool.providers.Find(able[0].target.Provider)
+		models, err := pool.states.LoadModels(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(models[t.Model].Efforts, "low") { // The work stands still until it has answered.
+			t.Effort = "low"
+		}
+		judges = append(judges, t)
+	}
+	return judges, nil
+}
 
 // Decision returns the response and the account that produced it. A rejected
 // credential is recorded before the next account in the provider's order is tried.

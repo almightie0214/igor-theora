@@ -161,7 +161,7 @@ func checkUsageInArchive(c *testConsole, id, repo string, period url.Values, fig
 
 // usageModelServer answers Claude calls with cache reads and writes, and Responses calls without cache writes.
 func usageModelServer(t *testing.T) string {
-	return testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	return testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == "GET":
 			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000}]}`)

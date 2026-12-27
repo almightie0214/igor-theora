@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,7 +24,25 @@ type chatRequest struct {
 
 type chatProvider chan chatRequest
 
+// toJudge tells a request to judge from one of the conversation: with no judge set, the chat's own model gets both.
+func toJudge(req codex.Request) bool {
+	return len(req.Tools) == 1 && req.Tools[0].Name == "submit_scores"
+}
+
+// chatServe hands the conversation's requests to the test. It takes no command for one that only reads and gives no other
+// scores, so what needs a ruling is asked of the person or refused.
 func (p chatProvider) chatServe(r *http.Request, req codex.Request) (codex.Response, error) {
+	if toJudge(req) {
+		if bytes.Contains(req.Tools[0].Parameters, []byte(`"read_only"`)) {
+			return testdir.CallReply("submit_scores", "read_only", 0), nil
+		}
+		return testdir.Text("No scores."), nil
+	}
+	return p.hand(r, req)
+}
+
+// hand gives the test a request of any kind and answers with what it replies.
+func (p chatProvider) hand(r *http.Request, req codex.Request) (codex.Response, error) {
 	call := chatRequest{input: req, reply: make(chan codex.Response, 1), refuse: make(chan *testdir.HTTPError, 1)}
 	select {
 	case p <- call:

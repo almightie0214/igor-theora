@@ -60,7 +60,7 @@ func (a *consoleAPI) loadConversationRoles() error {
 	if roles.Reviewer != nil {
 		design = roles.Reviewer
 	}
-	checker := judge.Checker{Home: a.home, Roles: roles, Problems: &a.judgeProblems}
+	checker := judge.Checker{Home: a.home, Roles: roles, Unread: err, Problems: &a.judgeProblems}
 	a.conversations.SetProviders(chat, reader, design, checker, err)
 	a.rolesUnread = roles.Unread != nil
 	return cmp.Or(err, roles.Unread)

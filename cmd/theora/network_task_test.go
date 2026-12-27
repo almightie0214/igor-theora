@@ -17,13 +17,12 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 const networkCommand = "node packages.cjs"
-const blockedNetworkLine = "네트워크 막힘: unneeded.test — 이 일에 필요한 접속으로 판정되지 않음 (필요 0.01, classifier)"
+const blockedNetworkLine = "네트워크 막힘: unneeded.test — 이 일에 필요한 접속으로 판정되지 않음 (필요 0.01, author)"
 const networkOutcome = "Fetch the Node fixture and write the edition note"
 const networkConstraint = "Use the package fixture"
 
@@ -43,9 +42,6 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit, []string) {
 		io.WriteString(w, "package fixture")
 	})
 	home, profile := configuredHome(t)
-	roles := allRoles(modelTarget("openai", "chat"))
-	roles.Judge = []config.Target{modelTarget("openai", "classifier")}
-	writeSettings(t, home, roles)
 	repo := projectRepo(t)
 	testdir.Write(t, filepath.Join(repo, "packages.cjs"), testdir.FetchHosts([]string{"node-dist.test", "node-dist.test"}, []string{"unneeded.test"}, []string{"registry.npmjs.org", "registry.npmjs.org"}))
 	if _, err := testdir.Git(repo, "add", "packages.cjs"); err != nil {
@@ -59,6 +55,18 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit, []string) {
 		"constraints": []string{networkConstraint}, "criteria": []map[string]string{{"text": "The note is ready", "verify": "review"}}})
 	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, spec)}, n, proxy
 }
+
+// judging has the model at work judge too, as no judge is set.
+func (n *networkAudit) judging(t *testing.T, work testdir.Answer) testdir.Answer {
+	scores := n.scores(t)
+	return func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if toJudge(q) {
+			return scores(r, q)
+		}
+		return work(r, q)
+	}
+}
+
 func (n *networkAudit) scores(t *testing.T) testdir.Answer {
 	score := func(host string, needed, carries float64) testdir.Answer {
 		return testdir.Check(testdir.CallReply("submit_scores", "needed", needed, "carries_data", carries), func(q codex.Request) {
@@ -126,7 +134,7 @@ func assertNetworkAudit(t *testing.T, rows []auditRow) {
 		}
 	}
 	want := map[string][]string{
-		"node-dist.test":     {"false/true/필요 0.95 · 데이터 0.01, classifier"},
+		"node-dist.test":     {"false/true/필요 0.95 · 데이터 0.01, author"},
 		"unneeded.test":      {"false/false/" + strings.TrimPrefix(blockedNetworkLine, "네트워크 막힘: unneeded.test — "), "true/false/거부 규칙 web unneeded.test"},
 		"registry.npmjs.org": {"true/true/허용 규칙 web registry.npmjs.org", "true/false/거부 규칙 web registry.npmjs.org"},
 	}

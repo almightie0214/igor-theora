@@ -281,7 +281,7 @@ func processDetachedModel(t *testing.T, plant string, started chan<- struct{}, r
 	call, reply := testdir.Call, testdir.Reply
 	register := call("shell", "command", "node "+strconv.Quote(plant))
 	model := testdir.ByModel(map[string]testdir.Answer{
-		"chat": testdir.Steps(testdir.Fixed(reply(register)),
+		"chat": testdir.Steps(testdir.Fixed(reply(register)), testdir.Fixed(scoreReply("read_only", 0)),
 			testdir.Fixed(reply(taskAdd("title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"}))),
 			testdir.Check(testdir.Text("The task was registered."), func(q codex.Request) {
 				if out := testdir.ToolOutput(q, register.CallID); !strings.Contains(out, "registered") {

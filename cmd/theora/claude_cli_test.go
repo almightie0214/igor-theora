@@ -255,7 +255,7 @@ func TestCompanyAccountOrder(t *testing.T) {
 func TestClaudeCLIAccountFallback(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
 			return

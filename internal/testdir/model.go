@@ -67,7 +67,7 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 			return
 		}
 		// A judge model also names a conversation after its first answer, which no test's script counts.
-		if strings.HasPrefix(req.Instructions, "대화 하나의 제목을 짓는다.") {
+		if strings.HasPrefix(req.Instructions, naming) {
 			WriteModelResponse(t, w, Text("Named"))
 			return
 		}
@@ -182,6 +182,24 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	r.URL.Scheme, r.URL.Host = tr.local.Scheme, tr.local.Host
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+// naming begins the request for a conversation's name.
+const naming = "대화 하나의 제목을 짓는다."
+
+// ProviderServer serves a provider that a test writes by hand, in any protocol. It turns away the request for a
+// conversation's name, which no test's script counts; the conversation keeps its first name.
+func ProviderServer(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	return Server(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil || bytes.Contains(raw, []byte(naming)) {
+			http.Error(w, `{"error":{"message":"no name"}}`, http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		handler(w, r)
+	})
 }
 
 func Server(t *testing.T, handler http.HandlerFunc) string {

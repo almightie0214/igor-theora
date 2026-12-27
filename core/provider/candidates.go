@@ -55,7 +55,7 @@ func (pool *accounts) serving(ctx context.Context, order orderDoc, t config.Targ
 	own, _ := pool.providers.Find(t.Provider)
 	var list []candidate
 	for _, p := range pool.providers {
-		if p.Group() != own.Group() || p.ID != own.ID && (p.JudgeOnly != own.JudgeOnly || judge && p.Transport() == "cli") {
+		if p.Group() != own.Group() || p.JudgeOnly != own.JudgeOnly || judge && p.Transport() == "cli" {
 			continue
 		}
 		if p.ID != own.ID && !p.CompanyModels {
