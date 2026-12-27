@@ -44,15 +44,15 @@ func (e *Engine) CommitMessage(ctx context.Context, id string, amend bool) (stri
 	if err != nil {
 		return "", err
 	}
-	return e.writer(id).CommitMessage(ctx, work)
+	return e.writer(c).CommitMessage(ctx, work)
 }
 
 // writer is the judge model that writes for a person, at the cost of the conversation.
-func (e *Engine) writer(id string) judge.Checker {
+func (e *Engine) writer(c store.Conversation) judge.Checker {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	checker := e.checker
-	checker.Usage = func(response codex.Response) error { return e.Store.ConversationUsage(id, "judge", response) }
+	checker := e.judgeFor(c.Model)
+	checker.Usage = func(response codex.Response) error { return e.Store.ConversationUsage(c.ID, "judge", response) }
 	return checker
 }
 
@@ -90,7 +90,7 @@ func (e *Engine) PullWords(ctx context.Context, id, base string) (title, body st
 	if work.Patch, err = e.patchFor(ctx, c, d, files, messagePatch); err != nil {
 		return "", "", err
 	}
-	words, err := e.writer(id).PullWords(ctx, work)
+	words, err := e.writer(c).PullWords(ctx, work)
 	title, body, _ = strings.Cut(words, "\n")
 	return strings.TrimSpace(strings.TrimPrefix(title, "# ")), strings.TrimSpace(body), err
 }

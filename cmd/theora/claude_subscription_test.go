@@ -18,7 +18,7 @@ func TestClaudeSubscription(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
 	var exchanges, replies atomic.Int32
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Host + r.URL.Path {
 		case "api.github.com/repos/anthropics/claude-code/releases/latest":
 			if r.Header.Get("Authorization") != "" || r.Header.Get("x-api-key") != "" {

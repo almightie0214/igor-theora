@@ -217,7 +217,6 @@ func TestSRTTaskNetwork(t *testing.T) {
 	firstRun := make(chan *os.Process, 1)
 	answers := j.answers()
 	answers["planner"] = testdir.Steps(answers["planner"], testdir.Fixed(testdir.Reply(testdir.Call("wait"), testdir.Call("propose_done", "reason", "edition ready"))))
-	answers["classifier"] = network.scores(t)
 	networkCall := testdir.Call("shell", "command", networkCommand)
 	checkContract := func(q codex.Request) {
 		if !testdir.ContainsText(q, projectInstructions) {
@@ -226,7 +225,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 		head.Store(&q)
 	}
 	author := answers["author"]
-	answers["author"] = testdir.Steps(
+	answers["author"] = network.judging(t, testdir.Steps(
 		testdir.Check(testdir.Reply(networkCall), checkContract),
 		func(_ *http.Request, q codex.Request) (codex.Response, error) {
 			checkContract(q)
@@ -243,7 +242,7 @@ func TestSRTTaskNetwork(t *testing.T) {
 			checkContract(q)
 			return author(r, q)
 		},
-	)
+	))
 	answers["review"] = testdir.Check(testdir.NoFindings(), func(q codex.Request) { network.review(t, j, q) })
 	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	run := childCLI(t, j.home, j.profile, model, "run", j.id)

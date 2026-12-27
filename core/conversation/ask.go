@@ -46,6 +46,7 @@ type Pending struct {
 	why       *lang.Text
 	does      *lang.Text // what the call does, where its target alone does not say it
 	fixed     bool       // the person answers this one each time
+	writes    bool       // the model says that the command has to change files
 	once      bool       // no leave for longer covers it
 	change    func(context.Context) *linediff.Change
 	attached  []store.WordFile // files for the answer, which wait with the drafts until the question closes

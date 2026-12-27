@@ -157,7 +157,7 @@ func logoutCodexAccounts(t *testing.T, c *testConsole, profile string, keys []st
 func TestCodexCLIShellIsItsOwn(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
-	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(testdir.Text("asked again"))))
+	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.Text("asked again"))))
 	c := codexConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")

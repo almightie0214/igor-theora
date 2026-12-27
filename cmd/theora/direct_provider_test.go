@@ -30,10 +30,6 @@ func TestDirectProviderSettings(t *testing.T) {
 		Providers []string
 	}
 	c.get("/api/settings/roles", &settings)
-	judges := settings.Roles.Judge
-	if len(judges) != 2 || judges[0] != jevTarget || judges[1].Provider != "anthropic" {
-		t.Fatal(judges)
-	}
 	for _, id := range []string{"openai", "anthropic", "gemini", "xai", "coral", "hive", "tokenharbor", "vertex", "google", "typesafe"} {
 		if !slices.Contains(settings.Providers, id) {
 			t.Fatalf("missing provider %s", id)
@@ -212,7 +208,7 @@ func (api directAPI) chat(t *testing.T) {
 	if custom {
 		expected = ""
 	}
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if api.catalog(t, w, r) {
 			return
 		}

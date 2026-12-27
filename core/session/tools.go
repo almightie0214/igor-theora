@@ -63,7 +63,7 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": 20}
 			case "timeout_seconds":
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
-			case "background", "verify":
+			case "background", "verify", "writes":
 				properties[key] = map[string]string{"type": "boolean"}
 			case "edits":
 				properties[key] = editSchema.Schema()
@@ -130,7 +130,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		return a.reportRows.decodeRows(key, value)
 	}
 	switch key {
-	case "background", "verify":
+	case "background", "verify", "writes":
 		return a.setFlag(key, value)
 	case "context_lines":
 		return a.setContextLines(value)
@@ -157,9 +157,10 @@ func (a *arguments) setFlag(key string, value json.RawMessage) error {
 	if json.Unmarshal(value, &flag) != nil || flag == nil {
 		return fmt.Errorf("%s must be a boolean", key)
 	}
-	if key == "background" {
+	switch key { // The permission check reads writes.
+	case "background":
 		a.background = *flag
-	} else {
+	case "verify":
 		a.verify = *flag
 	}
 	return nil

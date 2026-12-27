@@ -22,10 +22,7 @@ func (c Checker) Title(ctx context.Context, words, answer string) (title string)
 		return ""
 	}
 	req := codex.Request{Instructions: titleInstructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: string(raw)}}}
-	c.first(ctx, func(t config.Target) error {
-		if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
-			return errOnlyJudges
-		}
+	c.first(ctx, true, func(t config.Target) error {
 		resp, err := c.exchange(ctx, t, req)
 		if err != nil {
 			return err

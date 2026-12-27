@@ -28,7 +28,7 @@ func accountsAfterSettings(t *testing.T, c *testConsole, events consoleEvents, w
 func TestConsoleSubscriptionLogin(t *testing.T) {
 	home, profile := testdir.Home(t)
 	var refreshed, limited, success atomic.Int32
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+	server := testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "auth.openai.com" {
 			subscriptionAuth(t, w, r, &refreshed)
 			return

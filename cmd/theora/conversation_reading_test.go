@@ -27,7 +27,7 @@ func TestSRTConversationReadsOnly(t *testing.T) {
 	looking := make(chatProvider)
 	c := actionConsole(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		if actionState(t, q).Path != "" {
-			return looking.chatServe(r, q)
+			return looking.hand(r, q)
 		}
 		return scoreReply("read_only", 0.99), nil
 	})

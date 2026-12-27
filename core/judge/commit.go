@@ -54,10 +54,7 @@ func (c Checker) write(ctx context.Context, instructions string, work any) (mess
 		return "", err
 	}
 	req := codex.Request{Instructions: instructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: string(raw)}}}
-	_, failure := c.first(ctx, func(t config.Target) error {
-		if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
-			return errOnlyJudges
-		}
+	_, failure := c.first(ctx, true, func(t config.Target) error {
 		resp, err := c.exchange(ctx, t, req)
 		if err != nil {
 			return err

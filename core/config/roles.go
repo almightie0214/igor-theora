@@ -56,22 +56,10 @@ func (r Roles) All() iter.Seq2[string, []Target] {
 
 func ReadRoles(home string) (Roles, error) {
 	var settings struct {
-		Roles struct {
-			Roles
-			Judge *[]Target `json:"judge"`
-		} `json:"roles"`
+		Roles Roles `json:"roles"`
 	}
-	// A missing list gets defaults; an explicit null or empty list disables it.
-	settings.Roles.Judge = new([]Target)
 	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
-	roles := settings.Roles.Roles
-	if judge := settings.Roles.Judge; judge != nil {
-		roles.Judge = *judge
-		if roles.Judge == nil {
-			roles.Judge = []Target{{Provider: "typesafe", Model: "jev-preview"}, {Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"}}
-		}
-	}
-	return roles, err
+	return settings.Roles, err
 }
 
 func SaveRoles(home string, roles Roles) error {

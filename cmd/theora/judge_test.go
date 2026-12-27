@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,14 +30,22 @@ type judgeConsole struct {
 func newJudgeConsole(t *testing.T) *judgeConsole {
 	t.Helper()
 	testdir.SRT(t)
-	home, profile := configuredHome(t)
+	// Nothing has been set yet: a person who has only signed in has no theora.json.
+	home, profile := testdir.Home(t)
+	writeOpenAIKey(t, profile, "fixture")
 	repo := projectRepo(t)
-	roles := allRoles(modelTarget("openai", "chat"))
-	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer}})
 	installDeskHTTP(t, home, profile)
 	j := &judgeConsole{assistant: make(chatProvider)}
 	codexModel := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
-		"chat":       j.assistant.chatServe,
+		"chat": func(r *http.Request, req codex.Request) (codex.Response, error) {
+			if !toJudge(req) {
+				return j.assistant.chatServe(r, req)
+			}
+			if req.Effort != "low" {
+				t.Errorf("effort of the judging chat model = %q", req.Effort)
+			}
+			return j.classify(t, req)
+		},
 		"classifier": func(_ *http.Request, req codex.Request) (codex.Response, error) { return j.classify(t, req) },
 	}))
 	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +61,9 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	c := startConsole(t, home, profile, url)
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	j.chatSession = s
-	s.path = c.createConversationWithMode(repo, "Hello", "auto")
+	chat := modelTarget("openai", "chat")
+	chat.Effort = "high"
+	s.path = c.createWithModel(repo, "Hello", "auto", chat)
 	s.chatReady(j.assistant)
 	return j
 }
@@ -294,25 +303,26 @@ func TestSRTGoogleDecision(t *testing.T) {
 	}
 }
 
-// Behavior F6: changing the judge order applies to the next call in this conversation and both providers report usage.
+// Behavior F6: the model a person talks with judges until they sign in to a judge-only provider or name a model that has an
+// account. Changing the judge order applies to the next call in this conversation and both providers report usage.
 func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	t.Parallel()
 	j := newJudgeConsole(t)
-	var defaults struct{ Roles config.Roles }
-	j.get("/api/settings/roles", &defaults)
-	if got := defaults.Roles.Judge; len(got) != 2 || got[0] != jevTarget || got[1] != (config.Target{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"}) {
-		t.Fatalf("default judges = %+v", got)
+	var unset struct{ Roles config.Roles }
+	j.get("/api/settings/roles", &unset)
+	if got := unset.Roles.Judge; len(got) != 0 {
+		t.Fatalf("judges nobody set = %+v", got)
 	}
+	j.check("Lookup with nothing set", "", []string{"0.12, chat"}, "chat")
+	j.setTargets(config.Target{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"})
+	j.check("Lookup with a judge without an account", "", []string{"0.12, chat"}, "chat")
+	j.setTargets([]config.Target{}...)
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
-	chat := modelTarget("openai", "classifier")
-	j.setTargets(jevTarget, chat)
 	j.scriptJev(http.StatusUnauthorized, http.StatusOK)
-	j.check("Lookup with Jev first", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
-	j.setTargets(chat, jevTarget)
-	j.check("Lookup with chat first", "", []string{"0.12, classifier"}, "classifier")
-	j.setTargets([]config.Target{}...)
-	j.check("Lookup with no targets", "", []string{"판정 실패: 판정 대상 없음"})
+	j.check("Lookup with a Jev key", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
+	j.setTargets(modelTarget("openai", "classifier"), jevTarget)
+	j.check("Lookup with classifier first", "", []string{"0.12, classifier"}, "classifier")
 	var report struct {
 		Rows []struct {
 			Key, Provider string

@@ -364,10 +364,10 @@ func (look *RewindLook) done(project string, events []store.Event) (wrote []stri
 	return wrote, nil
 }
 
-// onlyRead tells that the judge let a command run because it changes nothing.
+// onlyRead tells that a command ran because the judge found that it changes nothing, or where it could not.
 func (s Step) onlyRead() bool {
 	if s.Judge == nil {
-		return false
+		return s.Unjudged
 	}
 	_, asked := s.Judge.Scores["read_only"]
 	return asked && s.Judge.Effect == "allow"

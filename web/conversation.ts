@@ -19,7 +19,7 @@ export const leaveOf = ({mode, planning}: {mode: Mode; planning?: boolean}): Lea
 export const leaveIcons: Record<Leave,Shape> = {plan: 'plan', default: 'shield', auto: 'fast', full: 'alert'}
 export const leaveHelp: Record<Leave,string> = {
   plan: say('읽기만 하면서 계획을 씁니다. 승인하면 고치기 시작합니다'),
-  default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.'),
+  default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다. 판정할 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.'),
   auto: say('격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
   full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
 }

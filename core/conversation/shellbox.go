@@ -316,6 +316,16 @@ func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Wo
 	return x.acquire(ctx, x.plan)
 }
 
+// unaskedNote tells the model why a command may have failed, as no sandbox tells which write it refused.
+const unaskedNote = "아무 파일도 쓸 수 없는 곳에서 묻지 않고 실행함. 쓰지 못해 실패했으면 같은 명령을 writes=true로 다시 부른다."
+
+func (p shellPlan) note(text string) string {
+	if p.unasked {
+		text = unaskedNote + "\n" + text
+	}
+	return strings.TrimSpace(text)
+}
+
 func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, bool, error) {
 	w, release, err := x.command(ctx, &c)
 	if err != nil {
@@ -339,6 +349,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 		res.Note = strings.TrimSpace(res.Note + "\n" + w.Note)
 		w.Note = ""
 	}
+	res.Note = x.plan.note(res.Note)
 	return res, done, err
 }
 
@@ -355,6 +366,7 @@ func (x *executor) StartBackground(c sandbox.Command, started func(uint64)) (uin
 			started(n)
 		}
 	})
+	note = x.plan.note(note)
 	if err != nil {
 		x.dropJob(w, id)
 		return 0, note, err

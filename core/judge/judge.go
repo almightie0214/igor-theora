@@ -18,6 +18,8 @@ import (
 type Checker struct {
 	Home     string
 	Roles    provider.Roles
+	Unread   error          // why Roles holds no accounts
+	Work     *provider.Role // the one at work, whose models judge when the settings name none that can
 	Usage    func(codex.Response) error
 	Problems *Problems
 }
@@ -84,31 +86,32 @@ func (c Checker) Network(ctx context.Context, work string, commands []string, ho
 
 // evaluate's text says why there are no scores, or which targets failed before the one that gave them.
 func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (values scores, by config.Target, detail *lang.Text) {
-	by, detail = c.first(ctx, func(t config.Target) (err error) {
+	by, detail = c.first(ctx, false, func(t config.Target) (err error) {
 		values, err = c.score(ctx, t, state, questions)
 		return err
 	})
 	return values, by, detail
 }
 
-// errOnlyJudges passes over a model that scores and cannot write.
-var errOnlyJudges = errors.New("judge-only model")
-
-// first asks the judge models in turn until one answers. Its text says why none did, or which failed before that one.
-func (c Checker) first(ctx context.Context, ask func(config.Target) error) (config.Target, *lang.Text) {
-	roles, err := provider.ReadCheckedRoles(c.Home)
+// first asks the judge models in turn until one answers, passing over those that only judge when it is to write a text.
+// Its text says why none did, or which failed before that one.
+func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) error) (config.Target, *lang.Text) {
+	if c.Unread != nil {
+		return config.Target{}, lang.Textf("판정 실패: %w", c.Unread)
+	}
+	judges, err := c.Roles.Judges(ctx, c.Home, c.Work, write)
 	if err != nil {
 		return config.Target{}, lang.Textf("판정 실패: %w", err)
 	}
-	if len(roles.Judge) == 0 {
-		return config.Target{}, lang.Textf("판정 실패: 판정 대상 없음")
+	if len(judges) == 0 {
+		return config.Target{}, lang.Textf("판정 실패: 판정할 모델 없음 · 명령줄 도구가 아닌 API로 연결한 계정이 필요함")
 	}
 	var failures lang.List
-	for _, t := range roles.Judge {
-		err := ask(t)
-		if err == errOnlyJudges {
+	for _, t := range judges {
+		if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly && write {
 			continue
 		}
+		err := ask(t)
 		if ctx.Err() != nil {
 			return config.Target{}, lang.Textf("판정 취소됨")
 		}

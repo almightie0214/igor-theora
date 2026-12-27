@@ -13,7 +13,7 @@ func (l *live) name(ctx context.Context) {
 	was, words, answer, err := l.Store.Unnamed(l.c.ID)
 	if err == nil && answer != "" {
 		l.Engine.mu.Lock()
-		checker := l.checker
+		checker := l.judgeFor(l.model)
 		l.Engine.mu.Unlock()
 		// The turn is over: what this takes belongs to the conversation and to no turn.
 		checker.Usage = func(response codex.Response) error {
