@@ -38,6 +38,9 @@ func openAddress(href string) error { return shellOpen(href, "") }
 
 func OpenBrowser(href string) error { return shellOpen(href, "") }
 
+// StartSetup runs a setup of the app, which must outlive the app.
+func StartSetup(path, args string) error { return shellOpen(path, args) }
+
 func openText(path string) error { return shellOpen(textProgram(), `"`+path+`"`) }
 
 var queryAssociation = windows.NewLazySystemDLL("shlwapi.dll").NewProc("AssocQueryStringW")

@@ -66,7 +66,9 @@ export function SettingsModal({section, line, go, close, children}: {
       {!finding && (hits || <nav className="set-nav" aria-label={say('설정 구역')}>{Object.entries(sections).map(([id, label]) =>
         <button key={id} ref={section === id ? here : undefined} aria-current={section === id ? 'page' : undefined} data-autofocus={section === id || undefined} onClick={() => go('/settings/' + id)}>{label}</button>)}</nav>)}
     </div>
-    <div className="set-main" key={section}><IconButton className="set-close" name="close" label={say('설정 닫기')} onClick={close}/>
+    {/* Beside what scrolls, not in it, so that it stays. */}
+    <IconButton className="set-close" name="close" label={say('설정 닫기')} onClick={close}/>
+    <div className="set-main" key={section}>
       {finding && hits}
       <div className="set-pane" ref={pane} hidden={finding}>{children}</div>
     </div>

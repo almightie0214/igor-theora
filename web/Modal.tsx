@@ -3,11 +3,11 @@ import { Dialog } from '@astryxdesign/core/Dialog'
 import { Icon, IconButton } from './icons'
 import { say } from './text'
 
-/** A choice that would push the page if it opened in place floats over it instead. */
+/** A choice that would push the page if it opened in place floats over it instead. The head stays while the rest scrolls. */
 export function Modal({title, width = 520, close, children}: {title: string; width?: number; close: () => void; children: ReactNode}) {
   return <Dialog isOpen width={width} aria-label={title} onOpenChange={open => {if (!open) close()}}>
     <div className="modal-head"><h3>{title}</h3><IconButton name="close" label={say('닫기')} onClick={close}/></div>
-    {children}
+    <div className="modal-body">{children}</div>
   </Dialog>
 }
 

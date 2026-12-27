@@ -90,8 +90,14 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	req := receive(t, provider, s.events, "model request")
 	// A question brings back at once the conversation the person put off.
 	s.call("PUT", s.path+"/snooze", map[string]any{"until": time.Now().Add(time.Hour)}, 200)
+	if list := s.atWork(); len(list) != 1 || list[0].Kind != "turn" {
+		t.Fatalf("work while it answers: %+v", list)
+	}
 	req.reply <- testdir.CallReply("ask_human", "questions", cardQuestions())
 	path := s.chatAskPath("ask_human")
+	if list := s.atWork(); len(list) != 1 || list[0].Kind != "ask" || list[0].Line != "어떤 표지로 할까요?" {
+		t.Fatalf("work while it asks: %+v", list)
+	}
 	checkQuestionCard(t, s, receive(t, told, s.events, "notice of the question"))
 	rejectAnswers(t, s, path)
 	qs := cardQuestions()

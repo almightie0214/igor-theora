@@ -29,6 +29,10 @@ func (d *desktop) again(args []string) {
 	if path, _ := called(args); path != "" {
 		d.target = path
 	}
+	// A setup that could not end the app calls it too, to tell why.
+	if d.update != nil && d.update.Step == "start" && !d.closing.Load() {
+		d.setupFailed()
+	}
 	d.open()
 }
 

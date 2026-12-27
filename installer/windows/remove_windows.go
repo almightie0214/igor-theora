@@ -174,10 +174,12 @@ func removeAdmin() error {
 }
 
 func clean(data bool, i installation) error {
+	// A setup that the app downloaded for an update, which the person then called off.
+	err := os.RemoveAll(filepath.Join(home, "setup", "update"))
 	if data {
-		return deleteData()
+		return errors.Join(err, deleteData())
 	}
-	err := errors.Join(os.RemoveAll(filepath.Join(home, "bin")), removeFile(filepath.Join(home, "config", "tools.json")))
+	err = errors.Join(err, os.RemoveAll(filepath.Join(home, "bin")), removeFile(filepath.Join(home, "config", "tools.json")))
 	for _, name := range i.Private {
 		if !slices.Contains([]string{"node", "git", "npm"}, name) {
 			err = errors.Join(err, lang.Errorf("%s · 잘못된 폴더 %q", record, name))

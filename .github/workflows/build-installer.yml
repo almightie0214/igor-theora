@@ -38,4 +38,6 @@ jobs:
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-          path: .theora/setup/Theora-*-x64.exe
+          path: |
+            .theora/setup/Theora-*-x64.exe
+            .theora/setup/update.json

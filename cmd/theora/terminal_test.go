@@ -250,11 +250,17 @@ func tabsEnd(c *testConsole, path, run string) {
 	if body := c.call("DELETE", path+"/terminals/"+strconv.Itoa(closed), nil, 409); !regexp.MustCompile(`(?i)닫지 않았습니다: (ping|sleep)`).Match(body) {
 		t.Fatalf("close of a shell at work: %s", body)
 	}
+	if list := c.atWork(); len(list) != 1 || list[0].Kind != "shell" || !regexp.MustCompile(`(?i)^(ping|sleep)$`).MatchString(list[0].Line) {
+		t.Fatalf("work with a program in one of two shells: %+v", list)
+	}
 	page.typeLine(printLine("alive"))
 	page.wait(regexp.MustCompile(`alive-ok`))
 	c.call("DELETE", path+"/terminals/"+strconv.Itoa(closed)+"?anyway", nil, 200)
 	waitProcessesEnd(t, started)
 	page.waitEnd()
+	if list := c.atWork(); len(list) != 0 {
+		t.Fatalf("work with an idle shell: %+v", list)
+	}
 
 	exited := openTerminal(c, path, 200)
 	page = dialTerminal(t, c, path, run, exited)

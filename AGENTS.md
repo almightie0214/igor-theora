@@ -36,6 +36,7 @@ go test -count=1 -timeout=0 ./...
 
 - 호환 코드를 두지 않는다. 활성화 표식, 호환 분기, 옛 형식 읽기, DB 이관 코드가 모두 해당한다. 바꿀 때는 한 번에 바꾼다.
 - 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora`, `cmd/theora-app`, `cmd/theora-worker`, `cmd/structurecheck`, `installer/windows`에서 닿지 않는 코드는 지운다(위 deadcode 명령. 없으면 `go install golang.org/x/tools/cmd/deadcode@latest`).
+- 이미 배포한 판의 DB·설정·기록·보관 파일을 읽지 못하게 바꾸면 같은 커밋에서 `installer/windows/reads-from.txt`를 다음에 배포할 판 번호로 올린다. 올리지 않으면 설치된 앱이 [업데이트](docs/재설계-코어-인터페이스.md#업데이트) 단추로 읽지 못하는 판을 설치한다. DB 표는 자동 검사가 잡지만 나머지 형식은 잡지 못한다.
 - 의존 방향은 인터페이스 문서를 따른다. 예를 들어 store는 loop, conversation, theora만 쓰고, session·gate·sandbox·snapshot·permission은 DB를 모른다.
 - 코드 주석은 영어로 쓴다.
 

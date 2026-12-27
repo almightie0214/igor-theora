@@ -2,7 +2,7 @@
 .s-text {text-decoration:none}
 /* settings: one fixed-size modal over the current screen; switching sections never resizes it, only the section scrolls */
 .set-dlg.astryx-dialog {width:min(920px,calc(100vw - 48px));height:min(720px,calc(100dvh - 48px));max-width:none;max-height:none;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--ink);box-shadow:0 16px 48px rgb(0 0 0/.22);overflow:hidden;font:13px/1.5 var(--sans)}
-.set-dlg > :first-child {display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
+.set-dlg > :first-child {position:relative;display:grid;grid-template-columns:184px minmax(0,1fr);height:100%;min-height:0}
 .set-dlg::backdrop {background:rgb(0 0 0/.32)}
 .set-side {background:var(--bg);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:2px;min-height:0}
 .set-find {display:flex;align-items:center;gap:6px;height:32px;margin:0 0 6px;padding:0 8px;border-radius:6px;background:var(--hover);flex:none}
@@ -18,11 +18,10 @@
 .set-nav {display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0}
 .set-nav button {height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px;background:none;border:0;border-radius:6px;cursor:pointer}
 .set-nav button:hover {background:var(--hover)} .set-nav button[aria-current] {background:var(--sel);color:var(--ink)}
-.set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px 24px 24px;container:settings-pane / inline-size}
+.set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px 48px 24px 24px;container:settings-pane / inline-size}
 .set-dlg.astryx-dialog .ib {width:28px;min-width:28px;height:28px;min-height:28px}
 .set-dlg .ib.set-close {position:absolute;top:10px;right:10px;z-index:1}
 .set-pane {min-width:0;max-width:720px}
-.set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:32px}
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
   .set-dlg > :first-child {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
@@ -31,9 +30,8 @@
   .set-side > .ib {flex:none}
   .set-nav {flex-direction:row;scrollbar-width:none}
   .set-nav button {white-space:nowrap;flex:none}
-  .set-dlg .ib.set-close {position:fixed;top:8px;right:8px}
+  .set-dlg .ib.set-close {top:8px;right:8px}
   .set-main {padding:12px 16px 24px}
-  .set-pane > .s-head:first-child, .set-pane > :first-child > .s-head:first-child {padding-right:0}
 }
 .s-head{display:flex;align-items:center;gap:8px;min-height:32px}
 .s-head h2{margin:0;flex:none}

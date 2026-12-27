@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // report is what the person can hand on when something is wrong: what runs here, the checks, and the last errors that the
@@ -18,7 +20,7 @@ func (a *consoleAPI) report(r *http.Request) (any, error) {
 	l := a.language()
 	hide := func(what string) string { return "‹" + what + "›" }
 	out := outgoing{l, hide(l.Say("가림")), []string{a.home, filepath.Join(a.profile, ".theora")}}
-	lines := []string{"Theora " + programBuild(), systemVersion() + " " + runtime.GOARCH, r.UserAgent(), ""}
+	lines := []string{systemVersion() + " " + runtime.GOARCH, r.UserAgent(), ""}
 	var names []string
 	for _, c := range a.checks(r.Context()) {
 		names = append(names, c.own...)
@@ -47,18 +49,27 @@ func (a *consoleAPI) report(r *http.Request) (any, error) {
 	return map[string]string{"text": mailAddress.ReplaceAllString(text, hide(l.Say("이메일")))}, nil
 }
 
-func programBuild() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "?"
+// Version is the release that this program came in. The build of the setup sets it, and one from source has none.
+var Version string
+
+// ownVersion tells the release and the commit it was built from.
+func ownVersion(l lang.Language) string {
+	text := cmp.Or(Version, l.Say("소스에서 빌드함"))
+	info, _ := debug.ReadBuildInfo()
+	if info == nil {
+		return text
 	}
-	revision := ""
+	built := map[string]string{}
 	for _, s := range info.Settings {
-		if s.Key == "vcs.revision" {
-			revision = fmt.Sprintf(" (%.7s)", s.Value)
-		}
+		built[s.Key] = s.Value
 	}
-	return info.Main.Version + revision
+	if revision := built["vcs.revision"]; revision != "" {
+		text += fmt.Sprintf(" (%.7s)", revision)
+	}
+	if Version == "" && built["vcs.modified"] == "true" {
+		text += " · " + l.Say("커밋하지 않은 변경 있음")
+	}
+	return text
 }
 
 var mailAddress = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)

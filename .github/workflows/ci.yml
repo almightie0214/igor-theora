@@ -71,6 +71,7 @@ jobs:
         if: contains(fromJSON(needs.changes.outputs.checks), 'build')
       - run: go vet ${{ needs.changes.outputs.packages }}
       - run: go run ./cmd/structurecheck -root .
+      - run: python3 .github/reads_from.py
       - name: Unreachable code
         if: contains(fromJSON(needs.changes.outputs.checks), 'build')
         run: |

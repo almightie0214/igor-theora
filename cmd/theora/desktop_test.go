@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -44,6 +45,15 @@ func (c *testConsole) desktopClient(ctx context.Context, method, path string) *h
 	return resp
 }
 
+// atWork is what the app names when it asks whether an update may end the console.
+func (c *testConsole) atWork() (list []conversation.Work) {
+	c.t.Helper()
+	if err := json.NewDecoder(c.desktopRequest("GET", "work").Body).Decode(&list); err != nil {
+		c.t.Fatal(err)
+	}
+	return list
+}
+
 func TestSRTDesktopShutdown(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -64,6 +74,7 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	c.waitReply(c.events(t.Context(), ""), chatPath, "Ready.")
 	c.call("POST", "/api/desktop/shutdown", nil, 403)
 	c.call("GET", "/api/desktop/events", nil, 403)
+	c.call("GET", "/api/desktop/work", nil, 403)
 	events := c.events(t.Context(), "")
 	c.call("POST", "/api/tasks/"+first+"/run", nil, 200)
 	receive(t, started, events, "console Task")
@@ -75,6 +86,9 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	exited := make(chan error, 1)
 	go func() { exited <- terminal.Wait() }()
 	receive(t, started, consoleEvents{stream: events.stream, activity: terminalIO}, "terminal Task")
+	if list := c.atWork(); len(list) != 2 || list[0].Kind != "task" || !strings.HasPrefix(list[0].Title, first+" ") || list[1].Kind != "task" || !strings.HasPrefix(list[1].Title, second+" ") {
+		t.Fatalf("work that an update would cut: %+v", list)
+	}
 	resp := c.desktopRequest("POST", "shutdown")
 	var progress strings.Builder
 	if _, err := io.Copy(&progress, resp.Body); err != nil {

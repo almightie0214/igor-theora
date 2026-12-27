@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { say } from './text'
+import type { Update } from './Update'
 
 export interface Desktop {
   maximised?: boolean
@@ -16,6 +17,8 @@ export interface Desktop {
   /** The key that opens a new conversation from any program, empty when it is off, and why it does not work. */
   hotkey: string
   hotkeyError?: string
+  /** Missing for an app from source. */
+  update?: Update
 }
 
 declare global {

@@ -1691,3 +1691,42 @@ it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시
   sendEvent('settings', {})
   await visible('.login-required [role="alert"]', message)
 })
+
+it('업데이트는 단추를 눌러야 시작하고, 하던 일이 있으면 무엇인지 보이고 묻는다', async () => {
+  const app = {quit:false, startup:false, repairing:'', helper:'', hotkey: '', connectionError:''}
+  const known = {own:'0.3.1', latest:'0.4.0', newer:true, percent:0}
+  const sent: string[] = [], original = window.chrome
+  const show = (update?: Partial<NonNullable<NonNullable<typeof window.theoraDesktop>['update']>>) => {
+    window.theoraDesktop = {...app, update: {...known, ...update}}
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+  try {
+    await open('/')
+    window.chrome = {...original, webview:{postMessage: message => sent.push(message)}}
+    show()
+    await visible('.banner', '새 판이 나왔습니다 · 0.4.0')
+    const asked = () => sent.filter(message => message.startsWith('update '))
+    expect(asked()).toEqual([])
+    ;(await button('업데이트')).click()
+    expect(asked()).toEqual(['update load'])
+    show({step:'load', percent:40})
+    await visible('.banner', '40%')
+
+    show({step:'ask', work:[{kind:'task', title:'T-7 표지 고치기', line:'회차 2'}, {kind:'shell', title:'지도 그리기', line:'node'}]})
+    const question = await visible('[role=alertdialog]', '하던 일을 멈추고 업데이트할까요?')
+    expect(Array.from(question.querySelectorAll('li')).map(li => li.textContent)).toEqual(['Task · T-7 표지 고치기회차 2', '터미널 · 지도 그리기node'])
+    ;(await button('취소')).click()
+    expect(asked()).toEqual(['update load', 'update cancel'])
+    ;(await button('멈추고 업데이트')).click()
+    expect(asked().at(-1)).toBe('update start')
+
+    // One that does not open the data here is only told of.
+    show({barred:true})
+    await visible('.banner', '지금 자료를 그대로 읽지 못해')
+    expect(Array.from(document.querySelectorAll('button')).some(b => b.textContent === '업데이트')).toBe(false)
+  } finally {
+    window.chrome = original
+    delete window.theoraDesktop
+    window.dispatchEvent(new Event('theora-desktop'))
+  }
+})

@@ -15,7 +15,7 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 
 ### Install on Windows
 
-1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.3.1` is `Theora-0.3.1-x64.exe`. It is unsigned, so Windows may display a warning.
+1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.4.0` is `Theora-0.4.0-x64.exe`. It is unsigned, so Windows may display a warning.
 2. Run the installer as a regular user. Registering the sandbox for model commands requires administrator approval. **On shared PCs, turn off access to development tools and settings in your profile.** Other users’ sandboxes could read credentials in your configuration files.
 3. Open **Theora** from the Start menu. See [Windows setup and removal](#windows-setup-and-removal) for permissions and troubleshooting.
 
@@ -131,6 +131,8 @@ Schedules use the host computer’s clock. **Keep the console running.** A run i
 ## Windows setup and removal
 
 The app installs under `%LOCALAPPDATA%\Programs\Theora`. It needs WebView2, Node.js 22.12 or later, Git 2.31 or later, and the bundled sandbox. Setup can download missing prerequisites. If administrator approval was canceled, run setup again to install the protected helper. Use **Settings → Status** to check sandbox registration and profile access. See the [notices](installer/windows/NOTICE.en.txt) for bundled software.
+
+The app looks for a new version on GitHub when it starts and once a day, and tells you at the top of the window. **Settings → General → Update** shows the installed version, and so does **Settings → Status** in any browser. Nothing is downloaded or installed until you press **Update**. If Tasks, conversations or terminal programs are running, the app lists them and asks before it stops them. **They do not start again by themselves in the new version.** Windows may ask for administrator approval during setup. If setup fails, the previous app opens again and shows why. Versions up to v0.3.1 lack this, so download the next setup file yourself.
 
 Close other Theora sessions under the same Windows account before uninstalling from **Settings → Apps → Installed apps**. Data is kept by default. **Deleting data removes the entire installation directory and `%USERPROFILE%\.theora\secrets`, including credentials shared by other installations.** Either choice revokes the account’s profile and persistent write grants. Machine-wide sandbox registration is separate. See the [detailed Windows notes in Korean](README.md#windows-설치와-제거).
 

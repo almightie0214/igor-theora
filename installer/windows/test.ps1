@@ -102,12 +102,15 @@ $secret = "$secrets\installer-test"
 Set-Content $secret 'keep'
 if (!(Test-Path $run)) { New-Item -Path $run | Out-Null }
 Set-ItemProperty -LiteralPath $run -Name $id -Value ('"' + $app + '"')
-$live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
-$idle = [Diagnostics.Stopwatch]::StartNew()
-while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $live.Id -ErrorAction SilentlyContinue)) {
-    if ($live.HasExited -or $idle.Elapsed.TotalSeconds -gt 60) { throw 'No desktop server before reinstall' }
-    Start-Sleep -Milliseconds 200
+function Wait-Server($Process) {
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -OwningProcess $Process.Id -ErrorAction SilentlyContinue)) {
+        if ($Process.HasExited -or $idle.Elapsed.TotalSeconds -gt 60) { throw 'No desktop server' }
+        Start-Sleep -Milliseconds 200
+    }
 }
+$live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
+Wait-Server $live
 # The app keeps the language of the first setup, whatever this one speaks.
 Invoke-Wizard $setup '/LANG=ko' reinstall
 foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting for the app and server to answer the quit request') {
@@ -118,6 +121,48 @@ foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
 Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }
+
+# The setup as the app starts it for an update. It ends the app and opens it again, also when it could not install.
+function Stop-Update($Log, $Why) {
+    Get-Content "$env:RUNNER_TEMP\$Log.log" -Tail 80 -ErrorAction SilentlyContinue | Out-Host
+    throw $Why
+}
+function Wait-Gone($Path) {
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $Path) {
+        if ($idle.Elapsed.TotalSeconds -gt 90) { throw "The app kept $Path" }
+        Start-Sleep -Milliseconds 200
+    }
+}
+function Invoke-Update($Old, $Log) {
+    $updates = (New-Item -Type Directory -Force "$root\setup\update").FullName
+    Copy-Item $setup "$updates\Theora-update-x64.exe"
+    # Waiting for the process alone: the opened app is a child of the setup and stays.
+    $proc = Start-Process -FilePath "$updates\Theora-update-x64.exe" -PassThru -ArgumentList (
+        "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG=en /LOG=""$env:RUNNER_TEMP\$Log.log""")
+    $null = $proc.Handle
+    $proc.WaitForExit()
+    if (!$Old.HasExited) { Stop-Update $Log "The update did not end the app: $($proc.ExitCode)" }
+    $opened = Get-Process theora-app | Where-Object { $_.Path -eq $app -and $_.Id -ne $Old.Id } | Sort-Object StartTime | Select-Object -First 1
+    if (!$opened) { Stop-Update $Log 'The update did not open the app again' }
+    $null = $opened.Handle
+    Wait-Server $opened
+    Wait-Gone $updates
+    return $opened, $proc.ExitCode
+}
+# The app removes what a past update left when it starts. Only after that does it download the next setup.
+New-Item -Force "$root\setup\update\past.exe" | Out-Null
+$live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
+Wait-Server $live
+Wait-Gone "$root\setup\update"
+$live, $code = Invoke-Update $live update
+if ($code) { Stop-Update update "Update failed: $code" }
+Assert-Installed $true
+$busy = [IO.File]::Open("$root\bin\theora-worker.exe",'Open','Read','Read')
+try { $live, $code = Invoke-Update $live update-refused } finally { $busy.Dispose() }
+if (!$code -or !(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\update-refused.log" -Pattern 'The update did not go through.')) {
+    Stop-Update update-refused "The update did not tell why it failed: $code"
+}
 $peer = New-Item -Type Directory "$env:ProgramFiles\Theora-S-1-5-21-11025-11026-11027-11028"
 $sharedSid = (Get-SandboxStatus).user.marker_user_sid
 try {
@@ -130,6 +175,7 @@ try {
 } finally { Remove-Item -LiteralPath $peer.FullName }
 Assert-Path $admin $false
 Invoke-Wizard $setup '/PROFILE=0' restore
+New-Item -Force "$root\setup\update\called-off.exe" | Out-Null
 Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' silent
 if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Silent uninstall removed registration' }
 foreach ($path in $secret,$database,"$secrets\webview2\$id","$root\config\console-token") { Assert-Path $path }

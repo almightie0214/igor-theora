@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -169,6 +170,11 @@ func TestStopBackground(t *testing.T) {
 			// The agent graph lists the job while it runs and after it stops.
 			if j := previewGraphJob(c); !j.EndedAt.IsZero() || j.StartedAt.IsZero() {
 				t.Fatalf("running preview: %+v", j)
+			}
+			if list := c.atWork(); !slices.ContainsFunc(list, func(w conversation.Work) bool {
+				return w.Kind == "command" && strings.Contains(w.Line, "node preview.cjs")
+			}) {
+				t.Fatalf("work with a preview: %+v", list)
 			}
 			if via == "archive" {
 				c.call("POST", c.path+"/archive", nil, 200)
