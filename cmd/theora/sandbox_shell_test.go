@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -246,4 +247,53 @@ func TestShellAndOutsideWrite(t *testing.T) {
 		data, _ := os.ReadFile(marker)
 		return v.Status == "idle" && string(data) == "outside"
 	})
+}
+
+// Behavior: with no model to judge, a person who allows each change is not asked of a command that changes nothing. It runs
+// where nothing can be written, so one that would write fails there, and is asked about once the assistant says that it writes.
+func TestSRTShellWithoutJudge(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	c := actionConsole(t, testdir.Fixed(testdir.Text("No scores.")))
+	c.sandboxOpen()
+	note := filepath.Join(c.repo, "note.txt")
+	run := func(word, command string, writes bool) string {
+		t.Helper()
+		c.sandboxSend(word, testdir.CallReply("shell", "command", command, "writes", writes))
+		if writes {
+			p := c.sandboxPending()
+			if p.Target != command || strings.Contains(p.Summary, "writes") {
+				t.Fatalf("card: %+v", p)
+			}
+			c.sandboxAnswer(p, "conversation")
+		}
+		return c.sandboxResult(word)
+	}
+	const told = "writes=true"
+	if out := run("Look", "git log --oneline -1", false); !strings.Contains(out, "exit_code=0") || !strings.Contains(out, told) {
+		t.Fatalf("reading command: %s", out)
+	}
+	const write = "echo changed>> note.txt"
+	if out := run("Try", write, false); !strings.Contains(out, told) {
+		t.Fatalf("writing command that was not asked about: %s", out)
+	}
+	if _, err := os.Stat(note); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("written without asking: %v", err)
+	}
+	for i, writes := range []bool{true, false} { // What the person allowed for the conversation holds either way.
+		if out := run(fmt.Sprint("Write ", i), write, writes); !strings.Contains(out, "exit_code=0") || strings.Contains(out, told) {
+			t.Fatalf("allowed command: %s", out)
+		}
+	}
+	if data, err := os.ReadFile(note); err != nil || strings.Count(string(data), "changed") != 2 {
+		t.Fatalf("note: %q, %v", data, err)
+	}
+	c.call("PUT", c.path+"/mode", wire{"planning": true}, 200)
+	if out := run("Plan", "git status --short", false); !strings.Contains(out, "note.txt") {
+		t.Fatalf("reading command while planning: %s", out)
+	}
+	c.sandboxSend("Plan to write", testdir.CallReply("shell", "command", "echo more> more.txt", "writes", true))
+	if out := c.sandboxResult("Plan to write"); !strings.Contains(out, "계획 모드") {
+		t.Fatalf("writing command while planning: %s", out)
+	}
 }

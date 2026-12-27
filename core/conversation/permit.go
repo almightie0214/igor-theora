@@ -30,6 +30,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 		Path, Command, URL, Dir, Stdin string
 		Env                            map[string]string
 		Others                         bool `json:"other_projects"`
+		Writes                         bool
 	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
 		return "", "", err
@@ -40,7 +41,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	case "write", "edit":
 		return "write", a.Path, nil
 	case "shell":
-		p.Dir, p.Stdin, p.Env = a.Dir, a.Stdin, a.Env
+		p.Dir, p.Stdin, p.Env, p.writes = a.Dir, a.Stdin, a.Env, a.Writes
 		return "shell", a.Command, nil
 	case "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
 		return "", "", nil

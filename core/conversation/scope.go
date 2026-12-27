@@ -29,6 +29,7 @@ type shellPlan struct {
 	agent           string // the agent CLI that runs the command itself
 	repo, missing   bool
 	reading         bool // nothing may be written
+	unasked         bool // so it runs with neither a ruling nor the person's leave
 }
 
 // bare says that the command runs in no sandbox.
@@ -105,15 +106,23 @@ func existingDirectory(dir string) (string, error) {
 	}
 }
 
-// readsOnly asks the judge whether a command changes nothing. Its reason goes on the card when it may change something.
-func (l *live) readsOnly(ctx context.Context, p *Pending) bool {
-	if _, err := os.Stat(p.Dir); err != nil {
+// letRead lets a command run that the judge finds to change nothing, whose reason goes on the card otherwise. One that
+// nobody could tell of runs where nothing can be written, unless an agent runs it in a shell of its own. So does each while
+// the conversation only reads.
+func (l *live) letRead(ctx context.Context, p *Pending) bool {
+	if _, err := os.Stat(p.Dir); err != nil || p.writes {
 		return false
 	}
 	r := l.judgeAction(ctx, *p, permission.Decision{Effect: "read_only"})
 	l.step.ruled(r)
 	p.why = r.Reason
-	return r.Effect == "allow"
+	unjudged, only := r.Model == "" && p.agent.ID == "", l.under.only != nil
+	if r.Effect != "allow" && !unjudged {
+		return false
+	}
+	l.step.Unjudged = unjudged
+	l.exec.plan = shellPlan{mode: l.under.mode, dir: p.Dir, reading: only || unjudged, unasked: unjudged && !only}
+	return true
 }
 
 // writeScope is where the command may write, and whether that is more than what the conversation can write to already.
@@ -138,8 +147,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 			return "", err
 		}
 	}
-	if mode == "default" && kept == nil && l.readsOnly(ctx, &p) {
-		l.exec.plan = shellPlan{mode: mode, dir: p.Dir}
+	if mode == "default" && kept == nil && l.letRead(ctx, &p) {
 		return "", nil
 	}
 	if unplanned != nil {

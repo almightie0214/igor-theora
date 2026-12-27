@@ -45,6 +45,8 @@ type Step struct {
 	Page    string        `json:"page,omitempty"`   // that it was done at
 	Site    string        `json:"site,omitempty"`   // of another computer, where it was a press or words
 	Judge   *judge.Ruling `json:"judge,omitempty"`
+	// Unjudged tells that a command ran where it could write nothing, as no judge told whether it would.
+	Unjudged bool `json:"unjudged,omitzero"`
 	// Request is what the judge blocked, which the person can let pass once, and Scope where a command would have written.
 	Request string   `json:"request,omitempty"`
 	Scope   string   `json:"scope,omitempty"`

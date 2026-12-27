@@ -375,8 +375,17 @@ func TestSRTClaudeCLIShell(t *testing.T) {
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")
-	path := c.createWithModel(projectRepo(t), "srt-probe", "default", modelTarget(claudeID, "claude-sonnet-5-5"))
+	repo := projectRepo(t)
+	path := c.createWithModel(repo, "srt-probe", "default", modelTarget(claudeID, "claude-sonnet-5-5"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
-	chat.sandboxAnswer(chat.sandboxPending(), "allow_once")
+	// No model can judge here, and still only the command that has to write is asked about.
+	card := chat.sandboxPending()
+	if card.Target != "echo allowed> allowed.txt" {
+		t.Fatalf("card: %+v", card)
+	}
+	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "isolated")
+	if _, err := os.Stat(filepath.Join(repo, "allowed.txt")); err != nil {
+		t.Fatal(err)
+	}
 }

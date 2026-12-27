@@ -215,12 +215,14 @@ func (p Pending) shellRequest(plan shellPlan, scope writeScope) string {
 }
 
 // shellArguments is all a shell call was given but its folder, which is known by the place it names. To Theora's shell an
-// argument with nothing in it is the same as none. What that says to an agent's own shell is not known.
+// argument with nothing in it is the same as none, and writes only says whether to ask. What either says to an agent's own
+// shell is not known.
 func (p Pending) shellArguments() map[string]json.RawMessage {
 	var args map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(p.arguments), &args)
 	delete(args, "dir")
 	if p.agent.ID == "" {
+		delete(args, "writes")
 		maps.DeleteFunc(args, func(_ string, value json.RawMessage) bool {
 			return slices.Contains([]string{`""`, "0", "false", "null", "{}"}, string(value))
 		})

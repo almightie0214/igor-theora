@@ -68,7 +68,8 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	switch role {
 	case "assistant":
 		builtins = slices.Clone(workspaceTools)
-		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다. 저장소의 Git 설정·훅은 바꾸지 못하니 필요하면 사용자에게 부탁한다."
+		builtins[0].optional = append(slices.Clip(shell.optional), "writes")
+		builtins[0].description += " 격리 모드의 셸은 작업 폴더(dir)가 속한 git 저장소 전체, 저장소 밖이면 그 폴더 바로 아래 새로 만드는 것과 그 안에만 쓸 수 있다. 다른 곳에 쓰려면 그곳을 dir로 준다. 저장소의 Git 설정·훅은 바꾸지 못하니 필요하면 사용자에게 부탁한다. 묻기 모드에서는 아무 파일도 쓸 수 없는 곳에서 돌 수 있다. 파일을 바꿔야 하는 명령만 writes를 true로 부른다. 사람이 허락하면 쓸 수 있는 곳에서 돈다. 다른 모드에서는 writes를 줄 필요가 없다."
 	case "implementer":
 		reporting := report
 		reporting.optional = []string{"dispositions"}

@@ -3385,7 +3385,7 @@
   "파일 범위": "Files",
   "파일 붙이기": "Attach files",
   "파일 붙이기 · 이미지, PDF, 텍스트": "Attach files · images, PDFs, text",
-  "파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다.": "Asks before editing files. Read-only shell commands run at once; others show the command and what it would write, then ask.",
+  "파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다. 판정할 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.": "Asks before editing files. Read-only shell commands run at once; others show the command and what it would write, then ask. With no model to judge, a command first runs where it can write no file.",
   "파일 쓰기": "Write files",
   "파일 쓰는 중": "Writing a file",
   "파일 열기": "Open file",

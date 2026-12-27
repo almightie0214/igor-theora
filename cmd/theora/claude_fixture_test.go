@@ -254,7 +254,9 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		file := filepath.ToSlash(filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "fixture-login"))
 		codexFile := filepath.ToSlash(filepath.Join(codexHome(os.Getenv("HOME"), codexID), "fixture-login"))
 		out := a.invoke("shell", wire{"command": `if cat "` + file + `" >/dev/null 2>&1 || cat "` + codexFile + `" >/dev/null 2>&1; then echo exposed; else echo isolated; fi`})
-		insist(strings.Contains(out, "isolated") && !strings.Contains(out, "exposed"), out)
+		insist(strings.Contains(out, "isolated") && !strings.Contains(out, "exposed") && strings.Contains(out, "writes=true"), out)
+		out = a.invoke("shell", wire{"command": "echo allowed> allowed.txt", "writes": true})
+		insist(strings.Contains(out, "exit_code=0"), out)
 		return "isolated"
 	case strings.Contains(prompt, "ask-card"):
 		claudeEvent(wire{"type": "system", "subtype": "init", "session_id": "session-" + key + "-" + a.model})

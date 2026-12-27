@@ -39,7 +39,7 @@ Press `Shift+Tab` in the message box to switch modes. These defaults apply to Th
 | Mode | Files and commands |
 |---|---|
 | **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections and Claude Code. |
-| **Ask** | Ask before writing files or running commands not classified as read-only. Commands run in the sandbox. |
+| **Ask** | Ask before writing files or running commands not classified as read-only. Commands run in the sandbox. With no model to judge, a command first runs in a sandbox where it can write no file, and only those that have to write ask. |
 | **Auto** | Edit files in the working folder and run sandboxed commands within the allowed scope. A judge model evaluates requests such as writes outside that folder. |
 | **Full access** | After the judge checks a shell command, it runs **as your user, without file or network isolation**. |
 
@@ -87,7 +87,7 @@ Open **Settings → Accounts → Add account**. For a command-line interface (CL
 ### Accounts and limits
 
 - **Accounts** shows account order and remaining quotas by company. When a quota runs out or authentication fails, Theora tries the next account, then the next model configured for that role. This may send chat and tool history to another provider.
-- Set the order in **Models → Models for each role**. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Configure **Read** to read web sources. **Judge** accepts direct APIs only. If you set none, a judge-only account such as Jev judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge, so add a direct API account.
+- Set the order in **Models → Models for each role**. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Configure **Read** to read web sources. **Judge** accepts direct APIs only. If you set none, a judge-only account such as Jev judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Adding one direct API account solves this.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.

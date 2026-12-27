@@ -75,16 +75,15 @@ func (r *onlyReading) runs(tool, action, agent string) bool {
 	return agent == "" && (slices.Contains(r.tools, tool) || r.mcp && action == "mcp")
 }
 
-// permitReading lets a command run that the judge finds to change nothing, whatever the mode. It could not either way.
+// permitReading lets a command run that is not known to change something, whatever the mode. It could not either way.
 func (l *live) permitReading(ctx context.Context, p Pending) (string, error) {
-	if !l.readsOnly(ctx, &p) {
+	if !l.letRead(ctx, &p) {
 		refusal := l.under.only.refusal
 		if p.why != nil {
 			refusal += " 까닭: " + p.why.Error()
 		}
 		return l.step.blocked(refusal, nil)
 	}
-	l.exec.plan = shellPlan{mode: l.under.mode, dir: p.Dir, reading: true}
 	return "", nil
 }
 
