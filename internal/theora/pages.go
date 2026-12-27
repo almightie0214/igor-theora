@@ -192,7 +192,7 @@ func (a *consoleAPI) leadPage(r *http.Request, p *browser.Page, b pageTurn) (any
 // pageSocket shows a page on a screen: its state as JSON, each picture as the width and the height of the page in two bytes each
 // and a JPEG. The screen sends what the person does there. It tells of each picture that it drew, or it gets no other.
 func (a *consoleAPI) pageSocket(w http.ResponseWriter, r *http.Request) {
-	// A WebSocket opens with GET, which the console's own origin check lets through.
+	// A WebSocket opens with GET, which the console's own origin check lets through without an Origin.
 	if origin := r.Header.Values("Origin"); len(origin) != 1 || origin[0] != consoleOrigin(r) {
 		a.respond(w, nil, &apiError{403, lang.Errorf("허용되지 않은 요청 출처")})
 		return
