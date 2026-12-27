@@ -340,7 +340,9 @@
   .image-viewer .ib.viewer-prev,.image-viewer .ib.viewer-next{top:auto;bottom:16px;transform:none}
   .viewer-caption{bottom:34px;padding:0 80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
-.modal-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 6px}
+.modal-head{display:flex;flex:none;align-items:center;justify-content:space-between;margin:0 0 6px}
+/* The room around it keeps the outline of what is in focus at its edge. */
+.modal-body{min-height:0;margin:0 -4px -4px;padding:0 4px 4px;overflow:auto}
 .modal-head h3{font-size:14px;font-weight:600;margin:0}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .savef { display: flex; flex-wrap: wrap; gap: 6px }
@@ -412,7 +414,8 @@
 /* However many Tasks there are, the answers stay in sight. */
 .permit .card-acts{position:sticky;bottom:0;background:var(--raised)}
 .permit summary{padding-block:4px;color:var(--soft);cursor:pointer}
-.todo-pick{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:36px}
+/* It also covers the padding above it, where the list would pass. */
+.todo-pick{position:sticky;top:-12px;z-index:1;margin-top:-12px;padding-top:12px;background:var(--bg);display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:36px}
 .todo-pick b{flex:1;font-weight:600}
 .todo-list label span{overflow-wrap:anywhere}
 .todo-list li:has(input:disabled){opacity:.5}

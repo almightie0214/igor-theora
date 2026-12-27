@@ -37,6 +37,3 @@
 
 /* Keep even fullscreen dialogs below the window controls. */
 body:has(.titlebar) dialog:modal { top:36px; max-height:calc(100dvh - 36px) }
-@media (max-width:759.98px) {
-  body:has(.titlebar) .set-dlg .ib.set-close { top:44px }
-}
