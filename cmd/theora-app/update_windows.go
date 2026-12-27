@@ -23,9 +23,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/theora"
 )
 
-// version is the release the app came in. One built from source has none, and looks for no other.
-var version string
-
 const releases = "https://github.com/almightie0214/igor-theora/releases/"
 
 // release is what update.json tells beside the setup of a release.
@@ -70,12 +67,13 @@ func numbers(version string) []int {
 
 func (d *desktop) updateDir() string { return filepath.Join(d.home, "setup", "update") }
 
-// watchUpdates looks for a newer release now and once a day. It tries again in an hour when it could not.
+// watchUpdates looks for a newer release now and once a day. It tries again in an hour when it could not. An app built from
+// source has no release, and looks for no other.
 func (d *desktop) watchUpdates() {
-	if numbers(version) == nil || measuring {
+	if numbers(theora.Version) == nil || measuring {
 		return
 	}
-	d.update = &update{Own: version}
+	d.update = &update{Own: theora.Version}
 	d.setupFailed()
 	go func() {
 		d.clearSetup()
@@ -179,8 +177,8 @@ func (d *desktop) lookForUpdate() {
 				u.looked = time.Now().Round(0) // The clock on the wall also counts while the computer sleeps.
 				u.Hidden = u.Hidden && newest == u.newest
 				u.newest, u.Latest = newest, newest.Version
-				u.Newer = slices.Compare(numbers(version), numbers(newest.Version)) < 0
-				u.Barred = slices.Compare(numbers(version), numbers(newest.ReadsFrom)) < 0
+				u.Newer = slices.Compare(numbers(theora.Version), numbers(newest.Version)) < 0
+				u.Barred = slices.Compare(numbers(theora.Version), numbers(newest.ReadsFrom)) < 0
 			}
 			d.render()
 		})

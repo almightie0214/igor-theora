@@ -61,6 +61,7 @@ const table = {
   archiveAfter: {section: 'general', name: say('열지 않은 대화 보관'), words: say('정리')},
   deleteAfter: {section: 'general', name: say('보관본 지우기'), words: say('삭제 기간 정리')},
   awake: {section: 'general', name: say('작업 중 PC가 잠들지 않게'), words: say('절전 전원 sleep')},
+  version: {section: 'state', name: say('Theora의 판 번호'), words: say('버전 version 정보')},
   check: {section: 'state', name: say('점검'), words: say('진단 정상 health 버전 git node')},
   sandbox: {section: 'state', name: say('샌드박스'), words: say('srt 다시 등록 관리자 프로필 읽기 허용 권한')},
   space: {section: 'state', name: say('저장 공간'), words: say('디스크 용량')},

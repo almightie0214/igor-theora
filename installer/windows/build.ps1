@@ -71,7 +71,7 @@ Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Ob
 }
 $flags = "-s -w -X main.version=$srt"
 Invoke-BuildStep go @('build','-ldflags',$flags,'-o',"$out\theora-setup.exe",'./installer/windows')
-Invoke-BuildStep go @('build','-ldflags',"-s -w -H=windowsgui -X main.version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
+Invoke-BuildStep go @('build','-ldflags',"-s -w -H=windowsgui -X github.com/almightie0214/igor-theora/internal/theora.Version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
 Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
 $helper = (Get-FileHash "$out\srt-win.exe").Hash
 $admin = (Get-FileHash "$out\theora-setup.exe").Hash

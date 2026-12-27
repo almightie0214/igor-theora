@@ -192,7 +192,7 @@ func (c *testConsole) expectNoSecrets() string {
 	c.call("PUT", "/api/mcp/pieces", map[string]any{"command": []string{"npx"}, "env": map[string]string{"KEY": "-----BEGIN KEY-----", "secret/8+": ""}}, 400)
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
 	if report := string(c.call("GET", "/api/report", nil, 200)); strings.Contains(file+report, "secret") ||
-		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(file, "acp:whole") || !strings.Contains(report, "failing 연결 실패") {
+		!strings.Contains(file, "figma-mcp") || !strings.Contains(file, "https://wiki.example.com") || !strings.Contains(file, "acp:whole") || !strings.Contains(report, "failing 연결 실패") || !strings.Contains(report, "Theora: 소스에서 빌드함") {
 		c.t.Fatalf("the settings to move or the report hold a secret: %s %s", file, report)
 	}
 	c.call("DELETE", "/api/mcp/wiki", nil, 200)

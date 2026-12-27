@@ -57,10 +57,10 @@ func (a *consoleAPI) revealSettings(r *http.Request) (any, error) {
 func (a *consoleAPI) checks(ctx context.Context) []check {
 	l := a.language()
 	list := []check{
-		{Name: "files", title: l.Say("설정 파일")}, {Name: "sandbox", title: l.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
+		{Name: "theora", title: "Theora"}, {Name: "files", title: l.Say("설정 파일")}, {Name: "sandbox", title: l.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
 		{Name: "accounts", title: l.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "space", title: l.Say("여유 공간")},
 	}
-	look := []func(context.Context, *check) error{a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkSpace}
+	look := []func(context.Context, *check) error{a.checkTheora, a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkSpace}
 	var group sync.WaitGroup
 	for i := range list {
 		group.Go(func() {
@@ -71,6 +71,11 @@ func (a *consoleAPI) checks(ctx context.Context) []check {
 	}
 	group.Wait()
 	return list
+}
+
+func (a *consoleAPI) checkTheora(_ context.Context, c *check) error {
+	c.Value = ownVersion(a.language())
+	return nil
 }
 
 func (a *consoleAPI) checkFiles(_ context.Context, c *check) error {

@@ -17,7 +17,7 @@ import { useRead } from './useRead'
 
 /** value: what there is. problem: why the person should mend it, and mend what the Windows app can do for the sandbox. */
 interface Check { name: string; value?: string; problem?: string; mend?: Repair }
-const names = {files: say('설정 파일'), sandbox: say('샌드박스'), git: 'Git', node: 'Node.js', accounts: say('계정'), mcp: 'MCP', space: say('여유 공간')}
+const names = {theora: 'Theora', files: say('설정 파일'), sandbox: say('샌드박스'), git: 'Git', node: 'Node.js', accounts: say('계정'), mcp: 'MCP', space: say('여유 공간')}
 
 export function StateSettings({projects, problems, archive, go}: {projects: Project[]; problems?: Problems; archive: (kind: 'task' | 'conversation', id: string) => Promise<void>; go: (address: string) => void}) {
   const [round, setRound] = useState(0), [repair, setRepair] = useState<Repair>(), [report, setReport] = useState(false)
@@ -49,7 +49,7 @@ export function StateSettings({projects, problems, archive, go}: {projects: Proj
       {checks?.error && <p role="alert">{checks.error}</p>}
       {Object.entries(names).map(([name, title]) => {
         const check = checks?.data?.find(c => c.name === name)
-        return <div className="s-row s-check" key={name} data-setting={name === 'files' ? 'check' : name === 'sandbox' ? 'sandbox' : undefined}><span>{title}</span>
+        return <div className="s-row s-check" key={name} data-setting={({theora: 'version', files: 'check', sandbox: 'sandbox'} as Record<string, string>)[name]}><span>{title}</span>
           {check?.problem ? <small role="alert"><span className={name === 'accounts' ? 'priv' : undefined}>{check.problem}</span></small> : <small>{check?.value}</small>}
           {check && mends(check)}</div>
       })}</section>
