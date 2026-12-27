@@ -221,7 +221,7 @@ func TestProcessConsolePortBusy(t *testing.T) {
 	checkSavedPort(t, restarted)
 }
 
-// Behavior 93: the login link authenticates a client and the console rejects a change requested from another origin.
+// Behavior 93: the login link authenticates a client, which may open it again, and the console refuses what another site asks for.
 // No console page lets a frame load a URL, so a drawing (a srcdoc frame) cannot move itself to another site.
 func TestProcessConsoleLogin(t *testing.T) {
 	t.Parallel()
@@ -260,7 +260,64 @@ func TestProcessConsoleLogin(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("cross-origin change: %s", responseDetail(resp))
 	}
+	checkOtherSites(t, c)
 	checkUnusedLogin(t, c, profile)
+}
+
+// checkOtherSites asks, with the login cookie, for what a browser asks for on behalf of a page of another site: a link
+// brings the person to a page of the console, and nothing else is answered.
+func checkOtherSites(t *testing.T, c *testConsole) {
+	t.Helper()
+	for _, ask := range []struct {
+		path, site, mode, dest string
+		refused                bool
+	}{
+		{"/", "none", "navigate", "document", false},
+		{"/now", "cross-site", "navigate", "document", false},
+		{"/api/health", "same-origin", "cors", "empty", false},
+		{"/now", "cross-site", "navigate", "iframe", true},
+		{"/manifest.webmanifest", "cross-site", "no-cors", "image", true},
+		{"/api/health", "cross-site", "no-cors", "script", true},
+		{"/api/health", "same-site", "no-cors", "image", true},
+		{"/api/health", "cross-site", "navigate", "document", true},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, c.base+ask.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Sec-Fetch-Site", ask.site)
+		req.Header.Set("Sec-Fetch-Mode", ask.mode)
+		req.Header.Set("Sec-Fetch-Dest", ask.dest)
+		resp, err := c.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode == http.StatusUnauthorized || (resp.StatusCode == http.StatusForbidden) != ask.refused {
+			t.Errorf("%+v: %s", ask, responseDetail(resp))
+		}
+		resp.Body.Close()
+	}
+}
+
+// checkLoginReason fails unless the console says why the client is not signed in.
+func checkLoginReason(t *testing.T, c *testConsole, address, cookie, want string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal("invalid address")
+	}
+	if cookie != "" {
+		req.AddCookie(&http.Cookie{Name: "theora_console", Value: cookie})
+	}
+	resp, err := (&http.Client{Transport: c}).Do(req)
+	if err != nil {
+		t.Fatal("cannot open the address")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || !bytes.Contains(body, []byte(want)) || !bytes.Contains(body, []byte("개발용")) || !bytes.Contains(body, []byte("theora console link")) {
+		t.Errorf("login instructions without %q: %s", want, body)
+	}
 }
 
 // Exercise issuance without a browser cookie and race independent browsers
@@ -340,15 +397,17 @@ func checkUnusedLogin(t *testing.T, c *testConsole, profile string) {
 
 func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 	t.Helper()
-	res, err := (&http.Client{Transport: c}).Get(c.login)
+	checkLoginReason(t, c, c.login, "", "이미 사용했거나")
+	resp, err := c.client.Get(c.login)
 	if err != nil {
 		t.Fatal("cannot open used address")
 	}
-	body, err := io.ReadAll(res.Body)
-	res.Body.Close()
-	if err != nil || res.StatusCode != 401 || !bytes.Contains(body, []byte("개발용")) || !bytes.Contains(body, []byte("theora console link")) {
-		t.Errorf("missing login instructions: %s", body)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		t.Error("a signed-in browser could not open its used address again")
 	}
+	checkLoginReason(t, c, c.base+"/", "", "이 브라우저에 로그인 정보가 없습니다")
+	checkLoginReason(t, c, c.base+"/api/health", "other", "이 콘솔과 맞지 않습니다")
 	out, err := childCLI(t, c.home, profile, "", "console", "link").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -379,6 +438,10 @@ func checkNewAddress(t *testing.T, c *testConsole, line string) {
 		r.Body.Close()
 		if r.StatusCode != want {
 			t.Fatalf("new login %s", r.Status)
+		}
+		// Safari does not send a SameSite cookie from a tab that it brings back.
+		if want == 303 && (len(r.Cookies()) != 1 || strings.Contains(r.Header.Get("Set-Cookie"), "SameSite")) {
+			t.Error("the login cookie has a SameSite")
 		}
 	}
 }

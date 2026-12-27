@@ -180,8 +180,8 @@ func (a *consoleAPI) awaitCode(ctx context.Context, w *mcpLoginWait, link string
 	}
 }
 
-// mcpCallbackPage answers the authorization server's redirect. The browser arrives from another
-// site, so the strict console cookie is absent; the unguessable state of a pending login stands in for it.
+// mcpCallbackPage answers the authorization server's redirect. The browser that arrives need
+// not be signed in to the console; the unguessable state of a pending login stands in for the cookie.
 func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	a.mcpMu.Lock()

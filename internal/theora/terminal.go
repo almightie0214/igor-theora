@@ -153,7 +153,7 @@ func (a *consoleAPI) checkRun(r *http.Request) error {
 // that is gone, or one the console refuses also gets {"end": why}, so the page stops attaching.
 func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen, *conversation.TerminalTab, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// A WebSocket opens with GET, which the console's own origin check lets through.
+		// A WebSocket opens with GET, which the console's own origin check lets through without an Origin.
 		if origin := r.Header.Values("Origin"); len(origin) != 1 || origin[0] != consoleOrigin(r) {
 			a.respond(w, nil, &apiError{403, lang.Errorf("허용되지 않은 요청 출처")})
 			return
