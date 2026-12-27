@@ -85,9 +85,6 @@ func (d *desktop) options(login string) application.WebviewWindowOptions {
 	o := application.WebviewWindowOptions{Name: "console", Title: "Theora", URL: login, Width: 1100, Height: 760, MinWidth: 320, Zoom: d.settings.Zoom,
 		Frameless: true, Windows: application.WindowsWindow{WebView2CompositionHosting: true}}
 	p := d.settings
-	if p.Maximised {
-		o.StartState = application.WindowStateMaximised
-	}
 	if p.Width > 0 && p.Height > 0 {
 		for _, screen := range d.app.Screen.GetAll() {
 			b := screen.WorkArea
@@ -197,6 +194,10 @@ func (d *desktop) open() {
 	})
 	d.app.Window.Add(w)
 	w.Run()
+	// Not as its start state: Wails would maximise it first and then move all of it to where it was, beyond the screen.
+	if d.settings.Maximised {
+		w.Maximise()
+	}
 }
 
 func (d *desktop) closeWindow(w *application.WebviewWindow) {
