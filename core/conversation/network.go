@@ -48,27 +48,27 @@ func (l *live) serve(role string) {
 	}
 }
 
-func (x *executor) networkRule(host string) (bool, string, bool) {
+func (x *executor) networkRule(host string) (bool, *lang.Text, bool) {
 	l := x.l
 	l.settings.Lock()
 	defer l.settings.Unlock()
 	rules, err := l.loadRules()
 	if err != nil {
-		return false, err.Error(), true
+		return false, lang.Textf("%s", err), true
 	}
 	return rules.Network(l.c.Project, host)
 }
 
 // Session-start hooks have neither a user request to review nor a permission card.
-func (x *executor) hookNetwork(_ context.Context, host string, _ int, _ []string) (bool, string) {
+func (x *executor) hookNetwork(_ context.Context, host string, _ int, _ []string) (bool, *lang.Text) {
 	name, err := permission.NormalizeHost(host)
 	if err != nil {
-		return false, err.Error()
+		return false, lang.Textf("%s", err)
 	}
 	if allow, reason, ok := x.networkRule(name); ok {
 		return allow, reason
 	}
-	return false, "시작 훅의 허용 목록에 없는 호스트"
+	return false, lang.Textf("시작 훅의 허용 목록에 없는 호스트")
 }
 
 func (x *executor) decideNetwork(ctx context.Context, host string, port int, commands []string) (bool, string) {
@@ -77,7 +77,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return false, err.Error()
 	}
 	if allow, reason, ok := x.networkRule(host); ok {
-		return allow, reason
+		return allow, reason.Error()
 	}
 	l := x.l
 	if kept, err := l.kept(l.c, Pending{Action: "web", Target: host}); err != nil {
@@ -108,7 +108,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return true, "사람이 허용함"
 	})
 	if override, rule, ok := x.networkRule(host); ok {
-		return override, rule
+		return override, rule.Error()
 	}
 	return allow, reason
 }

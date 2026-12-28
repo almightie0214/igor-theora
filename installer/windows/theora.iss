@@ -29,98 +29,190 @@ SetupMutex=Theora.Desktop.Setup
 ; The first serves a Windows language that has none here. The names are the ones the app uses.
 Name: en; MessagesFile: compiler:Default.isl; InfoBeforeFile: NOTICE.en.txt
 Name: ko; MessagesFile: compiler:Languages\Korean.isl; InfoBeforeFile: NOTICE.txt
+Name: ja; MessagesFile: compiler:Languages\Japanese.isl; InfoBeforeFile: NOTICE.ja.txt
+Name: zh; MessagesFile: ChineseSimplified.isl; InfoBeforeFile: NOTICE.zh.txt
 
 [CustomMessages]
 en.Failed=%1 · exit code %2
 ko.Failed=%1 · 종료 코드 %2
+ja.Failed=%1 · 終了コード：%2
+zh.Failed=%1 · 退出代码：%2
 en.Downloading=Downloading %1 · %2 KiB received
 ko.Downloading=%1 내려받는 중 · %2 KiB 받음
+ja.Downloading=%1をダウンロード中 · %2KiB受信済み
+zh.Downloading=正在下载 %1 · 已接收 %2 KiB
 en.Verified=%1 verified · installing
 ko.Verified=%1 검증 완료 · 설치 중
+ja.Verified=%1の検証が完了しました · インストール中
+zh.Verified=%1 已通过验证 · 正在安装
 en.AdminFailed=%1 · The administrator step did not finish. Exit code %2
 ko.AdminFailed=%1 · 관리자 단계가 완료되지 않았습니다. 종료 코드 %2
+ja.AdminFailed=%1 · 管理者権限での処理が完了しませんでした。終了コード：%2
+zh.AdminFailed=%1 · 需要管理员权限的操作未完成。退出代码：%2
 en.QuitFailed=%1 · Could not quit · %2
 ko.QuitFailed=%1 · 종료 실패 · %2
+ja.QuitFailed=%1 · 終了できませんでした：%2
+zh.QuitFailed=%1 · 退出失败：%2
 en.Place=Install location  %1
 ko.Place=설치 위치  %1
+ja.Place=インストール先：%1
+zh.Place=安装位置：%1
 en.StopFirst=Quits the app and its server first and stops any running Task. Chats and work records stay.
 ko.StopFirst=먼저 앱과 서버를 끝내고 실행 중인 Task를 멈춥니다. 대화와 작업 기록은 남깁니다.
+ja.StopFirst=最初にアプリとサーバーを終了し、実行中のTaskを停止します。会話と作業履歴は保持されます。
+zh.StopFirst=先退出应用并关闭服务器，停止正在运行的 Task。对话和工作记录将保留。
 en.Copies=• Verifies the helper programs that register or remove the sandbox and change folder permissions, then puts them where only administrators can write.
 ko.Copies=• 샌드박스 등록·제거와 폴더 권한 변경에 쓸 보조 프로그램을 검증한 뒤 관리자만 쓸 수 있는 위치에 둡니다.
+ja.Copies=• サンドボックスの登録と削除、フォルダーの権限変更に使う補助プログラムを検証し、管理者のみが書き込める場所に保存します。
+zh.Copies=• 验证用于注册和移除沙盒、更改文件夹权限的辅助程序，然后将其保存到只有管理员才能写入的位置。
 en.Node=• Downloads Node.js, which the sandbox needs, from its official site, verifies it and installs it for the whole PC.
 ko.Node=• 샌드박스 실행에 필요한 Node.js를 공식 사이트에서 받아 확인하고 PC 전체에 설치합니다.
+ja.Node=• サンドボックスの実行に必要なNode.jsを公式サイトからダウンロードし、検証してから、このPCのすべてのユーザー向けにインストールします。
+zh.Node=• 从官方网站下载运行沙盒所需的 Node.js，验证后为这台电脑上的所有用户安装。
 en.Git=• Downloads Git, which works with your projects, from its official site, verifies it and installs it for the whole PC.
 ko.Git=• 프로젝트를 다루는 Git을 공식 사이트에서 받아 확인하고 PC 전체에 설치합니다.
+ja.Git=• プロジェクトの管理に使うGitを公式サイトからダウンロードし、検証してから、このPCのすべてのユーザー向けにインストールします。
+zh.Git=• 从官方网站下载用于管理项目的 Git，验证后为这台电脑上的所有用户安装。
 en.Register=• Registers the Windows sandbox, which keeps AI commands apart from your account and lets them write only to the folders you allow. Prepares the account theora-sandbox and the group theora-sandbox-users, and stores a random password, encrypted, in HKLM\SOFTWARE\theora-sandbox.
 ko.Register=• AI 명령을 사용자와 분리하고 허용한 폴더에만 쓰도록 Windows 샌드박스를 등록합니다. 전용 계정 theora-sandbox와 그룹 theora-sandbox-users를 준비하고 무작위 비밀번호를 암호화해 HKLM\SOFTWARE\theora-sandbox에 저장합니다.
+ja.Register=• Windowsサンドボックスを登録し、AIのコマンドをユーザーアカウントから分離して、許可したフォルダーにのみ書き込めるようにします。専用アカウント「theora-sandbox」とグループ「theora-sandbox-users」を用意し、ランダムに生成したパスワードを暗号化してHKLM\SOFTWARE\theora-sandboxに保存します。
+zh.Register=• 注册 Windows 沙盒，让 AI 命令与用户账户隔离，只能写入获准的文件夹。设置专用账户 theora-sandbox 和组 theora-sandbox-users，将随机生成的密码加密后保存到 HKLM\SOFTWARE\theora-sandbox。
 en.RegisterAgain=• Registers the Windows sandbox again, which keeps AI commands apart from your account and lets them write only to the folders you allow. Prepares the account theora-sandbox and the group theora-sandbox-users, and stores a random password, encrypted, in HKLM\SOFTWARE\theora-sandbox.
 ko.RegisterAgain=• AI 명령을 사용자와 분리하고 허용한 폴더에만 쓰도록 Windows 샌드박스를 다시 등록합니다. 전용 계정 theora-sandbox와 그룹 theora-sandbox-users를 준비하고 무작위 비밀번호를 암호화해 HKLM\SOFTWARE\theora-sandbox에 저장합니다.
+ja.RegisterAgain=• Windowsサンドボックスを再登録し、AIのコマンドをユーザーアカウントから分離して、許可したフォルダーにのみ書き込めるようにします。専用アカウント「theora-sandbox」とグループ「theora-sandbox-users」を用意し、ランダムに生成したパスワードを暗号化してHKLM\SOFTWARE\theora-sandboxに保存します。
+zh.RegisterAgain=• 重新注册 Windows 沙盒，让 AI 命令与用户账户隔离，只能写入获准的文件夹。设置专用账户 theora-sandbox 和组 theora-sandbox-users，将随机生成的密码加密后保存到 HKLM\SOFTWARE\theora-sandbox。
 en.Filters=• Applies Windows network filters to that account only. Its internet connections go through Theora, and it can reach local servers on this PC directly. The network of your own account does not change.
 ko.Filters=• 이 계정에만 Windows 네트워크 필터를 적용합니다. 인터넷 연결은 Theora를 거치며 이 PC의 로컬 서버에는 직접 연결할 수 있습니다. 사용자 계정의 네트워크는 바꾸지 않습니다.
+ja.Filters=• この専用アカウントにのみWindowsのネットワークフィルターを適用します。インターネットにはTheora経由で接続し、このPCのローカルサーバーには直接接続できます。ユーザー自身のアカウントのネットワーク設定は変更しません。
+zh.Filters=• 仅对该专用账户应用 Windows 网络筛选器。该账户通过 Theora 连接互联网，可直接连接这台电脑上的本地服务器。用户本人账户的网络设置保持不变。
 en.Approval=These steps change settings for the whole PC, so setup asks for administrator approval once. The app itself runs without administrator rights.
 ko.Approval=위 작업은 PC 전체 설정을 바꾸므로 관리자 승인을 한 번 요청합니다. 앱은 일반 권한으로 실행합니다.
+ja.Approval=これらの操作はPC全体の設定を変更するため、管理者の承認を1回求めます。アプリは標準ユーザーの権限で実行されます。
+zh.Approval=以上操作会更改整台电脑的设置，因此安装程序会请求一次管理员批准。应用以普通用户权限运行。
 en.ApprovalPath=Check the path of Windows PowerShell in the approval window. It runs only the verified copies, with commands contained in this setup.
 ko.ApprovalPath=승인 창에서 Windows PowerShell 경로를 확인하세요. 설치기에 포함한 명령으로 검증된 사본만 실행합니다.
+ja.ApprovalPath=承認画面でWindows PowerShellのパスを確認してください。インストーラーに含まれるコマンドで、検証済みのコピーのみを実行します。
+zh.ApprovalPath=请在批准窗口中核对 Windows PowerShell 的路径。安装程序使用自带的命令，只运行经过验证的副本。
 en.ApprovalRefused=The app is installed even if you refuse. Without the sandbox or a tool, only the features that need it are limited. If the administrator copies are missing, run setup again.
 ko.ApprovalRefused=거절해도 앱은 설치됩니다. 샌드박스나 도구가 없으면 관련 기능만 제한됩니다. 관리자 사본이 없으면 설치 프로그램을 다시 실행하세요.
+ja.ApprovalRefused=承認しなくてもアプリはインストールされます。サンドボックスやツールがない場合は、それらを必要とする機能のみが制限されます。管理者用のコピーがない場合は、インストーラーを再実行してください。
+zh.ApprovalRefused=即使拒绝，应用也会安装。缺少沙盒或工具只会影响依赖它们的功能。如果缺少管理员专用副本，请重新运行安装程序。
 en.PrivateNode=The Node.js on this PC is too old, so setup downloads the official archive, verifies it and keeps a copy for Theora only.
 ko.PrivateNode=기존 Node.js 판이 낮아 공식 압축본을 받아 검증하고 Theora 전용 사본을 둡니다.
+ja.PrivateNode=インストール済みのNode.jsのバージョンが古いため、公式の圧縮ファイルをダウンロードして検証し、Theora専用のコピーを保存します。
+zh.PrivateNode=已安装的 Node.js 版本过低。安装程序将下载并验证官方压缩包，保存一份 Theora 专用的副本。
 en.PrivateGit=The Git on this PC is too old, so setup downloads the official archive, verifies it and keeps a copy for Theora only.
 ko.PrivateGit=기존 Git 판이 낮아 공식 압축본을 받아 검증하고 Theora 전용 사본을 둡니다.
+ja.PrivateGit=インストール済みのGitのバージョンが古いため、公式の圧縮ファイルをダウンロードして検証し、Theora専用のコピーを保存します。
+zh.PrivateGit=已安装的 Git 版本过低。安装程序将下载并验证官方压缩包，保存一份 Theora 专用的副本。
 en.Sandbox=Installs the sandbox program in Theora's own folder.
 ko.Sandbox=Theora 전용 폴더에 샌드박스 실행 프로그램을 설치합니다.
+ja.Sandbox=Theora専用フォルダーにサンドボックスの実行プログラムをインストールします。
+zh.Sandbox=将沙盒运行程序安装到 Theora 专用文件夹。
 en.Web=Downloads the installer of Microsoft WebView2, which the app window needs, checks Microsoft's signature and installs it. Setup stops if this fails.
 ko.Web=앱 창에 필요한 Microsoft WebView2 설치 도우미를 받아 Microsoft 서명을 확인하고 설치합니다. 실패하면 설치를 멈춥니다.
+ja.Web=アプリの画面表示に必要なMicrosoft WebView2のインストーラーをダウンロードし、Microsoftの署名を確認してからインストールします。失敗した場合はインストールを中止します。
+zh.Web=下载应用窗口所需的 Microsoft WebView2 安装程序，验证 Microsoft 签名后安装。如果失败，将中止安装。
 en.ProfileRead=Optional · Lets the sandbox read and run the developer tools and settings in your profile, without administrator approval. It cannot write there, and certificate and password stores are left out. Files such as .npmrc that hold package registry tokens can be read.
 ko.ProfileRead=선택 사항 · 관리자 승인 없이 프로필의 개발 도구와 설정을 샌드박스에서 읽고 실행하게 합니다. 쓰기는 허용하지 않고 인증서와 비밀번호 저장소는 제외합니다. 패키지 저장소 토큰이 든 .npmrc 같은 파일은 읽힐 수 있습니다.
+ja.ProfileRead=オプション · 管理者の承認なしで、サンドボックスがユーザープロファイル内の開発ツールや設定を読み取り、ツールを実行できるようにします。書き込みは許可せず、証明書とパスワードの保管場所は対象から除きます。パッケージレジストリのトークンを含む.npmrcなどのファイルは読み取られる可能性があります。
+zh.ProfileRead=可选 · 无需管理员批准，即可允许沙盒读取用户配置文件夹中的开发工具和设置并运行这些工具。不允许写入，也不开放证书和密码存储区。沙盒可能读取 .npmrc 等含有软件包仓库访问令牌的文件。
 en.ProfileShared=The sandboxes of other users can read them too, so turn this off on a shared PC. The first time can take a few minutes. With it off some commands may fail; you can allow it later in the app under Settings → Status.
 ko.ProfileShared=다른 사용자의 샌드박스에서도 읽을 수 있어 공유 PC에서는 끄는 것을 권합니다. 처음에는 몇 분 걸릴 수 있습니다. 끄면 일부 명령이 실패할 수 있으며 나중에 앱의 설정 → 상태에서 허용할 수 있습니다.
+ja.ProfileShared=他のユーザーのサンドボックスからも読み取れるため、共用PCではオフにすることをお勧めします。初回は数分かかることがあります。オフにすると一部のコマンドが失敗する場合があります。後からアプリの「設定」→「状態」で許可できます。
+zh.ProfileShared=其他用户的沙盒也能读取这些内容，建议在共用电脑上关闭此选项。首次启用可能需要几分钟。关闭后，部分命令可能会失败。以后可在应用的“设置 → 状态”中允许读取。
 en.NoAccount=Could not identify the user account.
 ko.NoAccount=사용자 계정을 확인할 수 없습니다.
+ja.NoAccount=ユーザーアカウントを確認できませんでした。
+zh.NoAccount=无法确认用户账户。
 en.BadAccount=The identifier of the user account is wrong.
 ko.BadAccount=사용자 계정 식별자가 잘못되었습니다.
+ja.BadAccount=ユーザーアカウントの識別子が正しくありません。
+zh.BadAccount=用户账户标识符无效。
 en.PageTitle=What setup does on this PC
 ko.PageTitle=이 PC에서 진행할 작업
+ja.PageTitle=このPCで行う操作
+zh.PageTitle=将在这台电脑上执行的操作
 en.PageText=Check the changes and permissions before you install.
 ko.PageText=설치 전에 변경할 항목과 권한을 확인하세요.
+ja.PageText=インストールする前に、変更内容と権限を確認してください。
+zh.PageText=安装前请确认更改内容和权限。
 en.ProfileBox=Allow reading developer tools and settings in my profile (off for a shared PC)
 ko.ProfileBox=내 프로필의 개발 도구와 설정 읽기 허용 (공유 PC에서는 끄세요)
+ja.ProfileBox=自分のプロファイル内の開発ツールと設定の読み取りを許可する（共用PCではオフにしてください）
+zh.ProfileBox=允许读取我的用户配置文件夹中的开发工具和设置（共用电脑请取消勾选）
 en.WrongFolder=This setup supports only the current user's Programs\Theora folder.
 ko.WrongFolder=이 설치 프로그램은 현재 사용자의 Programs\Theora 폴더만 지원합니다.
+ja.WrongFolder=このインストーラーでは、現在のユーザーのPrograms\Theoraフォルダーにのみインストールできます。
+zh.WrongFolder=此安装程序仅支持安装到当前用户的 Programs\Theora 文件夹。
 en.WebProgress=Downloading the Microsoft WebView2 installer and checking its signature.
 ko.WebProgress=Microsoft WebView2 설치 도우미를 받고 서명을 확인하는 중입니다.
+ja.WebProgress=Microsoft WebView2のインストーラーをダウンロードし、署名を確認しています。
+zh.WebProgress=正在下载 Microsoft WebView2 安装程序并验证签名。
 en.NoWeb=Could not confirm that WebView2 is installed. https://go.microsoft.com/fwlink/p/?LinkId=2124703
 ko.NoWeb=WebView2 설치를 확인할 수 없습니다. https://go.microsoft.com/fwlink/p/?LinkId=2124703
+ja.NoWeb=WebView2がインストールされていることを確認できませんでした。https://go.microsoft.com/fwlink/p/?LinkId=2124703
+zh.NoWeb=无法确认是否已安装 WebView2。https://go.microsoft.com/fwlink/p/?LinkId=2124703
 en.Preparing=Preparing the programs it needs and the sandbox.
 ko.Preparing=필요한 프로그램과 샌드박스를 준비하는 중입니다.
+ja.Preparing=必要なプログラムとサンドボックスを準備しています。
+zh.Preparing=正在准备所需的程序和沙盒。
 en.PreparingLong=Installing the tools and allowing profile reads can take a few minutes.
 ko.PreparingLong=도구 설치와 프로필 읽기 허용에는 몇 분 걸릴 수 있습니다.
+ja.PreparingLong=ツールのインストールとプロファイルの読み取り許可の設定には、数分かかることがあります。
+zh.PreparingLong=安装工具并授予用户配置文件夹的读取权限可能需要几分钟。
 en.InstalledWithProblems=The app is installed. Fix the problems below, then run setup again.
 ko.InstalledWithProblems=앱은 설치했습니다. 아래 문제가 해결되면 설치 프로그램을 다시 실행하세요.
+ja.InstalledWithProblems=アプリはインストールされました。以下の問題を解決してから、インストーラーを再実行してください。
+zh.InstalledWithProblems=应用已安装。请解决以下问题，然后重新运行安装程序。
 en.DeleteGrants=All profile reads and lasting write permissions given by this account are taken back. This also applies to this Windows account's other Theora homes.
 ko.DeleteGrants=이 계정의 프로필 읽기와 유지 중인 쓰기 허용은 모두 거둡니다. 같은 Windows 계정의 다른 Theora 홈에도 적용됩니다.
+ja.DeleteGrants=このアカウントで許可したプロファイルの読み取り権限と、現在も有効な永続的な書き込み権限をすべて取り消します。同じWindowsアカウントの他のTheoraホームにも適用されます。
+zh.DeleteGrants=将撤销此账户授予的所有用户配置文件夹读取权限和仍然有效的持久写入权限。此操作也适用于同一 Windows 账户下的其他 Theora 主目录。
 en.DeleteData=Also permanently delete the whole installation folder, and the logins and WebView2 data that every Theora home shares?
 ko.DeleteData=설치 폴더 전체와 모든 Theora 홈이 공유하는 로그인 정보 및 WebView2 자료도 영구 삭제할까요?
+ja.DeleteData=インストールフォルダー全体と、すべてのTheoraホームで共有しているログイン情報およびWebView2のデータも完全に削除しますか？
+zh.DeleteData=要同时永久删除整个安装文件夹以及所有 Theora 主目录共用的登录信息和 WebView2 数据吗？
 en.DeleteKeeps=Choose No to keep your chats and work data. The shared Node.js, Git and WebView2 stay.
 ko.DeleteKeeps=아니요를 선택하면 대화와 작업 자료가 남습니다. 공용 Node.js, Git, WebView2는 유지합니다.
+ja.DeleteKeeps=「いいえ」を選ぶと、会話と作業データが残ります。共用のNode.js、Git、WebView2は削除されません。
+zh.DeleteKeeps=选择“否”将保留对话和工作数据。共用的 Node.js、Git 和 WebView2 将保留。
 en.Unregister=Deletes the sandbox account and group registered on this PC, the record of its encrypted password and its network filters. These are settings for the whole PC, so this needs administrator approval, and other users can no longer use this sandbox either.
 ko.Unregister=이 PC에 등록한 샌드박스 계정과 그룹, 암호화한 비밀번호 기록과 네트워크 필터를 지웁니다. PC 전체 설정이므로 관리자 승인이 필요하며 다른 사용자도 이 샌드박스를 쓸 수 없게 됩니다.
+ja.Unregister=このPCに登録したサンドボックスのアカウントとグループ、暗号化されたパスワードの記録、ネットワークフィルターを削除します。PC全体の設定を変更するため、管理者の承認が必要です。他のユーザーもこのサンドボックスを使えなくなります。
+zh.Unregister=将删除这台电脑上注册的沙盒账户和组、加密的密码记录以及网络筛选器。此操作会更改整台电脑的设置，需要管理员批准。其他用户也将无法再使用此沙盒。
 en.UnregisterGrants=After that, the current user's profile reads and lasting write permissions are all taken back. This can take a few minutes.
 ko.UnregisterGrants=등록을 지운 뒤 현재 사용자의 프로필 읽기와 유지 중인 쓰기 권한도 모두 거둡니다. 몇 분 걸릴 수 있습니다.
+ja.UnregisterGrants=登録の削除後、現在のユーザーが許可したプロファイルの読み取り権限と永続的な書き込み権限もすべて取り消します。数分かかることがあります。
+zh.UnregisterGrants=取消注册后，还将撤销当前用户授予的所有用户配置文件夹读取权限和持久写入权限。此操作可能需要几分钟。
 en.UnregisterPath=An unsigned build shows an unknown publisher. Check this program path in the approval window.
 ko.UnregisterPath=서명하지 않은 판은 알 수 없는 게시자로 표시됩니다. 승인 창에서 다음 실행 경로를 확인하세요.
+ja.UnregisterPath=署名のないバージョンでは、発行元が不明と表示されます。承認画面で次の実行ファイルのパスを確認してください。
+zh.UnregisterPath=未签名的版本会显示“未知发布者”。请在批准窗口中核对以下程序路径。
 en.UnregisterAsk=Also delete the registration for the whole PC? Choose No to keep it and remove only the app.
 ko.UnregisterAsk=PC 전체 등록도 지울까요? 아니요를 고르면 등록을 남기고 앱만 제거합니다.
+ja.UnregisterAsk=このPC全体のサンドボックス登録も削除しますか？「いいえ」を選ぶと、登録を残してアプリのみをアンインストールします。
+zh.UnregisterAsk=要同时取消这台电脑上对所有用户生效的沙盒注册吗？选择“否”将保留注册，仅卸载应用。
 en.Removing=Removing the registration, permissions and program files.
 ko.Removing=등록과 사용 권한, 프로그램 파일을 정리하고 있습니다.
+ja.Removing=登録とアクセス許可の処理、およびプログラムファイルの削除を行っています。
+zh.Removing=正在处理注册信息、撤销权限并删除程序文件。
 en.Kept=The sandbox registration for the whole PC was kept. %1
 ko.Kept=PC 전체 샌드박스 등록을 남겼습니다. %1
+ja.Kept=このPC全体のサンドボックス登録は保持されました。%1
+zh.Kept=已保留这台电脑上对所有用户生效的沙盒注册。%1
 en.KeptNext=Make sure no other user needs it, then run theora-srt windows-uninstall with Theora's sandbox tool of the registered version. This needs administrator approval.
 ko.KeptNext=다른 사용자가 쓰지 않는지 확인한 뒤 등록 판에 맞는 Theora용 샌드박스 도구로 theora-srt windows-uninstall을 실행하세요. 관리자 승인이 필요합니다.
+ja.KeptNext=他のユーザーが使用していないことを確認してから、登録済みのバージョンに対応するTheora用サンドボックスツールで「theora-srt windows-uninstall」を実行してください。管理者の承認が必要です。
+zh.KeptNext=请确认没有其他用户在使用此沙盒，然后使用与注册版本匹配的 Theora 沙盒工具运行 theora-srt windows-uninstall。此操作需要管理员批准。
 en.RemoveProblems=Some items could not be removed. Fix the cause, then run the uninstaller again.
 ko.RemoveProblems=일부 항목을 지우지 못했습니다. 원인을 해결한 뒤 제거를 다시 실행하세요.
+ja.RemoveProblems=一部の項目を削除できませんでした。原因を解決してから、アンインストーラーを再実行してください。
+zh.RemoveProblems=部分项目删除失败。请解决问题后重新运行卸载程序。
 en.NotUpdated=The update did not go through.
 ko.NotUpdated=업데이트하지 못했습니다.
+ja.NotUpdated=アップデートできませんでした。
+zh.NotUpdated=更新失败。
 
 [Files]
 Source: "{#Payload}\theora-setup.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
@@ -130,6 +222,8 @@ Source: "{#Payload}\theora-app.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#Payload}\theora-worker.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "NOTICE.en.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: en; Flags: ignoreversion
 Source: "NOTICE.txt"; DestDir: "{app}\licenses"; Languages: ko; Flags: ignoreversion
+Source: "NOTICE.ja.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: ja; Flags: ignoreversion
+Source: "NOTICE.zh.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: zh; Flags: ignoreversion
 Source: "{#Payload}\stage\licenses\*"; DestDir: "{app}\licenses"; Flags: recursesubdirs ignoreversion
 
 [Icons]

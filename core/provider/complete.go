@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -66,7 +67,8 @@ type accounts struct {
 	measured     sync.Map // [provider, model, account] measured in this process
 	reported     sync.Map // target check failures already reported
 	states       StateStore
-	report       func(error)
+	progress     io.Writer
+	home         string
 	dir          string
 	http         *http.Client
 	mu           sync.Mutex

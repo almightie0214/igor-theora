@@ -78,7 +78,7 @@ export function PermissionSettings({projects, at}: {projects: Project[]; at: Sta
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}
     {!data ? !result?.error && <Loading label={say('권한을 읽는 중…')}/> : <>
-      {Object.entries(groups).map(([key, group]) => {
+      <div className="rule-groups">{Object.entries(groups).map(([key, group]) => {
         const rows = entries.filter(({rule}) => ruleMaker(rule) === key)
         if (!rows.length) return null
         return <section className="s-group" key={key} aria-label={say('{group} 규칙', {group})}><div className="s-head"><h2>{key === 'locked' && <Icon name="lock"/>}{group}</h2><small>{rows.length}</small></div>
@@ -89,7 +89,7 @@ export function PermissionSettings({projects, at}: {projects: Project[]; at: Sta
             <td className="rule-scope" title={rule.project}>{rule.project && <span className="priv">{projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop()}</span>}</td>
             <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={say('{target} 규칙 지우기', {target: rule.target})} onClick={() => setRemove({rule,index})}/>}</td>
           </tr>)}</tbody></table>{rows.some(({rule}) => rule.action === 'mcp') && onlyModels()}</section>
-      })}
+      })}</div>
       {!!data.invalid?.length && <section className="s-group"><div className="s-head"><h2>{say('쓰지 않는 규칙')}</h2></div><ul className="rules-invalid">{data.invalid.map(row =>
         <li key={row.entry}><code>{JSON.stringify(row.raw)}</code> · {row.reason}</li>
       )}</ul></section>}

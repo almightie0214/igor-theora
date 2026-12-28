@@ -155,7 +155,12 @@ func (e *Engine) Permissions() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"rules": r.List(), "invalid": r.Invalid}, nil
+	l := e.language()
+	var invalid []map[string]any
+	for _, rule := range r.Invalid {
+		invalid = append(invalid, map[string]any{"entry": rule.Entry, "raw": rule.Raw, "reason": l.Error(rule.Reason)})
+	}
+	return map[string]any{"rules": r.List(), "invalid": invalid}, nil
 }
 
 func (e *Engine) AddRule(rule permission.Rule) error {

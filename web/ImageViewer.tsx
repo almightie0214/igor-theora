@@ -94,8 +94,8 @@ export function Viewer({images, start = 0, paper, close}: {images: Picture[]; st
       <IconButton className="viewer-next" name="chev" label={say('다음 이미지')} onClick={() => move(1)}/></>}
     <div className="viewer-bar">
       {comment && <IconButton name="point" label={pinning ? say('짚기 끄기') : say('짚어서 댓글')} aria-pressed={pinning} onClick={() => setPinning(!pinning)}/>}
-      <IconButton name="zoomout" label={say('작게')} disabled={zoom <= .5} onClick={() => scale(-.5)}/>
-      <IconButton name="zoomin" label={say('크게')} disabled={zoom >= 4} onClick={() => scale(.5)}/>
+      <IconButton name="zoomout" label={say('작게#그림')} disabled={zoom <= .5} onClick={() => scale(-.5)}/>
+      <IconButton name="zoomin" label={say('크게#그림')} disabled={zoom >= 4} onClick={() => scale(.5)}/>
       <CopyButton label={say('이미지 복사')} copy={() => copyPicture(png())}/>
       {drawing ? <IconButton name="dl" label={say('PNG로 저장')} onClick={() => void savePicture(image.name, png()).catch(toastFailure)}/>
         : <IconButton name="dl" label={say('내려받기')} onClick={() => download(image.name, image.url)}/>}

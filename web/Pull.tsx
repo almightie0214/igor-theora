@@ -129,6 +129,6 @@ export function PullRow({view}: {view: View}) {
 export function PullAgain({view, close}: {view: View; close: () => void}) {
   const changed = useFilesChanged(view.project), last = useRead<Pulled>(endpoint(view.id) + '/last', changed)?.data, was = last && Date.parse(last.at) > 0 ? last : undefined
   return <><button type="button" className="btn primary full" disabled={!canPull(view)} title={canPull(view) ? undefined : say('답이 끝난 뒤에 할 수 있습니다')} onClick={() => { close(); act('pull') }}>{say('프로젝트 폴더로 가져오기')}</button>
-    {was && <><div className="pulled"><Icon name="check"/><span>{say('{at}에 가져왔습니다', {at: timeOf(was.at)})}{was.stays ? '. ' + was.stays : ' · ' + say('파일 {n}개', {n: was.files})}</span>
+    {was && <><div className="pulled"><Icon name="check"/><span>{say('{at}에 가져왔습니다', {at: timeOf(was.at)})}{' · '}{was.stays || say('파일 {n}개', {n: was.files})}</span>
       {!was.stays && <button type="button" className="btn" onClick={() => { close(); void undo(view.id).catch(toastFailure) }}>{say('실행 취소')}</button>}</div><PushProject repo={view.project} version={changed} close={close}/></>}</>
 }

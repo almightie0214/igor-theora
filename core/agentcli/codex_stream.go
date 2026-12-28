@@ -40,7 +40,10 @@ func (e turnError) classify() error {
 	if string(e.CodexErrorInfo) == `"contextWindowExceeded"` {
 		return codex.ErrContextOverflow
 	}
-	f := failure{Message: cmp.Or(e.Message, string(e.CodexErrorInfo), "Codex 요청 실패"), Data: e.CodexErrorInfo}
+	f := failure{Message: cmp.Or(e.Message, string(e.CodexErrorInfo)), Data: e.CodexErrorInfo}
+	if f.Message == "" {
+		f.text = lang.Textf("Codex 요청 실패")
+	}
 	// HTTP, stream and retry errors all carry the upstream status inside
 	// their single tagged variant. Other Codex errors are string enums.
 	var variants map[string]struct{ HTTPStatusCode int }

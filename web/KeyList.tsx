@@ -15,8 +15,8 @@ const reachable = /^(?:Ctrl\+Alt\+Shift|Ctrl\+Alt|Ctrl\+Shift|Alt\+Shift)\+(?:[A
 const Line = ({name, note, back, taking, value, press, stop}: {name: string; note?: ReactNode; back?: () => void; taking: boolean; value: string; press: () => void; stop: () => void}) =>
   <div className="key-line"><span>{name}</span>{note}
     {back && <IconButton className="ib-sm" name="undo" label={say('처음 키로')} onClick={back}/>}
-    <button type="button" className="key-pick" aria-label={name + ' ' + (value ? keyName(value) : say('키 없음'))} aria-pressed={taking} onClick={press} onBlur={stop}>
-      {taking ? say('누를 키를 누르세요') : value ? <Keys of={value}/> : <small>{say('키 없음')}</small>}</button></div>
+    <button type="button" className="key-pick" aria-label={name + ' ' + (value ? keyName(value) : say('키 없음#단축키'))} aria-pressed={taking} onClick={press} onBlur={stop}>
+      {taking ? say('누를 키를 누르세요') : value ? <Keys of={value}/> : <small>{say('키 없음#단축키')}</small>}</button></div>
 
 /** Takes the next key a person presses. Escape leaves things as they are, Backspace is no key. */
 const taker = (done: (key?: string) => void) => (e: KeyboardEvent) => {

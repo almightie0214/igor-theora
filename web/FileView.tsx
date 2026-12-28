@@ -157,7 +157,7 @@ function Picture({url, path, bytes}: {url: string; path: string; bytes: number})
   const name = base(path)
   const [big, setBig] = useState(false)
   const [dots, setDots] = useState('')
-  return <figure className="fpicture"><button type="button" aria-label={say('크게')} title={say('크게')} onClick={() => setBig(true)}>
+  return <figure className="fpicture"><button type="button" aria-label={say('크게#그림')} title={say('크게#그림')} onClick={() => setBig(true)}>
     <img src={url} alt={name} onLoad={e => setDots(e.currentTarget.naturalWidth + ' × ' + e.currentTarget.naturalHeight)}/></button>
     <figcaption>{[dots, size(bytes)].filter(Boolean).join(' · ')}</figcaption>
     {big && <Viewer images={[{url, name, about: path}]} close={() => setBig(false)}/>}</figure>

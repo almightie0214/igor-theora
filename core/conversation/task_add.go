@@ -36,7 +36,7 @@ type Registration struct {
 	leftOut      bool               // by the person
 	contractID   string
 	commit       string
-	pushNote     string
+	pushNote     *lang.Text
 }
 
 func decodeOnly(raw json.RawMessage, v any) error {
@@ -337,16 +337,16 @@ func (l *live) addTasks(ctx context.Context, _ json.RawMessage) (string, error) 
 			id, err = l.addTask(ctx, r)
 		}
 		if err != nil {
-			if r.pushNote != "" {
-				err = errors.Join(err, errors.New(r.pushNote))
+			if r.pushNote != nil {
+				err = errors.Join(err, r.pushNote)
 			}
 			err = r.named(err, len(tasks) > 1)
 			failed, lines = append(failed, err), append(lines, err.Error())
 			continue
 		}
 		added, lines = true, append(lines, id+" 등록, 실행 시작 · "+r.Spec.Title)
-		if r.pushNote != "" {
-			lines = append(lines, r.pushNote)
+		if r.pushNote != nil {
+			lines = append(lines, r.pushNote.Error())
 		}
 	}
 	if !added {

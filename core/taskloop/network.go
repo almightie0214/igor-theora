@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -120,7 +121,8 @@ func (r *run) decideNetwork(ctx context.Context, raw string, port int, commands 
 		if err != nil {
 			row.Reason = err.Error()
 		} else {
-			row.Allow, row.Reason, row.Rule = rules.Network(r.task.Repo, host)
+			allow, reason, ruled := rules.Network(r.task.Repo, host)
+			row.Allow, row.Reason, row.Rule = allow, reason.In(lang.Korean), ruled
 			if !row.Rule {
 				row.Allow, row.Reason = r.network.memory.Decide(ctx, host, port, func() (bool, string) {
 					checker := judge.Checker{Home: r.opts.Home, Roles: r.opts.roles, Work: r.opts.roles.Implementer}

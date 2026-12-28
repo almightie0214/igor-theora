@@ -3,7 +3,7 @@ import { conversationEndpoint, errorText, request } from './api'
 import { inApp, send } from './Desktop'
 import { base, getFile } from './files'
 import { copyLater } from './icons'
-import { copyLink, readLink } from './address'
+import { copyLink, plainURL, readLink } from './address'
 import { isLocal } from './pages'
 import { openMenu, type Line } from './PointMenu'
 import { say } from './text'
@@ -13,14 +13,14 @@ import { copyAndSay, toast, toastFailure } from './Toast'
 export type Target = {kind: 'console'; address: string} | {kind: 'web'; address: string} | {kind: 'file'; path: string; line?: number; to?: number} | {kind: 'folder'; path: string}
 
 // A path with a folder (web/Panel.tsx, C:\x\y.go, /tmp/a.txt), or a bare file name followed by its line (main.go:12), and the lines meant.
-// A name may be in any language, its ending is not: the Korean word that follows a path is not a part of it.
+// Names may use any script. An ASCII extension stops before adjacent non-ASCII text.
 const letter = String.raw`\p{L}\p{M}\p{N}_`, name = `[${letter}.-]`
 const path = String.raw`((?:[A-Za-z]:[\\/]|/)?(?:${name}+[\\/])+${name}*[${letter}]\.[A-Za-z0-9]+|${name}*[${letter}]\.[A-Za-z0-9]+(?=:\d))(?::(\d+)(?:-(\d+))?)?`
 const wholePath = new RegExp('^' + path + '$', 'u')
 // A folder ends with a slash. In the middle of words one name with a slash is too often no folder.
 const folder = (least: number) => String.raw`((?:[A-Za-z]:[\\/]|/)?(?:${name}*[${letter}][\\/]){${least},})`, wholeFolder = new RegExp('^' + folder(1) + '$', 'u')
-/** What words hold that can be pressed: an address up to the Korean word that follows it, or a path. */
-export const links = new RegExp(String.raw`(?:https?|theora)://[^\s"'<>(){}|\\^\x60\p{Script=Hangul}]*[\w/#=&%+-]|(?<![${letter}./\\:-])(?:` + path + String.raw`(?![\w/\\])|` + folder(2) + String.raw`(?![${letter}./\\]))`, 'gu')
+/** Addresses and file paths in plain text and terminal output. */
+export const links = new RegExp(String.raw`${plainURL}|(?<![${letter}./\\:-])(?:` + path + String.raw`(?![\w/\\])|` + folder(2) + String.raw`(?![${letter}./\\]))`, 'gu')
 
 /** Reads what a link points at. Nothing else is one: another program's address, or one with a name before its host, stays words. */
 export function targetOf(text: string): Target | undefined {

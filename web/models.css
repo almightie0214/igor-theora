@@ -36,8 +36,8 @@
 .um-search { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line) }
 .um-search input { flex:1; min-width:0; height:28px; border:0; background:none; outline:none }
 .um-failure { padding:4px 12px 0 }
-.um-list { overflow:auto; padding:4px }
-.um-list h5 { margin:2px 0 0; display:flex; align-items:center; padding-left:8px }
+.um-list { display:grid; grid-template-columns:20px minmax(0,1fr) 56px minmax(84px,max-content); column-gap:8px; overflow:auto; padding:4px 12px }
+.um-list h5 { grid-column:1/-1; margin:2px -8px 0 0; display:flex; align-items:center }
 .um-group {
   display:flex; align-items:center; gap:6px; width:100%; padding:0 8px; border:0; border-radius:6px; background:none;
   text-align:left; cursor:pointer
@@ -46,9 +46,9 @@
 .um-group svg { transition:transform 120ms }
 .um-group[aria-expanded=false] svg { transform:rotate(-90deg) }
 .um-group small { margin-left:auto; font-variant-numeric:tabular-nums }
-.um-empty { padding:12px }
+.um-empty { grid-column:1/-1; padding:12px 4px }
 .um-item {
-  display:grid; grid-template-columns:20px minmax(0,1fr) 56px 84px; align-items:center; gap:8px; padding:0 8px;
+  display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; margin:0 -8px; padding:0 8px;
   border-radius:6px; cursor:pointer
 }
 .um-item:hover { background:var(--hover) }
@@ -63,7 +63,7 @@
 input.s-quiet.model-effort { border:0; background:none; height:28px; padding:0 6px; border-radius:6px; width:auto }
 input.s-quiet.model-effort:hover, input.s-quiet.model-effort:focus { background:var(--hover); outline:none }
 @container settings-pane (width < 480px) {
-  .um-item { grid-template-columns:20px minmax(0,1fr) 44px 82px; gap:6px }
+  .um-list { grid-template-columns:20px minmax(0,1fr) 44px minmax(82px,max-content); column-gap:6px }
 }
 @container settings-pane (width < 640px) {
   .model-row { grid-template-columns:20px 0 28px minmax(0,1fr) 60px 40px 28px; gap:2px }

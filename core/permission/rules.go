@@ -59,7 +59,7 @@ func (r *Rule) decision() Decision {
 type InvalidRule struct {
 	Entry  int             `json:"entry"`
 	Raw    json.RawMessage `json:"raw"`
-	Reason string          `json:"reason"`
+	Reason error           `json:"-"`
 }
 
 type Rules struct {
@@ -175,7 +175,7 @@ func (r *Rules) loadFile() error {
 			err = r.append(rule)
 		}
 		if err != nil {
-			r.Invalid = append(r.Invalid, InvalidRule{i + 1, raw, err.Error()})
+			r.Invalid = append(r.Invalid, InvalidRule{i + 1, raw, err})
 		}
 	}
 	return nil

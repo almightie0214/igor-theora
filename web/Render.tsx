@@ -6,7 +6,7 @@ import { Loading } from './Loading'
 import { asPng, copyPicture, pictureOf, savePicture } from './picture'
 import { openUnder, type Line } from './PointMenu'
 import { pageLook, watchPage } from './look'
-import { say } from './text'
+import { language, say } from './text'
 import { toast } from './Toast'
 
 /** A drawing the assistant made with show_visual: the conversation view names it by event id and title. */
@@ -47,12 +47,12 @@ function drawingLook() {
   const vars = Object.entries(colours).map(([name, from]) => `--${name}:${style.getPropertyValue('--' + from).trim()}`).join(';')
   const dark = document.documentElement.classList.contains('dark')
   return `:root{${vars};--line:color-mix(in oklab,var(--ink) ${style.getPropertyValue('--line-mix').trim() || '14%'},transparent);color-scheme:${dark ? 'dark' : 'light'}}`
-    + ':root,body{background:var(--bg);color:var(--ink);font:13px/1.5 "Malgun Gothic",system-ui,sans-serif}'
+    + `:root,body{background:var(--bg);color:var(--ink);font:13px/1.5 ${style.getPropertyValue('--sans').replaceAll('<', '\\3c ')}}`
 }
 
 /** The document a drawing runs in: the look and what the person picks in it goes out by, then the drawing, then a script that reports its height. */
 export function renderDocument(html: string, noScroll = false) {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">`
     + `<style>${drawingLook()}html,body{margin:0}body{display:flow-root}${noScroll ? 'html{overflow:hidden}' : ''}</style><script>const theora={pick:text=>parent.postMessage({pick:String(text)},'*')}</script></head>`
     + `<body>${html}<script>const post=()=>parent.postMessage({rendH:Math.ceil(document.body.getBoundingClientRect().height)},'*');new ResizeObserver(post).observe(document.body);post()</script></body></html>`
 }
