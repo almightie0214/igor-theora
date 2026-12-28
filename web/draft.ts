@@ -54,7 +54,7 @@ class Draft {
   private kept = JSON.stringify(none)
   /** The start the words were last saved with. */
   private chosen = '{}'
-  /** Where the new conversation would begin, as its box shows it. */
+  /** Where the new conversation would begin, as its box shows it. It has only a mode that was picked, for that of the project may change. */
   begins?: Start
   /** Words aside that go for good once the way back has passed. */
   private leaving = new Set<number>()
@@ -125,8 +125,10 @@ class Draft {
     this.set({words: {...this.state.words, ...change}})
     this.saveSoon()
   }
+  /** A mode was picked for the project it was picked in, so it does not go along to another. */
   choose(start: Partial<Start>) {
-    this.set({start: {...this.state.start, ...start}})
+    const was = this.state.start, moved = start.project !== undefined && start.project !== was.project
+    this.set({start: {...was, ...moved ? {mode: ''} : {}, ...start}})
     this.saveSoon()
   }
   /** Forgets what was chosen in an empty box. */

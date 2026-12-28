@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, request, type Project } from './api'
 import { Branch, useBranches } from './Branch'
@@ -19,23 +19,32 @@ export default function Projects({projects, chosen, none, pick, close}: {
   const [error, setError] = useState('')
   const [browsing, setBrowsing] = useState(false)
   const branches = useBranches(projects.map(p => p.repo))
+  const asked = useRef<AbortController>(undefined)
+  useEffect(() => () => asked.current?.abort(), [])
+  /** Picks the project that a folder belongs to: one inside a repository is no project of its own. A path that was typed is
+   * looked up first. Only the last one counts, and none once the window has closed. */
+  async function pickFolder(path: string, typed = false) {
+    asked.current?.abort()
+    const {signal} = asked.current = new AbortController()
+    setError('')
+    try {
+      if (typed) path = (await request<{path: string}>('/api/folders?path=' + encodeURIComponent(path), undefined, signal)).path
+      const {project} = await request<{project: string}>('/api/projects/branch?repo=' + encodeURIComponent(path), undefined, signal)
+      if (!signal.aborted) pick(project)
+    } catch (e) { if (!signal.aborted) setError(errorText(e)) }
+  }
   // The folder the person picks in the system's dialog arrives as an event of the window.
   useLayoutEffect(() => {
     const receive = (event: Event) => {
       const reply = (event as CustomEvent<{path: string; error?: string}>).detail
       if (reply.error) setError(reply.error)
-      else if (reply.path) pick(reply.path)
+      else if (reply.path) void pickFolder(reply.path)
     }
     window.addEventListener('theora-folder', receive)
     return () => window.removeEventListener('theora-folder', receive)
   }, [pick])
   // Explorer copies a path in quotes.
   const typed = query.trim().replace(/^"(.*)"$/, '$1'), words = typed.toLowerCase()
-  async function open(path: string) {
-    setError('')
-    try { pick((await request<{path: string}>('/api/folders?path=' + encodeURIComponent(path))).path) }
-    catch (e) { setError(errorText(e)) }
-  }
   function browse() {
     setError('')
     if (app) send('pick-folder ' + chosen)
@@ -55,10 +64,10 @@ export default function Projects({projects, chosen, none, pick, close}: {
   ]
   if (!words) rows.unshift({id: '', ...none, detail: <span className="plain">{none.detail}</span>, tall: !!none.detail, on: !chosen, run: () => pick('')})
   // A path that is no project yet can be opened as it stands.
-  else if (/^([a-z]:)?[\\/]/.test(words) && !projects.some(p => p.repo.toLowerCase() === words)) rows.unshift({id: 'path', icon: 'folder', name: say('{path} 열기', {path: typed}), run: () => void open(typed)})
+  else if (/^([a-z]:)?[\\/]/.test(words) && !projects.some(p => p.repo.toLowerCase() === words)) rows.unshift({id: 'path', icon: 'folder', name: say('{path} 열기', {path: typed}), run: () => void pickFolder(typed, true)})
   return <Dialog isOpen className="find-win" aria-label={say('프로젝트 고르기')} onOpenChange={open => {if (!open) close()}}>
     {browsing ? <><header className="search-line"><button type="button" className="ib" autoFocus aria-label={say('뒤로')} title={say('뒤로')} onClick={() => setBrowsing(false)}><Icon name="back"/></button><b>{say('다른 폴더 열기')}</b></header>
-      <FolderPick repo={chosen || projects[0]?.repo || ''} pick={pick}/></> :
+      <FolderPick repo={chosen || projects[0]?.repo || ''} pick={path => void pickFolder(path)}/></> :
       <SearchList label={say('프로젝트 찾기')} placeholder={say('프로젝트 이름이나 경로')} query={query} setQuery={value => {setError(''); setQuery(value)}} rows={rows}/>}
     {error && <p className="input-error" role="alert">{error}</p>}
   </Dialog>

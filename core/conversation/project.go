@@ -80,6 +80,24 @@ func (e *Engine) knownBranch(project string) (string, error) {
 	return currentBranch(head)
 }
 
+// ofProject tells whether the conversations of a folder are of the project. Those without a project, each in a folder of its
+// own, are of one.
+func (e *Engine) ofProject(project string) func(folder string) bool {
+	return func(folder string) bool {
+		return folder == project || config.IsPlayground(e.Profile, folder) && (project == "" || config.IsPlayground(e.Profile, project))
+	}
+}
+
+// Defaults is the mode and the model that a new conversation begins with in a folder, or without a project if it is empty.
+func (e *Engine) Defaults(ctx context.Context, folder string) (mode string, model *config.ChatTarget, err error) {
+	if folder != "" {
+		if folder, _, err = e.resolveProject(ctx, folder); err != nil {
+			return "", nil, err
+		}
+	}
+	return e.Store.ConversationDefaults(e.ofProject(folder))
+}
+
 func existingFolder(path string) (string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -95,9 +113,9 @@ func existingFolder(path string) (string, error) {
 	return path, err
 }
 
-func (e *Engine) ProjectBranch(ctx context.Context, path string) (string, error) {
-	_, branch, err := e.resolveProject(ctx, path)
-	return branch, err
+// ProjectBranch is the project that a folder belongs to, as its conversations name it, and the branch it is on.
+func (e *Engine) ProjectBranch(ctx context.Context, path string) (project, branch string, err error) {
+	return e.resolveProject(ctx, path)
 }
 
 var contractNames = []string{"AGENTS.md", "CLAUDE.md"}

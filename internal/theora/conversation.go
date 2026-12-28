@@ -351,7 +351,7 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 	return okResult(nil)
 }
 func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
-	mode, model, err := a.db.ConversationDefaults()
+	mode, model, err := a.conversations.Defaults(r.Context(), r.URL.Query().Get("project"))
 	if err == nil && model != nil {
 		if problem := a.checkChatModel(r.Context(), model); problem != nil {
 			if _, unavailable := problem.(*apiError); !unavailable {
@@ -360,7 +360,7 @@ func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
 			model = nil
 		}
 	}
-	return map[string]any{"mode": mode, "model": model}, err
+	return map[string]any{"mode": mode, "model": model}, clientError(err)
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
 	list, err := a.conversations.Folders(r.URL.Query().Get("path"))

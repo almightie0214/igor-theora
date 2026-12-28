@@ -1372,7 +1372,13 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   const model = {provider:'openai', model:'fixture', effort:'medium',service_tier:'priority'}
   reply('/api/models/used', {models:[{...model,used:true,context_window:100000,efforts:['medium']}], problems:{}})
   reply('/api/conversations/defaults', {mode:'auto',model})
-  reply('/api/projects/branch', {branch:''})
+  reply('/api/projects/branch', {project:'/notes', branch:''})
+  reply('/api/projects/branch?repo=%2Fwork', {project:'/work', branch:''})
+  let kept = {input:{text:'', files:[], comments:[]}, start:undefined as {mode:string} | undefined}
+  reply('/api/drafts', (req:RequestInit) => {
+    if (req.method === 'PUT') kept = {...kept, ...JSON.parse(String(req.body))}
+    return Response.json({...kept, stash:[]})
+  })
   reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})
   const create = vi.fn((req:RequestInit) => {
     if (req.method !== 'POST') return Response.json([])
@@ -1382,6 +1388,10 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   reply('/api/conversations', create)
   await open('/')
   await button('권한 모드: 자동')
+  // The mode of the project is kept with the words as none that was picked, or it would outlast a change of the project's.
+  const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
+  write(input, '파일을')
+  await vi.waitFor(() => expect(kept).toMatchObject({input:{text:'파일을'}, start:{mode:''}}), {timeout:2000})
   const modes = await choices('권한 모드')
   expect(modes.map(row => row.textContent)).toEqual(['계획','묻기','자동','전체 권한'])
   expect(modes.at(-1)!.title).toContain('격리 없이 사용자 권한으로 실행')
@@ -1397,9 +1407,14 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   await element('button.ctx b','notes')
   modes.at(-1)!.click()
   await button('권한 모드: 전체 권한')
-  const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '파일을 확인해 줘')
-  input.dispatchEvent(new Event('input', {bubbles:true}))
+  // A folder inside the project is the same project, so the mode that was picked for it stays.
+  reply('/api/folders?path=%2Fnotes%2Fdeep', {path:'/notes/deep', parent:'/notes', folders:[]})
+  ;(await element('button.ctx')).click()
+  write(await element('[role=combobox][aria-label="프로젝트 찾기"]') as HTMLInputElement, '/notes/deep')
+  ;(await element('[role=option]', '/notes/deep 열기')).click()
+  await vi.waitFor(() => expect(document.querySelector('[role=combobox][aria-label="프로젝트 찾기"]')).toBeNull())
+  await button('권한 모드: 전체 권한')
+  write(input, '파일을 확인해 줘')
   const send = await button('보내기')
   expect(send.getAttribute('aria-label')).toBe('보내기')
   expect(send.title).toBe('보내기 · Enter')
@@ -1414,7 +1429,7 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
   reply('/api/models/used', {models:[{...model,used:true,context_window:100000,efforts:['medium']}], problems:{}})
   reply('/api/conversations/defaults', {mode:'auto',model})
   reply('/api/projects', [])
-  reply('/api/projects/branch', {branch:'main'})
+  reply('/api/projects/branch', {project:'c:\\work\\book', branch:'main'})
   const create = vi.fn((req:RequestInit) => {
     if (req.method !== 'POST') return Response.json([])
     conversation({project:'/profile/theora-playground/1', playground:true})
@@ -1442,10 +1457,12 @@ it('프로젝트 없이 새 대화를 시작하고, Windows 앱에서는 시스�
     const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '실험해 보자')
     input.dispatchEvent(new Event('input', {bubbles:true}))
+    // Nothing is sent before the box shows the mode that would go with it.
+    await button('권한 모드: 자동')
     ;(await button('보내기')).click()
     await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
     const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body
-    expect(JSON.parse(String(posted))).toMatchObject({project:'', text:'실험해 보자'})
+    expect(JSON.parse(String(posted))).toMatchObject({project:'', mode:'auto', text:'실험해 보자'})
     await element('.crumb','플레이그라운드')
   } finally {
     window.chrome = original

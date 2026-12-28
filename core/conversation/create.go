@@ -21,7 +21,7 @@ import (
 // mostCompared is how many models may get the same words at once.
 const mostCompared = 4
 
-// Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
+// Create starts a conversation in mode, or in that of the last conversation in the project. The words leave the box of that number.
 // With models to compare it starts one for each and returns the first. When the words go at a time, it rests until then.
 func (e *Engine) Create(ctx context.Context, b store.Beginning, comments []Comment, text string, files []store.WordFile, when When) (store.Conversation, error) {
 	w, err := prepareWord(comments, text, "", files)
@@ -102,6 +102,7 @@ func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWor
 	}
 	folder := filepath.Join(e.Home, "projects", key, "conversations")
 	b.Project = root
+	b.OfProject = e.ofProject(root)
 	all := []beginning{{Beginning: b}}
 	defer func() {
 		for _, b := range all {

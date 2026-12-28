@@ -26,7 +26,7 @@ On Linux, [build from source](#build-from-source) and open the one-time URL prin
 1. Open **Settings → Accounts → Add account**. Choose a company and [connect a model](#connect-models) using an API key, a subscription, or an installed command-line tool.
 2. Enable a model under **Settings → Models → Models in use**.
 3. Open **New chat** and choose a project folder. If you leave it empty, Theora creates an empty Git repository for this chat.
-4. Select **Choose model** in the message box and check the permission mode. New chats can inherit the model and permissions of a recent chat. Select **Plan** for read-only access.
+4. Select **Choose model** in the message box and check the permission mode. A new chat starts with the model of your latest chat and the permission mode of the latest chat in the same project. A project you open for the first time starts in **Ask**. Select **Plan** for read-only access.
 
 > Without changing any files, find the commands to run this project and its tests. Show me the files and lines that document them.
 
