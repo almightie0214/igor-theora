@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -131,6 +133,15 @@ func TestChatBrowseProjects(t *testing.T) {
 		t.Fatalf("missing repository in %+v", list.Folders)
 	}
 	c.call("GET", "/api/folders?path="+url.QueryEscape(alias), nil, 400)
+	// A folder inside a repository belongs to its project.
+	inside := filepath.Join(repo, "inside")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var picked struct{ Project string }
+	if c.get("/api/projects/branch?repo="+url.QueryEscape(inside), &picked); picked.Project != fileio.NormalizedPath(repo) {
+		t.Fatalf("project of %s = %q, want %q", inside, picked.Project, repo)
+	}
 }
 
 // Behavior 3: asking about an attached image gets a visual answer, the earlier message

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -101,7 +100,7 @@ func day(at *string, date string, later int) error {
 
 // together tells whether a conversation in a folder is of the same project. Those without a project are, as the lists show them.
 func (l *live) together(repo string) bool {
-	return repo == l.c.Project || config.IsPlayground(l.Profile, repo) && config.IsPlayground(l.Profile, l.c.Project)
+	return l.ofProject(l.c.Project)(repo)
 }
 
 // remembered finds the words in what was said in a conversation. One whose title has them shows how its last messages start.

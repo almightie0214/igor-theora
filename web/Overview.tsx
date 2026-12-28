@@ -6,7 +6,7 @@ import { byLatest, byWait, Dot, shows, states, type Attentions, type Item } from
 import { comparePath, membersOf, modelCount, modelOf } from './compared'
 import { useChatError } from './ChatError'
 import type { Target } from './ChatModel'
-import type { Mode, View } from './conversation'
+import type { View } from './conversation'
 import { Clock, compact, duration } from './detail'
 import { send as tellApp } from './Desktop'
 import { draftOf, hasWords, useDraft } from './draft'
@@ -115,10 +115,10 @@ function NewWork({repo, projects, chosen, write, refresh}: {repo: string; projec
     if (busy || !text.trim()) return
     setBusy(true); setError('')
     try {
-      const {mode, model} = await request<{mode: Mode; model: Target | null}>('/api/conversations/defaults')
+      const {model} = await request<{model: Target | null}>('/api/conversations/defaults')
       // The first conversation of all: its screen is where a model is picked.
       if (!model) await write(text)
-      else await request('/api/conversations', {project: repo, mode, model, text, files: []})
+      else await request('/api/conversations', {project: repo, model, text, files: []})
       setText('')
       refresh()
     } catch (e) { setError(errorText(e)) }

@@ -22,7 +22,9 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func TestConversationInheritsLatestDefaults(t *testing.T) {
+// What a person lets the assistant do in one project says nothing of another: a mode goes on only within its project, while the
+// model goes on everywhere.
+func TestConversationModeStaysInItsProject(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) {
@@ -30,18 +32,18 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	})
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
-	defaults := func(want string, target *config.Target) {
+	defaults := func(project, want string, target *config.Target) {
 		t.Helper()
 		var next struct {
 			Mode  string
 			Model *config.Target
 		}
-		c.get("/api/conversations/defaults", &next)
+		c.get("/api/conversations/defaults?project="+url.QueryEscape(project), &next)
 		if !reflect.DeepEqual(next.Model, target) {
 			t.Fatalf("unexpected defaults: %+v", next.Model)
 		}
 		if next.Mode != want {
-			t.Fatalf("next mode = %q, want %q", next.Mode, want)
+			t.Fatalf("next mode in %q = %q, want %q", project, next.Mode, want)
 		}
 	}
 	open := func(repo, chosen, want string) string {
@@ -54,8 +56,8 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 		return path
 	}
 
-	defaults("default", nil)
 	firstRepo, otherRepo := projectRepo(t), projectRepo(t)
+	defaults(firstRepo, "default", nil)
 	c.call("POST", "/api/conversations", map[string]string{"project": firstRepo, "text": "Hello"}, 400)
 	first := open(firstRepo, "", "default")
 	c.call("PUT", first+"/model", map[string]string{}, 400)
@@ -63,31 +65,39 @@ func TestConversationInheritsLatestDefaults(t *testing.T) {
 	open(firstRepo, "full", "full")
 	c.call("PUT", first+"/mode", map[string]string{"mode": "edit"}, 400)
 	c.call("PUT", first+"/mode", map[string]string{"mode": "auto"}, 200)
-	defaults("full", &chat)
-	last := open(otherRepo, "", "full")
+	defaults(firstRepo, "full", &chat)
+	// Without a project each conversation has a folder of its own, and they are together in none.
+	defaults("", "default", &chat)
+	open("", "", "default")
+	open("", "full", "full")
+	open("", "", "full")
+	defaults(otherRepo, "default", &chat)
+	last := open(otherRepo, "", "default")
 	c.call("PUT", last+"/mode", map[string]string{"mode": "auto"}, 200)
 	tiered := config.Target{Provider: "openai", Model: "review", Effort: "high", ServiceTier: "priority"}
 	c.call("PUT", last+"/model", tiered, 200)
-	defaults("auto", &tiered)
+	defaults(otherRepo, "auto", &tiered)
+	defaults(firstRepo, "full", &tiered)
 	other := config.Target{Provider: "openai", Model: "other", Effort: "low"}
 	c.call("PUT", last+"/model", other, 200)
-	defaults("auto", &other)
+	defaults(otherRepo, "auto", &other)
 	toggle := func(used bool) {
 		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: other.Provider, Model: other.Model}}, "used": used}, 200)
 	}
 	toggle(false)
-	defaults("auto", nil)
+	defaults(otherRepo, "auto", nil)
 	checkUnavailableChat(t, c, last, otherRepo, other)
 	toggle(true)
-	defaults("auto", &other)
+	defaults(otherRepo, "auto", &other)
 
 	c.stop()
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
 	c.call("POST", last+"/archive", nil, 200)
-	defaults("full", &chat)
+	defaults(otherRepo, "default", &chat)
+	defaults(firstRepo, "full", &chat)
 	c.call("DELETE", "/api/accounts/openai", nil, 200)
-	defaults("full", nil)
+	defaults(firstRepo, "full", nil)
 	checkUnavailableChat(t, c, first, firstRepo, chat)
 }
 

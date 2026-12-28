@@ -1,8 +1,8 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
-import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking } from './conversation'
-import { availableModel, ChatModel, freeAgain, looseModel, type ChatModels, type Target } from './ChatModel'
+import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking, living } from './conversation'
+import { availableModel, ChatModel, freeAgain, looseModel, offered, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
@@ -118,15 +118,20 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const changed = useFilesChanged(on || '')
   const branch = useRead<{branch:string}>(on ? '/api/projects/branch?repo='+encodeURIComponent(on) : '',(view?.items.findLast(it => it.kind === 'done')?.id || 0) + '/' + changed)?.data?.branch
   const [modeBusy,setModeBusy] = useState(false)
-  const defaults = useRead<{mode:Mode;model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
-  const newMode = start.mode || defaults?.data?.mode || ''
+  const defaults = useRead<{model:Target|null}>(view ? '' : '/api/conversations/defaults',version+listVersion)
+  // The mode of the project may take a git call to read, so it is read again only once a conversation came, went or changed its
+  // own, or, when it could not be read, with the list.
+  const [missed,setMissed] = useState(0)
+  const last = useRead<{mode:Mode}>(view ? '' : '/api/conversations/defaults?project='+encodeURIComponent(repo),view ? '' : conversations.map(c => c.id+living(c)?.mode).sort().join()+missed)
+  useEffect(() => { if (last?.error) setMissed(n => n+1) },[version+listVersion])
+  const newMode = start.mode || last?.data?.mode || ''
   const leave = leaveOf(view ?? {mode: newMode || 'default', planning: start.planning})
   const model = view ? view.model : availableModel(models?.data?.models,start.model ?? defaults?.data?.model)
-  useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: newMode, planning: !!start.planning, model: model ?? null, left_out: left, apart} })
+  useEffect(() => { if (!view) draft.begins = {project: repo, task: cli?.id || '', mode: start.mode || '', planning: !!start.planning, model: model ?? null, left_out: left, apart} })
   // The same words can go to several models, each in a conversation of its own.
   const several = apart?.models, comparable = !view && !cli && !!branch
   const loose = (several ?? [model]).map(m => looseModel(models?.data?.models ?? [], m)).find(Boolean) ?? ''
-  const needsModel = !view && !model && !several
+  const unready = !view && (!newMode || !model && !several)
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
@@ -150,7 +155,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
   async function send(how: '' | 'later' | 'stay' = '', at?: string) {
     if (command && text.slice(1).trim()) return runCommand()
-    if (needsModel || busy || modeBusy || !view && !newMode || reading || !filled) return
+    if (unready || busy || modeBusy || reading || !filled) return
     setError('')
     try {
       const seen = view && lookedAt(view.id)
@@ -178,7 +183,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   async function changeMode(value: Leave) {
     if (value === 'plan' && loose) return toast(loose)
     const chosen = value === 'plan' ? {planning: true} : {mode: value, planning: false}
-    if (!view) return draft.choose(chosen)
+    if (!view) return draft.choose({project: repo, ...chosen})
     setModeBusy(true); setError('')
     try {await request(conversationEndpoint(view.id)+'/mode',chosen,undefined,'PUT'); refresh()}
     catch (err) {setError(errorText(err))}
@@ -262,7 +267,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const staying = !view && !cli
   const sendLabel = command ? say('터미널에서 실행') : working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
-  const timed = filled && !command && !needsModel
+  const timed = filled && !command && !unready
   const sendLater = (pressed: Element) => timed && openUnder(pressed,say('나중에 보내기'),sendTimes({later: working ? () => send('later') : undefined, free: several ? undefined : freeAgain(model,accounts), send: at => send('',at), pick: () => setTiming(true)}))
   const hold = useLongPress<HTMLButtonElement>(sendLater)
   const ask = view?.pending
@@ -305,9 +310,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
       {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
-      {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={needsModel} onClick={() => void send('stay')}/>}
+      {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={unready} onClick={() => void send('stay')}/>}
       {timed && <IconButton name="down" className="send-when" label={say('나중에 보내기')} aria-haspopup="menu" onClick={e => sendLater(e.currentTarget)}/>}
-      {(!working || filled) && <IconButton name="send" className="send" disabled={needsModel} label={sendLabel} title={label(sendLabel,'send')} onContextMenu={hold.contextMenu} onPointerDown={hold.start} onPointerMove={hold.move} onPointerUp={hold.cancel} onPointerCancel={hold.cancel}
+      {(!working || filled) && <IconButton name="send" className="send" disabled={unready} label={sendLabel} title={label(sendLabel,'send')} onContextMenu={hold.contextMenu} onPointerDown={hold.start} onPointerMove={hold.move} onPointerUp={hold.cancel} onPointerCancel={hold.cancel}
         onClick={() => {if (hold.suppressClick.current) hold.suppressClick.current = false; else void send()}}/>}
     </div></div></>
   const projectLine = <><div className={repo ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
@@ -320,9 +325,9 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}
-    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.length} projects={projects} conversations={conversations}
+    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} projects={projects} conversations={conversations}
       words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
-    {models?.error && <div role="alert">{models.error}</div>}{!start.mode && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
+    {models?.error && <div role="alert">{models.error}</div>}{!start.mode && (last?.error || defaults?.error) && <div role="alert">{last?.error || defaults?.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {picking && <CompareModels models={models?.data?.models ?? []} accounts={accounts} conversations={conversations} value={model} chosen={several} reads={leave === 'plan'} close={() => {setPicking(false); if (!touch) back()}}
       set={models => draft.choose({apart: models && {branch: '', changes: false, ...apart, models}})}/>}

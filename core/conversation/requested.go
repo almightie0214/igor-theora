@@ -55,7 +55,7 @@ func (l *live) requestedCall(ctx context.Context, tool string, args json.RawMess
 // Only the local Git configuration identifies this repository. The arguments
 // are the proposed destination, not evidence that it is the current project.
 func (l *live) githubContext(ctx context.Context, host string, call *judge.Call) {
-	branch, err := l.ProjectBranch(ctx, l.c.Folder)
+	_, branch, err := l.ProjectBranch(ctx, l.c.Folder)
 	if err != nil || branch == "" {
 		return
 	}

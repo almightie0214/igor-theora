@@ -74,8 +74,8 @@ func (a *consoleAPI) projectBranch(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	branch, err := a.conversations.ProjectBranch(r.Context(), dir)
-	return map[string]string{"branch": branch}, clientError(err)
+	project, branch, err := a.conversations.ProjectBranch(r.Context(), dir)
+	return map[string]string{"project": project, "branch": branch}, clientError(err)
 }
 
 // projectGit reads what a menu of branches or commits offers, when it opens.

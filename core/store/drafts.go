@@ -26,9 +26,9 @@ func (d Draft) empty() bool {
 type Start struct {
 	Project  string             `json:"project"`
 	Task     string             `json:"task"`
-	Mode     string             `json:"mode"` // this and the model are empty until the screen knows them
+	Mode     string             `json:"mode"` // that the person picked, empty for the one of the project
 	Planning bool               `json:"planning"`
-	Model    *config.ChatTarget `json:"model"`
+	Model    *config.ChatTarget `json:"model"` // empty until the screen knows it
 	LeftOut  LeftOut            `json:"left_out"`
 	Apart    *Apart             `json:"apart,omitempty"` // not in the folder of the project
 }

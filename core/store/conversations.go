@@ -101,24 +101,37 @@ func (w HumanWord) empty() bool {
 
 // Conversation numbers increase on creation, even if the wall clock changes.
 // Of those that are compared only the first counts, with the model that the person had before. Those that a schedule began do not.
-const latestConversation = " FROM conversations c JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide +
-	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) AND NOT EXISTS(SELECT 1 FROM scheduled WHERE conversation_id=c.id) ORDER BY length(id) DESC,id DESC LIMIT 1"
+const latestConversations = "SELECT c.repo,mode,model FROM conversations c JOIN item_lifetimes USING(id) WHERE archived_at IS NULL AND id" + notOnSide +
+	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) AND NOT EXISTS(SELECT 1 FROM scheduled WHERE conversation_id=c.id) ORDER BY length(id) DESC,id DESC"
 
-func (s *Store) ConversationDefaults() (string, *config.ChatTarget, error) {
-	var mode string
-	var raw []byte
-	err := s.db.QueryRow("SELECT mode,model"+latestConversation).Scan(&mode, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "default", nil, nil
-	}
+// ConversationDefaults is what a new conversation begins with: the mode of the last one in a folder that is of its project,
+// for what a person lets one project do says nothing of another, and the model of the last one anywhere.
+func (s *Store) ConversationDefaults(ofProject func(folder string) bool) (mode string, model *config.ChatTarget, err error) {
+	return conversationDefaults(s.db, ofProject)
+}
+
+func conversationDefaults(db queryer, ofProject func(folder string) bool) (mode string, model *config.ChatTarget, err error) {
+	rows, err := db.Query(latestConversations)
 	if err != nil {
 		return "", nil, err
 	}
-	var model config.ChatTarget
-	if err = json.Unmarshal(raw, &model); err != nil {
-		return "", nil, err
+	defer rows.Close()
+	for rows.Next() {
+		var folder string
+		var target []byte
+		if err := rows.Scan(&folder, &mode, &target); err != nil {
+			return "", nil, err
+		}
+		if model == nil {
+			if err := json.Unmarshal(target, &model); err != nil {
+				return "", nil, err
+			}
+		}
+		if ofProject(folder) {
+			return mode, model, nil
+		}
 	}
-	return mode, &model, nil
+	return "default", model, rows.Err()
 }
 
 // CreateConversations begins a conversation with the same words for each of these. Several are to be compared.
@@ -160,7 +173,7 @@ func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conver
 	c.Project = fileio.NormalizedPath(project)
 	c.worksIn(nil)
 	if b.Mode == "" {
-		if err := tx.QueryRow("SELECT coalesce((SELECT mode" + latestConversation + "),'default')").Scan(&c.Mode); err != nil {
+		if c.Mode, _, err = conversationDefaults(tx, b.OfProject); err != nil {
 			return c, err
 		}
 	}
