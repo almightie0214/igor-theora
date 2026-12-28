@@ -6,7 +6,7 @@ import { conversationEndpoint, errorText, request } from './api'
 import { ruleActions, type Pending, type View } from './conversation'
 import { Link } from './Link'
 import { inProject } from './files'
-import { Registrations, Specification } from './Registration'
+import { BasePushNotice, Registrations, Specification } from './Registration'
 import { briefly } from './schedule'
 import { Planned } from './ScheduleCard'
 import { Given, Judged, Patch } from './Steps'
@@ -98,7 +98,10 @@ export function Permission({p, conversation, view, refresh, setCard, openCard, f
       : say('허락 기다림 · {name}', {name: p.action === 'shell' ? say('셸 명령') : p.tool === 'past' ? p.name || '' : p.action === 'read' ? say('읽기') : p.action === 'write' ? say('편집') : p.name || ''})}>
     {p.schedule ? <Planned s={p.schedule} spec={task?.spec} review={controls?.landing_mode === 'review'}/>
       : several ? <Registrations tasks={tasks} repo={repo} skipped={skipped} skip={setSkipped} open={i => {setShown(i); openCard(p.id)}}/>
-        : task ? task.spec.outcome && <div className="registration-outcome" title={task.spec.outcome}>{task.spec.outcome}</div> : <Asked p={p}/>}
+        : task ? <>
+          {task.spec.outcome && <div className="registration-outcome" title={task.spec.outcome}>{task.spec.outcome}</div>}
+          <BasePushNotice task={task} className="dim"/>
+        </> : <Asked p={p}/>}
     {tasks.some(t => t.spec.repo === repo) && view.worktree?.state === 'made' && <p className="dim">{say('이 대화의 작업 사본에 있는 변경은 Task에 들어가지 않습니다.')}</p>}
     {several && <p className="dim">{controls?.landing_mode === 'review' ? say('끝나면 저마다 사람이 검토한 뒤 반영합니다.')
       : say('끝나는 대로 저마다 {base}에 반영합니다.', {base: Array.from(new Set(left.map(t => t.spec.base))).join(', ') || task!.spec.base})}</p>}

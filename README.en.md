@@ -101,7 +101,7 @@ Direct APIs and Claude Code with native tools disabled use Theora tools. Other C
 3. Check the project, target branch, commands, limits, and how to apply the result on the registration card. Registration starts the Task. For a folder without Git, the card also covers repository creation and the initial commit.
 4. Open the Task to see progress, commands, failures, and the final report. Send additional instructions from chat while it runs.
 
-**Tasks apply changes automatically by default, with no spending or time limit.** If `origin` exists, Theora pushes there using your Git settings and credentials before attempting to update the local branch. The push may include your unpushed commits on that branch. Choose **After passing → Apply after review** at registration to inspect changes and the destination first.
+**Tasks apply changes automatically by default, with no spending or time limit.** If `origin` lacks the target branch, Theora pushes the branch when you register the Task, even if you choose **After passing → Apply after review**. This can send your unpushed local commits. Review lets you inspect the Task’s changes and destination before applying them. When applying changes, Theora pushes to `origin` if configured, using your Git settings and credentials, before attempting to update the local branch.
 
 ### What gets checked
 
@@ -124,7 +124,7 @@ If a push is interrupted, start with **Check result and recover locally**. An un
 In **Overview → Schedules → New schedule**, choose a project, model, prompt, and time. Run once, daily, on weekdays, weekly, or at a preset interval from 15 minutes to 12 hours.
 
 - **Ask:** Each run starts a fresh read-only chat. For example, ask for a weekday morning summary of changes that still need tests.
-- **Task:** Ask in chat to schedule a Task. Each run starts a new Task with the same specification. Automatic application can push changes on every run. Check the destination and tests on the registration card.
+- **Task:** Ask in chat to schedule a Task. Creating the schedule sends nothing to `origin`. Each run registers a new Task with the same specification and first pushes the target branch if it is missing from `origin`. Automatic application can push changes on every run. Check the destination and tests on the registration card.
 
 Schedules use the host computer’s clock. **Keep the console running.** A run is skipped if the previous one is unfinished or the scheduled time is more than ten minutes past. Check the schedule history for outcomes and reasons.
 

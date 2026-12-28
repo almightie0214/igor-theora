@@ -134,16 +134,21 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 	if _, err := reg.GateText(ctx); err != nil {
 		return "", err
 	}
-	repo := fileio.NormalizedPath(g.Repo)
-	if g.ID != "" {
-		return db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
-	}
-	id, err := db.AddTask(repo, g.Base, g.StoredSpec())
+	note, err := g.EnsureBase(ctx, reg.Commit)
 	if err != nil {
 		return "", err
 	}
-	g.ID = id
-	return "등록", nil
+	repo := fileio.NormalizedPath(g.Repo)
+	if g.ID != "" {
+		msg, err = db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
+	} else {
+		msg = "등록"
+		g.ID, err = db.AddTask(repo, g.Base, g.StoredSpec())
+	}
+	if err != nil || note == "" {
+		return msg, err
+	}
+	return msg + "\n" + note, RecordBasePush(db, g.ID, note)
 }
 
 func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), newRepo bool) error {
@@ -158,7 +163,7 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	if newRepo {
 		_, err = userGit(ctx, g.Repo, nil, nil, "check-ref-format", "--branch", g.Base)
 	} else {
-		err = g.checkBase(ctx)
+		_, err = g.checkBase(ctx)
 	}
 	if err != nil {
 		return err
@@ -182,25 +187,23 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), n
 	return nil
 }
 
-func (g *Task) checkBase(ctx context.Context) error {
+func (g *Task) checkBase(ctx context.Context) (string, error) {
 	commit, err := validateBase(ctx, *g)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := refuseLFS(ctx, g.Repo, commit); err != nil {
-		return err
-	}
-	return onOrigin(ctx, g.Repo, g.Base)
+	return commit, refuseLFS(ctx, g.Repo, commit)
 }
 
 // Again reads a specification that was stored, to register it once more, and checks that a Task can still begin from its
 // branch.
-func Again(ctx context.Context, stored json.RawMessage) (*Task, error) {
+func Again(ctx context.Context, stored json.RawMessage) (*Task, string, error) {
 	g := &Task{}
 	if err := g.restoreSpec(stored); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return g, g.checkBase(ctx)
+	commit, err := g.checkBase(ctx)
+	return g, commit, err
 }
 
 func (g Task) validate() error {

@@ -14,6 +14,13 @@ function Why({p}: {p: Pending}) {
   </>
 }
 
+export function BasePushNotice({task, className}: {task: Registration; className?: string}) {
+  const {spec, base_push: push} = task
+  if (!push) return null
+  return <p className={className}>{say('origin에 {base} 브랜치가 없으면 먼저 push합니다 (커밋 {commit})', {base: spec.base, commit: push.commit})}
+    {push.count && <> · {say('받아 둔 기록으로 어림해 커밋 {n}개', {n: Number(push.count)})}</>}</p>
+}
+
 /** All that a Task was asked to do, and what registering it makes. */
 export function Specification({p, task, repo}: {p: Pending; task: Registration; repo: string}) {
   const {spec, repo_init: made, human_words: words} = task
@@ -39,6 +46,7 @@ export function Specification({p, task, repo}: {p: Pending; task: Registration; 
     {section(say('제약'),spec.constraints,'list')}
     {section(say('설계서'),spec.design,'code')}
     {section('base',[spec.base],'code')}
+    <BasePushNotice task={task}/>
     {section(say('근거 사람 원문 순번'),words?.length ? [words.join(', ')] : null)}
     <div className="registration-why"><Why p={p}/></div>
     {task.contract_name && <details className="blk"><summary>{say('프로젝트 계약 · {contract_name}', {contract_name: task.contract_name})}</summary><pre className="blkbody source-text">{task.contract_text}</pre></details>}
@@ -52,7 +60,8 @@ export function Registrations({tasks, repo, skipped, skip, open}: {tasks: Regist
     <input type="checkbox" aria-label={oneLine(task.spec.title)} disabled={!!task.refused} checked={!task.refused && !skipped.includes(i)}
       onChange={e => skip(e.target.checked ? skipped.filter(j => j !== i) : [...skipped,i])}/>
     <button type="button" title={say('누르면 명세가 보입니다')} onClick={() => open(i)}>{task.spec.title}</button>
-    <small>{task.spec.repo !== repo && <><span className="priv">{projectName([], task.spec.repo)}</span>{' · '}</>}{task.repo_init && <>{say('저장소를 새로 만듦')}{' · '}</>}{task.spec.base}</small>
+    <small>{task.spec.repo !== repo && <><span className="priv">{projectName([], task.spec.repo)}</span>{' · '}</>}{task.repo_init && <>{say('저장소를 새로 만듦')}{' · '}</>}{task.spec.base}
+      {task.base_push?.untracked && <> · {say('origin에 없으면 먼저 push')}</>}</small>
     {task.refused && <p>{say('등록할 수 없음 · {why}', {why: task.refused})}</p>}
   </div>)}</div>
 }

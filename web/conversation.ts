@@ -77,6 +77,7 @@ export interface Registration {
   spec: {controls?: import('./api').Controls; repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   human_words?: number[]; contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
+  base_push?: {commit: string; untracked?: boolean; count?: string}
   /** Why it cannot be registered, while others of the card can. */
   refused?: string
 }

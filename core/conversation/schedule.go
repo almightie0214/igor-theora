@@ -458,16 +458,27 @@ func (e *Engine) beginTurnOf(s store.Schedule, at time.Time) (item string, err e
 
 // registerAgain registers the Task of a schedule once more, as the person let it be registered, and starts it.
 func (e *Engine) registerAgain(s store.Schedule, at time.Time) (string, error) {
-	if _, err := existingFolder(s.Project); err != nil {
+	root, _, err := e.resolveProject(e.ctx, s.Project)
+	if err != nil {
 		return "", err
 	}
-	g, err := taskloop.Again(e.ctx, json.RawMessage(s.Body))
+	if root != s.Project {
+		return "", lang.Errorf("예약한 폴더가 이제 그 Git 저장소의 맨 위가 아님 · %s", s.Project)
+	}
+	g, commit, err := taskloop.Again(e.ctx, json.RawMessage(s.Body))
+	if err != nil {
+		return "", err
+	}
+	note, err := g.EnsureBase(e.ctx, commit)
 	if err != nil {
 		return "", err
 	}
 	id, err := e.Store.AddScheduledTask(*s.Turn(at), g.Repo, g.Base, g.StoredSpec())
 	if err != nil {
 		return "", err
+	}
+	if err := taskloop.RecordBasePush(e.Store, id, note); err != nil {
+		return id, err
 	}
 	return id, e.RunTask(e.ctx, id)
 }

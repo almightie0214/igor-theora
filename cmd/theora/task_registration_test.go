@@ -131,6 +131,43 @@ func TestTaskRegisterFile(t *testing.T) {
 	}
 }
 
+func TestTaskRegisterOrigin(t *testing.T) {
+	t.Parallel()
+	p := taskSetup(t)
+	origin := filepath.Join(testdir.New(t), "unreachable.git")
+	mustGit(t, p.repo, "remote", "add", "origin", origin)
+	if out, err := p.command("task", "add", p.path); err == nil || !strings.Contains(out, "unreachable.git") {
+		t.Fatalf("unreachable origin: %s (%v)", out, err)
+	}
+	mustGit(t, p.repo, "init", "--bare", origin)
+	mustGit(t, p.repo, "push", "origin", "main:other")
+	other := mustGit(t, p.repo, "rev-parse", "main")
+	mustGit(t, p.repo, "commit", "--allow-empty", "-m", "New base")
+	base := mustGit(t, p.repo, "rev-parse", "main")
+	mustGit(t, p.repo, "branch", "private")
+	out := p.ok("task", "add", p.path)
+	note := "origin에 main 브랜치가 없어 먼저 push했음 (커밋 " + base[:7] + ")"
+	if !strings.Contains(out, note) {
+		t.Fatal(out)
+	}
+	if refs := mustGit(t, origin, "show-ref", "--heads"); refs != base+" refs/heads/main\n"+other+" refs/heads/other" {
+		t.Fatal(refs)
+	}
+	c := startConsole(t, p.home, p.profile, "")
+	var tasks []struct{ ID string }
+	c.get("/api/tasks", &tasks)
+	if len(tasks) != 1 || !strings.Contains(out, tasks[0].ID+" 등록") {
+		t.Fatalf("registrations: %+v, output: %s", tasks, out)
+	}
+	var detail struct {
+		Decisions []struct{ Kind, Actor, Choice string }
+	}
+	c.get("/api/tasks/"+tasks[0].ID, &detail)
+	if len(detail.Decisions) != 1 || detail.Decisions[0].Kind != "decision" || detail.Decisions[0].Actor != "harness" || detail.Decisions[0].Choice != note {
+		t.Fatal(detail)
+	}
+}
+
 func (p taskProject) rejectMissingGate() {
 	t := p.t
 	t.Helper()
