@@ -11,25 +11,6 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 | Delegate implementation, checks, and review | Give a [Task](#tasks) a goal and acceptance criteria. **By default, passing changes are pushed to `origin` if configured.** |
 | Run a check or make a change at a set time | [Schedule](#schedules) a read-only chat or a Task. |
 
-## Demo
-
-A neighborhood bakery's owner starts from an empty folder, makes a home page, and keeps working on it, in eight scenes. You do not need to know code to follow it. They hold only what happens on screen. Each title opens that scene as an animated picture, without sound, that plays again from the start. Below is scene 2.
-
-[![At a phone's width, the line that is cut off is pressed on the page, attached to the message, and fixed](docs/demo/demo-2-phone.webp)](docs/demo/demo-2-phone.webp)
-
-| Scene | The problem | In Theora |
-|---|---|---|
-| [1. Make it by describing it](docs/demo/demo-1-create.webp) · 41 s | Handing work to an AI raises a worry: what will it write or delete on my computer? | Before a file is written, Theora shows what the AI wants to write and asks. Later you let it write inside this folder without asking. |
-| [2. See it on a phone and fix it](docs/demo/demo-2-phone.webp) · 37 s | The page looks fine on my screen and broken on a customer's phone. | The side panel switches to a phone's width. You press the spot that looks wrong and it is attached to your message. |
-| [3. The AI asks instead of guessing](docs/demo/demo-3-ask-back.webp) · 25 s | Given a loose request, an AI decides for itself and builds it. | When something is yours to decide, the AI asks with choices. You pick, and it builds that. |
-| [4. Take it back and ask again](docs/demo/demo-4-revert-and-retry.webp) · 47 s | You get a result you did not want and cannot tell what changed, so you cannot put it back. | One request goes back as a whole, and you ask differently. This also works in a folder that does not use Git. |
-| [5. A plan first, with my say in it](docs/demo/demo-5-plan-first.webp) · 47 s | You find out a big change is not what you wanted only after it is built. | In Plan mode the AI only reads and offers a plan. You say what to change, and it builds only when you approve. |
-| [6. Give the job to two AIs and compare](docs/demo/demo-6-compare-two-ais.webp) · 1 min 22 s | You only learn which AI did better by trying them, and trying them one by one is tedious. | The same words go to several AIs at once. Each works in its own copy, and you bring in the one you like. |
-| [7. A big job and a small one at the same time](docs/demo/demo-7-two-jobs-at-once.webp) · 1 min 11 s | While a long job runs you cannot make a small urgent change. | The big job runs in a separate copy. Meanwhile the small one is done in the original, and then they are joined. |
-| [8. Keep going past a limit](docs/demo/demo-8-limits.webp) · 1 min 0 s | When a limit is hit mid-work everything stops, and another tool needs it all explained again. | The same chat is carried on by the next account, and after that by another company's model. The chat keeps a line saying what it moved to and why. |
-
-Every scene shows Theora v0.4.3 at real speed, uncut within a scene. What the AIs say and the pages they make are scripted. Writing files, asking, reverting, bringing in, and moving between accounts and companies really happened. The companies northwind and lakeside are made up, and the mouse pointer was added for the recording.
-
 ## Get started
 
 ### Install on Windows
