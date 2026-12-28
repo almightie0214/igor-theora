@@ -235,7 +235,7 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	}
 	accountWantQuota(t, c, "coral", "$19.50")
 	accountWantQuota(t, c, "coral-2", "$30.00")
-	c.heldRefresh(usedModelsPath+"/refresh", nil, started, release, func() {
+	c.heldRefresh(usedModelsPath+"/refresh", started, release, func() {
 		unavailable.Store(true)
 		if failures := refresh(); len(failures) != 1 || failures["coral"] == "" {
 			t.Fatalf("account errors: %v", failures)
@@ -397,19 +397,9 @@ func checkConsoleCatalog(t *testing.T, c *testConsole) {
 	if len(listed) != 3 || listed[0].Model != "chat" || listed[0].Window != 100000 || listed[2].Model != "unconfigured" {
 		t.Fatalf("full provider catalog: %+v", listed)
 	}
-	var refreshed struct {
-		Models []map[string]any
-		Error  string
-	}
-	if data := c.call("POST", "/api/models/refresh", map[string]string{"provider": "openai"}, 200); json.Unmarshal(data, &refreshed) != nil || refreshed.Error != "" || len(refreshed.Models) != 3 {
+	var refreshed usedChoices
+	if data := c.call("POST", usedModelsPath+"/refresh", nil, 200); json.Unmarshal(data, &refreshed) != nil || len(refreshed.Problems) != 0 || len(refreshed.Models) != 3 {
 		t.Fatalf("catalog refresh: %s", data)
-	}
-	if data := c.call("POST", "/api/models/refresh", map[string]string{"provider": "coral"}, 200); json.Unmarshal(data, &refreshed) != nil || refreshed.Error == "" {
-		t.Fatalf("provider without accounts: %s", data)
-	}
-	c.get("/api/models", &listed)
-	if len(listed) != 3 {
-		t.Fatalf("failed refresh replaced another catalog: %+v", listed)
 	}
 }
 

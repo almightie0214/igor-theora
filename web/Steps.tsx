@@ -7,7 +7,7 @@ import { inProject } from './files'
 import { CopyButton, Icon, IconButton, type Shape } from './icons'
 import { Link } from './Link'
 import { Markdown } from './Markdown'
-import { modelLabel } from './ModelPicker'
+import { modelLabel } from './models'
 import { Leads, targetOf } from './open'
 import { Output } from './Output'
 import { deed } from './pages'
@@ -152,9 +152,9 @@ function Found({text}: {text: string}) {
     {!!items.length && <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>}
     {quotes.map((q, i) => <blockquote key={i}>{q.text}</blockquote>)}</div>
 }
-export const PageLink = ({url, role}: {url: string; role?: string}) => {
+export const PageLink = ({url}: {url: string}) => {
   const to = targetOf(url), words = <><span>{siteOf(url)}</span><small>{hideSecrets(url)}</small></>
-  return to ? <Link className="srcrow" role={role} to={to}>{words}</Link> : <span className="srcrow">{words}</span>
+  return to ? <Link className="srcrow" to={to}>{words}</Link> : <span className="srcrow">{words}</span>
 }
 
 /** All a call was given. Text with nothing in it is told apart from no text, for it may be what empties a file. */

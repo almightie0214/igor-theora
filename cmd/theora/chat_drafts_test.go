@@ -60,7 +60,7 @@ func TestChatDrafts(t *testing.T) {
 		t.Fatalf("after the restart: %v, want %v", fence, want)
 	}
 	events := c.events(t.Context(), "")
-	c.listChatModels("openai")
+	c.listChatModels()
 	var created store.Conversation
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": left.Text, "files": left.Files, "box": left.ID}, 200), &created); err != nil {
 		t.Fatal(err)

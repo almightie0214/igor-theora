@@ -175,7 +175,7 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 			}
 			return save([]accountFile{f}, listed, nil)
 		}
-		return nil, lookupErr
+		return catalog.publish(lookupErr, nil)
 	}
 	var refresh sync.Once
 	t := config.Target{Provider: p.ID, Model: model}

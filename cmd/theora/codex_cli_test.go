@@ -83,7 +83,7 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 		!strings.Contains(rows, `"group":"openai","group_name":"OpenAI"`) {
 		t.Fatal(rows)
 	}
-	c.listChatModels(codexID)
+	c.listChatModels()
 	for _, endpoint := range []string{"/api/models", "/api/models/used"} {
 		models := string(c.call("GET", endpoint, nil, 200))
 		for _, part := range []string{`"transport":"cli","isolation":"agent"`, `"model":"astra"`, `"model":"second"`, `"efforts":["low","high"]`, `"service_tiers":["priority"]`} {
@@ -161,7 +161,7 @@ func TestCodexCLIShellIsItsOwn(t *testing.T) {
 	c := codexConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")
-	c.listChatModels("openai")
+	c.listChatModels()
 	path := c.createWithModel(projectRepo(t), "own-shell", "default", asCodex("astra"))
 	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
 	const own = "자체 셸에서 실행"

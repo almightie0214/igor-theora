@@ -56,7 +56,7 @@ func TestACPAssistant(t *testing.T) {
 	events = c.events(t.Context(), "")
 	c.sendMessage(path, "next-message")
 	c.waitReply(events, path, "resumed")
-	c.listChatModels("openai")
+	c.listChatModels()
 	c.call("PUT", path+"/model", modelTarget("openai", "chat"), 200)
 	c.sendMessage(path, "continue directly")
 	c.waitReply(events, path, "direct-reply")
@@ -189,8 +189,7 @@ func TestACPOfficial(t *testing.T) {
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "official CLI", "full", modelTarget("agy", "gemini-4-hydrogen"))
 	c.waitReply(events, path, "agent reply")
-	c.listChatModels("agy")
-	c.listChatModels("grok-cli")
+	c.listChatModels()
 	models := string(c.call("GET", "/api/models", nil, 200))
 	for _, part := range []string{`"context_window":123456`, `"transport":"cli"`, `"grok-test"`, `"low"`, `"model":"gemini-4-hydrogen"`, `"efforts":["low","high"]`, `"model":"claude-opus-5-5"`, `"efforts":["medium","high"]`, `"model":"gemini-pro-orchestrator"`} {
 		if !strings.Contains(models, part) {

@@ -1,19 +1,20 @@
+import { useState } from 'react'
+import { Popover } from '@astryxdesign/core/Popover'
 import type { Spent } from './conversation'
 import { compact, duration } from './detail'
-import { useMenu } from './menu'
-import { modelLabel } from './ModelPicker'
+import { modelLabel } from './models'
 import { PageLink, siteOf } from './Steps'
 import { say } from './text'
 
 /** The web pages an answer was written from: four names, and all addresses when one is pressed. */
 export function Sources({pages}: {pages: string[]}) {
-  const {show,setShow,box,onKeyDown} = useMenu<HTMLDivElement>()
-  const toggle = {'aria-haspopup': 'menu', 'aria-expanded': show, onClick: () => setShow(!show)} as const
-  return <div className="srcs" ref={box} onKeyDown={onKeyDown}>
-    {pages.slice(0,4).map(url => <button type="button" key={url} title={url} {...toggle}>{siteOf(url)}</button>)}
-    {pages.length > 4 && <button type="button" {...toggle}>{say('외 {n}', {n: pages.length-4})}</button>}
-    {show && <div className="menu on card" role="menu" aria-label={say('출처')}>{pages.map(url => <PageLink url={url} role="menuitem" key={url}/>)}</div>}
-  </div>
+  const [open,setOpen] = useState(false)
+  return <Popover label={say('출처')} placement="above" padding={0} hasCloseButton={false} className="pick-pop" isOpen={open} onOpenChange={setOpen}
+    content={open && <div className="pick-list srcpop">{pages.map(url => <PageLink url={url} key={url}/>)}</div>}>
+    {({ref, ...trigger}) => <div className="srcs" ref={ref}>
+      {pages.slice(0,4).map(url => <button type="button" key={url} title={url} {...trigger}>{siteOf(url)}</button>)}
+      {pages.length > 4 && <button type="button" {...trigger}>{say('외 {n}', {n: pages.length-4})}</button>}</div>}
+  </Popover>
 }
 
 const exact = (n: number) => n.toLocaleString()

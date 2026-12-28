@@ -168,7 +168,7 @@ func TestChatAtTime(t *testing.T) {
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)
 	c := startConsole(t, home, profile, model)
-	c.listChatModels("openai")
+	c.listChatModels()
 	const soon, late = "Water the basil.", "Close the shop."
 	at := time.Now().Add(time.Hour)
 	var made struct{ ID string }

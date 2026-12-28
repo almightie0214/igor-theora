@@ -4,7 +4,7 @@ import { accountName, type AccountList } from './api'
 import type { Conversation } from './conversation'
 import { Icon, IconButton } from './icons'
 import { hidden, useLook } from './look'
-import { modelLabel, shortWindow } from './ModelPicker'
+import { modelLabel, shortWindow } from './models'
 import { Pick } from './Pick'
 import { priceWords } from './Prices'
 import { until, useNow, type QuotaWindow } from './Quota'
@@ -21,7 +21,7 @@ export const effortFor = (efforts: string[], wanted: string) => efforts.includes
 /** Asks for a model with the effort that was in use, as far as it can take that. */
 export const asTarget = (m: UsedModel, effort = 'medium'): Target => ({provider: m.provider, model: m.model, endpoint: m.endpoint, effort: effortFor(m.efforts ?? [], m.efforts?.includes('') ? '' : effort)})
 // A conversation needs the model's context size, from its list or a role.
-export const offered = (m: UsedModel) => m.used && (m.transport === 'cli' || !!m.context_window)
+export const offered = (m: UsedModel) => m.used && !m.judge_only && (m.transport === 'cli' || !!m.context_window)
 
 export const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
 export const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model, m.provider)})
@@ -131,8 +131,9 @@ function CompanyLimits({company, now}: {company: Company; now: number}) {
     <span className="limit-windows">{a.windows.map((w, i) => <span key={i} className={percent(w) <= low ? 'low' : ''}>{w.label}<i className="limit-bar"><i style={{width: percent(w) + '%'}}/></i><b>{percent(w)}%</b>{until(w.resets_at, now)}</span>)}</span></div>)}</div>
 }
 
+const noLimits: Limits = new Map()
 /** The models by company, with what is left of each company's limits beside its name. */
-export function ModelList({groups: companies, recent, head = say('최근'), limits}: {groups: {id: string; name: string; rows: Found[]}[]; /** These stand first, under their head. */ recent: Found[]; head?: string; limits: Limits}) {
+export function ModelList({groups: companies, recent, head = say('최근'), limits = noLimits}: {groups: {id: string; name: string; rows: Found[]}[]; /** These stand first, under their head. */ recent: Found[]; head?: string; limits?: Limits}) {
   const [query, setQuery] = useState('')
   const now = useNow()
   const needle = query.trim().toLowerCase()
@@ -140,7 +141,7 @@ export function ModelList({groups: companies, recent, head = say('최근'), limi
   const rows = [
     ...(needle ? [] : recent).map((r, i) => i ? r : {...r, head: <div className="pick-group">{head}</div>}),
     // The one in use is marked where it comes first.
-    ...groups.flatMap(g => g.rows.map((r, i) => ({...r, on: r.on && !!needle, head: !i && <><div className="pick-group">{g.name}</div>{limits.has(g.id) && <CompanyLimits company={limits.get(g.id)!} now={now}/>}</>}))),
+    ...groups.flatMap(g => g.rows.map((r, i) => ({...r, on: r.on && (!!needle || !recent.length), head: !i && <><div className="pick-group">{g.name}</div>{limits.has(g.id) && <CompanyLimits company={limits.get(g.id)!} now={now}/>}</>}))),
   ]
   return <SearchList label={say('모델 찾기')} placeholder={say('모델 찾기')} query={query} setQuery={setQuery} rows={rows} none={say('맞는 모델이 없습니다.')}/>
 }

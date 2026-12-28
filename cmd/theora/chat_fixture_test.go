@@ -81,13 +81,13 @@ func (c *testConsole) createConversationWithMode(repo, text, mode string) string
 
 func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {
 	c.t.Helper()
-	c.listChatModels(target.Provider)
+	c.listChatModels()
 	return c.createListedConversation(repo, text, mode, target)
 }
 
-func (c *testConsole) listChatModels(provider string) {
+func (c *testConsole) listChatModels() {
 	c.t.Helper()
-	c.call("POST", "/api/models/refresh", map[string]string{"provider": provider}, 200)
+	c.call("POST", usedModelsPath+"/refresh", nil, 200)
 }
 
 func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {

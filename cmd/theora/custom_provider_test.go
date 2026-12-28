@@ -167,7 +167,7 @@ func TestCustomProviderConversationAddress(t *testing.T) {
 	c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{}}, 200)
 	localProvider(c, "http://localhost:8082/v1", "responses")
 	c.call("POST", "/api/accounts", account, 200)
-	c.listChatModels(model.Provider)
+	c.listChatModels()
 	close(release)
 	waitConsole(t, events, "conversation stopped", func() bool {
 		var view struct{ Status, Error string }

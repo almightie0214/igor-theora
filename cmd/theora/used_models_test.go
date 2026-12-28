@@ -96,7 +96,7 @@ func TestUsedModelsDiscoverCatalog(t *testing.T) {
 	events = c.events(t.Context(), "")
 	waitFailure(4)
 	offline.Store(false)
-	c.call("POST", "/api/models/refresh", map[string]string{"provider": "openai"}, 200)
+	c.listChatModels()
 	c.waitUsedModels(events, "recovered OpenAI catalog", discovered)
 }
 

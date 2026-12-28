@@ -102,7 +102,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   })
   await open('/settings/models')
   ;(await button('구현자 모델 추가')).click()
-  ;(await element('[role="menuitem"]','astra')).click()
+  ;(await element('.pick-pop [role="option"]','astra')).click()
   await element('.model-pick','Codex · CLI')
   ;(await button('구현자 1번째 우선 처리')).click()
   await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
@@ -188,6 +188,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   const pick = await element('button.um-pick') as HTMLButtonElement
   expect(pick.textContent).toBe('3 / 4')
   expect(pick.querySelector('.um-count')?.textContent).toBe('3 / 4')
+  pick.focus()
   pick.click()
   const search = await element('input[aria-label="모델 찾기"]') as HTMLInputElement
   await vi.waitFor(() => expect(document.activeElement).toBe(search))
@@ -250,7 +251,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   expect(lookUp).toHaveBeenCalledTimes(1)
 })
 
-it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 메뉴에 원인을 보인다', async () => {
+it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 펼친 자리에 원인을 보인다', async () => {
   const empty = {assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}
   reply('/api/settings/roles',{roles:empty})
   reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
@@ -260,11 +261,11 @@ it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽
   await open('/settings/models')
   await element('h2','구현자')
   expect(document.querySelector('button[aria-label="구현자 모델 추가"]')).toBeNull()
-  expect(document.querySelector('button[aria-label="판정 모델 추가"]')).not.toBeNull()
+  expect(document.querySelector('button[aria-label="판정 모델 추가"]')).toBeNull()
   fail = true
   sendEvent('settings',{})
   ;(await button('구현자 모델 추가')).click()
-  await element('[role="menu"][aria-label="구현자 모델"] [role="alert"]','목록 읽기 실패')
+  await element('.pick-pop [role="alert"]','목록 읽기 실패')
 })
 
 it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 그 역할 줄에 이유를 보이고, 빈 effort 칸은 자리 글로 보인다', async () => {

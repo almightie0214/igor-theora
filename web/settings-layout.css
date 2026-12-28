@@ -112,18 +112,18 @@ select.s-quiet:hover {background:var(--hover)}
 .kmain,.mrow {line-height:15px}
 .set-pane :is(.rules-table,.usage-table) td {height:32px}
 /* Typography belongs here, independent of the order the screens load. */
-.s-head h2,.s-dialog header,.mdlg header h2,.model-options-head h3,.tgroup,
-.set-pane :is(.role-menu h5,.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
+.s-head h2,.s-dialog header,.mdlg header h2,.tgroup,
+.set-pane :is(.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
 .set-pane,.mdlg.astryx-dialog,.s-dialog.astryx-dialog,
-.set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.mn,.kname,.role-menu button),
-.s-dialog :is(.s-row b,.model-option),.mdlg :is(.kname,.swrow,.ck b,.ck code) {font-size:13px;font-weight:400;color:var(--ink)}
-.s-head small,.s-note,.s-row small,.s-dialog small,.mdlg small,.model-option span,
+.set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.mn,.kname),
+.s-dialog .s-row b,.mdlg :is(.kname,.swrow,.ck b,.ck code) {font-size:13px;font-weight:400;color:var(--ink)}
+.s-head small,.s-note,.s-row small,.s-dialog small,.mdlg small,
 .set-pane :is(small,.usage-tiles div > span,.rule-scope,.model-order,.model-pick span,.model-window,.um-item .tag,.kdesc,.kparts,.mt,.mst,.mtools,.s-muted,.dim),
 .mdlg :is(.kdesc,.plugin-tag,.same,.mt,.pst,.dim) {font-size:12px;font-weight:400;color:var(--muted)}
 .set-pane :is(.usage-tiles b,.usage-table tr.total td) {font-weight:600}
 .set-pane :is(.model-error,.kerr,.merr),.s-dialog .model-error,.mdlg .kerr {font-size:12px}
-.mdlg .skill-choice.off .kname,.set-pane .role-menu button:disabled {color:var(--muted)}
-.set-pane :is(.um-item,.role-menu button,.um-group),.model-option {min-height:32px}
+.mdlg .skill-choice.off .kname {color:var(--muted)}
+.set-pane :is(.um-item,.um-group) {min-height:32px}
 .set-pane .um-group {font:inherit;color:inherit}
 .set-pane .um-search,.set-pane .um-empty,.set-pane .usage-table td.unk {color:var(--muted)}
 .set-pane .model-effort::placeholder {color:var(--muted)}

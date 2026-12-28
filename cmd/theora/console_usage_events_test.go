@@ -185,7 +185,7 @@ func usageReply(c *testConsole, repo, provider, title string) string {
 	events := c.events(ctx, "")
 	var created struct{ ID string }
 	body := map[string]any{"project": repo, "text": title, "model": modelTarget(provider, "chat")}
-	c.listChatModels(provider)
+	c.listChatModels()
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &created); err != nil {
 		c.t.Fatal(err)
 	}

@@ -488,7 +488,7 @@ func TestConsoleMCPLogin(t *testing.T) {
 
 func planningChat(t *testing.T, c *testConsole, repo, word string) string {
 	t.Helper()
-	c.listChatModels("openai")
+	c.listChatModels()
 	var made struct{ ID string }
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", wire{"project": repo, "model": modelTarget("openai", "chat"), "planning": true, "text": word}, 200), &made); err != nil {
 		t.Fatal(err)

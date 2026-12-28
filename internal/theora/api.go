@@ -136,7 +136,6 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/settings/providers":   a.providerSettings,
 		"PUT /api/settings/providers":   a.saveProviders,
 		"GET /api/models":               a.models,
-		"POST /api/models/refresh":      a.refreshModels,
 		"GET /api/models/used":          a.usedModels,
 		"PUT /api/models/used":          a.saveUsedModels,
 		"POST /api/models/used/refresh": a.refreshUsedModels,
