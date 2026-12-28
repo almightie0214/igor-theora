@@ -39,6 +39,7 @@ func agentConfig(t *testing.T, scenario string) config.CustomProvider {
 
 type wire = map[string]any
 type fixtureAgent struct {
+	role                                       string
 	asks                                       int // for permission
 	input                                      *json.Decoder
 	model, effort, scenario, cli, instructions string
@@ -319,6 +320,22 @@ func mcpResult(data []byte) wire {
 	insist(r.Result != nil, string(data))
 	return r.Result
 }
+func agentRole(tools []string) string {
+	switch {
+	case slices.Contains(tools, "todo"):
+		return "assistant"
+	case slices.Contains(tools, "result"):
+		return "reader"
+	case slices.Contains(tools, "spawn"):
+		return "orchestrator"
+	case slices.Contains(tools, "ask"):
+		return "implementer"
+	case slices.Contains(tools, "report"):
+		return "reviewer"
+	}
+	panic("missing role")
+}
+
 func (a *fixtureAgent) listedTools() []string {
 	a.mcp("initialize", wire{"protocolVersion": "2025-06-18"})
 	tools := a.mcp("tools/list", wire{})["tools"].([]any)
@@ -333,7 +350,7 @@ func (a *fixtureAgent) tools(names ...string) {
 	for _, name := range names {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}
-	taskShell := strings.Contains(a.instructions, "Theora 역할: implementer") || strings.Contains(a.instructions, "Theora 역할: reviewer")
+	taskShell := a.role == "implementer" || a.role == "reviewer"
 	for _, name := range []string{"shell", "shell_output", "shell_stop"} {
 		insist(slices.Contains(got, name) == taskShell, got)
 	}
@@ -347,20 +364,21 @@ func (a *fixtureAgent) invoke(name string, args wire) string {
 	return result["content"].([]any)[0].(wire)["text"].(string)
 }
 func (a *fixtureAgent) prompt(prompt string) wire {
-	a.instructions += "\n" + prompt
+	a.role = agentRole(a.listedTools())
 	if a.cli == "agy" {
-		insist(strings.Contains(a.instructions, "Theora 역할:") && !strings.Contains(prompt, "Theora 역할:"), "missing append")
+		insist(a.instructions != "" && !strings.Contains(prompt, a.instructions), "missing append")
 	}
+	a.instructions += "\n" + prompt
 	switch {
-	case strings.Contains(a.instructions, "Theora 역할: assistant"):
+	case a.role == "assistant":
 		a.assistant(prompt)
-	case strings.Contains(a.instructions, "Theora 역할: reader"):
+	case a.role == "reader":
 		return a.reader()
-	case strings.Contains(a.instructions, "Theora 역할: orchestrator"):
+	case a.role == "orchestrator":
 		a.plan()
-	case strings.Contains(a.instructions, "Theora 역할: implementer"):
+	case a.role == "implementer":
 		a.work()
-	case strings.Contains(a.instructions, "Theora 역할: reviewer"):
+	case a.role == "reviewer":
 		a.review()
 	default:
 		panic("missing role")

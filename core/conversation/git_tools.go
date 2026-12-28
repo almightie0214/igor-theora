@@ -18,8 +18,8 @@ const pushTool, fetchTool = "git_push", "git_fetch"
 
 func (l *live) gitTools() []session.HarnessTool {
 	return []session.HarnessTool{
-		harness(pushTool, "작업 폴더의 지금 브랜치를 origin의 같은 이름으로 올린다(push). 원격의 커밋을 덮어쓰지 않는다.", map[string]any{}, []string{}, l.gitPush),
-		harness(fetchTool, "origin의 브랜치들을 읽어 origin/ 이름들을 새로 고친다(fetch). 파일과 지금 브랜치는 그대로다.", map[string]any{}, []string{}, l.gitFetch),
+		harness(pushTool, lang.Say("작업 폴더의 지금 브랜치를 origin의 같은 이름으로 올린다(push). 원격의 커밋을 덮어쓰지 않는다."), map[string]any{}, []string{}, l.gitPush),
+		harness(fetchTool, lang.Say("origin의 브랜치들을 읽어 origin/ 이름들을 새로 고친다(fetch). 파일과 지금 브랜치는 그대로다."), map[string]any{}, []string{}, l.gitFetch),
 	}
 }
 

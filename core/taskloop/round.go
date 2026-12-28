@@ -2,7 +2,6 @@ package taskloop
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -16,8 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed orchestrator.md
-var orchestratorContract string
+var orchestratorContract = lang.Load("orchestrator.md")
 
 type roundVerdict struct {
 	ConflictAccepted bool `json:"conflict_accepted"`
@@ -119,7 +117,7 @@ func (r *run) coordinate() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract + "\n" + changeRestrictions, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract.Text() + "\n" + changeRestrictions(), TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	inbox := make(chan []session.Message, 2)
 	if r.notice != "" {
@@ -133,7 +131,7 @@ func (r *run) coordinate() (string, error) {
 	var replacedRound int
 	for {
 		r.mu.Lock()
-		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
+		s.Brief = brief + lang.Say("\n\n# Handoff\n") + r.handoffTextLocked()
 		r.mu.Unlock()
 		res, err := r.session(r.ctx, "", s, nil, checkpoint)
 		checkpoint = store.Checkpoint{}
@@ -404,7 +402,7 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 			h.FailureKeys = append(h.FailureKeys, key)
 			h.Findings = append(h.Findings, session.Finding{
 				Number: nextNumber(), FailureKey: key, Location: c.Command,
-				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
+				Observation: lang.Say("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
 				Expected:    checkExpectation(c),
 			})
 		}

@@ -24,7 +24,7 @@ func (l *live) take(all bool) ([]session.Message, error) {
 			m.Text = strings.TrimSpace(w.Body + "\n\n" + lang.Say("[보고 있는 것]") + " " + codeSpan(w.Looking))
 		}
 		if only := l.readsLocked(); only != nil {
-			m.Text = strings.TrimSpace(m.Text + "\n\n" + only.mark)
+			m.Text = strings.TrimSpace(m.Text + "\n\n" + only.mark())
 		}
 		for _, name := range w.Images {
 			img, err := readImage(l.c.Dir, name)

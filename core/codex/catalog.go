@@ -27,9 +27,6 @@ type Model struct {
 	ManualOnly bool // The model has an override but was absent from the provider catalog.
 }
 
-// ProbeInstructions open every short request that measures a model's effort levels.
-const ProbeInstructions = "Reply with OK."
-
 // MeasuredEffort is the outcome of a request sent to the model with one effort level.
 type MeasuredEffort struct {
 	Effort    string `json:"effort"`

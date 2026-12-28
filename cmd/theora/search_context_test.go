@@ -26,7 +26,7 @@ func TestChatSearchReference(t *testing.T) {
 	receive(t, provider, s.events, "find").reply <- testdir.Reply(find)
 	next := receive(t, provider, s.events, "search results")
 	text := testdir.ToolOutput(next.input, find.CallID)
-	_, ref, _ := strings.Cut(text, "read_id=")
+	shown, ref, _ := strings.Cut(text, "read_id=")
 	var id int
 	if _, err := fmt.Sscanf(ref, "%d", &id); err != nil || strings.Contains(text, "private gap") || strings.Count(text, "chapter.txt:") != 7 || !strings.Contains(text, "chapter.txt:8-east") {
 		t.Fatalf("bad merged search windows: %s", text)
@@ -47,7 +47,11 @@ func TestChatSearchReference(t *testing.T) {
 		t.Errorf("edit: %s", got)
 	}
 	next.reply <- testdir.Text("Done.")
-	s.chatFinish(word)
+	steps := toolSteps(s.chatFinish(word))
+	s.call("PUT", "/api/settings/console", wire{"language": "ja"}, 200)
+	if got := s.toolStep(s.path, steps[0].ID).Output; got == "" || got != shown {
+		t.Fatalf("search result after changing language: %q", got)
+	}
 	got, err := os.ReadFile(filepath.Join(repo, name))
 	want := strings.NewReplacer("north", "North", "east", "East").Replace(before)
 	if err != nil || string(got) != want {

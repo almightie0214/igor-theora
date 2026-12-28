@@ -222,7 +222,7 @@ func TestTaskMissingUsage(t *testing.T) {
 					t.Error(e)
 					return
 				}
-				if q.Instructions == codex.ProbeInstructions {
+				if testdir.IsProbe(q) {
 					testdir.WriteModelResponse(t, w, testdir.Text("OK"))
 					return
 				}
@@ -350,7 +350,7 @@ func TestUsageAfterPush(t *testing.T) {
 				t.Error(e)
 				return
 			}
-			if q.Instructions != codex.ProbeInstructions && q.Model == "author" && authors.Add(1) > 1 {
+			if !testdir.IsProbe(q) && q.Model == "author" && authors.Add(1) > 1 {
 				w.Header().Set("Content-Type", "text/event-stream")
 				io.WriteString(w, "data: "+`{"type":"response.completed","response":{"id":"resp_conflict"}}`+"\n\n")
 				return

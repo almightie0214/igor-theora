@@ -48,15 +48,15 @@ func decodeOnly(raw json.RawMessage, v any) error {
 func (l *live) taskTool() session.HarnessTool {
 	str := map[string]string{"type": "string"}
 	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
-	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str,
-		"base":     map[string]any{"type": "string", "description": "브랜치. Git 저장소가 아니면 만들 브랜치 이름(보통 main)이다."},
+	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": lang.Say("한 줄 제목")}, "outcome": str,
+		"base":     map[string]any{"type": "string", "description": lang.Say("브랜치. Git 저장소가 아니면 만들 브랜치 이름(보통 main)이다.")},
 		"criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
-	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 프로젝트 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 프로젝트 폴더 기준이다."}
+	props["repo"] = map[string]string{"type": "string", "description": lang.Say("Task를 등록할 프로젝트의 폴더. 생략하면 대화의 프로젝트 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 프로젝트 폴더 기준이다.")}
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "design"} {
 		props[k] = array(str)
 	}
-	props["exclude"] = map[string]any{"type": "array", "items": str, "description": "작업 폴더 맨 위부터의 경로. `.gitignore`가 무시하는 경로는 이미 빠지므로 적지 않는다."}
-	return harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다. 서로 기다리지 않아도 되는 일이 여럿이면 한 번에 모두 준다. 사람이 카드 한 장에서 저마다 확인한다. 모두 바로 시작하고 순서는 정할 수 없다.",
+	props["exclude"] = map[string]any{"type": "array", "items": str, "description": lang.Say("작업 폴더 맨 위부터의 경로. `.gitignore`가 무시하는 경로는 이미 빠지므로 적지 않는다.")}
+	return harness("task_add", lang.Say("확인한 명세와 사람 원문으로 Task를 등록하고 실행한다. 서로 기다리지 않아도 되는 일이 여럿이면 한 번에 모두 준다. 사람이 카드 한 장에서 저마다 확인한다. 모두 바로 시작하고 순서는 정할 수 없다."),
 		map[string]any{"tasks": array(object(props, "title", "outcome", "base", "criteria", "out_of_scope"))}, []string{"tasks"}, l.addTasks)
 }
 

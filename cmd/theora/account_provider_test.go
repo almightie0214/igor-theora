@@ -188,7 +188,7 @@ func accountProbe(t *testing.T, w http.ResponseWriter, r *http.Request, provider
 		t.Error(err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	if !bytes.Contains(raw, []byte(codex.ProbeInstructions)) {
+	if !bytes.Contains(raw, []byte(`"OK"`)) {
 		return false
 	}
 	switch provider {

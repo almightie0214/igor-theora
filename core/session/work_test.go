@@ -30,7 +30,7 @@ func TestShellCommandTimeout(t *testing.T) {
 		{"assistant default", "assistant", `{"command":"echo ready"}`, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, err := shell.parse(tc.input)
+			a, err := shell().parse(tc.input)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -18,12 +18,14 @@ import (
 const forkFolder = "fork-"
 
 // forkedHere is what the assistant hears where the fork leaves the other conversation.
-const forkedHere = "사람이 여기서 새 대화로 갈라 나왔다. 앞의 내용은 원래 대화의 사본이고, 원래 대화는 따로 이어진다. " +
-	"그 뒤로 파일이 바뀌었을 수 있으므로 앞에서 읽은 내용과 다를 수 있다."
+func forkedHere() string {
+	return lang.Say("사람이 여기서 새 대화로 갈라 나왔다. 앞의 내용은 원래 대화의 사본이고, 원래 대화는 따로 이어진다. 그 뒤로 파일이 바뀌었을 수 있으므로 앞에서 읽은 내용과 다를 수 있다.")
+}
 
 // forkedApart is what it hears when the fork has files of its own.
-const forkedApart = "사람이 여기서 새 대화로 갈라 나왔다. 앞의 내용은 원래 대화의 사본이고, 원래 대화는 따로 이어진다. " +
-	"파일은 이 답이 끝났을 때의 것이고, 이 뒤로 이 대화가 고치는 것은 이 대화의 폴더에만 있다."
+func forkedApart() string {
+	return lang.Say("사람이 여기서 새 대화로 갈라 나왔다. 앞의 내용은 원래 대화의 사본이고, 원래 대화는 따로 이어진다. 파일은 이 답이 끝났을 때의 것이고, 이 뒤로 이 대화가 고치는 것은 이 대화의 폴더에만 있다.")
+}
 
 // Fork makes a conversation that goes on from an answer of another, in the same folder, or apart in a worktree with the
 // files as they were then. Nothing runs in it until the person says something. The other one can be at work meanwhile.
@@ -36,9 +38,9 @@ func (e *Engine) Fork(ctx context.Context, id string, answer int64, apart bool) 
 	if err != nil {
 		return "", err
 	}
-	text := forkedHere
+	text := forkedHere()
 	if apart {
-		text = forkedApart
+		text = forkedApart()
 	}
 	return e.fork(ctx, c, store.Fork{Answer: answer}, session.Until{Answer: offset}, text, apart)
 }
@@ -59,7 +61,7 @@ func (e *Engine) Carry(ctx context.Context, id string) (fork string, err error) 
 	if err != nil {
 		return "", err
 	}
-	return e.fork(ctx, c, store.Fork{Answer: answer, Carried: true}, session.Until{}, forkedHere, false)
+	return e.fork(ctx, c, store.Fork{Answer: answer, Carried: true}, session.Until{}, forkedHere(), false)
 }
 
 var errAtWork = lang.Errorf("답이 끝난 뒤에 할 수 있습니다")

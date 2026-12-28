@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec, field string) HarnessTool {
+func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex.ToolSpec, field string, schema func() json.RawMessage) HarnessTool {
 	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
 		if refused := c.refusal(s); refused != "" || s.Role != "assistant" {
 			return refused, nil
@@ -32,7 +32,7 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 			return ToolResult{Text: string(formatted), Failed: failed}, nil
 		}}
 	}
-	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
+	return HarnessTool{ToolSpec: spec, questionSchema: schema, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
 			return ToolResult{Failed: true, Text: "error: " + lang.Say("외부 자료를 읽지 못함: provider: roles.reader 설정 없음")}, nil
 		}
@@ -58,7 +58,7 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 	}}
 }
 
-func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
+func questionSchema(raw json.RawMessage) (string, func() json.RawMessage, error) {
 	var source map[string]any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -74,12 +74,14 @@ func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
 	for props[key] != nil {
 		key = "theora_" + key
 	}
-	props[key] = map[string]string{"type": "string", "description": "외부 출력에서 읽는 모델이 확인할 질문"}
 	schema["properties"] = props
 	required, _ := schema["required"].([]string)
 	schema["required"] = append(required, key)
-	data, err := json.Marshal(schema)
-	return key, data, err
+	return key, func() json.RawMessage {
+		props[key] = map[string]string{"type": "string", "description": lang.Say("외부 출력에서 읽는 모델이 확인할 질문")}
+		data, _ := json.Marshal(schema)
+		return data
+	}, nil
 }
 
 func externalOutput(r *mcp.CallToolResult) string {

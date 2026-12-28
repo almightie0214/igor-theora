@@ -195,7 +195,7 @@ func (s *conversation) finishBackground() error {
 			errs = append(errs, err)
 		}
 		if s.work != nil {
-			item := message(fmt.Sprintf("background %d: %s", id, result))
+			item := message(lang.Say("background %d: %s", id, result))
 			s.work.Item = len(s.log.ends)
 			s.log.add("status", item, s.work)
 			s.recordCompletion(item, s.work)

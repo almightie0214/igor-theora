@@ -14,8 +14,34 @@ import (
 	"sync/atomic"
 )
 
-//go:embed */text.json
+//go:embed */text.json */*.md
 var files embed.FS
+
+// Document holds the source and the available translations of one instruction file.
+type Document map[Language]string
+
+// Load requires the source at package initialization. Select the language only when reading.
+func Load(name string) Document {
+	doc := Document{}
+	for l := range tables() {
+		data, err := files.ReadFile(string(l) + "/" + name)
+		if err != nil {
+			if l == Korean {
+				panic(err)
+			}
+			continue
+		}
+		doc[l] = string(data)
+	}
+	return doc
+}
+
+func (d Document) Text() string {
+	if text, ok := d[Current()]; ok {
+		return text
+	}
+	return d[Korean]
+}
 
 // Language is "ko" or the name of a table's folder.
 type Language string
@@ -72,6 +98,12 @@ func Set(l Language) {
 	if Current() != l {
 		chosen.Store(&l)
 	}
+}
+
+// Watch reports whether the selection changed, even if it changed back.
+func Watch() func() bool {
+	before := chosen.Load()
+	return func() bool { return chosen.Load() != before }
 }
 
 func Current() Language {

@@ -75,9 +75,9 @@ func (l *live) browseTools() []session.HarnessTool {
 	number := map[string]any{"type": "integer"}
 	keys := []string{"Enter", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"}
 	var picture []byte
-	h := harness(browserTool, `사람도 패널에서 보는 브라우저의 페이지를 쓴다. 한 번에 action 하나만 한다.
+	h := harness(browserTool, lang.Say(`사람도 패널에서 보는 브라우저의 페이지를 쓴다. 한 번에 action 하나만 한다.
 open(url): 연다. look(question, offset): 페이지의 글과, 누르거나 쓸 수 있는 것의 [번호]를 읽는다. 이 PC의 페이지면 그림도 온다. 바깥 페이지면 question을 주고, 읽는 모델의 답을 받는다. click(ref): 그 번호를 누른다. type(ref, text, enter): 그 칸의 글을 text로 바꾼다. 고르는 목록이면 고를 것의 이름을 준다. enter가 true면 Enter도 누른다. key(key), scroll(to), size(width). errors: 이 PC의 페이지에서 난 오류와 실패한 요청. handover: 로그인이나 사람인지 묻는 문제처럼 사람이 할 일이 나온 페이지를 사람에게 넘긴다.
-번호는 마지막 look의 것이다. 다른 사이트로 가려면 open을 쓴다.`,
+번호는 마지막 look의 것이다. 다른 사이트로 가려면 open을 쓴다.`),
 		map[string]any{"action": word("open", "look", "click", "type", "key", "scroll", "size", "errors", "handover"), "url": word(), "question": word(), "offset": number, "ref": number,
 			"text": word(), "enter": map[string]any{"type": "boolean"}, "key": word(keys...), "to": word("up", "down"), "width": word("phone", "tablet", "pc")},
 		[]string{"action"}, func(ctx context.Context, _ json.RawMessage) (text string, err error) {
@@ -291,7 +291,7 @@ func (e *Engine) GiveBrowser(id string, p *browser.Page) error {
 	}
 	line := lang.Say("브라우저를 모델에게 돌려줌 · %s", shownAddress(at))
 	if err := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"browser": true, "shown": line,
-		"text": "사람이 브라우저를 돌려주었다. look으로 지금 페이지를 보고 하던 일을 이어서 한다."}); err != nil {
+		"text": lang.Say("사람이 브라우저를 돌려주었다. look으로 지금 페이지를 보고 하던 일을 이어서 한다.")}); err != nil {
 		return err
 	}
 	e.wakeLocked(c)

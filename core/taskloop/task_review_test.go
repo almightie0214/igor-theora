@@ -92,10 +92,10 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 	)
 	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
 		file, title, number := "one.txt", "One", 1
-		if testdir.ContainsText(q, "# Piece p2") {
+		if testdir.ContainsText(q, "write chapter two") {
 			file, title, number = "two.txt", "Two", 2
 		}
-		if testdir.ContainsText(q, "# 지적") {
+		if testdir.ContainsText(q, "heading missing") {
 			// Exercise both file replacement tools while the other piece saves its work.
 			fix := gateFixed("added heading to "+file, number)
 			if number == 1 {
@@ -112,7 +112,7 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 	check := func(_ *http.Request, q codex.Request) (codex.Response, error) {
 		prompt := q.Items[len(q.Items)-1].Text
 		for _, finding := range findings {
-			if strings.HasPrefix(prompt, fmt.Sprintf("# Piece p%d\n", finding.Number)) {
+			if strings.Contains(prompt, "\nwrite chapter "+strings.TrimSuffix(finding.Location, ".txt")) {
 				return gateClosed(true, finding.Number), nil
 			}
 		}

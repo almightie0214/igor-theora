@@ -16,9 +16,9 @@ import (
 // does not until it is named here. A command runs when it is one that changes nothing, where nothing can be written.
 type onlyReading struct {
 	tools   []string
-	mcp     bool   // the person is asked of each call
-	refusal error  // what the assistant hears of the rest
-	mark    string // goes with the person's words meanwhile
+	mcp     bool          // the person is asked of each call
+	refusal error         // what the assistant hears of the rest
+	mark    func() string // goes with the person's words meanwhile
 }
 
 var readers = []string{"read", "search", "recall", "past", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}

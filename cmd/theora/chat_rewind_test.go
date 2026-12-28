@@ -9,6 +9,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -261,19 +262,41 @@ func planLanguage(t *testing.T, s *chatSession, provider chatProvider) {
 	s.chatFinish("Plan the binding.")
 }
 
+// Compare what the provider received with the selected source, including fallback.
+func checkPromptLanguage(t *testing.T, req codex.Request, l lang.Language) {
+	t.Helper()
+	doc := lang.Load("assistant.md")
+	text := doc[l]
+	if text == "" {
+		text = doc[lang.Korean]
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	if !strings.HasPrefix(req.Instructions, first) || !slices.ContainsFunc(req.Tools, func(spec codex.ToolSpec) bool {
+		return spec.Name == "task_status" && spec.Description == l.Say("Task 진행 상태를 본다.")
+	}) {
+		t.Fatalf("wrong instructions or tools for %s", l)
+	}
+}
+
 // A canvas notice is read back from the conversation and sent with the next request.
 func canvasNotice(t *testing.T, s *chatSession, provider chatProvider) string {
 	t.Helper()
 	const line = "Added the drawing \"Cover\" to the canvas"
 	s.sendMessage(s.path, "Draw the cover.")
-	receive(t, provider, s.events, "drawing").reply <- testdir.CallReply("show_visual", "title", "Two\nLines", "html", "<p>Cover</p>")
+	drawing := receive(t, provider, s.events, "drawing")
+	checkPromptLanguage(t, drawing.input, "en")
+	drawing.reply <- testdir.CallReply("show_visual", "title", "Two\nLines", "html", "<p>Cover</p>")
 	retry := receive(t, provider, s.events, "drawing error")
 	problem, _, _ := strings.Cut(testdir.ToolOutput(retry.input, ""), "\nusage:")
 	if !strings.Contains(problem, "title becomes the frame name") || !strings.Contains(problem, "must be a single line") {
 		t.Fatalf("untranslated tool error: %q", problem)
 	}
+	s.call("PUT", "/api/settings/console", wire{"language": "ja"}, 200)
 	retry.reply <- testdir.CallReply("show_visual", "title", "Cover", "html", "<p>Cover</p>")
-	receive(t, provider, s.events, "after drawing").reply <- testdir.Text("Drawn.")
+	after := receive(t, provider, s.events, "after drawing")
+	checkPromptLanguage(t, after.input, "ja")
+	s.call("PUT", "/api/settings/console", wire{"language": "en"}, 200)
+	after.reply <- testdir.Text("Drawn.")
 	for _, step := range toolSteps(s.chatFinish("Draw the cover.")) {
 		if step.Name == "show_visual" && step.Status == "failed" && s.toolStep(s.path, step.ID).Output != problem {
 			t.Fatal("the tool error changed between model and screen")

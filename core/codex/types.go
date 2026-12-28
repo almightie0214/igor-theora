@@ -153,7 +153,7 @@ type File struct {
 
 // Text is a text file as a provider reads it: its name, then its content.
 func (f File) Text() string {
-	return "[첨부 파일] " + f.Name + "\n" + string(f.Data)
+	return lang.Say("[첨부 파일]") + " " + f.Name + "\n" + string(f.Data)
 }
 
 // stored keeps the file whole, the part a transcript reads back.

@@ -16,7 +16,8 @@ func notes(decision string) codex.Response {
 }
 
 func isMemo(req codex.Request) bool {
-	return strings.HasPrefix(req.Items[len(req.Items)-1].Text, "작업 메모를 JSON")
+	last := req.Items[len(req.Items)-1]
+	return last.Role == "user" && strings.Contains(last.Text, "replacement") && strings.Contains(last.Text, "discarded")
 }
 
 func lines(v conversation.View, kind string) (found []conversation.Item) {

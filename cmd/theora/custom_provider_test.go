@@ -285,7 +285,7 @@ func TestCustomProviderMeasuredDefault(t *testing.T) {
 	})
 	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
-			if q, err := testdir.ReadModelRequest(r); err == nil && q.Instructions == codex.ProbeInstructions {
+			if q, err := testdir.ReadModelRequest(r); err == nil && testdir.IsProbe(q) {
 				probes.Add(1)
 			}
 		}

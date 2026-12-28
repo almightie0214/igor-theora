@@ -150,6 +150,9 @@ func (r *replay) completeRestore() error {
 	}
 	r.finish()
 	r.restoreTaskBrief()
+	instructions, tools := r.prompt()
+	r.head.Tools = tools
+	r.updateInstructions(instructions)
 	if err := r.recordTools(); err != nil {
 		return err
 	}
@@ -176,6 +179,7 @@ func (r *replay) recordTools() error {
 	}
 	now, err := json.Marshal(r.head.Tools)
 	if err == nil && !bytes.Equal(then, now) {
+		r.external = ""
 		r.log.add("tools", r.head.Tools, nil)
 	}
 	return err
@@ -289,7 +293,7 @@ func (r *replay) readRefusal(row transcriptRow) error {
 	return nil
 }
 
-func (r *replay) keepMissing() {
+func (r *conversation) keepMissing() {
 	if r.Tools.Missing == nil {
 		return
 	}
@@ -312,36 +316,9 @@ func (r *replay) bind(data json.RawMessage) error {
 	}
 	r.head.RunID = h.RunID
 	r.started = h.Started
-	if r.Role == "assistant" || r.Role == "reviewer" {
-		var err error
-		r.builtins, err = r.Tools.forRole(r.Role)
-		if err != nil {
-			return err
-		}
-		r.keepMissing()
-		r.head.Tools = r.toolSpecs()
-		if r.Contract != "" {
-			r.head.Instructions = r.instructions()
-		}
-		return nil
-	}
-	callbacks := r.Tools.Harness
-	r.Tools.Harness = nil
 	var err error
 	r.builtins, err = r.Tools.forRole(r.Role)
-	if err != nil {
-		return err
-	}
-	for _, spec := range r.head.Tools {
-		if slices.ContainsFunc(r.builtins, func(t tool) bool { return t.name == spec.Name }) {
-			continue
-		}
-		i := slices.IndexFunc(callbacks, func(h HarnessTool) bool { return h.Name == spec.Name && h.Run != nil })
-		if i >= 0 {
-			r.Tools.Harness = append(r.Tools.Harness, HarnessTool{ToolSpec: spec, Run: callbacks[i].Run})
-		}
-	}
-	return nil
+	return err
 }
 
 func destination(resp codex.Response) codex.Destination {

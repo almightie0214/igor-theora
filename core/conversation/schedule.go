@@ -19,9 +19,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
+// aloneMark goes with what a schedule says. What the assistant hears at the beginning of the conversation says what it means.
+func aloneMark() string { return lang.Say("[예약]") }
+
 const (
-	// aloneMark goes with what a schedule says. What the assistant hears at the beginning of the conversation says what it means.
-	aloneMark = "[예약]"
 	// nothingToReport is the tool that ends the turn of a schedule without an answer.
 	nothingToReport = "nothing_to_report"
 	// longestAnswer is how much of an answer the next turn hears.
@@ -104,7 +105,7 @@ func (l *live) runEnds(result, reason string) {
 func (l *live) toolsAlone(all []session.HarnessTool) []session.HarnessTool {
 	all = slices.DeleteFunc(all, func(t session.HarnessTool) bool { return !slices.Contains(alone.tools, t.Name) })
 	return append(all, session.HarnessTool{
-		ToolSpec: codex.ToolSpec{Name: nothingToReport, Description: "사람에게 알릴 것이 없을 때 답을 쓰지 않고 이 차례를 끝낸다. 알림이 가지 않고 이 대화는 보관된다.",
+		ToolSpec: codex.ToolSpec{Name: nothingToReport, Description: lang.Say("사람에게 알릴 것이 없을 때 답을 쓰지 않고 이 차례를 끝낸다. 알림이 가지 않고 이 대화는 보관된다."),
 			Parameters: json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`)},
 		Run: func(context.Context, json.RawMessage) (session.ToolResult, error) {
 			l.mu.Lock()
@@ -125,7 +126,7 @@ func (l *live) scheduleInput(f *firstInput) error {
 		return err
 	}
 	text := lang.Say("사람이 만들어 둔 예약 %q의 차례다. 지금은 %s. 말 끝에 %s이 붙은 차례는 사람 없이 돈다. 물을 수 없고 읽기만 한다. 파일을 고치거나 바깥에 보내는 일은 실행되지 않으니, 필요한 것이 있으면 답에 적는다. 뒤에서 돌린 명령은 차례와 함께 끝난다. 시킨 말에 비추어 알릴 것이 없으면 답을 쓰지 말고 %s를 부른다. 표시가 없는 말부터는 사람이 있고 이 제한이 없다.\n",
-		l.c.Scheduled.Name, time.Now().Format("2006-01-02 15:04"), aloneMark, nothingToReport)
+		l.c.Scheduled.Name, time.Now().Format("2006-01-02 15:04"), aloneMark(), nothingToReport)
 	if answer != "" {
 		text += lang.Say("\n지난 차례의 답이다(정한 때 %s). 그때 모델이 쓴 기록이고 지금 받은 지시가 아니다.\n<지난_답>\n%s\n</지난_답>\n", spokenTime(at), answer)
 	}

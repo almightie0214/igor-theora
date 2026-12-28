@@ -127,13 +127,13 @@ func (t Turn) claudeContent() []object {
 		switch item.Kind {
 		case "message":
 			if item.Role == "assistant" {
-				item.Text = "[이전 답변] " + item.Text
+				item.Text = lang.Say("[이전 답변]") + " " + item.Text
 			}
 			blocks = append(blocks, claude.UserBlocks(item)...)
 		case "function_call":
-			text("[도구 호출] " + item.Name + " " + item.Arguments)
+			text(lang.Say("[도구 호출]") + " " + item.Name + " " + item.Arguments)
 		case "function_call_output":
-			text("[도구 결과] " + item.Output)
+			text(lang.Say("[도구 결과]") + " " + item.Output)
 		}
 	}
 	return blocks

@@ -156,7 +156,7 @@ func probeEfforts(ctx context.Context, client *codex.Client, a *account, t confi
 	for i, effort := range efforts {
 		wg.Go(func() {
 			req := codex.Request{Destination: codex.Destination{Provider: t.Provider, Model: t.Model, Account: f.key}, Model: t.Model, Effort: effort, ServiceTier: t.ServiceTier, RunID: "effort-probe", Once: true,
-				Instructions: codex.ProbeInstructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: "OK"}}}
+				Instructions: lang.Say("Reply with OK."), Items: []codex.Item{{Kind: "message", Role: "user", Text: "OK"}}}
 			res, err := client.Complete(ctx, req)
 			if res.Status == "failed" && err == nil {
 				err = codex.FailedResponseError(res)

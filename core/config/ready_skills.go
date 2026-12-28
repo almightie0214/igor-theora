@@ -1,30 +1,35 @@
 package config
 
 import (
-	"embed"
-	"io/fs"
+	"errors"
+	"maps"
 	"os"
-	"path"
+	"path/filepath"
+	"slices"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-//go:embed skills
-var readySkills embed.FS
-
-// ReadySkills names the skills that come with Theora. The person adds one to their own, and may change it there.
-func ReadySkills() []string {
-	entries, _ := readySkills.ReadDir("skills")
-	var names []string
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return names
+var readySkills = map[string]lang.Document{
+	"debug":   lang.Load("skill-debug.md"),
+	"wrap-up": lang.Load("skill-wrap-up.md"),
 }
 
-// CopyReadySkill writes one into a folder that is not there yet.
+func ReadySkills() []string { return slices.Sorted(maps.Keys(readySkills)) }
+
+// CopyReadySkill installs the selected translation once.
 func CopyReadySkill(name, dir string) error {
-	files, err := fs.Sub(readySkills, path.Join("skills", name))
+	doc, ok := readySkills[name]
+	if !ok {
+		return os.ErrNotExist
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "SKILL.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return err
 	}
-	return os.CopyFS(dir, files)
+	_, err = file.WriteString(doc.Text())
+	return errors.Join(err, file.Close())
 }

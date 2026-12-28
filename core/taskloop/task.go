@@ -247,15 +247,19 @@ func (g Task) validatePaths() error {
 	return nil
 }
 func (g Task) brief() string {
-	return g.designBrief() + "# Task\n" + jsonText(map[string]any{"title": g.Title, "outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
+	return g.briefIn(lang.Current())
 }
 
-func (g Task) designBrief() string {
+func (g Task) briefIn(l lang.Language) string {
+	return g.designBrief(l) + l.Say("# Task\n") + jsonText(map[string]any{"title": g.Title, "outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
+}
+
+func (g Task) designBrief(l lang.Language) string {
 	if len(g.designFiles) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("# Task 설계서\n등록할 때 고정한 아래 본문을 기준으로 작업하고 판정한다.\n")
+	b.WriteString(l.Say("# Task 설계서\n등록할 때 고정한 아래 본문을 기준으로 작업하고 판정한다.\n"))
 	for _, file := range g.designFiles {
 		fmt.Fprintf(&b, "\n## %s\n%s\n", file.Path, file.Content)
 	}
