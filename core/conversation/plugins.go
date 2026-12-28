@@ -117,7 +117,7 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 		if lines := strings.Split(detail, "\n"); len(lines) > 5 {
 			detail = strings.Join(lines[len(lines)-5:], "\n")
 		}
-		return "", fmt.Errorf("%s %s", sandbox.Outcome(res.Exit, res.Stopped), detail)
+		return "", lang.Errorf("%s %s", sandbox.Outcome(res.Exit, res.Stopped), detail)
 	}
 	out := strings.TrimSpace(string(res.Stdout))
 	var reply struct {
@@ -146,7 +146,7 @@ type hookAccess struct {
 	plugin string
 	mu     sync.Mutex
 	active bool
-	denied []string
+	denied *lang.Text
 }
 
 func (h *hookAccess) decide(ctx context.Context, host string, port int, commands []string) (bool, string) {
@@ -155,14 +155,19 @@ func (h *hookAccess) decide(ctx context.Context, host string, port int, commands
 		h.mu.Lock()
 		late := !h.active || len(commands) == 0
 		if !late {
-			h.denied = append(h.denied, host+" · "+reason)
+			line := lang.Textf("%s · %s", host, reason)
+			if h.denied == nil {
+				h.denied = line
+			} else {
+				h.denied = lang.Textf("%s, %s", h.denied, line)
+			}
 		}
 		h.mu.Unlock()
 		if late {
 			h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
 		}
 	}
-	return allow, reason
+	return allow, reason.Error()
 }
 
 func (h *hookAccess) finish() {
@@ -171,7 +176,7 @@ func (h *hookAccess) finish() {
 	denied := h.denied
 	h.denied = nil
 	h.mu.Unlock()
-	if len(denied) > 0 {
-		h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, strings.Join(denied, ", ")))
+	if denied != nil {
+		h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, denied))
 	}
 }

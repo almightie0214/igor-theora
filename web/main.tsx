@@ -3,7 +3,6 @@ import { GrantAccess } from './Sandbox'
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
-import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
 import { Theme } from '@astryxdesign/core/theme'
 import '@astryxdesign/core/reset.css'
 import '@astryxdesign/core/astryx.css'
@@ -81,6 +80,12 @@ import { locale, say } from './text'
 import type { Finding } from './ChatFind'
 import type { FindKind } from './Find'
 import type { HelpTab } from './Help'
+
+// Astryx already includes English.
+const catalog = locale === 'ko-KR' ? await import('@astryxdesign/core/locales/ko-KR.generated.js')
+  : locale === 'ja-JP' ? await import('@astryxdesign/core/locales/ja-JP.generated.js')
+  : locale === 'zh-CN' ? await import('@astryxdesign/core/locales/zh-CN.generated.js') : undefined
+const messages = catalog && {[locale]: catalog.default}
 
 const Find = lazy(() => import('./Find'))
 const Help = lazy(() => import('./Help'))
@@ -470,7 +475,7 @@ function App({desktop}: {desktop: boolean}) {
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} swap={panel.swap} put={panel.put} follow={panel.follow} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
-  return <InternationalizationProvider locale={locale} messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
+  return <InternationalizationProvider locale={locale} messages={messages}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen: panelShown, togglePanel, panelLabel, panelNews: sideNews,
@@ -549,7 +554,7 @@ function Console() {
   const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
   useDesktop()
   const desktop = inApp()
-  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결')}</b><span>{loginMessage}</span></div></main></>
+  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결#상태')}</b><span>{loginMessage}</span></div></main></>
   return <Guard name="Theora" page={words => <>{desktop && <TitleBar/>}<main className="login-required">{words}</main></>}><App desktop={desktop}/></Guard>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

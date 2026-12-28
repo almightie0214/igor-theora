@@ -1,5 +1,7 @@
 import mermaid from 'mermaid'
 
+document.documentElement.lang = parent.document.documentElement.lang
+
 export interface DiagramRequest { id: number; code: string; look: Record<string, string | boolean> }
 export interface DiagramReply { id: number; svg?: string; error?: string }
 

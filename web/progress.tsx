@@ -35,7 +35,7 @@ function LandingStatus({ landing }: { landing: Landing }) {
   if (landing.push_result === 'unchanged') return <div className="nowrow"><Pill tone="ok">{nothingToChange}</Pill><span className="dim">{say('커밋하거나 push하지 않음')}</span></div>
   const push = landing.push_result === 'pushed' ? say('성공') : landing.push_result === 'no_origin' ? say('origin 없음') : landing.push_result
   return <>
-    <div className="nowrow"><span className="lbl">{say('착륙')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
+    <div className="nowrow"><span className="lbl">{say('착륙#단계')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
       {[landing.base_branch, landing.commit_hash.slice(0, 7)].filter(Boolean).join(' ')}{push && ' · push ' + push}
     </Pill></div>
     {(landing.worktree_action || landing.backup_snapshot) && <div className="nowrow"><span className="lbl">{say('실제 폴더')}</span>

@@ -269,7 +269,7 @@ func eventSummary(e session.Event) (kind, summary string) {
 	case e.Work != nil && e.Work.Command != "":
 		summary := e.Work.Command
 		if e.Work.Exit != nil {
-			summary += " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped) + ")"
+			summary += " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped).Error() + ")"
 		}
 		if fault := e.Work.Fault(); fault != "" {
 			summary += " · " + fault

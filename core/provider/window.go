@@ -109,7 +109,7 @@ func RefreshCatalog(ctx context.Context, dir string, p codex.Provider, client *h
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	pool := &accounts{providers: Registry{p}, dir: dir, http: client, states: states, files: map[string]*account{}, report: func(error) {}}
+	pool := &accounts{providers: Registry{p}, dir: dir, http: client, states: states, files: map[string]*account{}}
 	lookupErr, err := pool.refreshCatalog(ctx, p, "", force)
 	return errors.Join(lookupErr, err)
 }

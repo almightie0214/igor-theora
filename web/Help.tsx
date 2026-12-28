@@ -35,7 +35,7 @@ export default function Help({tab, choose, ask, close}: {tab: HelpTab; choose: (
       <div className="guide">
         <form onSubmit={e => {e.preventDefault(); if (question.trim()) ask(question.trim(), manual())}}>
           <input aria-label={say('도우미에게 묻기')} placeholder={say('도우미에게 묻기')} value={question} onChange={e => setQuestion(e.target.value)}/>
-          <button className="btn" disabled={!question.trim()}>{say('묻기')}</button></form>
+          <button className="btn" disabled={!question.trim()}>{say('묻기#질문')}</button></form>
         {topics.map(([name, about]) => <button key={name} className="guide-row" onClick={() => ask(say('Theora 사용법: {name}', {name}), manual())}>{name}<small>{about}</small></button>)}
       </div>}
   </Dialog>

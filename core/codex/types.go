@@ -240,7 +240,24 @@ type ErrProviderRejected struct {
 	AuthRevision string `json:"-"`
 }
 
-func (e *ErrProviderRejected) Unwrap() error { return e.Cause }
+func rejectionText(body string) *lang.Text {
+	for _, line := range []*lang.Text{
+		lang.Textf("키가 거부됨"), lang.Textf("CLI 계정 접근이 거부되었습니다"), lang.Textf("CLI 로그인이 필요합니다"),
+		lang.Textf("Claude Code 로그인이 필요합니다"), lang.Textf("Codex에서 ChatGPT 구독 계정으로 로그인하세요"),
+	} {
+		if line.Error() == body {
+			return line
+		}
+	}
+	return lang.Textf("%s", body)
+}
+
+func (e *ErrProviderRejected) Unwrap() error {
+	if e.Cause != nil {
+		return e.Cause
+	}
+	return rejectionText(e.Body)
+}
 func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
 }
@@ -248,6 +265,15 @@ func (e *ErrProviderRejected) Error() string {
 type ErrRequestRejected struct {
 	Status int
 	Body   string
+}
+
+func (e *ErrRequestRejected) Unwrap() error {
+	for _, line := range []*lang.Text{lang.Textf("그림 입력 미지원"), lang.Textf("PDF 입력 미지원"), lang.Textf("Codex PDF 입력 미지원")} {
+		if e.Body == line.Error() {
+			return line
+		}
+	}
+	return nil
 }
 
 func (e *ErrRequestRejected) Error() string {
@@ -260,7 +286,13 @@ type ErrModelUnsupported struct {
 	Body   string
 }
 
-func (e *ErrModelUnsupported) Unwrap() error { return ErrProviderUnavailable }
+func (e *ErrModelUnsupported) Unwrap() []error {
+	line := lang.Textf("Claude Code 모델을 사용할 수 없습니다")
+	if e.Body == line.Error() {
+		return []error{ErrProviderUnavailable, line}
+	}
+	return []error{ErrProviderUnavailable}
+}
 
 func (e *ErrModelUnsupported) Error() string {
 	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)
@@ -284,7 +316,14 @@ type ErrQuotaReached struct {
 	Body  string
 }
 
-func (e *ErrQuotaReached) Unwrap() error { return ErrProviderUnavailable }
+func (e *ErrQuotaReached) Unwrap() []error {
+	for _, line := range []*lang.Text{lang.Textf("CLI 구독 한도 소진"), lang.Textf("Claude Code 구독 한도 소진")} {
+		if e.Body == line.Error() {
+			return []error{ErrProviderUnavailable, line}
+		}
+	}
+	return []error{ErrProviderUnavailable}
+}
 
 func (e *ErrQuotaReached) Error() string {
 	return fmt.Sprintf("quota_reached: %s", e.Body)

@@ -250,7 +250,7 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	c.usage(result.Meta.Antigravity.TurnUsage)
 	c.usage(result.Usage)
 	if err == nil && result.StopReason != "end_turn" {
-		err = (&failure{Message: "ACP 종료: " + result.StopReason}).classify()
+		err = (&failure{text: lang.Textf("ACP 종료: %s", result.StopReason)}).classify()
 	}
 	if err == nil {
 		c.resp.Status = "completed"

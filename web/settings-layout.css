@@ -110,7 +110,8 @@ select.s-quiet:hover {background:var(--hover)}
 .s-row input[type=number]:is(:hover,:focus) {background:var(--hover)}
 .s-row input::-webkit-inner-spin-button {appearance:none}
 .kmain,.mrow {line-height:15px}
-.set-pane :is(.rules-table,.usage-table) td {height:32px}
+.set-pane .rules-table tr {min-height:32px}
+.set-pane .usage-table td {height:32px}
 /* Typography belongs here, independent of the order the screens load. */
 .s-head h2,.s-dialog header,.mdlg header h2,.tgroup,
 .set-pane :is(.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
@@ -128,7 +129,8 @@ select.s-quiet:hover {background:var(--hover)}
 .set-pane .um-search,.set-pane .um-empty,.set-pane .usage-table td.unk {color:var(--muted)}
 .set-pane .model-effort::placeholder {color:var(--muted)}
 .set-pane .s-head .s-end {flex-shrink:0}
-.set-pane .s-head > small,.set-pane .s-note {line-height:1.35;word-break:keep-all}
+.set-pane .s-head > small,.set-pane .s-note {line-height:1.35}
+.set-pane .s-head > small:lang(ko),.set-pane .s-note:lang(ko) {word-break:keep-all}
 .set-pane .s-row > small[role=alert] {color:var(--err)}
 .stop-dialog footer {align-items:center}
 .stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
@@ -141,7 +143,7 @@ select.s-quiet:hover {background:var(--hover)}
 .account-name:hover,.email-toggle:hover {background:var(--hover)}
 /* name, how it connects, then the email: each on its own line so none squeezes another */
 .account-who > small {display:block;margin-top:2px}
-.account-who .account-info {overflow-wrap:normal;word-break:keep-all}
+.account-who .account-info:lang(ko) {overflow-wrap:normal;word-break:keep-all}
 .account-who .account-mail {display:flex;align-items:center;gap:4px;min-width:0}
 .account-email {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .email-toggle {display:grid;place-items:center;flex:none;width:20px;height:16px;color:var(--muted)}
@@ -190,7 +192,7 @@ select.s-quiet:hover {background:var(--hover)}
   .set-dlg .ib.set-close {top:6px;right:4px}
   .set-pane .s-account {grid-template-columns:44px minmax(0,1fr) auto;column-gap:0}
   .set-pane .s-account > :is(.s-grip,.s-hide) {margin-top:-14px}
-  .rules-table td,.rules-table td.rule-end {height:44px} .rules-table td.rule-end {width:44px}
+  .set-pane .rules-table tr {min-height:44px}
   :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox] {width:20px;height:20px}
   :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px;font-size:16px}
   .swatches {gap:0} .swatch-pick {width:40px;height:44px}

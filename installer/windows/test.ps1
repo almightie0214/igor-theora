@@ -26,13 +26,18 @@ $tray = 'HKCU:\Control Panel\NotifyIconSettings'
 function Assert-Path($Path, $Exists = $true) {
     if ((Test-Path -LiteralPath $Path) -ne $Exists) { throw "Expected exists=$Exists for $Path" }
 }
-function Invoke-Wizard($Program, $Options, $Log, [switch]$ExpectFailure) {
+function Invoke-Wizard($Program, $Options, $Log, [switch]$ExpectFailure, [string[]]$Text) {
     $path = "$env:RUNNER_TEMP\$Log.log"
     $argsLine = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=""$path"" $Options"
     $proc = Start-Process -WindowStyle Hidden -FilePath $Program -ArgumentList $argsLine -Wait -PassThru
     if (($proc.ExitCode -ne 0) -ne [bool]$ExpectFailure) {
         Get-Content $path -Tail 60
         throw "$Program failed: $($proc.ExitCode)"
+    }
+    foreach ($line in $Text) {
+        if (!(Select-String -Quiet -SimpleMatch -LiteralPath $path -Pattern $line)) {
+            throw "Missing wizard text: $line"
+        }
     }
 }
 function Get-SandboxStatus {
@@ -112,12 +117,7 @@ function Wait-Server($Process) {
 $live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
 Wait-Server $live
 # The app keeps the language of the first setup, whatever this one speaks.
-Invoke-Wizard $setup '/LANG=ko' reinstall
-foreach ($text in '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting for the app and server to answer the quit request') {
-    if (!(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\reinstall.log" -Pattern $text)) {
-        throw "Missing wizard text: $text"
-    }
-}
+Invoke-Wizard $setup '/LANG=ko' reinstall -Text '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting for the app and server to answer the quit request'
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
 Assert-Installed $true
 if ((Get-FileHash "$root\config\console-token").Hash -ne $token) { throw 'Reinstall replaced settings' }
@@ -174,7 +174,7 @@ try {
     }
 } finally { Remove-Item -LiteralPath $peer.FullName }
 Assert-Path $admin $false
-Invoke-Wizard $setup '/PROFILE=0' restore
+Invoke-Wizard $setup '/PROFILE=0 /LANG=ja' restore -Text 'インストール先'
 New-Item -Force "$root\setup\update\called-off.exe" | Out-Null
 Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' silent
 if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Silent uninstall removed registration' }
@@ -253,7 +253,10 @@ foreach ($path in $secrets,$shortcut,$admin,$future,"$root\bin","$root\setup","$
 }
 
 # Exercise the very command issued after a positive answer, without a UAC dialog.
-Invoke-Wizard $setup '/PROFILE=0' final-owner
+Invoke-Wizard $setup '/PROFILE=0 /LANG=zh' final-owner -Text '安装位置'
+if ((Get-Content "$root\config\console.json" -Raw | ConvertFrom-Json).language -cne 'zh') {
+    throw 'Wrong initial app language'
+}
 $cleanup = "$root\setup\theora-setup.exe"
 if ((& $cleanup remove-plan) -ne 'remove') { throw 'Last owner cannot remove registration' }
 if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {

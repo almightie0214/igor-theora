@@ -17,7 +17,7 @@ import { useRead } from './useRead'
 const at = (id: number) => '/api/schedules/' + id
 const took = ({started_at: from, ended_at: to}: Run) => { const ms = to ? Date.parse(to) - Date.parse(from) : 0; return ms >= 1000 ? duration(ms) : '' }
 
-const kinds = {ask: say('묻기'), task: 'Task'}
+const kinds = {ask: say('묻기#질문'), task: 'Task'}
 
 /** What runs by itself at set times, and how its turns went. */
 export function Schedules({project, repo, projects, version, navigate}: {

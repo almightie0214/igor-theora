@@ -55,6 +55,12 @@ func (roles Roles) Target(name string, t config.Target) *Role {
 	return &Role{name: name, targets: []config.Target{t}, accounts: roles.pool}
 }
 
+func (pool *accounts) report(err error) {
+	if pool.progress != nil {
+		fmt.Fprintln(pool.progress, config.Language(pool.home).Error(err))
+	}
+}
+
 func Load(home, profile string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
@@ -71,11 +77,6 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
-	}
-	report := func(err error) {
-		if progress != nil {
-			fmt.Fprintln(progress, config.Language(home).Error(err))
-		}
 	}
 	dir, err := config.SecretsDir(profile)
 	if err != nil {
@@ -94,7 +95,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 			return Roles{}, err
 		}
 	}
-	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, report: report}
+	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress, home: home}
 	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil

@@ -1,0 +1,9 @@
+﻿Theoraに含まれるプログラムと使用条件
+
+以下のプログラムは、各著作権者が定める条件に従って配布されます。インストール後、licensesフォルダーで使用条件の全文と各コンポーネントの告知を確認できます。Theoraのインストーラーにはコード署名がありません。
+
+Theora Sandbox Runtime · Anthropic PBCおよびフォーク版の貢献者 · Apache License 2.0
+https://github.com/almightie0214/sandbox-runtime/releases
+このフォーク版では、名称、Windowsの権限の処理方法、配布方法を変更しています。Theoraのインストール用に、インストールスクリプトを除き、実行に必要なモジュールをまとめて再圧縮しました。Apacheライセンスの全文はsrt-LICENSE.txtにあります。socks5-server、commander、zodにはMITライセンスが、node-forgeにはBSD 3-Clauseライセンスが適用されます。
+
+Theoraアプリ、ワーカー、インストール補助プログラムに含まれる外部コードに関する告知は、licensesフォルダーにあります。

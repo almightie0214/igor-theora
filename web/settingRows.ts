@@ -39,7 +39,7 @@ const table = {
   theme: {section: 'general', name: say('화면 모드'), words: say('다크 라이트 어두운 밝은 테마 dark light')},
   accent: {section: 'general', name: say('강조 색'), words: say('테마 색상 컬러 color')},
   diff: {section: 'general', name: say('바뀐 줄의 색'), words: say('초록 빨강 색각 색맹 diff')},
-  language: {section: 'general', name: say('언어'), words: say('영어 한국어 english language')},
+  language: {section: 'general', name: say('언어'), words: say('언어 한국어 영어 일본어 중국어 english korean japanese chinese language 日本語 简体中文')},
   font: {section: 'general', name: say('본문 글꼴'), words: say('폰트 글씨체 font')},
   mono: {section: 'general', name: say('코드와 터미널 글꼴'), words: say('폰트 고정폭 font mono')},
   size: {section: 'general', name: say('글자 크기'), words: say('크게 작게 폰트 size')},

@@ -118,6 +118,11 @@ func (c *textCheck) goCall(name string, at Position, call *ast.CallExpr) bool {
 	sentence, literal := stringLiteral(call.Args[0])
 	switch called {
 	case "lang.Errorf", "lang.Textf", "Say":
+		for _, arg := range call.Args[1:] {
+			if text := koreanValue(arg); text != "" {
+				c.fail(name, at, "translate Korean argument with lang.Textf: "+text)
+			}
+		}
 		if literal {
 			c.used(sentence, name, at, false)
 		} else if name != textTables+"tables.go" {
@@ -131,6 +136,21 @@ func (c *textCheck) goCall(name string, at Position, call *ast.CallExpr) bool {
 		return true
 	}
 	return false
+}
+
+// A nested call translates its own arguments. Only inspect strings and concatenation here.
+func koreanValue(e ast.Expr) string {
+	e = ast.Unparen(e)
+	if sum, ok := e.(*ast.BinaryExpr); ok && sum.Op == token.ADD {
+		if s := koreanValue(sum.X); s != "" {
+			return s
+		}
+		return koreanValue(sum.Y)
+	}
+	if s, ok := stringLiteral(e); ok && korean.MatchString(s) {
+		return s
+	}
+	return ""
 }
 
 func stringLiteral(e ast.Expr) (string, bool) {

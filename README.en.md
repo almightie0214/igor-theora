@@ -130,6 +130,8 @@ Schedules use the host computer’s clock. **Keep the console running.** A run i
 
 ## Windows setup and removal
 
+On first installation, setup and the app use the Windows display language if it is Korean, English, Japanese, or Simplified Chinese. Other languages default to English. To change the app language, go to **Settings → General**.
+
 The app installs under `%LOCALAPPDATA%\Programs\Theora`. It needs WebView2, Node.js 22.12 or later, Git 2.31 or later, and the bundled sandbox. Setup can download missing prerequisites. If administrator approval was canceled, run setup again to install the protected helper. Use **Settings → Status** to check sandbox registration and profile access. See the [notices](installer/windows/NOTICE.en.txt) for bundled software.
 
 The app looks for a new version on GitHub when it starts and once a day, and tells you at the top of the window. **Settings → General → Update** shows the installed version, and so does **Settings → Status** in any browser. Nothing is downloaded or installed until you press **Update**. If Tasks, conversations or terminal programs are running, the app lists them and asks before it stops them. **They do not start again by themselves in the new version.** Windows may ask for administrator approval during setup. If setup fails, the previous app opens again and shows why. Versions up to v0.3.1 lack this, so download the next setup file yourself.

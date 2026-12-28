@@ -1,4 +1,5 @@
 import { Marked, type Token, type Tokens } from 'marked'
+import { readURL } from './address'
 
 export interface Formula { type: 'math'; raw: string; text: string; display: boolean }
 export interface Note { type: 'note'; raw: string; id: string; tokens: Token[] }
@@ -11,7 +12,7 @@ const formulas = [/^\$\$([^$]+?)\$\$/, /^\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\
 const formula = (raw: string, text: string, display: boolean): Formula => ({type: 'math', raw, text: text.trim(), display})
 const escaped = (text: string) => text.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';')
 
-/** Reads answers as GitHub does, but for what goes wrong beside Korean and for HTML, which stays text. */
+/** Reads answers as GitHub does, allowing adjacent text without spaces and keeping HTML as text. */
 const marked = new Marked({
   gfm: true, breaks: true,
   tokenizer: {
@@ -22,15 +23,9 @@ const marked = new Marked({
     },
     // One tilde is a range, as in "1~3 and 5~7".
     del: src => src.startsWith('~~') ? false : undefined,
-    // An address ends where Korean begins, for a particle follows it without a space.
     url(src) {
-      let href = /^https?:\/\/[^\s<>"`\u0080-\uffff]+/i.exec(src)?.[0]
+      const href = readURL(src)
       if (!href) return
-      for (let cut = ''; cut !== href;) {
-        cut = href
-        href = href.replace(/[?!.,:;*_'~]+$/, '')
-        if (href.endsWith(')') && href.split(')').length > href.split('(').length) href = href.slice(0, -1)
-      }
       return {type: 'link', raw: href, href, text: href, tokens: [{type: 'text', raw: href, text: href, escaped: false}]}
     },
     html: () => undefined,

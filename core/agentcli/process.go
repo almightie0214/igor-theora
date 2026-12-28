@@ -78,9 +78,16 @@ type failure struct {
 	Code    int
 	Message string
 	Data    json.RawMessage
+	text    *lang.Text
 }
 
-func (e failure) Error() string { return fmt.Sprintf("CLI 오류 %d: %s", e.Code, e.Message) }
+func (e failure) Error() string { return e.Unwrap().Error() }
+func (e failure) Unwrap() error {
+	if e.text != nil {
+		return lang.Errorf("CLI 오류 %d: %s", e.Code, e.text)
+	}
+	return lang.Errorf("CLI 오류 %d: %s", e.Code, e.Message)
+}
 
 // Only accept a numeric status in an HTTP diagnostic or a status field.
 // Session IDs, request IDs and token counts are not status codes.
@@ -98,6 +105,9 @@ func failureStatus(code int, lower string) int {
 }
 
 func (e *failure) classify() error {
+	if e.text != nil {
+		e.Message = e.text.Error()
+	}
 	msg := strings.ToLower(e.Message + " " + string(e.Data))
 	status := failureStatus(e.Code, msg)
 	includes := func(terms ...string) bool {

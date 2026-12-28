@@ -149,7 +149,7 @@ export function FileTree({view, changed, path, version, pick, close}: {
     if (words) setTree({words: ''}); else close()
   }}>
     <label className="treefind"><Icon name="search"/><input ref={input} value={words} onChange={e => setTree({words: e.target.value})} placeholder={say('이름이나 내용으로 찾기')} aria-label={say('이름이나 내용으로 찾기')} spellCheck={false}/>
-      {words && <IconButton name="close" label={say('지우기')} onClick={() => { setTree({words: ''}); input.current!.focus() }}/>}</label>
+      {words && <IconButton name="close" label={say('지우기#검색어')} onClick={() => { setTree({words: ''}); input.current!.focus() }}/>}</label>
     <div className="tlist">{words.trim() ? <Found repo={repo} words={words.trim()} opens={opens}/> : rowsIn('', 0)}
       {read?.error && <div role="alert" className="interp">{read.error}</div>}</div>
   </div>

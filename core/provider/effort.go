@@ -119,20 +119,25 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 		}
 	}
 	r.accounts.report(lang.Textf("%s/%s effort 실측: 지원 %w", t.Provider, t.Model, featureList(supported)))
-	if len(unclear) > 0 {
-		return lang.Errorf("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(unclear, ", "))
+	if len(unclear) > 0 && r.accounts.progress != nil {
+		l := config.Language(r.accounts.home)
+		var levels []string
+		for _, p := range unclear {
+			levels = append(levels, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(l.Error(p.err)), " ")))
+		}
+		fmt.Fprintln(r.accounts.progress, l.Say("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(levels, ", ")))
 	}
 	return nil
 }
 
 // For built-ins the empty probe is only a control. Compatible servers may
 // also support omission alongside named levels, so keep the result once.
-func evaluateProbes(t config.Target, info codex.Model, results []probeResult) ([]codex.MeasuredEffort, []string) {
+func evaluateProbes(t config.Target, info codex.Model, results []probeResult) ([]codex.MeasuredEffort, []probeResult) {
 	measured := slices.Clone(info.MeasuredEfforts)
 	if !strings.HasPrefix(t.Provider, "custom:") || slices.ContainsFunc(measured, func(m codex.MeasuredEffort) bool { return m.Effort == "" }) {
 		results = results[:len(results)-1]
 	}
-	var unclear []string
+	var unclear []probeResult
 	for _, p := range results {
 		// Only an HTTP 4xx answer to this level counts against it; a failed stream or 5xx does not.
 		e, ok := errors.AsType[*codex.ErrRequestRejected](p.err)
@@ -140,7 +145,7 @@ func evaluateProbes(t config.Target, info codex.Model, results []probeResult) ([
 		if p.err == nil || rejected {
 			measured = append(measured, codex.MeasuredEffort{Effort: p.effort, Supported: p.err == nil})
 		} else {
-			unclear = append(unclear, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(p.err.Error()), " ")))
+			unclear = append(unclear, p)
 		}
 	}
 	return measured, unclear

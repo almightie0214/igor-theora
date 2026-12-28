@@ -36,7 +36,7 @@ export function ErrorBand({ stage, text, passing, source = text, children }: { s
 
 const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자')}
 const kinds = {
-  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('착륙'), 'ok'],
+  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('착륙#단계'), 'ok'],
 }
 function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void }) {
   type Entry = { time: string; key: string; decision?: Decision; message?: Detail['messages'][number] }
@@ -155,7 +155,7 @@ export function Panel({ accounts, detail, route, version, navigate, connectionEr
       {selected === 'record' && <RecordFilter said={route.said} choose={said => navigate(path + '/record' + (said === null ? '' : '?said=' + encodeURIComponent(said)))}/>}
       {selected === 'record' && (route.said !== null ? <SaidList detail={detail} between={route.said} version={version}/> : <><Times fold address={taskEndpoint(task.id) + '/spans'} version={[task.status, detail.rounds.length, detail.sessions.length].join()} detail={detail}/><RecordTab detail={detail} refresh={refresh}/></>)}
       {selected === 'progress' && <>
-        {connectionError && <ErrorBand passing stage={say('연결')} text={connectionError} />}
+        {connectionError && <ErrorBand passing stage={say('연결#상태')} text={connectionError} />}
         <Strip detail={detail}/>
         {detail.controls && <TaskControls key={task.id + detail.review?.id + JSON.stringify(detail.controls)} detail={detail} refresh={refresh}/>}
         <Progress accounts={accounts} detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}

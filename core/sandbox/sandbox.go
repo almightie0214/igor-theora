@@ -68,11 +68,12 @@ func StopText(stopped string) error {
 }
 
 // Outcome is an exit code, with the reason the worker stopped the command.
-func Outcome(exit int, stopped string) string {
+func Outcome(exit int, stopped string) *lang.Text {
+	code := lang.Textf("exit %d", exit)
 	if stopped == "" {
-		return fmt.Sprintf("exit %d", exit)
+		return code
 	}
-	return fmt.Sprintf("exit %d, %v", exit, StopText(stopped))
+	return lang.Textf("%s, %v", code, StopText(stopped))
 }
 
 type Result struct {

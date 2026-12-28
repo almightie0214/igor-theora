@@ -140,55 +140,55 @@ func (s *Store) Running(id string) (bool, error) {
 	return true, event.Close()
 }
 
-func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
+func (s *Store) UpdateTask(id, repo, base string, spec any) (bool, error) {
 	data, err := json.Marshal(spec)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	defer tx.Rollback()
 	running, err := s.Running(id)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	if running {
-		return "", lang.Errorf("Task %s 이미 도는 중", id)
+		return false, lang.Errorf("Task %s 이미 도는 중", id)
 	}
 	old, err := readTaskRun(tx, id)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	if old == nil {
-		return "", lang.Errorf("없는 Task: %s", id)
+		return false, lang.Errorf("없는 Task: %s", id)
 	}
 	if err := old.Finished(id); err != nil {
-		return "", err
+		return false, err
 	}
 	if old.protected() {
-		return "", lang.Errorf("검토 또는 반영 중인 Task 명세는 변경할 수 없습니다")
+		return false, lang.Errorf("검토 또는 반영 중인 Task 명세는 변경할 수 없습니다")
 	}
 	diffs, err := specChanges(old.Spec, data)
 	if err != nil || diffs == "" {
-		return "변경 없음", err
+		return false, err
 	}
 	var notice string
 	if old.Status != "waiting" {
 		change := Decision{Kind: "decision", Actor: "harness", Situation: "Task 명세 변경", Choice: diffs, Reason: "새 명세를 적용함", RecordedAt: stamp()}
 		if err := recordSpecChange(tx, id, change); err != nil {
-			return "", err
+			return false, err
 		}
 		notice = "\n" + change.Choice + "\n" + change.Reason
 	}
 	if err := changedOne(tx.Exec("UPDATE tasks SET repo=?,base=?,spec=?,spec_notice=spec_notice||? WHERE id=?", repo, base, string(data), notice, id)); err != nil {
-		return "", err
+		return false, err
 	}
 	if err := harnessEvent(tx, id, 0, "", "task_status", "명세를 바꿈"); err != nil {
-		return "", err
+		return false, err
 	}
-	return "명세를 바꿈", s.commit(tx)
+	return true, s.commit(tx)
 }
 
 func (s *Store) AddTask(repo, base string, spec any) (string, error) {

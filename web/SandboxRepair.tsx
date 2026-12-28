@@ -9,7 +9,7 @@ export function SandboxRepair({kind, close}: {kind: Repair; close: () => void}) 
   const app = useDesktop(), register = kind === 'register', barred = register ? app?.helperError : undefined
   return <SettingsDialog title={register ? say('샌드박스 다시 등록') : say('프로필 읽기 허용')} close={close}
     footer={<><button className="s-text" onClick={close}>{say('취소')}</button>
-      <button className="s-text primary" disabled={!!app?.repairing || !!barred} onClick={() => { send(kind); close() }}>{register ? say('등록') : say('허용')}</button></>}>
+      <button className="s-text primary" disabled={!!app?.repairing || !!barred} onClick={() => { send(kind); close() }}>{register ? say('등록#샌드박스') : say('허용')}</button></>}>
     {register ? <>
       <p>{say('등록이 없거나 srt 판이 바뀌면 셸과 Task 실행이 막힐 수 있습니다. 명령을 별도 계정에서 실행하도록 전용 계정과 그룹, 암호화한 비밀번호, 그 계정의 네트워크 필터를 다시 등록합니다. PC 전체 설정이라 관리자 승인이 필요합니다.')}</p>
       {barred ? <p role="alert">{barred}</p> : <><p>{say('승인 창에서 실행 경로를 확인하세요. 서명하지 않은 판은 ‘알 수 없는 게시자’로 표시됩니다.')}</p><code>{app?.helper}</code></>}

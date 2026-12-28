@@ -17,7 +17,7 @@ import (
 type Refused struct {
 	PDFs   []string // File names, in the order the person attached them.
 	Images int
-	Cause  string // The provider's rejection of the request that carried them.
+	Cause  error // The provider's rejection of the request that carried them.
 }
 
 // Line is the notice a person reads.
@@ -105,7 +105,7 @@ func attachmentRefused(err error) bool {
 func (s *conversation) retryWithout(ctx context.Context, first codex.Response, firstIDs []int, cause error) (codex.Response, []int, error) {
 	tail, memory := s.tail, s.memory
 	for _, kinds := range []refusal{{PDF: true}, {Images: true}, {PDF: true, Images: true}} {
-		out := Refused{Cause: cause.Error()}
+		out := Refused{Cause: cause}
 		s.tail, s.memory = kinds.stripAll(tail, &out), kinds.stripAll(memory, &out)
 		if (kinds.PDF && len(out.PDFs) == 0) || (kinds.Images && out.Images == 0) {
 			continue

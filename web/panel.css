@@ -21,6 +21,12 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
 .pbody .sect .dim { font-weight: 400; }
 .pbody details[open] + .cause { display: none; }
 .pbody .cause { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Let the headings size the columns without measuring long IDs or commands. */
+@media (min-width: 760px) {
+  .piece-table { table-layout: auto; }
+  .piece-table :is(td.id, .piece-desc) { max-width: 0; }
+  .piece-table th:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
+}
 .piece-desc > div { overflow: hidden; text-overflow: ellipsis; }
 .piece-command { line-height: 1.3; padding-bottom: 4px; }
 .pbody .check-toggle {
@@ -72,7 +78,6 @@ button.stage-line:hover > span:first-child { text-decoration: underline; }
 .token-usage > .usage-tag { width: auto; text-align: start; font-family: var(--sans); }
 .token-usage > .cache-percent { width: 4ch; }
 .piece-table:has(.token-usage) .c-ctx { width: 45%; }
-.piece-table:has(.token-usage) th:nth-child(3) { overflow: hidden; text-overflow: ellipsis; }
 .piece-context:has(.token-usage) { white-space: normal; }
 .piece-context .token-usage { max-width: 100%; flex-wrap: wrap; }
 .piece-context:has(.token-usage) .meter { margin-inline-end: 4px; }

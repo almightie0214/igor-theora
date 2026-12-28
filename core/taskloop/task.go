@@ -138,17 +138,27 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 	if err != nil {
 		return "", err
 	}
+	return g.register(db, config.Language(home), note)
+}
+
+func (g *Task) register(db *store.Store, l lang.Language, note *lang.Text) (msg string, err error) {
 	repo := fileio.NormalizedPath(g.Repo)
 	if g.ID != "" {
-		msg, err = db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
+		var changed bool
+		changed, err = db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
+		if changed {
+			msg = l.Say("명세를 바꿈")
+		} else {
+			msg = l.Say("변경 없음")
+		}
 	} else {
-		msg = "등록"
+		msg = l.Say("등록함")
 		g.ID, err = db.AddTask(repo, g.Base, g.StoredSpec())
 	}
-	if err != nil || note == "" {
+	if err != nil || note == nil {
 		return msg, err
 	}
-	return msg + "\n" + note, RecordBasePush(db, g.ID, note)
+	return msg + "\n" + note.In(l), RecordBasePush(db, g.ID, note)
 }
 
 func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), newRepo bool) error {

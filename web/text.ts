@@ -6,7 +6,8 @@ type Values<S extends string, V> = [Names<S>] extends [never] ? [] : [values: Re
 
 /** The server writes the chosen language into the page. Korean is the source and has no table. */
 export const language = document.documentElement.lang || 'ko'
-export const locale = language === 'ko' ? 'ko-KR' : language
+const locales: Record<string, string> = {ko: 'ko-KR', ja: 'ja-JP', zh: 'zh-CN'}
+export const locale = locales[language] ?? language
 const tables = import.meta.glob<Record<string, Entry>>('../core/lang/*/text.json', {import: 'default'})
 const table = await tables[`../core/lang/${language}/text.json`]?.() ?? {}
 

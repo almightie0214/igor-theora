@@ -289,6 +289,17 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
   await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(todos))
 })
 
+it('설정에서 각 언어의 표시 이름으로 언어 선택을 찾는다', async () => {
+  await open('/settings/general')
+  const search = await element('input[aria-label="설정 찾기"]') as HTMLInputElement
+  for (const name of ['简体中文', '日本語', 'English', '한국어']) {
+    write(search, name)
+    await element('#set-hits [role="option"]', '언어')
+    write(search, '')
+    await vi.waitFor(() => expect(document.querySelector('#set-hits')).toBeNull())
+  }
+})
+
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
   await open('/')
   await openSection('일반')
@@ -325,6 +336,9 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   const markup = '<script>void 0</script>'
   const text = ['| Crop | Yield |','| --- | --- |','| Basil | 14 |','','```','seed basil','```','',
     '[Field notes](https://example.org/notes)', markup, '',
+    'https://a.b/cを開く https://a.b/d。次に theora://c/C-3を開く。次はtheora://task/T-7。查看Task https://example.org/café/menu에서 https://a.b/café！ “https://example.org/café”。 https://example.org/x…', '',
+    'https://a.b/c한국어 https://example.com/docs/中文/index.html https://ja.wikipedia.org/wiki/日本',
+    'https://example.com/docs・https://example.com/blog—更多 ‘https://a.b/c’ https://a.b/d…https://a.b/e', '',
     '1. Prepare the soil', '', '2. Sow the seeds', '    - Basil', '\t- Mint', '',
     '   Cover lightly.', '', '   ```', '   water gently', '   ```', '3. Label each bed', '',
     'Next week', '3. Check the leaves'].join('\n')
@@ -334,6 +348,10 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   await element('main pre code', 'seed basil')
   const link = await element('main a', 'Field notes')
   expect(link.getAttribute('href')).toBe('https://example.org/notes')
+  expect(Array.from(document.querySelectorAll('main .markdown a'), a => a.getAttribute('href'))).toEqual([
+    'https://example.org/notes', 'https://a.b/c', 'https://a.b/d', '/c/C-3', '/task/T-7', 'https://example.org/café/menu', 'https://a.b/café', 'https://example.org/café', 'https://example.org/x',
+    'https://a.b/c', 'https://example.com/docs/中文/index.html', 'https://ja.wikipedia.org/wiki/日本',
+    'https://example.com/docs', 'https://example.com/blog', 'https://a.b/c', 'https://a.b/d', 'https://a.b/e'])
   await element('main p', markup)
   expect(document.querySelector('main script')).toBeNull()
   const lists = document.querySelectorAll('main .markdown ol')
