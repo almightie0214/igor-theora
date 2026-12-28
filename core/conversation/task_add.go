@@ -30,10 +30,13 @@ type Registration struct {
 	ContractText string             `json:"contract_text,omitempty"`
 	GateText     string             `json:"gate_text,omitempty"`
 	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
+	BasePush     *taskloop.BasePush `json:"base_push,omitempty"`
 	Refused      string             `json:"refused,omitempty"` // refused in the person's language
 	refused      error              // why it cannot be registered, while others of the card can
 	leftOut      bool               // by the person
 	contractID   string
+	commit       string
+	pushNote     string
 }
 
 func decodeOnly(raw json.RawMessage, v any) error {
@@ -67,22 +70,30 @@ func (l *live) permitTasks(ctx context.Context, p Pending, raw json.RawMessage) 
 		return "error: " + err.Error(), nil
 	}
 	p.Tasks = l.previewTasks(ctx, args.Tasks)
-	if err := nothingToAdd(p.Tasks); err != nil {
-		return "error: " + err.Error(), nil
-	}
-	for _, r := range p.Tasks {
+	for i := range p.Tasks {
+		r := &p.Tasks[i]
+		if r.refused == nil && r.RepoInit == nil {
+			r.BasePush, r.refused = r.Spec.PreviewBase(ctx, r.commit)
+		}
 		if r.refused == nil {
 			p.Words = append(p.Words, r.Words...)
 		}
+	}
+	if err := nothingToAdd(p.Tasks); err != nil {
+		return "error: " + err.Error(), nil
 	}
 	slices.Sort(p.Words)
 	p.Words = slices.Compact(p.Words)
 	if out, err := l.permitCall(ctx, p); out != "" || err != nil {
 		return out, err
 	}
-	for i, r := range p.Tasks {
+	for i := range p.Tasks {
+		r := &p.Tasks[i]
 		if r.refused == nil && !r.leftOut {
-			p.Tasks[i].refused = l.confirmTask(ctx, r)
+			r.refused = l.confirmTask(ctx, *r)
+			if r.refused == nil && r.BasePush != nil {
+				r.pushNote, r.refused = r.Spec.EnsureBase(ctx, r.commit)
+			}
 		}
 	}
 	if err := nothingToAdd(p.Tasks); err != nil {
@@ -212,6 +223,7 @@ func (r *Registration) load(ctx context.Context) error {
 			return err
 		}
 		if reg.ContractName != "" {
+			r.commit = reg.Commit
 			r.ContractName, r.contractID = reg.ContractName, reg.Contract.ID
 			r.ContractText, err = readContractPreview(bytes.NewReader(reg.Contract.Data))
 			if err != nil {
@@ -325,11 +337,17 @@ func (l *live) addTasks(ctx context.Context, _ json.RawMessage) (string, error) 
 			id, err = l.addTask(ctx, r)
 		}
 		if err != nil {
+			if r.pushNote != "" {
+				err = errors.Join(err, errors.New(r.pushNote))
+			}
 			err = r.named(err, len(tasks) > 1)
 			failed, lines = append(failed, err), append(lines, err.Error())
 			continue
 		}
 		added, lines = true, append(lines, id+" 등록, 실행 시작 · "+r.Spec.Title)
+		if r.pushNote != "" {
+			lines = append(lines, r.pushNote)
+		}
 	}
 	if !added {
 		return "", errors.Join(failed...)
@@ -343,6 +361,9 @@ func (l *live) addTask(ctx context.Context, r Registration) (string, error) {
 	}
 	id, err := l.Store.AddConversationTask(l.c.ID, r.Spec.Repo, r.Spec.Base, r.Spec.StoredSpec(), r.Words)
 	if err != nil {
+		return "", err
+	}
+	if err := taskloop.RecordBasePush(l.Store, id, r.pushNote); err != nil {
 		return "", err
 	}
 	if err := l.RunTask(ctx, id); err != nil {

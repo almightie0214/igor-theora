@@ -151,21 +151,6 @@ func fetchBase(ctx context.Context, repo, base string) error {
 	return err
 }
 
-// onOrigin refuses a branch that the origin does not have, for a Task lands there too. One seen there before is taken as there.
-func onOrigin(ctx context.Context, repo, base string) error {
-	origin, err := hasOrigin(ctx, repo)
-	if err != nil || !origin {
-		return err
-	}
-	if _, err := userGit(ctx, repo, nil, nil, "show-ref", "--verify", "--quiet", originRef+base); err == nil {
-		return nil
-	}
-	if err := fetchBase(ctx, repo, base); err != nil {
-		return lang.Errorf("origin에서 %s 브랜치를 가져올 수 없어 Task를 등록할 수 없음. 먼저 push하거나 다른 브랜치를 고른다: %w", base, err)
-	}
-	return nil
-}
-
 func (r *run) target(ctx context.Context) (targetBase, error) {
 	var t targetBase
 	repo := r.task.Repo

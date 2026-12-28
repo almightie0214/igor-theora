@@ -1,6 +1,6 @@
 import { JobControls, type Job } from './Sandbox'
 import { Fragment, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { conversationEndpoint, endReason, isRunning, isStopped, nothingToChange, panelPath, roleName, taskPath, type Task } from './api'
+import { conversationEndpoint, endReason, exceptionText, isRunning, isStopped, nothingToChange, panelPath, roleName, taskPath, type Task } from './api'
 import { leaveOf, leaves, type View } from './conversation'
 import { Elapsed, pieceName, timeOf } from './detail'
 import { Icon } from './icons'
@@ -58,7 +58,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
     const reviewer = last('reviewer', null)
     const state: State = live ? 'run' : t.end_reason === 'passed' ? 'done' : isStopped(t) ? 'fail' : ''
     return node({key: t.id, mark: 'T', name: t.id + ' ' + t.title, fold: true,
-      sub: [t.ended_at && (t.unchanged ? nothingToChange : endReason(t.end_reason)), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
+      sub: [exceptionText(t.exceptions), t.ended_at && (t.unchanged ? nothingToChange : endReason(t.end_reason)), t.round > 0 && say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ') || say('기다림'), state,
       go: () => go(path), hint: say('누르면 Task 보기'),
       kids: !orchestrator || !open(t.id) ? [] : [node({key: t.id + '/o', mark: mark(orchestrator.model), name: roleName('orchestrator'),
         sub: [orchestrator.model, say('세션 {n}', {n: orchestrators.length})].filter(Boolean).join(' · '), state: session(orchestrator), go: () => go(piecePath('orchestrator')), hint: say('누르면 대화 보기'),
@@ -109,7 +109,7 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
           {...n.go && {role: 'button', tabIndex: 0, onClick: n.go, 'aria-label': [n.name, typeof n.sub === 'string' && n.sub, n.word, n.hint].filter(Boolean).join(' · '),
             onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.go!() } }}}>
           <span className="mi">{n.mark}</span>
-          <span className="tx"><b>{n.name}</b><span>{n.sub}</span></span>
+          <span className="tx"><b>{n.name}</b><span title={n.fold && typeof n.sub === 'string' ? n.sub : undefined}>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
         {n.said && <button type="button" className="wire" style={{left: x - GX, top: y, width: GX, height: H}} title={say('조율자와 주고받은 말')} aria-label={say('{name}와 조율자가 주고받은 말', {name: n.name})} onClick={n.said}><Icon name="comment"/></button>}
         {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>

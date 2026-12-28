@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -21,6 +22,7 @@ type TaskSummary struct {
 	Status        string      `json:"status"`
 	Display       string      `json:"display_status"`
 	Reason        string      `json:"end_reason"`
+	Exceptions    []string    `json:"exceptions,omitempty"`
 	Repo          string      `json:"repo"`
 	Base          string      `json:"base"`
 	Dir           string      `json:"-"`
@@ -50,6 +52,39 @@ type TaskEnd struct {
 	Unseen                           bool
 }
 
+// A later round without a verdict supersedes any earlier pass. No row means
+// the schedule must use the reason saved when the Task was archived.
+func lastExceptions(task string) string {
+	return `(SELECT iif(verdict->>'Pass',concat_ws(',',
+ iif(verdict->>'ConflictAccepted','check_conflict',NULL),
+ iif(NOT EXISTS(SELECT 1 FROM json_each(verdict,'$.Checks') WHERE value->>'stage'='checks'),'no_checks',NULL),
+ iif(verdict->>'OwnDefinition','own_definition',NULL)),'')
+ FROM rounds WHERE task_id=` + task + ` ORDER BY number DESC LIMIT 1)`
+}
+
+func exceptionCodes(codes string, unchanged bool) (out []string) {
+	for code := range strings.SplitSeq(codes, ",") {
+		if code != "" && !(unchanged && code == "no_checks") {
+			out = append(out, code)
+		}
+	}
+	return out
+}
+
+func ExceptionLabels(l lang.Language, codes []string) (labels []string) {
+	for _, code := range codes {
+		switch code {
+		case "check_conflict":
+			labels = append(labels, l.Say("실패한 검사를 예외로 인정함"))
+		case "no_checks":
+			labels = append(labels, l.Say("실행된 검사 없음"))
+		case "own_definition":
+			labels = append(labels, l.Say("기준과 다른 검사 정의로 판정함"))
+		}
+	}
+	return labels
+}
+
 func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
 	tasks, err := readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
@@ -67,15 +102,24 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0),
  coalesce((SELECT model FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),
  (SELECT calls->>'$[#-1].model' FROM archived_usage WHERE item=t.id),''),
- coalesce((SELECT (meter->>'elapsed_ns')/1000000 FROM tasks WHERE id=t.id),0),(SELECT meter->>'started_at' FROM tasks WHERE id=t.id)
+ coalesce((SELECT (meter->>'elapsed_ns')/1000000 FROM tasks WHERE id=t.id),0),(SELECT meter->>'started_at' FROM tasks WHERE id=t.id),
+ coalesce(`+lastExceptions("t.id")+`,'')
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
 		var end []byte
-		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince); err != nil || end == nil {
+		var codes string
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince, &codes); err != nil {
 			return err
 		}
-		err := json.Unmarshal(end, &t.End)
-		t.Unchanged = err == nil && t.End.Choice == NothingToChange
-		return err
+		if end != nil {
+			if err := json.Unmarshal(end, &t.End); err != nil {
+				return err
+			}
+			t.Unchanged = t.End.Choice == NothingToChange
+		}
+		if t.NeedsApproval || t.End != nil && t.End.Kind == "landing" {
+			t.Exceptions = exceptionCodes(codes, t.Unchanged)
+		}
+		return nil
 	}, args...)
 	if err != nil {
 		return nil, err
@@ -101,6 +145,9 @@ func (s *Store) taskDisplay(t *TaskSummary) error {
 		t.Display = "running"
 	case !running && (t.Status == "running" || t.Status == "landing"):
 		t.Display = "interrupted"
+	}
+	if t.Display == "running" || t.Display == "landing" || t.Display == "interrupted" {
+		t.Exceptions = nil
 	}
 	return err
 }

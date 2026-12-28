@@ -82,6 +82,9 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
+	origin := testdir.New(t)
+	mustGit(t, origin, "init", "--bare")
+	mustGit(t, repo, "remote", "add", "origin", origin)
 	var working atomic.Bool
 	answers := taskAnswers()
 	author, review := answers["author"], answers["review"]
@@ -99,7 +102,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		testdir.Fixed(taskProposal()),
 		chatToolReply(t, "", testdir.Text("계약을 다시 확인해 주세요."), "계약", "확인"),
 		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의를 다시 확인해 주세요."), "승인 대기 중 검사 정의가 바뀜", "확인한 뒤 다시 등록"),
-		testdir.Fixed(taskProposal("Cover design")), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작", "Cover design: 사람이 카드에서 빼서 등록하지 않음"))
+		testdir.Fixed(taskProposal("Cover design")), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작", "origin에 main 브랜치가 없어 먼저 push했음", "Cover design: 사람이 카드에서 빼서 등록하지 않음"))
 	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -145,8 +148,13 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	checkRejectedTask(t, c, events, path, "검사 정의를 다시 확인해 주세요.")
 	c.sendMessage(path, "Register after reviewing the revised definition.")
 	last := taskApprovalCard(c, events, path, revised)
-	if p := c.view(path).Pending; p == nil || !strings.Contains(p.Tasks[0].GateText, "echo revised") {
-		t.Fatalf("registration card did not show the revised definition: %+v", p)
+	base := mustGit(t, repo, "rev-parse", "main")
+	if refs := mustGit(t, origin, "for-each-ref"); refs != "" {
+		t.Fatalf("pushed before approval: %s", refs)
+	}
+	card := c.view(path).Pending.Tasks[0]
+	if push := card.BasePush; push == nil || push.Commit != base[:7] || push.Count != mustGit(t, repo, "rev-list", "--count", base) || !strings.Contains(card.GateText, "echo revised") {
+		t.Fatalf("registration preview: %+v, %s", push, card.GateText)
 	}
 	approveWhileReading(t, c, path, last)
 	waitConsole(t, events, "the linked Task to execute the approved specification", func() bool {
@@ -156,6 +164,7 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		}
 		return false
 	})
+	mustGit(t, origin, "merge-base", "--is-ancestor", base, "main")
 	var detail struct {
 		Controls struct {
 			Tokens int `json:"max_tokens"`

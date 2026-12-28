@@ -2,7 +2,7 @@ import { TokenUsage } from './TokenUsage'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, isRunning, isStopped, nothingToChange, roleName, type Account, type Decision } from './api'
+import { endReason, exceptionText, isRunning, isStopped, nothingToChange, roleName, type Account, type Decision } from './api'
 import { byteSize, Elapsed, duration, failureName, pieceName, pieceNumber, stageName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
@@ -55,7 +55,8 @@ export function DecisionReason({ decision }: { decision: Decision }) {
 function Now({ detail, openContext }: { detail: Detail; openContext: (id: number) => void }) {
   const { summary: task, stage: current, decisions, rounds, landing } = detail
   const stopped = isStopped(task)
-  if (landing?.complete && !stopped) return <div className="card now"><LandingStatus landing={landing} /></div>
+  if (landing?.complete && !stopped) return <div className="card now"><LandingStatus landing={landing} />
+    {task.exceptions && <div className="nowrow"><Pill tone="warn">{exceptionText(task.exceptions)}</Pill></div>}</div>
   const currentRound = rounds.find(round => round.number === task.round)
   const stage = task.intervention_stage
   const latest = rounds.findLast(round => round.verdict)
@@ -149,6 +150,8 @@ function Gate({ verdict }: { verdict: Verdict }) {
     {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
       <thead><tr><th aria-label={say('상태')} /><th>{say('검사')}</th><th className="num">{say('결과')}</th><th className="num">{say('시간')}</th></tr></thead>
       <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} />)}</tbody></table>}
+    {!!verdict.Skipped?.length && <><div className="sect">{say('건너뜀')}</div>
+      {verdict.Skipped.map((command, i) => <div className="mono source-text" key={i}>{withSecrets(command)}</div>)}</>}
     {!!flags.length && <><div className="sect">Flag <Pill tone="warn">{flags.length}</Pill></div>
       <div className="chips">{flags.map((flag, index) =>
         <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div></>}
@@ -166,7 +169,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
   const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece && p.rounds.at(-1) === round.number))
   const landed = detail.landing?.complete && detail.landing.round === round.number
   const label = v ? (v.Pass ? (landed && detail.landing!.push_result !== 'unchanged' ? say('통과 · 착륙') : say('통과')) : say('미달')) : running ? say('진행 중') : say('종료')
-  const cause = v?.Reason || (!v && !running ? stopReason : '')
+  const cause = landed ? exceptionText(detail.summary.exceptions) : v?.Reason || (!v && !running ? stopReason : '')
   return <><details className={'round' + (running ? ' active-round' : '')} open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Icon name="chev" className="chev" /><i className={'dot ' + (running ? 'run pulse' : v ? (v.Pass ? 'ok' : 'err') : 'ring neu')} />

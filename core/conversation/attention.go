@@ -257,10 +257,11 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 	if t.End == nil {
 		return Attention{State: "seen", Since: t.CreatedAt}
 	}
-	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: store.Line(t.End.Reason, 300), news: t.End.ID}
+	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: t.End.Reason, news: t.End.ID}
 	if t.End.Kind == "landing" {
-		a.Line = store.Line(t.End.Choice, 300)
+		a.Line = t.End.Choice
 	}
+	a.Line = store.Line(strings.Join(append(store.ExceptionLabels(language, t.Exceptions), a.Line), " · "), 300)
 	if t.End.Unseen {
 		a.State, a.Kind = "wait", "task"
 		if t.End.Choice == "error" || t.End.Choice == "interrupted" {

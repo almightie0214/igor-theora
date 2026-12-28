@@ -45,6 +45,7 @@ export interface Task {
   status: string
   display_status: string
   end_reason: string
+  exceptions?: string[]
   /** It is over and there was nothing to change: nothing was committed or pushed. */
   unchanged?: boolean
   round: number
@@ -158,6 +159,12 @@ export const statusOf = (e: unknown) => e instanceof Error && 'status' in e ? e.
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const nothingToChange = say('바꿀 것이 없었음')
+const exceptionNames: Record<string, string> = {
+  check_conflict: say('실패한 검사를 예외로 인정함'),
+  no_checks: say('실행된 검사 없음'),
+  own_definition: say('기준과 다른 검사 정의로 판정함'),
+}
+export const exceptionText = (codes?: string[]) => codes?.map(code => exceptionNames[code]).join(' · ') || ''
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === 'interrupted' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')

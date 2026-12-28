@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -55,7 +56,14 @@ func (l *live) recordResponse(ev session.Event) {
 	if ev.Memo {
 		return
 	}
-	l.answeredBy(*ev.Response)
+	if resp := ev.Response; resp.Model != "" {
+		l.mu.Lock()
+		l.called = config.Target{Provider: resp.Provider, Model: resp.Model, Effort: resp.Effort}
+		if ev.Err == nil {
+			l.turn.answeredBy(l.called)
+		}
+		l.mu.Unlock()
+	}
 	if ev.Err == nil {
 		l.recorded(errors.Join(l.switched(*ev.Response), l.keepThoughts()))
 	}

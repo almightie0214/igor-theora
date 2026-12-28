@@ -119,10 +119,14 @@ func checkConflictLanding(t *testing.T, manual bool) {
 		}
 		number, _ := f.candidate()
 		status := f.command(true, "status", f.task.ID)
-		if !strings.Contains(status, conflictClaim) || !strings.Contains(status, "conflict_accepted") {
+		want := []string{conflictClaim, "conflict_accepted", "실패한 검사를 예외로 인정함"}
+		if slices.ContainsFunc(want, func(s string) bool { return !strings.Contains(status, s) }) {
 			t.Fatal(status)
 		}
 		f.command(true, "task", "apply", f.task.ID, number)
+	}
+	if status := f.command(true, "status"); !strings.Contains(status, "실패한 검사를 예외로 인정함") {
+		t.Fatal(status)
 	}
 	log := f.log.String()
 	if got := f.result(); got.Reason != "passed" || got.Round != 2 || f.git("show", "main:document.txt") != "ready" ||

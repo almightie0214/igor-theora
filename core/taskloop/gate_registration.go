@@ -26,10 +26,11 @@ paths의 경로는 base에 실제로 있어야 한다.
 검사를 직접 돌려 확인하지 않아도 된다. 등록하면 써라가 깨끗한 사본에서 준비 명령과 검사 명령을 모두 돌려 확인하고, 통과하지 않으면 까닭을 알린다.`
 
 type Registration struct {
-	ContractName           string
-	Contract               gitops.Object
-	repo, location, commit string
-	gate                   gitops.Object
+	ContractName   string
+	Contract       gitops.Object
+	Commit         string
+	repo, location string
+	gate           gitops.Object
 }
 
 // Resolve the branch once per preview or approval. Read the gate and the
@@ -70,8 +71,8 @@ func (g Task) ReadRegistration(ctx context.Context, preview int, contracts ...st
 	if found[0].ID == "" {
 		return reg, lang.Errorf("%s 확인 실패: 브랜치가 없음", location)
 	}
-	reg.repo, reg.location, reg.commit, reg.gate = g.Repo, location, found[0].ID, found[1]
-	return reg, g.checkExclusions(ctx, reg.commit)
+	reg.repo, reg.location, reg.Commit, reg.gate = g.Repo, location, found[0].ID, found[1]
+	return reg, g.checkExclusions(ctx, reg.Commit)
 }
 
 // Check paths only after the caller has accepted the contract. A changed
@@ -86,7 +87,7 @@ func (r Registration) GateText(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if len(paths) > 0 {
-		cmd, err := gitops.ProjectCommand(ctx, r.repo, "ls-tree", "-rtz", "--full-tree", "--name-only", r.commit)
+		cmd, err := gitops.ProjectCommand(ctx, r.repo, "ls-tree", "-rtz", "--full-tree", "--name-only", r.Commit)
 		if err != nil {
 			return "", err
 		}

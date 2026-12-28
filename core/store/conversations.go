@@ -37,11 +37,12 @@ type Conversation struct {
 	Planning bool `json:"planning,omitzero"`
 	// Side is a question on the side of the conversation it forked off, which only reads.
 	Side bool `json:"side,omitzero"`
-	// Model answers this conversation; the console changes it per conversation.
-	Model  config.ChatTarget `json:"model"`
-	Dir    string            `json:"-"`
-	Status string            `json:"status"`
-	Error  string            `json:"error,omitempty"`
+	// Model is the person's choice. Answered lists the models that answered here in order of their last turn.
+	Model    config.ChatTarget `json:"model"`
+	Answered []config.Target   `json:"answered,omitempty"`
+	Dir      string            `json:"-"`
+	Status   string            `json:"status"`
+	Error    string            `json:"error,omitempty"`
 	// Unread says that the last answer, or the error that ended the conversation, came after the person last looked.
 	Unread bool `json:"-"`
 	// StatusAt is when the status began. A conversation rests since it last worked, whatever it was asked meanwhile.
@@ -220,6 +221,9 @@ var conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.c
  EXISTS(SELECT 1 FROM pins WHERE conversation_id=c.id),EXISTS(SELECT 1 FROM drafts WHERE conversation_id=c.id AND place='input'),
  ` + itemTotals("c.id", "conversation_id=c.id") + `,
  (SELECT coalesce(sum(data->>'$.ms'),0) FROM events WHERE conversation_id=c.id AND role='done' AND recorded_at>=c.created_at),c.opened_at,c.archived,
+ (SELECT json_group_array(json_object('provider',data->>'$.provider','model',data->>'$.model','effort',data->>'$.effort'))
+  FROM (SELECT data,max(id) AS last FROM events WHERE conversation_id=c.id AND role='done' AND recorded_at>=c.created_at AND data->>'$.model'<>''
+   GROUP BY data->>'$.provider',data->>'$.model' ORDER BY last)),
  coalesce((SELECT data->>'$.branch' FROM events WHERE conversation_id=c.id AND role='done' AND data->>'$.branch' IS NOT NULL ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT data->'$.changed' FROM events WHERE conversation_id=c.id AND role='done' AND data->'$.changed' IS NOT NULL ORDER BY id DESC LIMIT 1),'null'),
  coalesce((SELECT json_object('id',id,'name',name) FROM labeled JOIN labels ON id=label_id WHERE conversation_id=c.id),'null'),
@@ -234,12 +238,12 @@ var conversationColumns = `SELECT c.id,c.repo,coalesce(c.task_id,''),c.title,c.c
 
 func readConversations(db queryer, query string, keys ...any) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		var model, changed, label, worktree, scheduled []byte
-		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &c.Resumes, &worktree, &scheduled); err != nil {
+		var model, answered, changed, label, worktree, scheduled []byte
+		if err := r.Scan(&c.ID, &c.Project, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Planning, &c.Side, &model, &c.Dir, &c.Status, &c.Error, &c.StatusAt, &c.StatusID, &c.AnswerID, &c.Answer, &c.Unread, &c.Pinned, &c.Draft, &c.Usage, &c.Elapsed, &c.OpenedAt, &c.Archived, &answered, &c.Branch, &changed, &label, &c.Place, &c.Until, &c.PutOffAt, &c.Goes, &c.Missed, &c.Resumes, &worktree, &scheduled); err != nil {
 			return err
 		}
 		var w *Worktree
-		err := errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label), json.Unmarshal(worktree, &w), json.Unmarshal(scheduled, &c.Scheduled))
+		err := errors.Join(json.Unmarshal(model, &c.Model), json.Unmarshal(answered, &c.Answered), json.Unmarshal(changed, &c.Changed), json.Unmarshal(label, &c.Label), json.Unmarshal(worktree, &w), json.Unmarshal(scheduled, &c.Scheduled))
 		c.worksIn(w)
 		return err
 	}, keys...)

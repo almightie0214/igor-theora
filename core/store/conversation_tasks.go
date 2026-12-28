@@ -186,6 +186,14 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 	if d.Choice != "canceled" {
 		text = strings.Join(strings.Fields(text+": "+d.Choice+" · "+d.Reason), " ")
 	}
+	if d.Kind == "landing" && !strings.HasPrefix(d.Choice, "landing_failed ") {
+		var codes string
+		if err := tx.QueryRow("SELECT coalesce("+lastExceptions("?")+",'')", task).Scan(&codes); err != nil {
+			return err
+		}
+		labels := ExceptionLabels(lang.Korean, exceptionCodes(codes, d.Choice == NothingToChange))
+		text = strings.Join(append([]string{text}, labels...), " · ")
+	}
 	return conversationEvent(tx, conversation, "notice", "turn", text, stamp(), map[string]string{"text": text, "task": task})
 }
 

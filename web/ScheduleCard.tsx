@@ -14,5 +14,6 @@ export function Planned({s, spec, review}: {s: Schedule; spec?: Spec; /** The pe
     ...spec ? [['Task', <Specified spec={spec}/>] as [string, ReactNode]] : [[say('보낼 말'), withSecrets(s.body)], [say('모델#하나'), modelLabel(s.model.model, s.model.provider)]] as [string, ReactNode][]]
   return <><dl className="planned">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     <p className="dim">{!spec ? readsOnly : review ? say('차례마다 Task를 새로 만듭니다. 만든 것을 사람이 검토할 때까지 다음 차례는 건너뜁니다.')
-      : say('차례마다 Task를 새로 만들어 {base}에 반영하고 origin에 push합니다.', {base: spec.base})}</p></>
+      : say('차례마다 Task를 새로 만들어 {base}에 반영하고 origin에 push합니다.', {base: spec.base})}</p>
+    {spec && <p className="dim">{say('차례마다 origin에 {base} 브랜치가 없으면 먼저 push합니다.', {base: spec.base})}</p>}</>
 }

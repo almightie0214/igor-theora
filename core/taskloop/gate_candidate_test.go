@@ -47,6 +47,10 @@ func TestGateCandidateChecks(t *testing.T) {
 	e := gateEvidenceFor(t, reviewer())
 	check := gateCheck(t, e.Checks, docs)
 	landed := f.git("show", "main:docs/guide.txt")
+	exceptions := []string{"실행된 검사 없음", "실패한 검사를 예외로 인정함", "기준과 다른 검사 정의로 판정함"}
+	if status := f.command(true, "status"); slices.ContainsFunc(exceptions, func(label string) bool { return strings.Contains(status, label) }) {
+		t.Fatal(status)
+	}
 	if landed != "published guide" || check.Exit != 0 || !strings.Contains(check.Tail, landed) || !slices.Contains(e.Skipped, other) ||
 		slices.ContainsFunc(e.Checks, func(c gate.CheckResult) bool { return c.Command == other }) {
 		t.Fatalf("candidate checks: %v, skipped %v", e.Checks, e.Skipped)
@@ -60,8 +64,8 @@ func TestGateCandidateChecks(t *testing.T) {
 	testdir.Write(t, filepath.Join(f.task.Repo, "prepare.txt"), "disabled")
 	f.git("commit", "-am", "Break workspace preparation")
 	before := len(coordinator())
-	if err := f.run(); err == nil || !strings.Contains(err.Error(), "작업 환경 준비 실패") ||
-		!strings.Contains(err.Error(), prepare) || !strings.Contains(err.Error(), "disabled") || len(coordinator()) != before {
+	if err := f.run(); err == nil || !strings.Contains(err.Error(), "작업 환경 준비 실패: "+prepare) ||
+		!strings.Contains(err.Error(), "disabled") || len(coordinator()) != before {
 		t.Fatalf("expected the preparation error before planning, got %v", err)
 	}
 }
