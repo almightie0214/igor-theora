@@ -11,11 +11,30 @@ Theora는 내 컴퓨터의 프로젝트를 열어 인공지능 모델과 코드�
 | 구현부터 검사와 반영까지 맡기기 | [Task](#task-운영-통제)에 목표와 완료 조건을 준다. **기본 설정에서는 검사와 리뷰를 통과하면 `origin`에도 올린다.** |
 | 정해진 때에 점검하거나 수정하기 | [예약](#예약)으로 읽기 전용 대화나 Task를 실행한다. |
 
+## 시연
+
+동네 빵집 주인이 빈 폴더에서 홈페이지를 만들고 고쳐 가는 한 흐름을 여덟 장면으로 나눴다. 코드를 몰라도 따라올 수 있는 예제다. 화면 조작만 담았고, 화면과 예제는 영어다. 표의 제목을 누르면 그 장면이 움직이는 그림으로 열린다. 소리는 없고 끝나면 처음부터 다시 나온다. 아래는 2번 장면이다.
+
+[![폰 폭에서 잘린 줄을 페이지에서 눌러 말에 붙이고, 고쳐진 것을 확인하는 장면](docs/demo/demo-2-phone.webp)](docs/demo/demo-2-phone.webp)
+
+| 장면 | 이런 문제가 있을 때 | Theora에서는 |
+|---|---|---|
+| [1. 말로 설명해서 만들기](docs/demo/demo-1-create.webp) · 41초 | AI에게 맡기자니 내 컴퓨터에서 무엇을 쓰고 지울지 불안하다. | 파일을 쓰기 전에 무엇을 쓰려는지 보여 주고 묻는다. 익숙해지면 이 폴더 안에서는 묻지 않게 바꾼다. |
+| [2. 폰에서 확인하고 고치기](docs/demo/demo-2-phone.webp) · 37초 | 내 화면에서는 멀쩡한데 손님의 폰에서는 깨져 보인다. | 옆 패널을 폰 폭으로 바꿔 보고, 이상한 자리를 페이지에서 눌러 말에 붙여 보낸다. |
+| [3. AI가 추측하지 않고 되묻기](docs/demo/demo-3-ask-back.webp) · 25초 | 대충 말하면 AI가 멋대로 정해서 만들어 버린다. | 정할 것이 있으면 선택지를 내놓고 묻는다. 고르면 그대로 만든다. |
+| [4. 되돌리고 다시 시키기](docs/demo/demo-4-revert-and-retry.webp) · 47초 | 원하지 않은 모습이 됐는데 무엇을 어디까지 바꿨는지 몰라 돌려놓을 수 없다. | 요청 하나를 통째로 그 전으로 되돌리고 다르게 시킨다. Git을 쓰지 않는 폴더에서도 된다. |
+| [5. 계획부터 받고 의견 달기](docs/demo/demo-5-plan-first.webp) · 47초 | 큰 변경은 다 만든 뒤에야 원한 것이 아님을 발견한다. | 계획 모드에서는 읽기만 하고 계획을 내놓는다. 고칠 점을 말하고, 승인해야 만들기 시작한다. |
+| [6. 두 AI에게 맡기고 견주기](docs/demo/demo-6-compare-two-ais.webp) · 1분 22초 | 어느 AI가 나은지는 시켜 봐야 알고, 따로 시켜 하나씩 견주기는 번거롭다. | 같은 말을 여러 AI에게 한 번에 보낸다. 각자 따로 꺼낸 사본에서 만들고, 마음에 드는 쪽을 가져온다. |
+| [7. 큰 일과 작은 일을 동시에](docs/demo/demo-7-two-jobs-at-once.webp) · 1분 11초 | 오래 걸리는 일을 시켜 놓으면 그동안 급한 수정을 못 한다. | 큰 일은 따로 꺼낸 사본에서 시키고, 그동안 원본에서 작은 일을 끝낸 뒤 합친다. |
+| [8. 한도에 걸려도 이어 가기](docs/demo/demo-8-limits.webp) · 1분 0초 | 일하던 중 한도에 걸리면 멈추고, 다른 도구로 옮기면 처음부터 다시 설명해야 한다. | 같은 대화를 다음 계정이, 그다음에는 다른 회사의 모델이 이어받는다. 넘어간 사실과 이유가 대화에 남는다. |
+
+화면은 모두 Theora v0.4.3이고, 빨리 감거나 장면 안에서 자르지 않았다. AI의 답과 AI가 만드는 페이지는 미리 정해 둔 내용이다. 파일을 쓰고, 묻고, 되돌리고, 가져오고, 계정과 회사를 넘어가는 일은 실제로 일어났다. 회사 이름 northwind와 lakeside는 가상이고, 마우스 화살표는 촬영용으로 얹었다.
+
 ## 시작하기
 
 ### Windows 앱 설치
 
-1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.4.2`의 설치 파일 이름은 `Theora-0.4.2-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
+1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.4.3`의 설치 파일 이름은 `Theora-0.4.3-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
 2. 일반 사용자로 설치 파일을 실행한다. 모델의 명령을 격리하는 샌드박스를 등록할 때 관리자 승인이 필요하다. **공유 PC에서는 ‘내 프로필의 개발 도구와 설정 읽기 허용’을 끈다.** 다른 사용자의 샌드박스에서도 내 설정 파일에 든 인증 정보를 읽을 수 있다.
 3. 시작 메뉴에서 **Theora**를 연다. 설치나 권한 설정에 문제가 있으면 [Windows 설치와 제거](#windows-설치와-제거)를 참고한다.
 
@@ -357,9 +376,9 @@ go build -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-
 <details>
 <summary>Windows 설치 파일 빌드와 배포</summary>
 
-Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.4.2`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.4.2-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.4.3`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.4.3-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.4.2`은 제품 버전 `0.4.2`과 Windows 파일 버전 `0.4.2.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.4.2 릴리스 노트](docs/releases/v0.4.2.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.4.3`은 제품 버전 `0.4.3`과 Windows 파일 버전 `0.4.3.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.4.3 릴리스 노트](docs/releases/v0.4.3.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
 
 공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 판 번호는 `0.0.0`이다.
 
