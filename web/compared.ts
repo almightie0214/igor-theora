@@ -1,6 +1,6 @@
 import { byState, type Item } from './attention'
 import { living, type Conversation, type LiveConversation } from './conversation'
-import { modelLabel } from './ModelPicker'
+import { modelLabel } from './models'
 import { say } from './text'
 
 export const comparePath = (first: string) => '/compare/' + encodeURIComponent(first)

@@ -25,6 +25,8 @@ type usedModel struct {
 	Tiers   []string `json:"service_tiers,omitempty"`
 	Used    bool     `json:"used"`
 	Roles   []string `json:"roles,omitempty"`
+	// JudgeOnly marks a model that only answers judgments, which conversations and the other roles cannot use.
+	JudgeOnly bool `json:"judge_only,omitzero"`
 	// Group is the company whose accounts all try the model in one order; GroupName names it on screen.
 	Group     string `json:"group"`
 	GroupName string `json:"group_name"`
@@ -69,7 +71,16 @@ func (a *consoleAPI) refreshUsedModels(r *http.Request) (any, error) {
 			return nil, r.Context().Err()
 		}
 	}
-	return a.readUsedModels(r.Context(), noLookup)
+	c, err := a.readUsedModels(r.Context(), noLookup)
+	if err != nil {
+		return nil, err
+	}
+	for id, job := range jobs {
+		if job.err != nil {
+			c.Problems[id] = a.language().Error(job.err)
+		}
+	}
+	return c, nil
 }
 
 func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCatalog, error) {
@@ -119,13 +130,9 @@ func (c *usedCatalog) serve() {
 	}
 }
 
-// The judge picks outside this list.
 func rolesUsing(roles config.Roles) map[config.ModelName][]string {
 	usedBy := map[config.ModelName][]string{}
 	for role, targets := range roles.All() {
-		if role == "judge" {
-			continue
-		}
 		for _, t := range targets {
 			name := config.ModelName{Provider: t.Provider, Model: t.Model}
 			if !slices.Contains(usedBy[name], role) {
@@ -147,7 +154,7 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 		return err
 	}
 	for _, m := range catalog.Models {
-		if m.Provider != t.Provider || m.Model != t.Model {
+		if m.Provider != t.Provider || m.Model != t.Model || m.JudgeOnly {
 			continue
 		}
 		if t.Endpoint != "" && t.Endpoint != m.Endpoint {
@@ -199,7 +206,7 @@ func (c *usedCatalog) listed(name config.ModelName) bool {
 // usedProviders reads each provider once unless a full refresh will read it after the jobs finish.
 // staleLookup starts a lookup for a provider not looked up in this run, past six hours,
 // or whose accounts changed since; fullLookup starts one for every provider.
-func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode lookup) ([]*catalogJob, error) {
+func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode lookup) (map[string]*catalogJob, error) {
 	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
 		return nil, err
@@ -218,18 +225,18 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 	for _, account := range accounts {
 		byProvider[account.Provider] = append(byProvider[account.Provider], account)
 	}
-	var jobs []*catalogJob
+	jobs := map[string]*catalogJob{}
 	for _, id := range slices.Sorted(maps.Keys(byProvider)) {
 		group := byProvider[id]
 		if !slices.ContainsFunc(group, func(account provider.AccountInfo) bool { return account.AuthError == nil }) {
 			continue
 		}
 		p, ok := registry.Find(id)
-		if !ok || p.JudgeOnly {
+		if !ok {
 			continue
 		}
 		if mode == fullLookup {
-			jobs = append(jobs, a.startCatalog(dir, p, true))
+			jobs[id] = a.startCatalog(dir, p, true)
 			continue
 		}
 		snapshot, err := provider.ReadCatalog(ctx, a.db, p, group)
@@ -238,7 +245,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 		}
 		c.note(p, snapshot)
 		if mode == staleLookup && snapshot.Stale {
-			jobs = append(jobs, a.startCatalog(dir, p, false))
+			jobs[id] = a.startCatalog(dir, p, false)
 		}
 	}
 	return jobs, nil
@@ -261,7 +268,7 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 			info.ServiceTiers = nil
 		}
 		c.Models = append(c.Models, usedModel{ModelName: name, Transport: p.Transport(), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
-			Efforts: info.Efforts, Tiers: info.ServiceTiers, Used: used, Roles: roles, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name)})
+			Efforts: info.Efforts, Tiers: info.ServiceTiers, Used: used, Roles: roles, JudgeOnly: p.JudgeOnly, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name)})
 	}
 }
 

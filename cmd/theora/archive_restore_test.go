@@ -240,7 +240,7 @@ func archiveChat(t *testing.T, c *testConsole, repo string) (string, []string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	c.listChatModels("openai")
+	c.listChatModels()
 	data := c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": "Read the attached edition",
 		"files": c.attach("/api", codex.File{Name: "cover.png", Data: png}, codex.File{Name: "edition.txt", Data: []byte("First edition\n")})}, 200)
 	if err = json.Unmarshal(data, &created); err != nil {
@@ -360,7 +360,7 @@ func checkWorktreeBack(t *testing.T) {
 	})
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
-	c.listChatModels("openai")
+	c.listChatModels()
 	events := c.events(t.Context(), "")
 	var made struct{ ID string }
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": "Look", "apart": map[string]any{}}, 200), &made); err != nil {

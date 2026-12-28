@@ -227,8 +227,7 @@ func TestCodexCLIStaysOutOfPlanning(t *testing.T) {
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	events := c.events(t.Context(), "")
 	var made struct{ ID string }
-	c.listChatModels("openai")
-	c.listChatModels(codexID)
+	c.listChatModels()
 	body := wire{"project": projectRepo(t), "text": "first-message", "mode": "full", "planning": true, "model": modelTarget("openai", "astra")}
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &made); err != nil {
 		t.Fatal(err)

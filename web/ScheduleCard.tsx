@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { modelLabel } from './ModelPicker'
+import { modelLabel } from './models'
 import { inWords, readsOnly, thenNext, type Schedule } from './schedule'
 import { withSecrets } from './Secret'
 import { say } from './text'

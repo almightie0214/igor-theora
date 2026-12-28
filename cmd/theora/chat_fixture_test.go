@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,13 +82,13 @@ func (c *testConsole) createConversationWithMode(repo, text, mode string) string
 
 func (c *testConsole) createWithModel(repo, text, mode string, target config.Target) string {
 	c.t.Helper()
-	c.listChatModels(target.Provider)
+	c.listChatModels()
 	return c.createListedConversation(repo, text, mode, target)
 }
 
-func (c *testConsole) listChatModels(provider string) {
+func (c *testConsole) listChatModels() {
 	c.t.Helper()
-	c.call("POST", "/api/models/refresh", map[string]string{"provider": provider}, 200)
+	c.call("POST", usedModelsPath+"/refresh", nil, 200)
 }
 
 func (c *testConsole) createListedConversation(repo, text, mode string, target config.Target) string {
@@ -217,14 +218,19 @@ func (c *testConsole) sendMessage(path, text string) {
 	c.call("POST", path+"/messages", map[string]string{"text": text}, 200)
 }
 
+// waitReply waits for an answer to the last words. An earlier one may read the same, also one of the conversation that this one
+// began from, and the conversation is shown at rest until its session takes the words.
 func (c *testConsole) waitReply(events consoleEvents, path, answer string) {
 	c.t.Helper()
 	waitConsole(c.t, events, answer, func() bool {
 		view := c.view(path)
-		if view.Status != "idle" {
+		if view.Status != "idle" || len(view.Sent) > 0 {
 			return false
 		}
-		for _, item := range view.Items {
+		for _, item := range slices.Backward(view.Items) {
+			if item.Kind == "human" {
+				return false
+			}
 			if item.Kind == "assistant" && item.Text == answer {
 				return true
 			}

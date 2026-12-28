@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { Popover } from '@astryxdesign/core/Popover'
 import { errorText, request, roleName, type AccountProvider } from './api'
 import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
-import { matches, modelLabel, shortWindow } from './ModelPicker'
+import { matches, modelLabel, shortWindow } from './models'
 import type { Price } from './Prices'
 import { settingRows } from './settingRows'
 import { say } from './text'
@@ -11,6 +12,8 @@ import { say } from './text'
 export type UsedModel = {
   // efforts: null when the provider's list does not say, [] when the model takes none.
   transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
+  /** It only answers judgments. */
+  judge_only?: boolean
   // The company whose accounts all try the model in one order; via is how those that answer it connect.
   /** What the person wrote down for it. */
   price?: Price
@@ -102,21 +105,12 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   const [pending, setPending] = useState<Record<string,{data: UsedModelList; used: boolean}>>({})
   const [failure, setFailure] = useState('')
   const [folded, setFolded] = useState(() => new Set((readPreference(foldedKey) || '').split('\n').filter(Boolean)))
-  const box = useRef<HTMLDivElement>(null)
-  const pick = useRef<HTMLButtonElement>(null)
   const search = useRef<HTMLInputElement>(null)
   // Rows keep the order they had when the list opened, used first, so a click never moves the row under the pointer.
   const rank = useRef(new Map<string,number>())
   useEffect(() => {
     setPending(old => Object.fromEntries(Object.entries(old).filter(([, edit]) => edit.data === data)))
   }, [data])
-  useEffect(() => {
-    if (!open) return
-    search.current?.focus()
-    const outside = (e: PointerEvent) => {if (!box.current?.contains(e.target as Node)) setOpen(false)}
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
   // A company lists a model once; every connection that lists it turns on and off with it.
   const companies = byCompany(data.models, m => !!m.context_window)
   const entries = companies.flatMap(g => g.models)
@@ -126,13 +120,13 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   const used = (e: CompanyModel) => fixed(e) || e.same.some(m => pending[key(m)]?.used ?? m.used)
   const saving = (e: CompanyModel) => e.same.some(m => key(m) in pending)
   const on = entries.filter(used)
-  function toggle() {
-    if (!open) {
+  function show(open: boolean) {
+    if (open) {
       rank.current.clear()
       setQuery('')
       setFailure('')
     }
-    setOpen(!open)
+    setOpen(open)
   }
   for (const e of entries.toSorted((a, b) => Number(used(b)) - Number(used(a))))
     if (!rank.current.has(entryKey(e))) rank.current.set(entryKey(e), rank.current.size)
@@ -150,12 +144,6 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
       search.current?.focus()
     }
   }
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open) return
-    e.preventDefault()
-    setOpen(false)
-    pick.current?.focus()
-  }
   const needle = query.trim().toLowerCase()
   // While searching, every group with a match stays open.
   function fold(id: string) {
@@ -172,11 +160,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
       .toSorted((a, b) => rank.current.get(entryKey(a))! - rank.current.get(entryKey(b))!)
     return {id, groupName, all, rows, count:all.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
   }).filter(g => g.rows.length)
-  return <div className="um" ref={box} onKeyDown={onKeyDown}>
-    <button aria-label={say('사용 모델 선택')} ref={pick} className="um-pick" aria-haspopup="true" aria-expanded={open} onClick={toggle}>
-      <span className="um-count">{on.length} / {entries.length}</span>
-    </button>
-    {open && <div className="um-pop">
+  return <Popover label={say('사용 모델')} padding={0} hasCloseButton={false} className="pick-pop" isOpen={open} onOpenChange={show} content={open && <div className="um-pop">
       <label className="um-search"><Icon name="search"/><input ref={search} placeholder={say('모델 찾기')} aria-label={say('모델 찾기')} autoComplete="off"
         value={query} onChange={e => setQuery(e.target.value)}/></label>
       {failure && <p className="model-error um-failure" role="alert">{failure}</p>}
@@ -197,6 +181,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
             <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
           </label>
         })}</Fragment>) : <div className="um-empty">{say('맞는 모델 없음')}</div>}</div>
-    </div>}
-  </div>
+    </div>}>
+    {trigger => <button aria-label={say('사용 모델 선택')} className="um-pick" {...trigger}><span className="um-count">{on.length} / {entries.length}</span></button>}
+  </Popover>
 }

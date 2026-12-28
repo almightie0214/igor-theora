@@ -84,10 +84,10 @@
 }
 .message-meta .tm{white-space:nowrap;cursor:default}
 .message-meta .tm::before{content:"· "}
-.srcs{position:relative;display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+.srcs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
 .srcs>button{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--soft);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .srcs>button:hover{background:var(--hover);color:var(--ink)}
-.srcs .menu{left:0;bottom:calc(100% + 4px);width:min(380px,100%);max-height:40vh;overflow:auto;box-shadow:0 6px 20px rgb(0 0 0/.16)}
+.srcpop{width:min(380px,calc(100vw - 32px));max-height:min(360px,calc(100dvh - 180px))}
 .msg.me .message-meta{align-self:flex-end;text-align:right;flex-direction:row-reverse}
 .msg.me .message-meta time span{display:block}
 .msg.me .message-meta time span::before{content:none}
@@ -376,9 +376,9 @@
 .btn.picked{background:var(--sel);color:var(--ink)}
 .btn.sure{background:color-mix(in oklab,var(--err) var(--tint),transparent);color:var(--err)}
 .ask-card .btn:disabled{opacity:.5;cursor:default}
-.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radius:4px;color:var(--soft);font:11px/15px var(--mono);text-align:center}
+kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radius:4px;color:var(--soft);font:11px/15px var(--mono);text-align:center}
 .selected .num,.picked .num{border-color:transparent;background:var(--accent);color:var(--on-accent)}
-@media (pointer:coarse){.num{display:none}}
+@media (pointer:coarse){kbd.num{display:none}}
 .permit pre{max-height:22dvh;margin:6px 0;white-space:pre-wrap}
 .permit .diffhead{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .permit .diffhead button{min-width:0;padding:0;border:0;overflow:hidden;background:none;font:12px var(--mono);color:var(--ink);text-overflow:ellipsis;cursor:pointer}

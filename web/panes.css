@@ -16,7 +16,7 @@
 .main:not(.on) > .pane-head { background: var(--recess); color: var(--muted) }
 .main:not(.on) > .pane-head b { font-weight: 500 }
 /* The keys answer the card of the side in use. */
-.main:not(.on) .num { opacity: .35 }
+.main:not(.on) kbd.num { opacity: .35 }
 .dropzone { position: absolute; inset-block: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 6px solid transparent; font-weight: 600; color: var(--ink) }
 .dropzone::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: var(--sel); outline: 2px solid var(--accent-fg); outline-offset: -2px }
 .dropzone span { z-index: 1; padding: 4px 12px; border-radius: 8px; background: var(--raised); font-size: 13px }

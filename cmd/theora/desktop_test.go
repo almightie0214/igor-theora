@@ -66,7 +66,7 @@ func TestSRTDesktopShutdown(t *testing.T) {
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
 	var chat struct{ ID string }
-	c.listChatModels("openai")
+	c.listChatModels()
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "task": first, "text": "Follow"}, 200), &chat); err != nil {
 		t.Fatal(err)
 	}

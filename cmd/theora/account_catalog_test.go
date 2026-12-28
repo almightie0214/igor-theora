@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -33,14 +34,14 @@ func holdProvider(t *testing.T, r *http.Request, started chan<- struct{}, releas
 
 // Keep the provider blocked until the other account operation actually finishes.
 // The HTTP transport watches both requests. Only the test goroutine reports fatal errors.
-func (c *testConsole) heldRefresh(path string, body any, started <-chan struct{}, release chan struct{}, action func()) []byte {
+func (c *testConsole) heldRefresh(path string, started <-chan struct{}, release chan struct{}, action func()) []byte {
 	c.t.Helper()
 	done := make(chan struct{})
 	var result []byte
 	var err error
 	go func() {
 		defer close(done)
-		result, err = c.request("POST", path, body, 200)
+		result, err = c.request("POST", path, nil, 200)
 	}()
 	finish := sync.OnceFunc(func() {
 		close(release)
@@ -70,7 +71,7 @@ func (c *testConsole) heldRefresh(path string, body any, started <-chan struct{}
 	return result
 }
 
-// A picker can list the registered judges and discover a provider through its first working account.
+// A picker lists the registered judges and discovers a provider through its first working account.
 func TestConsoleModelCatalogAccounts(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -105,27 +106,25 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	}
 	register("first")
 	register("second")
-	refresh := func() []byte {
-		return c.call("POST", "/api/models/refresh", map[string]string{"provider": "coral"}, 200)
-	}
-	if got := string(refresh()); !strings.Contains(got, `"models":[]`) || strings.Contains(got, `"error"`) {
+	refresh := func() string { return string(c.call("POST", usedModelsPath+"/refresh", nil, 200)) }
+	if got := refresh(); strings.Contains(got, `"coral"`) {
 		t.Fatalf("empty catalog: %s", got)
 	}
 	checkManualEntryInEmptyCatalog(t, c)
 	refuse.Store(true)
-	if got := string(refresh()); !strings.Contains(got, "catalog-model") {
+	if got := refresh(); !strings.Contains(got, "catalog-model") {
 		t.Fatalf("fallback catalog: %s", got)
 	}
 	hold.Store(true)
 	refuse.Store(false)
-	result := c.heldRefresh("/api/models/refresh", map[string]string{"provider": "coral"}, started, release, func() {
+	result := c.heldRefresh(usedModelsPath+"/refresh", started, release, func() {
 		register("third")
 		c.call("PUT", "/api/accounts/order", map[string]any{"group": "coral", "accounts": []string{"coral-3", "coral-2", "coral"}}, 200)
 		for _, key := range []string{"coral-3", "coral-2", "coral"} {
 			c.call("DELETE", "/api/accounts/"+key, nil, 200)
 		}
 	})
-	if got := string(result); !strings.Contains(got, `"error"`) {
+	if got := string(result); !strings.Contains(got, `"problems":{"coral":`) {
 		t.Fatalf("lookup of removed account: %s", got)
 	}
 	if got := string(c.call("GET", "/api/models", nil, 200)); strings.Contains(got, `"provider":"coral"`) {
@@ -147,31 +146,52 @@ func checkManualEntryInEmptyCatalog(t *testing.T, c *testConsole) {
 	}
 }
 
+// The models that only judge are used models that a person can turn off, and no conversation can pick one.
 func checkFixedModels(t *testing.T, c *testConsole, profile string) {
 	t.Helper()
 	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "typesafe-auth.json"), "{")
-	if got := string(c.call("POST", "/api/models/refresh", map[string]string{"provider": "typesafe"}, 200)); !strings.Contains(got, `"error"`) || strings.Contains(got, "jev-preview") {
-		t.Fatalf("fixed catalog without a usable credential: %s", got)
-	}
-	for id, names := range map[string][]string{"typesafe": {"jev-latest", "jev-preview"}, "google": {"gemini-decision-1"}} {
-		c.call("POST", "/api/accounts", map[string]string{"provider": id, "key": "judge-fixture-" + id}, 200)
-		var result struct {
-			Models []struct{ Provider, Model string }
-			Error  string
-		}
-		body := c.call("POST", "/api/models/refresh", map[string]string{"provider": id}, 200)
-		if err := json.Unmarshal(body, &result); err != nil || result.Error != "" {
-			t.Fatalf("fixed catalog: %s", body)
-		}
-		var got []string
-		for _, row := range result.Models {
-			if row.Provider != id {
-				t.Fatalf("wrong provider %+v", row)
+	listed := func() (names []string) {
+		t.Helper()
+		var choices struct {
+			Models []struct {
+				Provider, Model string
+				Used            bool
+				JudgeOnly       bool `json:"judge_only"`
 			}
-			got = append(got, row.Model)
+			Problems map[string]string
 		}
-		if !slices.Equal(got, names) {
-			t.Fatalf("%s catalog: %v", id, got)
+		if data := c.call("POST", usedModelsPath+"/refresh", nil, 200); json.Unmarshal(data, &choices) != nil || len(choices.Problems) != 0 {
+			t.Fatalf("fixed catalog: %s", data)
 		}
+		for _, m := range choices.Models {
+			if m.Used && m.JudgeOnly {
+				names = append(names, m.Provider+"/"+m.Model)
+			}
+		}
+		return names
+	}
+	if got := listed(); len(got) != 0 {
+		t.Fatalf("fixed catalog without a usable credential: %v", got)
+	}
+	for _, id := range []string{"typesafe", "google"} {
+		c.call("POST", "/api/accounts", map[string]string{"provider": id, "key": "judge-fixture-" + id}, 200)
+	}
+	if got := listed(); !slices.Equal(got, []string{"google/gemini-decision-1", "typesafe/jev-latest", "typesafe/jev-preview"}) {
+		t.Fatalf("judge models: %v", got)
+	}
+	off := func(model string, status int) {
+		t.Helper()
+		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: "typesafe", Model: model}}, "used": false}, status)
+	}
+	roles := config.Roles{Judge: []config.Target{{Provider: "typesafe", Model: "jev-latest"}}}
+	c.call("PUT", "/api/settings/roles", map[string]any{"roles": roles}, 200)
+	off("jev-latest", 400)
+	off("jev-preview", 200)
+	if got := listed(); !slices.Equal(got, []string{"google/gemini-decision-1", "typesafe/jev-latest"}) {
+		t.Fatalf("judge models after turning one off: %v", got)
+	}
+	chat := map[string]any{"text": "Hello", "model": config.Target{Provider: "typesafe", Model: "jev-latest"}}
+	if got := string(c.call("POST", "/api/conversations", chat, 400)); !strings.Contains(got, "사용 모델 목록에 없어") {
+		t.Fatalf("conversation with a judge model: %s", got)
 	}
 }

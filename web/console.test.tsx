@@ -38,32 +38,33 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
     {provider:'custom:local',model:'quiet',used:true,context_window:100000,efforts:null,group:'custom:local',group_name:'custom:local'},
     {provider:'openai',model:'winter',used:false,context_window:100000,efforts:['low'],...openai},
     {provider:'coral',model:'open',used:true,efforts:null,group:'coral',group_name:'Coral'},
-    // The Codex CLI lists spring too; the role menu shows it once under OpenAI, connecting both ways.
+    // The Codex CLI lists spring too; the role list shows it once under OpenAI, connecting both ways.
     {provider:'codex-cli',model:'spring',used:true,transport:'cli',efforts:['low','high'],...openai},
+    {provider:'codex-cli',model:'terminal',used:true,transport:'cli',efforts:['low'],...openai},
+    ...['jev-latest','jev-preview'].map(model => ({provider:'typesafe',model,used:model === 'jev-latest',judge_only:true,efforts:null,group:'typesafe',group_name:'TypeSafe (Jev)'})),
   ]})
-  let finishLookup!: (result:Response) => void
-  const pendingJudge = new Promise<Response>(resolve => {finishLookup = resolve})
-  const catalogs = vi.fn((req: RequestInit) => JSON.parse(String(req.body)).provider === 'typesafe' ? pendingJudge : Response.json({models}))
-  reply('/api/models/refresh', catalogs)
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.pick-pop [role="option"]')]
+  const names = () => rows().map(row => row.querySelector('.ell')!.textContent)
+  const pick = async (name: string) => (await element('.pick-pop [role="option"]',name)).click()
   await open('/settings/models')
   await element('.set-dlg .model-group', '조율자')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 우선 처리"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
-  const menu = await element('[role="menu"][aria-label="구현자 모델"]')
-  expect(Array.from(menu.querySelectorAll('h5'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
-  expect(Array.from(menu.querySelectorAll('[role="menuitem"]'),b => b.firstChild!.textContent)).toEqual(['orchard','spring','quiet','open'])
-  expect((await element('[role="menuitem"]','spring')).textContent).toContain('API·CLI')
-  expect((await element('[role="menuitem"]','orchard') as HTMLButtonElement).disabled).toBe(true)
-  ;(await element('[role="menuitem"]','spring')).click()
+  const spring = await element('.pick-pop [role="option"]','spring')
+  expect(Array.from(document.querySelectorAll('.pick-pop .pick-group'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
+  expect(names()).toEqual(['orchard','spring','terminal','quiet','open'])
+  expect(spring.textContent).toContain('API·CLI')
+  expect(rows()[0].getAttribute('aria-disabled')).toBe('true')
+  spring.click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
-  expect(document.querySelector('[role="menu"][aria-label="구현자 모델"]')).toBeNull()
+  await vi.waitFor(() => expect(rows()).toEqual([]))
   const fast = await button('구현자 2번째 우선 처리')
   expect(fast.getAttribute('aria-pressed')).toBe('false')
   fast.click()
   await vi.waitFor(() => expect(writes[1]?.implementer).toEqual([base,{...target,service_tier:'priority'}]))
   ;(await button('읽기 모델 추가')).click()
-  ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','open')).click()
+  await pick('open')
   await vi.waitFor(() => expect(writes[2]?.reader).toEqual([{provider:'coral',model:'open',effort:'high'}]))
   const effort = await element('input[aria-label="읽기 1번째 effort"]') as HTMLInputElement
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(effort,'max')
@@ -72,16 +73,15 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await vi.waitFor(() => expect(writes[3]?.reader).toEqual([{provider:'coral',model:'open',effort:'max'}]))
   ;(await element('section[aria-labelledby="role-reader"] .model-pick','open')).click()
   // Refresh the same row while its menu is open. Wait for the new settings to render.
-  await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')
+  await element('.pick-pop [role="option"]','quiet')
   readerProblem = '이 모델은 max를 지원하지 않음'
   sendEvent('settings',{})
   await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
-  ;(await element('[role="menu"][aria-label="읽기 모델"] [role="menuitem"]','quiet')).click()
+  await pick('quiet')
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   await element('section[aria-labelledby="role-reader"] .model-pick','quiet')
-  expect(catalogs).not.toHaveBeenCalled()
   ;(await button('대화 대체 모델 추가')).click()
-  ;(await element('[role="menu"][aria-label="대화 대체 모델"] [role="menuitem"]','quiet')).click()
+  await pick('quiet')
   await vi.waitFor(() => expect(writes[5]?.assistant).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   ;(await button('대화 대체 1번째 지우기')).click()
   await vi.waitFor(() => expect(writes[6]?.assistant).toEqual([]))
@@ -112,17 +112,20 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await element('.model-group','없으면 Task를 돌릴 수 없음')
   expect(document.body.textContent).not.toContain('새 대화의 기본값')
   ;(await button('판정 모델 추가')).click()
-  await element('dialog [aria-label="TypeSafe (Jev)"] [role="status"]','모델 목록을 읽는 중…')
-  finishLookup(Response.json({models:['jev-preview','jev-latest'].map(model => ({provider:'typesafe',model,efforts:null,service_tiers:null}))}))
   // A model shows without its hyphens; the full id stays in the title.
-  expect((await element('dialog [role="option"]','jev preview')).title).toBe('jev-preview')
-  ;(await element('dialog [role="option"]','jev latest')).click()
-  ;(await button('추가')).click()
-  await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([{provider:'typesafe',model:'jev-latest',effort:''}]))
+  expect((await element('.pick-pop [role="option"]','jev latest')).title).toBe('jev-latest')
+  // The judge picks from the used models as well: those an API answers, and those that only judge.
+  expect(names()).toEqual(['orchard','spring','quiet','open','jev latest'])
+  await pick('jev latest')
+  const jev = {provider:'typesafe',model:'jev-latest',effort:''}
+  await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev]))
+  ;(await button('판정 모델 추가')).click()
+  await pick('spring')
+  await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev,{...target,effort:'low'}]))
   reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
     ? Response.json({role:'reviewer',error:'리뷰어 · 중복 대상'},{status:400}) : Response.json({roles}))
   ;(await button('조율자 모델 추가')).click()
-  ;(await element('[role="menuitem"]','spring')).click()
+  await pick('spring')
   const problem = await element('[aria-labelledby="role-reviewer"] [role="alert"]','리뷰어 · 중복 대상')
   expect(problem.textContent).toBe('리뷰어 · 중복 대상')
   expect(document.querySelector('[aria-labelledby="role-orchestrator"] [role="alert"]')).toBeNull()

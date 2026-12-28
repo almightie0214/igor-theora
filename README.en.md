@@ -15,7 +15,7 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 
 ### Install on Windows
 
-1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.4.1` is `Theora-0.4.1-x64.exe`. It is unsigned, so Windows may display a warning.
+1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.4.2` is `Theora-0.4.2-x64.exe`. It is unsigned, so Windows may display a warning.
 2. Run the installer as a regular user. Registering the sandbox for model commands requires administrator approval. **On shared PCs, turn off access to development tools and settings in your profile.** Other users’ sandboxes could read credentials in your configuration files.
 3. Open **Theora** from the Start menu. See [Windows setup and removal](#windows-setup-and-removal) for permissions and troubleshooting.
 
@@ -87,7 +87,7 @@ Open **Settings → Accounts → Add account**. For a command-line interface (CL
 ### Accounts and limits
 
 - **Accounts** shows account order and remaining quotas by company. When a quota runs out or authentication fails, Theora tries the next account, then the next model configured for that role. This may send chat and tool history to another provider.
-- Set the order in **Models → Models for each role**. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Configure **Read** to read web sources. **Judge** accepts direct APIs only. If you set none, a judge-only account such as Jev judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Adding one direct API account solves this.
+- Set the order in **Models → Models for each role**. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Configure **Read** to read web sources. **Judge** picks, among the models in use, direct API models and judge-only models such as Jev. If you set none, a judge-only account judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Adding one direct API account solves this.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.

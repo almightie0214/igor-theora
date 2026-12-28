@@ -36,7 +36,7 @@ func TestConsolePull(t *testing.T) {
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Ready."), nil })
 	c := startConsole(t, home, profile, model)
 	c.waitCleanup()
-	c.listChatModels("openai")
+	c.listChatModels()
 	events := c.events(t.Context(), "")
 	var made struct{ ID string }
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", map[string]any{"model": modelTarget("openai", "chat"), "project": repo, "text": "Look", "apart": map[string]any{}}, 200), &made); err != nil {

@@ -3,7 +3,7 @@ import { accountTitle, conversationEndpoint, errorText, request, type AccountLis
 import type { Item, ToolCall } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
-import { modelLabel } from './ModelPicker'
+import { modelLabel } from './models'
 import { Leads } from './open'
 import { undoFresh } from './rewind'
 import { schedulesPath } from './schedule'
