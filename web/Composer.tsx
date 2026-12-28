@@ -2,7 +2,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardE
 import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking } from './conversation'
-import { availableModel, ChatModel, freeAgain, looseModel, type ChatModels, type Target } from './ChatModel'
+import { availableModel, ChatModel, freeAgain, looseModel, offered, type ChatModels, type Target } from './ChatModel'
 import { Dot, states, type Attention, type Attentions } from './attention'
 import { Icon, IconButton } from './icons'
 import { useComposerMenu } from './ComposerMenu'
@@ -320,7 +320,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}
-    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.length} projects={projects} conversations={conversations}
+    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} projects={projects} conversations={conversations}
       words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && defaults?.error && <div role="alert">{defaults.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}

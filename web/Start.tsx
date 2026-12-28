@@ -18,7 +18,7 @@ function Step({n, name, about, done, open}: {n: number; name: string; about: str
 
 /** What a new conversation offers under its box: what is still missing before the first one, and after that places to begin. */
 export function Start({accounts, models, projects, conversations, words, suggest, selectRepo, chooseProject, navigate}: {
-  accounts: AccountList; models: number; projects: Project[]; conversations: Conversation[]
+  accounts: AccountList; /** There is one to pick. */ models: boolean; projects: Project[]; conversations: Conversation[]
   words: string; suggest: (words: string) => void; selectRepo: (repo: string) => void; chooseProject: () => void; navigate: (path: string) => void
 }) {
   const now = useNow()
@@ -29,7 +29,7 @@ export function Start({accounts, models, projects, conversations, words, suggest
     if (chat && chats.length < 3 && !chats.some(c => c.path === path)) chats.push({id: c.id, title: c.title, path, at: chat.active_at, models})
   }
   const recent = projects.slice(0, 3)
-  const done = [accounts.accounts.some(a => a.logged_in), models > 0, projects.length > 0 || conversations.length > 0]
+  const done = [accounts.accounts.some(a => a.logged_in), models, projects.length > 0 || conversations.length > 0]
   const branches = useBranches(done.every(Boolean) ? recent.map(p => p.repo) : [])
   if (!done.every(Boolean)) return <div className="steps">
     <Step n={1} done={done[0]} name={say('계정 연결')} about={say('Claude, OpenAI 같은 회사의 구독이나 키')} open={() => navigate('/settings/accounts')}/>
