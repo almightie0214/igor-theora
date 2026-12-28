@@ -207,6 +207,9 @@ func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save fu
 		if _, err := tx.Exec("INSERT INTO archived_usage(item,calls) VALUES(?,?)", item.ID, jsonText{snapshot.calls}); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`UPDATE schedule_runs AS r SET reason=coalesce(`+lastExceptions("r.item")+`,'') WHERE item=? AND result='landed'`, item.ID); err != nil {
+			return err
+		}
 		for _, t := range slices.Backward(itemTables(item.ID)) {
 			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.selection(), item.ID); err != nil {
 				return err

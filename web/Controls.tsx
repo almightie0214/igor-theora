@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { endReason, errorText, isRunning, request, taskEndpoint, type Controls } from './api'
+import { endReason, errorText, exceptionText, isRunning, request, taskEndpoint, type Controls } from './api'
 import { Clock, type Detail } from './detail'
 import './controls.css'
 import { PriceDialog } from './Prices'
@@ -27,6 +27,7 @@ export function ControlFields({value,update,policies}: {value:Controls; update:(
 type Preview = {review:{id:string}; destination:string; commits?:string; diffs:{base:string;patch?:string;patch_base64?:string;warning?:string}[]}
 export function TaskControls({detail,refresh}: {detail:Detail;refresh:()=>void}) {
   const {summary:task, review, meter, landing_pending:pending} = detail
+  const exceptions = exceptionText(task.exceptions?.filter(code => code !== 'check_conflict'))
   const policy = detail.controls!
   const now = useContext(Clock)
   const current = isRunning(task) && meter?.sampled_at ? Math.max(0,now-Date.parse(meter.sampled_at)) : 0
@@ -75,6 +76,7 @@ export function TaskControls({detail,refresh}: {detail:Detail;refresh:()=>void})
       <p>{say('검토 번호')}{' '}<code>{review.id}</code></p>
       {review.Verdict.conflict_accepted && <div role="alert">{say('검사 실패 예외')} · {review.Verdict.check_conflict}
         {review.Verdict.failed_checks?.map((c,i)=><pre key={i}>{c.command} · {say('종료 코드 {code}', {code: c.exit})}{'\n'}{c.tail}</pre>)}</div>}
+      {exceptions && <div role="alert">{exceptions}</div>}
       <p>{review.Verdict.proposal}</p>
       {review.stale ? <p>{say('기준이 바뀌었습니다. 다시 시작해 새로 검증하세요.')}</p> :
         <button className="btn accept" disabled={busy} onClick={()=>act('diff')}>{say('변경과 전송 대상 확인')}</button>}

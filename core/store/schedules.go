@@ -179,7 +179,7 @@ const keptRuns = 30
 
 // Runs lists the last turns of a schedule, the latest first.
 func (s *Store) Runs(schedule int64) ([]Run, error) {
-	return readRows(s.db, `SELECT id,at,result,reason,count,coalesce(item,''),blocked,started_at,coalesce(ended_at,''),
+	return readRows(s.db, `SELECT id,at,result,iif(result='landed',coalesce(`+lastExceptions("r.item")+`,reason),reason),count,coalesce(item,''),blocked,started_at,coalesce(ended_at,''),
  EXISTS(SELECT 1 FROM item_lifetimes i WHERE i.id=r.item AND i.archived_at IS NOT NULL),`+itemTotals("r.item", "conversation_id=r.item OR task_id=r.item")+`
  FROM schedule_runs r WHERE schedule=? ORDER BY id DESC LIMIT ?`, func(r *sql.Rows, v *Run) error {
 		return r.Scan(&v.ID, &v.At, &v.Result, &v.Reason, &v.Count, &v.Item, &v.Blocked, &v.Started, &v.Ended, &v.Archived, &v.Usage)

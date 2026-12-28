@@ -1,5 +1,5 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
-import { conversationPath, startPath, taskPath, type Task } from './api'
+import { conversationPath, exceptionText, startPath, taskPath, type Task } from './api'
 import { Dot, type Attention, type Item, Mark } from './attention'
 import { conversationCount, modelOf } from './compared'
 import type { LiveConversation } from './conversation'
@@ -16,9 +16,11 @@ import { say } from './text'
 import { hideTip, showTip } from './Tips'
 
 export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Attention; current: boolean; sub?: boolean; open: () => void}) {
+  const exceptions = !t.archived && exceptionText(t.exceptions)
   return <div className="conv" data-place={taskPath(t.id, t.origin_conversation)} {...useRow(t.id, 'side', false)}>
-    <button className={'srow' + (sub ? ' sub' : '') + (current ? ' cur' : '')} data-side={t.id} title={t.id + ' ' + t.title} aria-current={current ? 'page' : undefined} onClick={open}>
+    <button className={'srow' + (sub ? ' sub' : '') + (current ? ' cur' : '')} data-side={t.id} title={[t.id + ' ' + t.title, exceptions].filter(Boolean).join(' · ')} aria-current={current ? 'page' : undefined} onClick={open}>
       <span className="task-id">{t.id}</span><span className={current ? 't' : 't priv'}>{t.title}</span>
+      {exceptions && <span className="r">{say('예외')}</span>}
       {t.archived ? <span className="r">{say('보관됨')}</span> : <Dot at={at}/>}
     </button>
     <span className="rowacts"><RowButton id={t.id} place="side"/></span>

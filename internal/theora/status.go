@@ -33,7 +33,7 @@ func status(ctx context.Context, l lang.Language, args []string, db *store.Store
 			return err
 		}
 		for _, t := range tasks {
-			if _, err = fmt.Fprintln(out, l.Say("%s  %s  %s  회차 %d%s  새 소식 %d", t.ID, t.Title, stateText(l, t.Display, t.Reason), t.Round, usageText(l, t.Usage), t.Unseen)); err != nil {
+			if _, err = fmt.Fprintln(out, l.Say("%s  %s  %s  회차 %d%s  새 소식 %d", t.ID, t.Title, taskState(l, t), t.Round, usageText(l, t.Usage), t.Unseen)); err != nil {
 				return err
 			}
 		}
@@ -64,6 +64,10 @@ func status(ctx context.Context, l lang.Language, args []string, db *store.Store
 	return nil
 }
 
+func taskState(l lang.Language, t store.TaskSummary) string {
+	return strings.Join(append([]string{stateText(l, t.Display, t.Reason)}, store.ExceptionLabels(l, t.Exceptions)...), " · ")
+}
+
 // stateText names why an ended Task ended. The store keeps "stopped" and the reason apart.
 func stateText(l lang.Language, state, reason string) string {
 	if state == "stopped" && reason == "canceled" {
@@ -84,7 +88,7 @@ func oneLine(text string) string {
 
 func detailText(l lang.Language, d store.TaskDetail) (string, int64) {
 	var b strings.Builder
-	fmt.Fprint(&b, l.Say("%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, stateText(l, d.Display, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-")))
+	fmt.Fprint(&b, l.Say("%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, taskState(l, d.TaskSummary), d.Repo, d.Base, cmp.Or(d.Dir, "-")))
 	writeRoundStatus(&b, l, d)
 	writePieceStatus(&b, l, d.Pieces)
 	var through int64

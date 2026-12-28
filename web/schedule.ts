@@ -1,6 +1,6 @@
 import type { UsageTotals } from './api'
 import type { Target } from './ChatModel'
-import { endReason, nothingToChange } from './api'
+import { endReason, exceptionText, nothingToChange } from './api'
 import { soon, timeOf } from './detail'
 import { locale, say } from './text'
 
@@ -41,5 +41,5 @@ export const thenNext = (e: Every, next?: string) => e.unit === 'once' || !next 
 
 const results = {running: say('도는 중'), answered: say('답이 왔음'), nothing: say('볼 것 없음'), landed: say('반영됨'), unchanged: nothingToChange, stopped: say('멈춤#차례'), skipped: say('건너뜀'), missed: say('지남#차례'), failed: say('실패')}
 export const outcome = ({result, reason, blocked, count}: Run) => [result === 'stopped' && reason ? endReason(reason) : results[result], blocked > 0 && say('막힌 일 {n}개', {n: blocked}),
-  result === 'missed' ? say('PC가 잠들었거나 Theora가 꺼져 있었음') : result !== 'stopped' && reason, count > 1 && say('{n}번#차례', {n: count})].filter(Boolean).join(' · ')
+  result === 'missed' ? say('PC가 잠들었거나 Theora가 꺼져 있었음') : result === 'landed' ? exceptionText(reason?.split(',')) : result !== 'stopped' && reason, count > 1 && say('{n}번#차례', {n: count})].filter(Boolean).join(' · ')
 export const wentWrong = ({result, reason}: Run) => result === 'failed' || result === 'missed' || result === 'stopped' && !!reason && !['canceled', 'review_ready', 'discarded'].includes(reason)

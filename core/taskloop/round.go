@@ -200,12 +200,23 @@ func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 		return output("", err)
 	}
 	h := roundVerdict{Round: r.round, Snapshot: candidate, base: r.base, tree: trees[0], Proposal: p.reason, CheckConflict: p.conflict}
+	ownDefinition := false
+	if r.resolvedGate != nil {
+		// A resumed run restores only the resolution. The parent may still contain conflict markers.
+		data, err := r.git.run(ctx, r.exportDir(), nil, "cat-file", "blob", r.parent+":"+gate.Filename)
+		if err != nil {
+			return output("", err)
+		}
+		base, err := gate.ParseDefinition(gate.Filename, data)
+		ownDefinition = err != nil || jsonText(base) != jsonText(r.resolvedGate)
+	}
 	r.mu.Lock()
 	previous := h.previousFailure(r.verdicts)
 	r.mu.Unlock()
 	if previous != nil {
 		if p.retry == "" {
 			v := h.reuseFailure(previous)
+			v.OwnDefinition = ownDefinition
 			return r.recordVerdict(h, v)
 		}
 		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", p.retry); err != nil {
@@ -228,6 +239,7 @@ func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 	if err != nil {
 		return output("", err)
 	}
+	v.OwnDefinition = ownDefinition
 	h.ConflictAccepted = v.ConflictAccepted
 	h.Pass, h.Reason = v.Pass, v.Reason
 	h.Reviewed, h.ReviewReason, h.Flags = v.Review.Findings != nil, v.Review.Reason, v.Flags

@@ -72,6 +72,7 @@ type Verdict struct {
 	Times            CheckTimes `json:"current_check_times"`
 	Pass             bool
 	ConflictAccepted bool
+	OwnDefinition    bool
 	Reason           string
 }
 

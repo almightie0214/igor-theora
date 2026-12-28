@@ -19,6 +19,7 @@ export const failureName = (key: string) => key.replace(/^(cmd|go):/, '')
 export interface Verdict {
   Snapshot: string
   Checks: Check[] | null
+  Skipped: string[] | null
   Flags: { Kind: string; Path: string; Detail: string }[] | null
   Review: { findings: Finding[] | null; reason?: string }
   current_check_times?: { checks_total_ns: number }
