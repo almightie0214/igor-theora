@@ -2,6 +2,7 @@ import type { UsageTotals } from './api'
 import type { Attention } from './attention'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
+import type { PanelComment } from './Code'
 import type { StreamPart } from './events'
 import type { Job } from './Sandbox'
 import type { Shape } from './icons'
@@ -132,10 +133,12 @@ export interface Answering {provider: string; model: string; account: string}
 export interface Failure {kind?: string; /** What the provider said, when the reason is told in other words. */ raw?: string; /** An account that could have answered cannot be held to reading. */ held?: boolean; accounts?: {provider: string; account: string; kind: string; opens_at?: string}[]; /** What brings back the files that were being put back. */ undo?: number}
 /** What the person may want to say after an answer. apart: it is about something else, for a conversation of its own. */
 export interface NextWord { text: string; apart?: boolean }
+/** What the message box gets of the person's words where their text is not what the assistant reads: the comments as they were made, and what was typed after them. */
+export interface Again {text: string; comments: PanelComment[]}
 export interface Item {
   starred?: boolean
   next?: NextWord[]
-  id: number; kind: string; text?: string; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
+  id: number; kind: string; text?: string; again?: Again; looking?: string; seq?: number; images?: string[]; files?: {name: string; url: string}[]; task?: string; recorded_at: string
   grants?: GrantRequest[]; message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
   /** The end of a turn. */
   spent?: Spent
@@ -197,7 +200,7 @@ export interface Origin {id: string; title: string; event: number; carried?: boo
 export interface Fork {id: string; title: string; answer: number}
 export interface SideQuestion {id: string; title: string; at: string}
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
-export interface Waiting {seq: number; body: string; images: string[]; files: WordFile[]; delivery: 'now' | 'later'; /** When it goes, if the person chose a time. */ at?: string; /** That passed without it. */ missed?: boolean}
+export interface Waiting {seq: number; body: string; again?: Again; images: string[]; files: WordFile[]; delivery: 'now' | 'later'; /** When it goes, if the person chose a time. */ at?: string; /** That passed without it. */ missed?: boolean}
 /** A PDF or text file attached to a word: the name the person gave it and the name it is kept under. */
 export interface WordFile {name: string; stored: string}
 export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'

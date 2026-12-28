@@ -170,7 +170,9 @@ function forCard(e: KeyboardEvent) {
   const at = e.target as HTMLElement
   const box = at.closest?.('.edit'), side = at.closest?.('.main')
   // The words of the side in use: keys typed there must never answer the card of the other.
-  const words = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .main.on .edit textarea, .overview:not([inert]) .edit textarea')?.value
+  const typed = document.querySelector<HTMLTextAreaElement>('main:not([inert]) .main.on .edit textarea, .overview:not([inert]) .edit textarea')
+  // Comments go to the assistant like words, but for those on the plan that the card asks about: they go with the answer.
+  const words = typed?.value || typed?.closest('.cbox')?.querySelector('[data-words]')
   // A key pressed for something else as the card came must not answer it.
   if (!card || e.repeat || performance.now() - card.since < 400 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || covered() || side && !side.matches('.on,.overview')) return false
   // A key belongs to what has the focus. The card answers to it only from the card itself, its message box, the row it was

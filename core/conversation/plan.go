@@ -158,11 +158,7 @@ func (l *live) answerPlan(p *Pending, a Answer) (after func(), err error) {
 	output := "사람이 계획을 승인함. 계획 모드가 아니며 이제 파일을 고칠 수 있다. 할 일 목록을 만들고 계획대로 한다."
 	var word store.HumanWord
 	if len(a.Comments) > 0 {
-		text, err := WithComments(a.Comments, "")
-		if err != nil {
-			return nil, err
-		}
-		if word, err = prepareWord(text, "", nil); err != nil {
+		if word, err = prepareWord(a.Comments, "", "", nil); err != nil {
 			return nil, err
 		}
 		output += " 바로 뒤의 사람 말에 계획에 단 댓글이 있다. 그대로 따른다."
@@ -181,10 +177,6 @@ func (l *live) answerPlan(p *Pending, a Answer) (after func(), err error) {
 // StartElsewhere begins the plan that waits for an answer in a new conversation, which knows nothing but the plan. This
 // one goes on planning. What the person said of parts of the plan goes along.
 func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []Comment) (c store.Conversation, err error) {
-	words, err := WithComments(comments, e.language().Say("붙인 계획대로 구현해 줘"))
-	if err != nil {
-		return c, err
-	}
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -215,7 +207,7 @@ func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []
 		return c, err
 	}
 	files := []store.WordFile{f}
-	c, err = e.Create(ctx, store.Beginning{Project: was.Project, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, words, files, When{})
+	c, err = e.Create(ctx, store.Beginning{Project: was.Project, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, comments, e.language().Say("붙인 계획대로 구현해 줘"), files, When{})
 	if err != nil {
 		e.dropDraftFiles(e.newDrafts(), store.HumanWord{Files: files})
 		return c, err

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -481,10 +482,16 @@ func (r *Rewind) unfill(tx *sql.Tx, id string, box func([]HumanWord) Draft) (Dra
 	}
 	now, err := readDrafts(tx, id, 0)
 	got := box(words)
-	if err != nil || now.Input.Text != got.Text || !slices.Equal(now.Input.Files, got.Files) || string(now.Input.Comments) != "[]" {
+	if err != nil || now.Input.Text != got.Text || !slices.Equal(now.Input.Files, got.Files) || !sameJSON(now.Input.Comments, got.Comments) {
 		return Draft{}, err
 	}
 	return got, emptyBox(tx, id, 0)
+}
+
+// sameJSON compares what the server wrote with what a screen may have written again since.
+func sameJSON(x, y []byte) bool {
+	var one, other any
+	return json.Unmarshal(x, &one) == nil && json.Unmarshal(y, &other) == nil && reflect.DeepEqual(one, other)
 }
 
 // Rewound reads what a person went back over, the last first.

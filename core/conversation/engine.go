@@ -289,8 +289,8 @@ func (e *Engine) Close() {
 }
 
 // Send stores a human word, which goes when the person chose.
-func (e *Engine) Send(id, text, looking string, files []store.WordFile, when When) error {
-	w, err := prepareWord(text, looking, files)
+func (e *Engine) Send(id string, comments []Comment, text, looking string, files []store.WordFile, when When) error {
+	w, err := prepareWord(comments, text, looking, files)
 	if err == nil {
 		err = when.set(&w)
 	}

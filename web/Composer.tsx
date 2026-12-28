@@ -111,7 +111,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const [folded,setFolded] = useState('')
   const repo = cli?.repo || project, left = start.left_out ?? [], apart = repo ? start.apart ?? null : null
   // A shell belongs to a conversation, so before the first word it is one like any other.
-  const command = !!view && text.startsWith('!')
+  const command = !!view && text.startsWith('!') && !comments.some(c => c.sent)
   const menu = useComposerMenu({text, setText: draft.type, repo: view?.folder ?? repo, conversations, view, command})
   // Every reading is a git call: when the page opens, and after a turn or what a person did here, which may have switched it.
   const on = view ? !view.playground && (!view.worktree || view.worktree.state === 'made') && view.folder : repo
@@ -156,7 +156,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       const seen = view && lookedAt(view.id)
       await draft.send(async ({text,files,comments}) => {
         if (view) return request(conversationEndpoint(view.id)+'/messages',{text,files,...comments.length ? {comments} : {},...looking && seen ? {looking: seen} : {},later: how === 'later', at})
-        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model:several?.[0] ?? model,left_out:left,apart,text,files,box:draft.number,at})
+        const c = await request<Conversation>('/api/conversations',{project:repo,task:cli?.id || '',mode:newMode,planning:start.planning,model:several?.[0] ?? model,left_out:left,apart,text,files,...comments.length ? {comments} : {},box:draft.number,at})
         if (how === 'stay') toast(say('시작했습니다'))
         else renamed(cli ? taskPath(cli.id) : startPath(draft.number), several ? comparePath(c.id) : conversationPath(c.id))
       }, how === 'stay')
@@ -207,14 +207,16 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   // side meanwhile keeps the focus there.
   const back = () => requestAnimationFrame(() => {if (!field.current?.closest('.panes > :not(.on)')) field.current?.focus()})
   // What the arrows show of the words sent here; anything typed ends it.
-  const shown = useRef<number>(null)
+  const shown = useRef<number>(null), recalled = useRef<PanelComment[]>([])
   function recall(step: -1 | 1) {
     if (shown.current === null && (text || step > 0) || !view) return false
-    const sent = [...view.items,...view.sent].flatMap(it => it.kind === 'human' && it.text ? [it.text] : [])
+    const sent = [...view.items,...view.sent].flatMap(it => it.kind === 'human' && it.text ? [it.again ?? {text: it.text, comments: []}] : [])
     const at = Math.max(0,(shown.current ?? sent.length) + step)
     if (!sent.length) return false
     shown.current = at < sent.length ? at : null
-    draft.change({text: sent[at] || ''})
+    const {text: words, comments} = sent[at] ?? {text: '', comments: []}, others = draft.comments().filter(c => !recalled.current.includes(c))
+    recalled.current = comments
+    draft.change({text: words, comments: [...others, ...comments]})
     return true
   }
   const locked = modeBusy || busy
@@ -276,12 +278,12 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
         <span>{oneLine(aside.text) || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
     {view && <PullRow view={view}/>}
-    {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.add}/>}
+    {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.bring}/>}
     <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
     {view && <Looking conversation={view.id}/>}
-    {!!comments.length && <div className="cchips">{comments.map((c,i) => <span className="cchip" key={i}>
-      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => c.path || c.canvas || c.plan ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={commentIcon(c)}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote || c.page) && <span>· {oneLine(c.text || c.quote || c.page!.code)}</span>}</button>
+    {!!comments.length && <div className="cchips" data-words={comments.some(c => ask?.kind !== 'plan' || !c.plan || c.sent) || undefined}>{comments.map((c,i) => <span className="cchip" key={i}>
+      <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => !c.sent && (c.path || c.canvas || c.plan) ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={commentIcon(c)}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote || c.page) && <span>· {oneLine(c.text || c.quote || c.page!.code)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
     <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     {command && <Icon name="term"/>}<WordBox {...menu.input} value={text} command={command} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
@@ -327,5 +329,5 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
     {timing && <PickTime title={say('나중에 보내기')} pick={at => void send('',at)} close={() => {setTiming(false); if (!touch) back()}}/>}
     {pulling && view && <PullWindow of={view} others={comparedWith(conversations, view)} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
-    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
+    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.bring(words); back()}}/></Suspense>}</div>
 }

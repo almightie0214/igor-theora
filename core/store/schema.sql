@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS looking (
     body TEXT NOT NULL,
     PRIMARY KEY(conversation_id,seq)
 );
+-- The comments that a word begins with, as they were made. The word holds them in the form that the assistant reads.
+CREATE TABLE IF NOT EXISTS word_comments (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(conversation_id,seq)
+);
 CREATE TABLE IF NOT EXISTS pins (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversations(id),
     pinned_at TEXT NOT NULL
@@ -351,6 +358,10 @@ CREATE TABLE IF NOT EXISTS archived_texts (
     starred INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS archived_conversation_texts ON archived_texts(conversation_id);
+CREATE TABLE IF NOT EXISTS archived_comments (
+    event_id INTEGER PRIMARY KEY NOT NULL REFERENCES archived_texts(event_id) ON DELETE CASCADE,
+    body TEXT NOT NULL
+);
 -- How many files the worktree of an archived conversation held that were not committed. Only its archive has them.
 CREATE TABLE IF NOT EXISTS archived_changes (
     conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES item_lifetimes(id) ON DELETE CASCADE,

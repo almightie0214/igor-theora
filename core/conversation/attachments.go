@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -36,10 +38,19 @@ const (
 	maxLooking = 4 << 10
 )
 
-// prepareWord makes a word of text, what the person looked at and files attached before.
-func prepareWord(text, looking string, files []store.WordFile) (store.HumanWord, error) {
-	w := store.HumanWord{Body: text, Looking: strings.TrimSpace(looking), Images: []string{}, Files: []store.WordFile{}}
-	if strings.TrimSpace(text) == "" && len(files) == 0 {
+// prepareWord makes a word of comments with text after them, what the person looked at and files attached before.
+func prepareWord(comments []Comment, text, looking string, files []store.WordFile) (store.HumanWord, error) {
+	w := store.HumanWord{Body: withComments(lang.Korean, comments, text), Looking: strings.TrimSpace(looking), Images: []string{}, Files: []store.WordFile{}}
+	if slices.ContainsFunc(comments, func(c Comment) bool { return !c.Valid() }) {
+		return w, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")
+	}
+	if len(comments) > 0 {
+		var err error
+		if w.Comments, err = json.Marshal(comments); err != nil {
+			return w, err
+		}
+	}
+	if strings.TrimSpace(w.Body) == "" && len(files) == 0 {
 		return w, lang.Errorf("메시지가 비어 있음")
 	}
 	if strings.ContainsFunc(w.Looking, unicode.IsControl) || len(w.Looking) > maxLooking {

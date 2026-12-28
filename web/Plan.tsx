@@ -32,7 +32,7 @@ const startNames: Record<Mode, string> = {default: say('묻기로 시작'), auto
 
 /** A plan that waits for the person. They let it begin, here or in a new conversation; what they write in the message box has it written again. */
 export function PlanCard({p, view, refresh, folded, fold, back, navigate}: Pick<AskProps, 'p' | 'refresh' | 'folded' | 'fold' | 'back'> & {view: View; navigate: (path: string) => void}) {
-  const draft = draftOf(view.id), notes = useSyncExternalStore(draft.subscribe, draft.comments).filter(c => c.plan)
+  const draft = draftOf(view.id), notes = useSyncExternalStore(draft.subscribe, draft.comments).filter(c => c.plan && !c.sent)
   const url = conversationEndpoint(view.id) + '/asks/' + encodeURIComponent(p.id), address = waitingPlan(view)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   async function begin(where: () => Promise<unknown>) {

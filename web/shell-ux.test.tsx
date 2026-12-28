@@ -215,7 +215,9 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   const asked = {id: 'npmrc', kind: 'permission' as const, tool: 'read', action: 'read', target: '/home/kim/.npmrc', name: '읽기 .npmrc', summary: '', rule: null, keep: 'always' as const}
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/npmrc', post)
-  await open(conversation({status: 'asking', items: [{id: 1, kind: 'permission', recorded_at: stamp, data: asked}], pending: asked}))
+  const comment = {path: 'seeds.txt', line: 3, range: '', quote: '무', text: '왜?'}, said = vi.fn((_: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/messages', said)
+  await open(conversation({status: 'asking', items: [{id: 1, kind: 'human', seq: 1, recorded_at: stamp, text: '[Comment] seeds.txt:3', again: {text: '', comments: [comment]}}, {id: 2, kind: 'permission', recorded_at: stamp, data: asked}], pending: asked}))
   const card = await element('.ask-card', '/home/kim/.npmrc')
   const picked = () => card.querySelector('.picked')?.textContent
   expect(picked()).toBe('1이번만 허용')
@@ -228,6 +230,13 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}))
   expect(picked()).toBe('1이번만 허용')
   write(await message(), '')
+  // A comment that is sent again goes to the assistant and answers nothing.
+  await boxKey('ArrowUp', {key: 'ArrowUp'})
+  await element('.cchip', 'seeds.txt:3')
+  await boxKey('Enter', {key: 'Enter'})
+  await vi.waitFor(() => expect(said).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(said.mock.calls[0][0].body))).toMatchObject({text: '', comments: [comment]})
+  await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
   await boxKey('Escape', {key: 'Escape'})
   const why = await element('input[aria-label="거부 이유"]') as HTMLInputElement
   expect(post).not.toHaveBeenCalled()

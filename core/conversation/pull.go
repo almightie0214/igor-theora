@@ -289,7 +289,7 @@ func (e *Engine) commitMine(ctx context.Context, c store.Conversation, into, mes
 
 // say sends words of a person that they did not type. What they are typing stays.
 func (e *Engine) say(id, text string) (seq int, err error) {
-	w, err := prepareWord(text, "", nil)
+	w, err := prepareWord(nil, text, "", nil)
 	if err != nil {
 		return 0, err
 	}

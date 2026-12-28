@@ -448,7 +448,7 @@ func (e *Engine) beginTurnOf(s store.Schedule, at time.Time) (item string, err e
 	if err := e.canRun(s.Model); err != nil {
 		return "", err
 	}
-	w, err := prepareWord(s.Body, "", nil)
+	w, err := prepareWord(nil, s.Body, "", nil)
 	if err != nil {
 		return "", err
 	}
