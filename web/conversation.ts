@@ -48,6 +48,7 @@ export interface LiveConversation extends Named {
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
   active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
+  answered?: Target[]
 }
 /** One that is not archived. */
 export const living = (c?: Conversation) => c?.archived ? undefined : c

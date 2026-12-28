@@ -154,6 +154,7 @@ type live struct {
 	thoughts        thoughts
 	progress        Progress
 	turn            Spent                       // what the turn took so far
+	called          config.Target               // last model called this turn, even if it failed
 	beside          func(func(context.Context)) // runs work of the session that the next turn does not wait for
 	pausedAt        time.Time
 	cancel          context.CancelCauseFunc

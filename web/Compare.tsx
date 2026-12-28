@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { conversationEndpoint, conversationPath, request } from './api'
 import { Dot, states, type Item } from './attention'
-import { comparedWith, folded, modelCount, modelOf } from './compared'
+import { comparedWith, conversationCount, effortOf, folded, modelOf } from './compared'
 import { changesPath } from './comparison'
 import type { Item as Said } from './conversation'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { LoadingChat } from './Loading'
+import { sameModel } from './models'
 import { tokens, Took } from './Overview'
 import { dollars, uncostly, type Worth } from './Prices'
 import { PullWindow } from './Pull'
@@ -26,7 +27,8 @@ const idle = ({at}: Item) => at.state !== 'work' && !at.ask
 
 /** What calls paid by the token cost each of them. A subscription costs nothing by the call. */
 function useWorth(rows: Item[], version: number) {
-  const models = useUsedModels(version)?.data?.models, priced = rows.some(({chat}) => models?.some(m => m.price && m.provider === chat!.model.provider && m.model === chat!.model.model))
+  const models = useUsedModels(version)?.data?.models
+  const priced = rows.some(({chat}) => models?.some(m => m.price && (sameModel(m, chat!.model) || chat!.answered?.some(a => sameModel(m, a)))))
   const since = rows.map(i => i.chat!.created_at).sort()[0]
   const read = useRead<{rows: {key: string; kind?: string; worth?: Worth}[]}>(priced ? '/api/usage?' + new URLSearchParams({by: 'owner', since, project: rows[0].repo}) : '', JSON.stringify(rows.map(({at}) => [at.state, at.since])))
   return (id: string) => read?.data?.rows.find(r => r.kind === 'conversation' && r.key === id)?.worth
@@ -65,21 +67,21 @@ export function Compare({first, around, shown, navigate, pair}: {
   /** Asks a new conversation what is better. The person sends the words. */
   async function judge() {
     const draft = await around.openNew(rows[0].repo)
-    draft.add([say('같은 일을 모델 {n}개가 했다. 폴더를 읽고 견줘 줘. 맞게 했는지, 빠뜨린 것, 나중에 고치기 쉬운 쪽을 짧게.', {n: done.length}),
+    draft.add([say('대화 {n}개에서 같은 일을 했다. 폴더를 읽고 견줘 줘. 맞게 했는지, 빠뜨린 것, 나중에 고치기 쉬운 쪽을 짧게.', {n: done.length}),
       ...words?.text ? ['', say('시킨 말:'), words.text] : [], '', ...done.map(i => '- ' + modelOf(i.chat!) + ': ' + i.chat!.worktree!.folder)].join('\n'))
   }
   const chosen = rows.find(i => i.id === pulling)?.chat
   return <VisibleClock active={rows.some(i => i.at.state === 'work')}><div className="compare" tabIndex={-1}><div>
-    <div className="top"><h2>{modelCount(rows.length)}</h2>
+    <div className="top"><h2>{conversationCount(rows.length)}</h2>
       {pair && two.length === 2 && <button type="button" className="btn" onClick={() => pair(conversationPath(two[0]), conversationPath(two[1]))}><Icon name="cols"/>{say('나란히 보기')}</button>}
       {done.length > 1 && <button type="button" className="btn" disabled={!!making} onClick={() => void readying(done, judge)}>{say('견줘 달라고 하기')}</button>}</div>
     {words && <div className="told priv">{words.text ? withSecrets(words.text) : say('붙인 것 {n}개', {n: words.files?.length ?? 0})}</div>}
-    {around.phone ? <div className="cards">{rows.map(i => <section key={i.id} data-place={conversationPath(i.id)}><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<b>{modelOf(i.chat!)}</b><span className="dim">{i.chat!.model.effort}</span></div>
+    {around.phone ? <div className="cards">{rows.map(i => <section key={i.id} data-place={conversationPath(i.id)}><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<b>{modelOf(i.chat!)}</b><span className="dim">{effortOf(i.chat!)}</span></div>
       {facts(i, standing(i))}{says(i)}<div className="acts">{changes(i, 'btn')}{choose(i)}</div></section>)}</div>
     : <table><thead><tr>{pair && <th/>}<th>{say('모델#열')}</th><th>{say('바뀐 것')}</th><th className="n">{say('걸린 시간')}</th><th className="n">{say('토큰#열')}</th>{costs && <th className="n">{say('값#돈')}</th>}<th className="last">{say('마지막 답')}</th><th/></tr></thead>
       <tbody>{rows.map(i => <tr key={i.id} data-place={conversationPath(i.id)}>
         {pair && <td><input type="checkbox" checked={two.includes(i.id)} aria-label={say('{name} 고르기', {name: modelOf(i.chat!)})} onChange={e => setPicked(e.target.checked ? [...two.slice(-1), i.id] : two.filter(id => id !== i.id))}/></td>}
-        <td><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<button type="button" className="link" onClick={() => open(i)}>{modelOf(i.chat!)}</button><span className="dim">{i.chat!.model.effort}</span></div>{facts(i)}</td>
+        <td><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<button type="button" className="link" onClick={() => open(i)}>{modelOf(i.chat!)}</button><span className="dim">{effortOf(i.chat!)}</span></div>{facts(i)}</td>
         <td>{changes(i)}</td><td className="n"><Took item={i}/></td><td className="n">{tokens(i) > 0 && compact(tokens(i))}</td>{costs && <td className="n">{cost(i.id)}</td>}
         <td>{says(i)}</td><td className="act">{choose(i)}</td></tr>)}</tbody></table>}
     {chosen && <PullWindow of={chosen} others={comparedWith(around.conversations, chosen)} navigate={navigate} close={() => setPulling('')}/>}

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -33,6 +34,10 @@ func (s *Spent) add(u codex.Usage) {
 	s.Output += u.Output
 }
 
+func (s *Spent) answeredBy(model config.Target) {
+	s.Provider, s.Model, s.Effort = model.Provider, model.Model, model.Effort
+}
+
 // spend stores the usage of one response and counts it in the turn.
 func (l *live) spend(role string, resp codex.Response) error {
 	l.mu.Lock()
@@ -46,21 +51,14 @@ func (l *live) spend(role string, resp codex.Response) error {
 	return l.Store.ConversationUsage(l.c.ID, role, resp)
 }
 
-func (l *live) answeredBy(resp codex.Response) {
-	if resp.Model == "" {
-		return
-	}
-	l.mu.Lock()
-	l.turn.Provider, l.turn.Model, l.turn.Effort = resp.Provider, resp.Model, resp.Effort
-	l.mu.Unlock()
-}
-
-// turnEnded tells the conversation what the turn took, and whether there was anything to tell: a turn
-// no model answered has nothing unless the person stopped it. Callers hold l.mu.
+// turnEnded records what the turn took if it called a model or the person stopped it.
+// Callers hold l.mu.
 func (l *live) turnEnded(stopped bool) bool {
-	spent := l.turn
-	l.turn = Spent{}
-	if spent.Model == "" && !stopped {
+	spent, called := l.turn, l.called
+	l.turn, l.called = Spent{}, config.Target{}
+	if stopped {
+		spent.answeredBy(called)
+	} else if called.Model == "" {
 		return false
 	}
 	spent.Stopped = stopped

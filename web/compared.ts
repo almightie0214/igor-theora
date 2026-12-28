@@ -1,11 +1,20 @@
 import { byState, type Item } from './attention'
 import { living, type Conversation, type LiveConversation } from './conversation'
-import { modelLabel } from './models'
+import { modelLabel, sameModel } from './models'
 import { say } from './text'
 
 export const comparePath = (first: string) => '/compare/' + encodeURIComponent(first)
-export const modelOf = ({model}: LiveConversation) => modelLabel(model.model, model.provider)
+const modelsOf = ({answered, model}: LiveConversation) => answered?.length ? answered : [model]
+export const modelOf = (chat: LiveConversation) => modelsOf(chat).map(m => {
+  const name = modelLabel(m.model, m.provider)
+  return sameModel(m, chat.model) ? name : name + ' (' + m.provider + ')'
+}).join(', ')
+export function effortOf(chat: LiveConversation) {
+  const levels = modelsOf(chat).map(m => m.effort)
+  return levels.every(level => level === levels[0]) ? levels[0] : levels.join(', ')
+}
 export const modelCount = (n: number) => say('모델 {n}개', {n})
+export const conversationCount = (n: number) => say('대화 {n}개', {n})
 
 const byNumber = (a: {id: string}, b: {id: string}) => Number(a.id.slice(2)) - Number(b.id.slice(2))
 /** Those still here of the conversations that got the same words, in the order of their models. They go by the number of the first of

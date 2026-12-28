@@ -1,7 +1,7 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, startPath, taskPath, type Task } from './api'
 import { Dot, type Attention, type Item, Mark } from './attention'
-import { modelCount, modelOf } from './compared'
+import { conversationCount, modelOf } from './compared'
 import type { LiveConversation } from './conversation'
 import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
@@ -30,7 +30,7 @@ export function ComparedRow({item: {id, title, at, members}, path, current, mark
   const {rows} = usePreferences(), line = (at.ask || rows.includes('line')) && at.line
   return <div className={'conv' + mark} data-row={id} data-place={path} draggable={matchMedia('(hover: hover)').matches} {...useRow(id, 'side', false)}>
     <button className={'srow' + (current ? ' cur' : '') + (line ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)}>
-      <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{modelCount(members!.length)}</span><Mark at={at}/>
+      <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{conversationCount(members!.length)}</span><Mark at={at}/>
       {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
     </button>{children}
     <span className="rowacts"><RowButton id={id} place="side"/></span>
