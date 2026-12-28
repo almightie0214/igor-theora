@@ -50,7 +50,7 @@ func (e *Engine) Create(ctx context.Context, b store.Beginning, comments []Comme
 			}
 		}
 	}
-	b.Words, _ = e.shown(w.Body, w.Comments)
+	b.Words = w.Body
 	if strings.TrimSpace(b.Project) == "" {
 		return e.createPlayground(ctx, b, w)
 	}
@@ -110,7 +110,7 @@ func (e *Engine) create(ctx context.Context, b store.Beginning, w store.HumanWor
 				continue
 			}
 			if left := b.worktree.end(err == nil); left != nil {
-				e.Report(lang.Textf("새 작업 사본을 만들며 쓴 폴더를 지우지 못함"), left)
+				e.Report(lang.Errorf("새 작업 사본을 만들며 쓴 폴더를 지우지 못함"), left)
 			}
 		}
 	}()

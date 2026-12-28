@@ -26,7 +26,7 @@ func (d *desktop) phone() {
 			}
 			result := map[string]string{"image": image}
 			if err != nil {
-				result["error"] = d.language().Error(err)
+				result["error"] = err.Error()
 			}
 			data, _ := json.Marshal(result)
 			d.script(fmt.Sprintf("dispatchEvent(new CustomEvent('theora-phone',{detail:%s}))", data))

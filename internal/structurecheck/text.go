@@ -23,7 +23,7 @@ const (
 	screenRoot = "web"
 )
 
-// In these packages every Korean string is for the person. Elsewhere it may be for the model, so only errors count.
+// Other packages also contain fixed instructions and protocol values in Korean.
 var personPackages = []string{"internal/theora/", "cmd/theora-app/", "installer/windows/"}
 
 var (
@@ -117,10 +117,10 @@ func (c *textCheck) goCall(name string, at Position, call *ast.CallExpr) bool {
 	}
 	sentence, literal := stringLiteral(call.Args[0])
 	switch called {
-	case "lang.Errorf", "lang.Textf", "Say":
+	case "lang.Errorf", "Say":
 		for _, arg := range call.Args[1:] {
 			if text := koreanValue(arg); text != "" {
-				c.fail(name, at, "translate Korean argument with lang.Textf: "+text)
+				c.fail(name, at, "translate Korean argument with lang.Say: "+text)
 			}
 		}
 		if literal {

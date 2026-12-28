@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	cli "github.com/almightie0214/igor-theora/internal/theora"
@@ -51,6 +53,7 @@ func TestMain(m *testing.M) {
 			}()
 		}
 		args := os.Args[1:]
+		lang.Set(config.CurrentLanguage())
 		home, profile, err := cli.Locate(args)
 		if err == nil {
 			var client *http.Client

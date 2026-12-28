@@ -124,7 +124,7 @@ func (a *consoleAPI) pushFailed(host string, status int, err error) {
 	defer a.mu.Unlock()
 	f := &pushFailure{Host: host, Status: status, At: time.Now().UTC()}
 	if err != nil {
-		f.Error = a.language().Error(err)
+		f.Error = err.Error()
 	}
 	a.lastPushFailure = f
 }

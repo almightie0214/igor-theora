@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ConfirmAction } from './Modal'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Account, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
-import { Elapsed, isRole, pieceName, timeOf, type Detail } from './detail'
+import { Elapsed, isRole, pieceName, stageNames, timeOf, type Detail } from './detail'
 import { VisibleClock } from './VisibleClock'
 import { Withdraw } from './Chat'
 import { conversationEndpoint, conversationPath } from './api'
@@ -34,7 +34,7 @@ export function ErrorBand({ stage, text, passing, source = text, children }: { s
     {children}<CopyButton text={source} label={say('진단 복사')} /></div>
 }
 
-const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자')}
+const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자'), user: say('사람')}
 const kinds = {
   decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('착륙#단계'), 'ok'],
 }
@@ -57,7 +57,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (decision.actor && (actors[decision.actor] || decision.actor)) : say('전해진 말')}</b>{kind}</span>
-      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : withSecrets(decision.choice)}
+      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : decision.kind === 'intervention' ? stageNames[decision.choice] ?? decision.choice : withSecrets(decision.choice)}
         <DecisionReason decision={decision}/></> : <>{withSecrets(message?.body ?? '')} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: pieceName(p.id), description: p.description, n: p.report.reviews.length})}</summary>

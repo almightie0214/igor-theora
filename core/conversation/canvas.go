@@ -92,7 +92,7 @@ func fileStem(frames []Frame, name string) string {
 	base, _, _ := strings.Cut(strings.ToUpper(s), ".")
 	if base == "" || slices.Contains([]string{"CON", "PRN", "AUX", "NUL"}, base) ||
 		len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
-		s = "화면-" + s
+		s = lang.Say("화면-%s", s)
 	}
 	// Windows and macOS folders do not tell names apart by case.
 	taken := func(c string) bool {
@@ -188,7 +188,7 @@ func (e *Engine) Canvas(id string) ([]CanvasFrame, error) {
 			data, err := root.ReadFile(canvasDir + "/" + f.File)
 			switch {
 			case err != nil:
-				frame.Error = e.language().Say("화면 파일을 읽지 못함: %w", err)
+				frame.Error = lang.Say("화면 파일을 읽지 못함: %w", err)
 			case frame.Kind == "png":
 				frame.Image = "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
 			default:
@@ -432,5 +432,5 @@ func (e *Engine) PutVisual(ctx context.Context, id string, event int64) error {
 	if _, err := e.PutCanvas(id, v.Title, "html", []byte(v.HTML)); err != nil {
 		return err
 	}
-	return e.notice(id, lang.Textf("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title)), nil)
+	return e.notice(id, lang.Say("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title)), nil)
 }

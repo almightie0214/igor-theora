@@ -31,7 +31,9 @@ type process struct {
 
 // A child may inherit an output stream on either platform. Closing the job
 // ends the command's process group; a child that left the group keeps running.
-const leftOutputNote = "알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다."
+func leftOutputNote() string {
+	return lang.Say("알림: 명령은 끝났지만 출력을 쥔 자식 프로세스가 남아 그 뒤의 출력은 받지 않았고, 명령의 프로세스 그룹에 남은 프로세스는 끝냈다. 계속 돌릴 프로그램은 `&`를 붙이지 말고 background 인자로 실행한다.")
+}
 
 // printer passes output on as it is written.
 type printer func([]byte)
@@ -41,7 +43,7 @@ func (f printer) Write(p []byte) (int, error) { f(p); return len(p), nil }
 // startShell starts a command. printed, when set, also receives its output, both streams as they are written.
 func startShell(ctx context.Context, req request, defaults map[string]string, state string, printed io.Writer) (*process, error) {
 	if req.Timeout < 0 || req.Stall < 0 {
-		return nil, errors.New("negative shell timeout or stall")
+		return nil, lang.Errorf("negative shell timeout or stall")
 	}
 	cmd, err := shellCommand(req.Line)
 	if err != nil {
@@ -132,7 +134,7 @@ func (p *process) wait() {
 			err := end.err
 			if errors.Is(err, exec.ErrWaitDelay) {
 				// The command exited successfully; a child it started still held its output.
-				p.note = leftOutputNote
+				p.note = leftOutputNote()
 			} else if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 				p.err = err
 			}

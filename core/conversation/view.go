@@ -23,7 +23,6 @@ type Item struct {
 	ID         int64           `json:"id"`
 	Kind       string          `json:"kind"`
 	Text       string          `json:"text,omitempty"`
-	Again      *Again          `json:"again,omitempty"` // when Text cannot be sent again as it is
 	Next       []Next          `json:"next,omitempty"`
 	Looking    string          `json:"looking,omitempty"`
 	Images     []string        `json:"images,omitempty"`
@@ -76,8 +75,8 @@ type View struct {
 	Canvas CanvasState `json:"canvas"`
 	// Waiting holds words not yet received that still have a choice of when they go.
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
-	Waiting []WaitingWord `json:"waiting"`
-	Sent    []Item        `json:"sent"`
+	Waiting []store.HumanWord `json:"waiting"`
+	Sent    []Item            `json:"sent"`
 	// Jobs are the background commands still running. Run is the console run their numbers are from.
 	Jobs []Job  `json:"jobs"`
 	Run  string `json:"run"`
@@ -87,12 +86,6 @@ type View struct {
 	Pulling *Pulling `json:"pulling,omitempty"`
 	// Logins names the MCP servers that its session cannot call before the person logs in.
 	Logins []Login `json:"logins,omitempty"`
-}
-
-// WaitingWord is a word as the screen shows it.
-type WaitingWord struct {
-	store.HumanWord
-	Again *Again `json:"again,omitempty"` // as in Item
 }
 
 // held reports whether an undelivered word still has a choice of when it goes: during a
@@ -150,7 +143,7 @@ func (e *Engine) Reserve(id string, automatic bool) (finish func() error) {
 	}
 	if err := e.releaseRepos(id); err != nil {
 		// cleanupResult retains the error and actions in the live console.
-		e.Report(lang.Textf("보관 중 저장소 쓰기 권한 회수 실패"), err)
+		e.Report(lang.Errorf("보관 중 저장소 쓰기 권한 회수 실패"), err)
 	}
 	return func() error { return e.goOn(id) }
 }
@@ -194,6 +187,7 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 		}
 	}
 	now := l.progress
+	now.Activity = now.activity()
 	now.Tokens = l.turn.NewInput + l.turn.Output
 	if now.Command != nil {
 		now.Command = new(*now.Command)
@@ -273,8 +267,7 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		return v, err
 	}
 	for i := range v.Words {
-		text, _ := e.shown(v.Words[i].Body, v.Words[i].Comments)
-		v.Words[i].Summary = cmp.Or(store.Line(ownLine(text), 120), attachedOnly(e.language(), v.Words[i]))
+		v.Words[i].Summary = cmp.Or(store.Line(ownLine(v.Words[i].Body), 120), attachedOnly(v.Words[i]))
 	}
 	if v.Turns, err = turnStarts(c.Dir, v.Words); err != nil {
 		return v, err
@@ -297,15 +290,13 @@ func (e *Engine) related(v *View) (err error) {
 }
 
 // unheard lists the words that the assistant has not received: those that can still go at another time, and the others.
-func (e *Engine) unheard(c store.Conversation) (waiting []WaitingWord, sent []Item, err error) {
+func (e *Engine) unheard(c store.Conversation) (waiting []store.HumanWord, sent []Item, err error) {
 	words, err := e.Store.PendingWords(c.ID)
 	held := e.held(c)
-	waiting, sent = []WaitingWord{}, []Item{}
+	waiting, sent = []store.HumanWord{}, []Item{}
 	for _, w := range words {
 		if held(w) {
-			var again *Again
-			w.Body, again = e.shown(w.Body, w.Comments)
-			waiting = append(waiting, WaitingWord{w, again})
+			waiting = append(waiting, w)
 		} else {
 			sent = append(sent, e.humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
 		}
@@ -433,6 +424,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		err := e.line(c.ID, event, &it)
 		return it, err
 	case "notice":
+		it.Task = data.Task
 		it.Text = cmp.Or(data.Shown, data.Text)
 		it.Grants = e.access.active(data.Grants)
 	case "tool":
@@ -446,17 +438,6 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Text = event.Summary
 	}
 	return it, nil
-}
-
-// TaskDetail is a Task as the console shows it, with the words that it rests on in the person's language.
-func (e *Engine) TaskDetail(ctx context.Context, id string) (store.ConsoleDetail, error) {
-	d, err := e.Store.ConsoleDetail(ctx, id)
-	if err == nil && d.Origin != nil {
-		for i, w := range d.Origin.Words {
-			d.Origin.Words[i].Body, _ = e.shown(w.Body, w.Comments)
-		}
-	}
-	return d, err
 }
 
 // ownLine is the first line that is not a quote, or the first line of words that only quote.
@@ -475,19 +456,19 @@ func ownLine(text string) string {
 }
 
 // attachedOnly stands for the words of a message that has none.
-func attachedOnly(l lang.Language, w store.HumanWordOutline) string {
+func attachedOnly(w store.HumanWordOutline) string {
 	var parts []string
 	if w.Images > 0 {
-		parts = append(parts, l.Say("이미지 %d개", w.Images))
+		parts = append(parts, lang.Say("이미지 %d개", w.Images))
 	}
 	if w.Files > 0 {
-		parts = append(parts, l.Say("파일 %d개", w.Files))
+		parts = append(parts, lang.Say("파일 %d개", w.Files))
 	}
 	return strings.Join(parts, " · ")
 }
 
 func (e *Engine) humanItem(conversation string, w store.HumanWord, it Item) Item {
-	it.Text, it.Again = e.shown(w.Body, w.Comments)
+	it.Text = w.Body
 	it.Looking, it.Seq = w.Looking, w.Seq
 	for _, name := range w.Images {
 		it.Images = append(it.Images, "/api/conversations/"+conversation+"/images/"+url.PathEscape(name))

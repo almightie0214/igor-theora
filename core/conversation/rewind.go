@@ -76,9 +76,8 @@ func (e *Engine) Rewind(ctx context.Context, id string, w RewindWish) (out WentB
 	var talk func(Undo, int) error
 	if w.What != "files" {
 		talk = func(undo Undo, files int) (err error) {
-			out.Rewind, err = e.Store.Rewind(id, store.Rewinding{Seq: w.Seq, Again: w.Again, Bare: w.bare, Back: len(to.list) > 0, Files: files, Undo: undo.N, At: undo.At, Box: func(words []store.HumanWord) (store.Draft, error) {
-				d := e.boxOf(words)
-				return d, attachAgain(c.Dir, d.Files)
+			out.Rewind, err = e.Store.Rewind(id, store.Rewinding{Seq: w.Seq, Again: w.Again, Bare: w.bare, Back: len(to.list) > 0, Files: files, Undo: undo.N, At: undo.At, Attach: func(files []store.WordFile) error {
+				return attachAgain(c.Dir, files)
 			}})
 			return err
 		}
@@ -189,7 +188,7 @@ func (e *Engine) UndoRewind(ctx context.Context, id string, event int64, files, 
 	}
 	var left store.Draft
 	_, err = e.goBack(ctx, c, to, func(Undo, int) (err error) {
-		left, err = e.Store.UndoRewind(id, event, e.boxOf)
+		left, err = e.Store.UndoRewind(id, event)
 		return err
 	})
 	if err == nil && len(left.Files) > 0 {
@@ -222,36 +221,15 @@ func (e *Engine) copyOf(ctx context.Context, c store.Conversation, r store.Rewin
 	return goingTo{list: list, copy: &kept, from: u}, err
 }
 
-// boxOf makes one draft of words that were sent.
-func (e *Engine) boxOf(words []store.HumanWord) store.Draft {
-	d, comments := store.Draft{Files: []store.WordFile{}}, []Comment{}
-	var texts []string
-	images := 0
-	for _, w := range words {
-		text := w.Body
-		if _, again := e.shown(w.Body, w.Comments); again != nil {
-			text, comments = again.Text, append(comments, again.Comments...)
-		}
-		if strings.TrimSpace(text) != "" {
-			texts = append(texts, text)
-		}
-		for _, name := range w.Images {
-			images++
-			d.Files = append(d.Files, store.WordFile{Name: e.language().Say("이미지 %d", images) + filepath.Ext(name), Stored: name})
-		}
-		d.Files = append(d.Files, w.Files...)
-	}
-	d.Text = strings.Join(texts, "\n\n")
-	d.Comments, _ = json.Marshal(comments) // It was read from JSON.
-	return d
-}
-
 // attachAgain copies what was attached to words that were sent to where a draft has it.
 func attachAgain(dir string, files []store.WordFile) error {
-	for _, f := range files {
+	images := 0
+	for i, f := range files {
 		folder := fileFolder
 		if strings.HasPrefix(storedMime(f.Stored), "image/") {
 			folder = imageFolder
+			images++
+			files[i].Name = lang.Say("이미지 %d", images) + filepath.Ext(f.Stored)
 		}
 		data, err := readAttached(filepath.Join(dir, folder), f.Stored)
 		if err != nil {
@@ -403,7 +381,7 @@ func (e *Engine) lookStays(c store.Conversation, events []store.Event, look *Rew
 func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int, wrote []string, look *RewindLook) error {
 	list, err := e.backTo(c, seq)
 	if errors.Is(err, errNoBackup) {
-		look.Stuck = e.language().Error(err)
+		look.Stuck = err.Error()
 		return nil
 	}
 	if err != nil || len(list) == 0 {
@@ -436,7 +414,7 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 		return err
 	}
 	if err := e.mayGoBack(c); err != nil && (len(look.Files) > 0 || look.Git.Moved) {
-		look.Stuck = e.language().Error(err)
+		look.Stuck = err.Error()
 	}
 	return nil
 }
@@ -521,9 +499,8 @@ var (
 // leftTurn says why a turn ended that the console left behind. Of one that was putting files back it gives the copy that
 // brings them back, and removes one that was not finished.
 func (o Options) leftTurn(ctx context.Context, t store.LeftTurn) (string, any) {
-	language := config.Language(o.Home)
 	if t.Status != "rewinding" {
-		return language.Error(errConsoleOff), failureOf(errConsoleOff)
+		return errConsoleOff.Error(), failureOf(errConsoleOff)
 	}
 	why := errNotBack
 	n, err := nextUndo(t.Dir)
@@ -532,7 +509,7 @@ func (o Options) leftTurn(ctx context.Context, t store.LeftTurn) (string, any) {
 	}
 	undos, readErr := readUndos(t.Dir)
 	if err = errors.Join(err, readErr); err != nil {
-		o.Report(lang.Textf("되감다가 멈춘 대화의 사본을 정리하지 못함"), err)
+		o.Report(lang.Errorf("되감다가 멈춘 대화의 사본을 정리하지 못함"), err)
 	}
 	f := failure{Kind: "rewind"}
 	if len(undos) > 0 {
@@ -542,5 +519,5 @@ func (o Options) leftTurn(ctx context.Context, t store.LeftTurn) (string, any) {
 			why, f.Undo = errRewindCut, undos[0].N // The files are touched only after the copy is whole.
 		}
 	}
-	return language.Error(why), f
+	return why.Error(), f
 }

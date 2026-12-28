@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"bytes"
-	"cmp"
 	"regexp"
 	"strings"
 	"time"
@@ -15,6 +14,8 @@ import (
 
 // Progress lives only for the current turn. WorkingSince excludes waits for a human answer.
 type Progress struct {
+	tool, target string
+	calls        int
 	WorkingSince time.Time `json:"working_since,omitzero"`
 	// Tokens are what the turn took so far: the input no cache held and the output.
 	Tokens int `json:"tokens,omitzero"`
@@ -58,11 +59,19 @@ func (l *live) working(calls []codex.Item) {
 	if len(calls) == 1 && calls[0].Name == "shell" {
 		now.Command = &Command{Line: store.Line(stepTarget("shell", calls[0]), 300)}
 	} else if len(calls) > 0 {
-		now.Activity, now.Kind = toolActivity(l.language(), calls), stepKind(calls[0].Name)
+		call := calls[0]
+		now.tool, now.calls, now.Kind = call.Name, len(calls), stepKind(call.Name)
+		if len(calls) == 1 {
+			switch call.Name {
+			case "read", "edit", "write", "search", "web_search", "web_read":
+				now.target = stepTarget(now.Kind, call)
+			}
+		}
 	}
 	l.mu.Lock()
 	printed := l.progress.Command != nil && l.progress.Command.Last != ""
-	l.progress.Activity, l.progress.Kind, l.progress.Command = now.Activity, now.Kind, now.Command
+	l.progress.tool, l.progress.calls, l.progress.target = now.tool, now.calls, now.target
+	l.progress.Kind, l.progress.Command = now.Kind, now.Command
 	l.mu.Unlock()
 	if printed && l.CommandOutput != nil {
 		l.CommandOutput(l.c.ID, "")
@@ -107,30 +116,49 @@ func (l *live) lastPrinted(data []byte) {
 	}
 }
 
-var toolActions = map[string]*lang.Text{
-	"read": lang.Textf("파일 읽는 중"), "edit": lang.Textf("파일 편집 중"), "write": lang.Textf("파일 쓰는 중"), "search": lang.Textf("검색 중"),
-	"shell_output": lang.Textf("명령 출력 확인 중"), "shell_stop": lang.Textf("명령 중지 중"),
-	browserTool: lang.Textf("브라우저 쓰는 중"), "web_search": lang.Textf("웹 검색 중"), "web_read": lang.Textf("웹 페이지 읽는 중"), "recall": lang.Textf("대화 기록 찾는 중"), "past": lang.Textf("지난 대화 찾는 중"),
-	"task_add": lang.Textf("Task 등록 중"), "task_status": lang.Textf("Task 확인 중"), "task_record": lang.Textf("Task 기록 읽는 중"),
-	"schedule_add": lang.Textf("예약 만드는 중"),
-	"task_run":     lang.Textf("Task 실행 중"), "task_stop": lang.Textf("Task 중지 중"), "tell": lang.Textf("Task에 말 전하는 중"),
-	"ask_human": lang.Textf("답변 기다리는 중"), "plan": lang.Textf("계획 승인 기다리는 중"), "todo": lang.Textf("할 일 정리 중"), "show_visual": lang.Textf("그림 표시 중"),
-	pushTool: lang.Textf("원격에 올리는 중"), fetchTool: lang.Textf("원격의 커밋 읽는 중"),
-	"canvas_put": lang.Textf("캔버스에 화면 넣는 중"), "canvas_remove": lang.Textf("캔버스에서 화면 빼는 중"),
-}
-
-func toolActivity(l lang.Language, calls []codex.Item) string {
-	if len(calls) > 1 {
-		// Only read and search can run together.
-		return l.Say("파일 읽기·검색 %d건 진행 중", len(calls))
+func (p Progress) activity() string {
+	if p.calls == 0 {
+		return ""
 	}
-	call := calls[0]
-	text := cmp.Or(toolActions[call.Name], lang.Textf("도구 실행 중")).In(l)
-	switch call.Name {
-	case "read", "edit", "write", "search", "web_search", "web_read":
-		if target := stepTarget(stepKind(call.Name), call); target != "" {
-			return store.Line(text+" · "+target, 80)
-		}
+	if p.calls > 1 {
+		return lang.Say("파일 읽기·검색 %d건 진행 중", p.calls)
+	}
+	action := toolActions[p.tool]
+	if action == nil {
+		return lang.Say("도구 실행 중")
+	}
+	text := action()
+	if p.target != "" {
+		return store.Line(text+" · "+p.target, 80)
 	}
 	return text
+}
+
+var toolActions = map[string]func() string{
+	"read":          func() string { return lang.Say("파일 읽는 중") },
+	"edit":          func() string { return lang.Say("파일 편집 중") },
+	"write":         func() string { return lang.Say("파일 쓰는 중") },
+	"search":        func() string { return lang.Say("검색 중") },
+	"shell_output":  func() string { return lang.Say("명령 출력 확인 중") },
+	"shell_stop":    func() string { return lang.Say("명령 중지 중") },
+	browserTool:     func() string { return lang.Say("브라우저 쓰는 중") },
+	"web_search":    func() string { return lang.Say("웹 검색 중") },
+	"web_read":      func() string { return lang.Say("웹 페이지 읽는 중") },
+	"recall":        func() string { return lang.Say("대화 기록 찾는 중") },
+	"past":          func() string { return lang.Say("지난 대화 찾는 중") },
+	"task_add":      func() string { return lang.Say("Task 등록 중") },
+	"task_status":   func() string { return lang.Say("Task 확인 중") },
+	"task_record":   func() string { return lang.Say("Task 기록 읽는 중") },
+	"schedule_add":  func() string { return lang.Say("예약 만드는 중") },
+	"task_run":      func() string { return lang.Say("Task 실행 중") },
+	"task_stop":     func() string { return lang.Say("Task 중지 중") },
+	"tell":          func() string { return lang.Say("Task에 말 전하는 중") },
+	"ask_human":     func() string { return lang.Say("답변 기다리는 중") },
+	"plan":          func() string { return lang.Say("계획 승인 기다리는 중") },
+	"todo":          func() string { return lang.Say("할 일 정리 중") },
+	"show_visual":   func() string { return lang.Say("그림 표시 중") },
+	pushTool:        func() string { return lang.Say("원격에 올리는 중") },
+	fetchTool:       func() string { return lang.Say("원격의 커밋 읽는 중") },
+	"canvas_put":    func() string { return lang.Say("캔버스에 화면 넣는 중") },
+	"canvas_remove": func() string { return lang.Say("캔버스에서 화면 빼는 중") },
 }

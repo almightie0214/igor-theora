@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -19,9 +20,9 @@ var implementerContract string
 func (r *run) projectChecks() string {
 	checks := jsonText(r.definition.Checks)
 	if len(checks) > 4096 {
-		return "\n\n# 프로젝트 검사\n" + gate.Filename + "에서 변경 경로에 해당하는 기존 검사와 경로 제한이 없는 검사를 확인한다."
+		return lang.Say("\n\n# 프로젝트 검사\n%s에서 변경 경로에 해당하는 기존 검사와 경로 제한이 없는 검사를 확인한다.", gate.Filename)
 	}
-	return "\n\n# 프로젝트 검사 (참고 자료)\n후보 검사 때 하네스가 변경 경로에 해당하는 검사와 paths가 없는 검사를 실행한다.\n" + checks
+	return lang.Say("\n\n# 프로젝트 검사 (참고 자료)\n후보 검사 때 하네스가 변경 경로에 해당하는 검사와 paths가 없는 검사를 실행한다.\n%s", checks)
 }
 
 type piece struct {
@@ -94,7 +95,7 @@ func (r *run) spawn(ctx context.Context, desc, reason string) toolResult {
 	p := &piece{ID: fmt.Sprintf("p%d", len(r.pieces)+1), Rounds: []int{r.round}, Description: desc, Status: "running", Start: start}
 	var decision *store.Decision
 	if reason != "" {
-		decision = new(store.Decision(r.newDecision("decision", "orchestrator", p.ID+" 작업 범위", desc, reason)))
+		decision = new(store.Decision(r.newDecision("decision", "orchestrator", lang.Say("%s 작업 범위", p.ID), desc, reason)))
 	}
 	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, start, decision); err != nil {
 		return output("", err)
@@ -127,9 +128,9 @@ func (r *run) stopPiece(ctx context.Context, id, reason string) toolResult {
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
 	if p == nil || p.Report != nil {
-		return reject("piece is not running")
+		return reject(lang.Say("piece is not running"))
 	}
-	if err := r.decideLocked("decision", "orchestrator", p.ID+" 멈춤", "조각을 멈춤", reason); err != nil {
+	if err := r.decideLocked("decision", "orchestrator", lang.Say("%s 멈춤", p.ID), lang.Say("조각을 멈춤"), reason); err != nil {
 		return output("", err)
 	}
 	p.stopped = reason
@@ -174,7 +175,7 @@ func (r *run) implement(ctx context.Context, p *piece) {
 		r.mu.Lock()
 		report.Status, report.Detail = "stopped", p.stopped
 		r.mu.Unlock()
-		if err != nil && err.Error() != context.Canceled.Error() {
+		if err != nil && err != context.Canceled {
 			report.Detail += "\n" + err.Error()
 		}
 	}
@@ -253,7 +254,7 @@ func (r *run) rollback(ctx context.Context, id string) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.activeLocked() {
-		return reject("cannot roll back with active pieces")
+		return reject(lang.Say("cannot roll back with active pieces"))
 	}
 	if err := r.store.Restore(ctx, id); err != nil {
 		return reject(err.Error())
@@ -263,5 +264,5 @@ func (r *run) rollback(ctx context.Context, id string) toolResult {
 		return output("", err)
 	}
 	r.current = current
-	return output(id+" 작업 영역의 .git(외부 git)과 어긋날 수 있습니다.", nil)
+	return output(lang.Say("%s 작업 영역의 .git(외부 git)과 어긋날 수 있습니다.", id), nil)
 }

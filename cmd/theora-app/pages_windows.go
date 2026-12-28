@@ -153,7 +153,7 @@ func (p *webPages) arrange(s *webState) {
 		at := p.open[one.ID]
 		if at == nil {
 			if !p.goes(one.URL) {
-				p.tell(map[string]any{"id": one.ID, "gone": p.d.language().Error(browser.ErrConsole)})
+				p.tell(map[string]any{"id": one.ID, "gone": browser.ErrConsole.Error()})
 				continue
 			}
 			at = &webPage{id: one.ID, known: true, address: one.URL}
@@ -252,7 +252,7 @@ func (p *webPages) start(at *webPage, asked *application.PageWindowRequest) {
 	p.later(func() {
 		if err != nil {
 			p.close(at)
-			p.tell(map[string]any{"id": at.id, "gone": p.d.language().Error(lang.Errorf("페이지를 열 수 없습니다 · %w", err))})
+			p.tell(map[string]any{"id": at.id, "gone": lang.Say("페이지를 열 수 없습니다 · %w", err)})
 			return
 		}
 		if p.open[at.id] != at {
@@ -338,7 +338,7 @@ func (p *webPages) events(at *webPage) application.PageEvents {
 			p.later(func() {
 				if p.open[at.id] == at {
 					p.close(at)
-					p.tell(map[string]any{"id": at.id, "gone": p.d.language().Say("페이지가 꺼졌습니다")})
+					p.tell(map[string]any{"id": at.id, "gone": lang.Say("페이지가 꺼졌습니다")})
 				}
 			})
 		},
@@ -445,7 +445,7 @@ func (p *webPages) call(at *webPage, name, method string, how any, answer func(s
 		p.later(func() {
 			what := map[string]any{"id": at.id}
 			if err != nil {
-				what["wrong"] = p.d.language().Error(err)
+				what["wrong"] = err.Error()
 			} else {
 				what[name] = answer(result)
 			}
@@ -488,7 +488,7 @@ func (p *webPages) wipe() {
 			p.wiping = false
 			what := map[string]any{"wiped": true}
 			if err != nil {
-				what["wrong"] = p.d.language().Error(lang.Errorf("%s 폴더를 다 지우지 못했습니다 · %w", p.data, err))
+				what["wrong"] = lang.Say("%s 폴더를 다 지우지 못했습니다 · %w", p.data, err)
 			}
 			p.tell(what)
 		})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"time"
 
@@ -43,11 +42,11 @@ type Pending struct {
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
 	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
-	why       *lang.Text
-	does      *lang.Text // what the call does, where its target alone does not say it
-	fixed     bool       // the person answers this one each time
-	writes    bool       // the model says that the command has to change files
-	once      bool       // no leave for longer covers it
+	why       error
+	does      string // what the call does, where its target alone does not say it
+	fixed     bool   // the person answers this one each time
+	writes    bool   // the model says that the command has to change files
+	once      bool   // no leave for longer covers it
 	change    func(context.Context) *linediff.Change
 	attached  []store.WordFile // files for the answer, which wait with the drafts until the question closes
 	under     *bounds          // of the call at work: what the person answers, they answer under the bounds of then
@@ -86,12 +85,12 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 		return "", err
 	}
 	ans := make(chan askResult, 1)
-	summary, status := p.Summary, "답 기다림"
+	summary, status := p.Summary, lang.Say("답 기다림")
 	record := *p
 	if p.Kind == "permission" {
 		l.describe(p)
 		p.Keep = p.keeping()
-		summary, status = l.language().Say("%s · 허락 묻기", p.Name), "허락 기다림"
+		summary, status = lang.Say("%s · 허락 묻기", p.Name), lang.Say("허락 기다림")
 		record = *p
 		record.Judge = nil
 		if p.change != nil {
@@ -119,7 +118,7 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 			reply := <-ans
 			return reply.text, reply.err
 		}
-		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, "물음 취소", map[string]string{"id": p.ID, "decision": "canceled"})
+		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, lang.Say("물음 취소"), map[string]string{"id": p.ID, "decision": "canceled"})
 		l.closeAsk()
 		return "", errors.Join(ctx.Err(), err)
 	}
@@ -139,9 +138,9 @@ func (e *Engine) closeAskWithWords(id string, seq int) error {
 	reply := askResult{err: errWords}
 	switch l.pending.Kind {
 	case "question":
-		reply = askResult{text: "사람이 고르지 않고 말을 보냄. 바로 뒤의 사람 말을 답으로 읽는다."}
+		reply = askResult{text: lang.Say("사람이 고르지 않고 말을 보냄. 바로 뒤의 사람 말을 답으로 읽는다.")}
 	case "plan":
-		reply = askResult{text: "사람이 계획을 승인하지 않고 말을 보냄. 바로 뒤의 사람 말대로 계획을 고쳐 plan으로 다시 낸다."}
+		reply = askResult{text: lang.Say("사람이 계획을 승인하지 않고 말을 보냄. 바로 뒤의 사람 말대로 계획을 고쳐 plan으로 다시 낸다.")}
 	}
 	return l.finishAsk("words", map[string]any{"seq": seq}, reply)
 }
@@ -153,7 +152,7 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	// A permission answer's record names the ask; the screen adds the decision.
 	text := p.Name
 	if p.Kind == "question" {
-		text = fmt.Sprintf("%s 답 %s", p.Tool, decision)
+		text = lang.Say("%s 답 %s", p.Tool, decision)
 	}
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err
@@ -171,13 +170,13 @@ func (l *live) closeAsk() {
 	l.pending, l.answer = nil, nil
 	l.resumeWork()
 	if l.idle {
-		l.status("idle", "기다림")
+		l.status("idle", lang.Say("기다림"))
 		select {
 		case l.wake <- struct{}{}: // Words whose time came may have waited for the answer.
 		default:
 		}
 	} else {
-		l.status("working", "일하는 중")
+		l.status("working", lang.Say("일하는 중"))
 	}
 }
 
@@ -220,9 +219,9 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 			return err
 		}
 	case "deny":
-		output = "error: 사람이 거부함"
+		output = "error: " + lang.Say("사람이 거부함")
 		if a.Reason != "" {
-			output += ": " + a.Reason
+			output = "error: " + lang.Say("사람이 거부함: %s", a.Reason)
 		}
 	case keepConversation, "rule":
 		if err := l.allowLonger(p, &a); err != nil {

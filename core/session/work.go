@@ -113,13 +113,13 @@ func (s *conversation) shell(ctx context.Context, e Executor, a arguments) strin
 	return shellResult(res, done, err)
 }
 
-func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
+func (s *conversation) shellOutput(ctx context.Context, id uint64) ToolResult {
 	if status, ok := s.completed[id]; ok {
 		return status
 	}
 	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {
-		return "error: " + err.Error()
+		return ToolResult{Failed: true, Text: "error: " + err.Error()}
 	}
 	res, done, err := e.Output(workerID)
 
@@ -127,7 +127,7 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 	for err == nil && !done && !backgroundOutputReady(res) && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
-			return "error: " + ctx.Err().Error()
+			return ToolResult{Failed: true, Text: "error: " + ctx.Err().Error()}
 		case <-time.After(100 * time.Millisecond):
 			var next sandbox.Result
 			next, done, err = e.Output(workerID)
@@ -148,7 +148,7 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) string {
 			s.background[id] = fact
 		}
 	}
-	return shellResult(res, done, err)
+	return ToolResult{Text: shellResult(res, done, err), Failed: !done && err != nil}
 }
 
 // Return complete lines promptly (including server readiness), but collect
@@ -162,7 +162,7 @@ func backgroundOutputReady(res sandbox.Result) bool {
 // its other results, once its end is known.
 func (s *conversation) stopBackground(id uint64) (string, error) {
 	if status, ok := s.completed[id]; ok {
-		return status, nil
+		return status.Text, nil
 	}
 	e, workerID, err := s.backgroundWorker(id)
 	if err != nil {

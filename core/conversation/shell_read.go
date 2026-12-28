@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"github.com/almightie0214/igor-theora/core/lang"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,7 +91,7 @@ func readShell(line, shell, dir string, read func(string) (string, bool, error))
 	if parts == nil {
 		return "", nil
 	}
-	outputs := []string{"`read` 도구로 읽음. 다음부터 `read` 도구를 직접 사용하세요."}
+	outputs := []string{lang.Say("`read` 도구로 읽음. 다음부터 `read` 도구를 직접 사용하세요.")}
 	failed := false
 	for _, p := range parts {
 		if p.conditional && failed {

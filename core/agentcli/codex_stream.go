@@ -42,7 +42,7 @@ func (e turnError) classify() error {
 	}
 	f := failure{Message: cmp.Or(e.Message, string(e.CodexErrorInfo)), Data: e.CodexErrorInfo}
 	if f.Message == "" {
-		f.text = lang.Textf("Codex 요청 실패")
+		return &failure{Message: lang.Say("Codex 요청 실패")}
 	}
 	// HTTP, stream and retry errors all carry the upstream status inside
 	// their single tagged variant. Other Codex errors are string enums.
@@ -480,7 +480,7 @@ func (s *codexStream) approve(msg packet, id string, active bool) error {
 		}
 		reply["result"] = result
 	default:
-		reply["error"] = object{"code": -32601, "message": "지원하지 않는 Codex 요청"}
+		reply["error"] = object{"code": -32601, "message": lang.Say("지원하지 않는 Codex 요청")}
 	}
 	return s.send(reply)
 }

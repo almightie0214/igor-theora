@@ -1,3 +1,4 @@
+import { stopLabels } from './transcript'
 import { TokenUsage } from './TokenUsage'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
@@ -7,6 +8,9 @@ import { byteSize, Elapsed, duration, failureName, pieceName, pieceNumber, stage
 import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
 
+const pushResults: Record<string, string> = {
+  pushed: say('성공'), no_origin: say('origin 없음'), prepared: say('전송 준비'), sending: say('전송 중'), rejected: say('전송 거절'),
+}
 const signals: Record<string, string> = {
   same_failure: say('같은 검사가 같은 방식으로 실패'),
   no_diff: say('앞 회차와 변경이 같음'),
@@ -33,7 +37,7 @@ function Meter({ ratio, label = '' }: { ratio: number | null; label?: string }) 
 
 function LandingStatus({ landing }: { landing: Landing }) {
   if (landing.push_result === 'unchanged') return <div className="nowrow"><Pill tone="ok">{nothingToChange}</Pill><span className="dim">{say('커밋하거나 push하지 않음')}</span></div>
-  const push = landing.push_result === 'pushed' ? say('성공') : landing.push_result === 'no_origin' ? say('origin 없음') : landing.push_result
+  const push = pushResults[landing.push_result] ?? landing.push_result
   return <>
     <div className="nowrow"><span className="lbl">{say('착륙#단계')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
       {[landing.base_branch, landing.commit_hash.slice(0, 7)].filter(Boolean).join(' ')}{push && ' · push ' + push}
@@ -122,8 +126,8 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
 function CheckRow({ check }: { check: Check }) {
   const failed = !!check.stopped || check.exit !== 0
   const [open, setOpen] = useState(failed)
-  const label = check.stopped || (failed ? say('실패') : say('통과'))
-  const stage = check.stage === 'checks' ? '' : check.stage + ' · '
+  const label = check.stopped ? stopLabels[check.stopped] ?? check.stopped : failed ? say('실패') : say('통과')
+  const stage = check.stage === 'checks' ? '' : say('준비') + ' · '
   return <>
     <tr className={open ? 'open' : ''}><td><i className={'dot ' + (failed ? 'err' : 'ring ok')} /></td>
       <td className="cmd"><button className="check-toggle" title={label + ' · ' + check.command} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -144,7 +148,7 @@ function Gate({ verdict }: { verdict: Verdict }) {
   const prepare = checks.filter(check => check.stage === 'prepare')
   return <div className="gate"><div className="sect">{say('gate 판정')}{' '}<Pill tone={verdict.Pass ? 'ok' : 'err'}>{verdict.Pass ? say('통과') : say('미달')}</Pill>
     {verdict.Snapshot && <span className="dim" title={verdict.Snapshot}>{say('스냅샷 {name}', {name: verdict.Snapshot.slice(0, 9)})}</span>}
-    {prepare.length > 0 && <span className="dim">prepare {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}
+    {prepare.length > 0 && <span className="dim">{say('준비')} {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}
     {verdict.current_check_times && <span className="dim">{say('검사 {time}', {time: duration(verdict.current_check_times.checks_total_ns / 1e6)})}</span>}</div>
     {verdict.Reason && <div className="interp source-text">{withSecrets(verdict.Reason)}</div>}
     {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
@@ -152,7 +156,7 @@ function Gate({ verdict }: { verdict: Verdict }) {
       <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} />)}</tbody></table>}
     {!!verdict.Skipped?.length && <><div className="sect">{say('건너뜀')}</div>
       {verdict.Skipped.map((command, i) => <div className="mono source-text" key={i}>{withSecrets(command)}</div>)}</>}
-    {!!flags.length && <><div className="sect">Flag <Pill tone="warn">{flags.length}</Pill></div>
+    {!!flags.length && <><div className="sect">{say('주의')} <Pill tone="warn">{flags.length}</Pill></div>
       <div className="chips">{flags.map((flag, index) =>
         <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div></>}
     {review.findings && <><div className="sect">{say('리뷰')}{' '}<Pill tone={review.findings.length ? 'err' : 'ok'}>

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (c *Client) prepareVersion(ctx context.Context) error {
@@ -84,7 +86,7 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, auth
 	sent := c.auth.credentials()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sent.endpoint(endpoint, ""), nil)
 	if err != nil {
-		return nil, authValues{}, errors.New("invalid provider query endpoint")
+		return nil, authValues{}, lang.Errorf("invalid provider query endpoint")
 	}
 	c.setHeaders(req, "")
 	req.Header.Set("Accept", "application/json")

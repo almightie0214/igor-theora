@@ -22,9 +22,6 @@ import (
 
 var payload, programs, home, helper, record string
 
-// The program that starts this one names the person's language last.
-var language = lang.Language(os.Args[len(os.Args)-1])
-
 type installation struct {
 	Private []string `json:"private,omitempty"`
 }
@@ -35,8 +32,12 @@ type plan struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == sandbox.GrantFolderCommand {
+		os.Exit(sandbox.GrantExit(os.Args[2:]))
+	}
+	lang.Set(lang.Language(os.Args[len(os.Args)-1]))
 	if err := dispatch(); err != nil {
-		fmt.Fprintln(os.Stderr, language.Error(err))
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
 }
@@ -54,9 +55,6 @@ func dispatch() error {
 	}
 	if len(os.Args) < 2 {
 		return os.ErrInvalid
-	}
-	if os.Args[1] == sandbox.GrantFolderCommand {
-		os.Exit(sandbox.GrantExit(os.Args[2:]))
 	}
 	if os.Args[1] == "admin" {
 		return machine(os.Args[2:])
@@ -180,7 +178,7 @@ func inspect() error {
 	// during apply and report failure without blocking unrelated tools.
 	before, err := status()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, language.Error(err))
+		fmt.Fprintln(os.Stderr, err.Error())
 	}
 	p := plan{Installation: i}
 	p.Tools.Node = find("node.exe", filepath.Join(programs, "nodejs", "node.exe"), filepath.Join(filepath.Dir(home), "nodejs", "node.exe"))
@@ -240,7 +238,7 @@ func apply(grant, attempted bool) error {
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
 	}
-	errs = append(errs, config.FirstLanguage(home, language), p.configure())
+	errs = append(errs, config.FirstLanguage(home), p.configure())
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
 		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}
@@ -250,7 +248,7 @@ func apply(grant, attempted bool) error {
 func (p *plan) configure() error {
 	gitErr := p.tool("git", &p.Tools.Git, gitZip, filepath.Join("cmd", "git.exe"), gitSetup)
 	if gitErr != nil {
-		p.Tools.GitError = language.Error(gitErr)
+		p.Tools.GitError = gitErr.Error()
 	}
 	nodeErr := p.tool("node", &p.Tools.Node, nodeZip, "node.exe", nodeMSI)
 	if nodeErr == nil {
@@ -262,7 +260,7 @@ func (p *plan) configure() error {
 	}
 	if nodeErr != nil {
 		p.Tools.SRT = ""
-		p.Tools.SandboxError = language.Error(nodeErr)
+		p.Tools.SandboxError = nodeErr.Error()
 	}
 	return errors.Join(gitErr, nodeErr, write(record, p.Installation), write(filepath.Join(home, "config", "tools.json"), p.Tools))
 }

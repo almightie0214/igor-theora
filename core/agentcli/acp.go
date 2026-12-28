@@ -208,7 +208,7 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 			}
 			for _, image := range item.Images {
 				if !init.AgentCapabilities.PromptCapabilities.Image {
-					return nil, &codex.ErrRequestRejected{Status: 415, Body: "그림 입력 미지원"}
+					return nil, &codex.ErrRequestRejected{Status: 415, Body: lang.Say("그림 입력 미지원")}
 				}
 				blocks = append(blocks, object{"type": "image", "mimeType": image.Mime, "data": image.Data})
 			}
@@ -218,7 +218,7 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 					continue
 				}
 				if !init.AgentCapabilities.PromptCapabilities.EmbeddedContext {
-					return nil, &codex.ErrRequestRejected{Status: 415, Body: "PDF 입력 미지원"}
+					return nil, &codex.ErrRequestRejected{Status: 415, Body: lang.Say("PDF 입력 미지원")}
 				}
 				blocks = append(blocks, object{"type": "resource", "resource": object{"uri": "file:///attachment.pdf", "mimeType": f.Mime, "blob": f.Data}})
 			}
@@ -250,7 +250,11 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	c.usage(result.Meta.Antigravity.TurnUsage)
 	c.usage(result.Usage)
 	if err == nil && result.StopReason != "end_turn" {
-		err = (&failure{text: lang.Textf("ACP 종료: %s", result.StopReason)}).classify()
+		f := &failure{Message: result.StopReason}
+		err = f.classify()
+		if err == f {
+			f.Message = lang.Say("ACP 종료: %s", result.StopReason)
+		}
 	}
 	if err == nil {
 		c.resp.Status = "completed"

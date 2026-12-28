@@ -118,14 +118,13 @@ func (r *Role) measureEfforts(ctx context.Context, client *codex.Client, a *acco
 			supported = append(supported, m.Effort)
 		}
 	}
-	r.accounts.report(lang.Textf("%s/%s effort 실측: 지원 %w", t.Provider, t.Model, featureList(supported)))
+	r.accounts.report(lang.Errorf("%s/%s effort 실측: 지원 %w", t.Provider, t.Model, featureList(supported)))
 	if len(unclear) > 0 && r.accounts.progress != nil {
-		l := config.Language(r.accounts.home)
 		var levels []string
 		for _, p := range unclear {
-			levels = append(levels, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(l.Error(p.err)), " ")))
+			levels = append(levels, fmt.Sprintf("%s(%s)", p.effort, strings.Join(strings.Fields(p.err.Error()), " ")))
 		}
-		fmt.Fprintln(r.accounts.progress, l.Say("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(levels, ", ")))
+		fmt.Fprintln(r.accounts.progress, lang.Say("%s/%s effort 실측 중 판정하지 못한 수준: %s", t.Provider, t.Model, strings.Join(levels, ", ")))
 	}
 	return nil
 }

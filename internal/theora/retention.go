@@ -124,7 +124,7 @@ func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveIt
 		a.settingsChanged()
 		result := map[string]any{"done": done, "sides": sides}
 		if len(failed) > 0 {
-			result["error"] = a.language().Error(failed)
+			result["error"] = failed.Error()
 		}
 		return result, nil
 	}

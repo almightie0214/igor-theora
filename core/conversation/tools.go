@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -24,17 +23,17 @@ func harness(name, description string, properties map[string]any, required []str
 	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(raw, &fields) != nil || fields == nil {
-			return session.ToolResult{Text: "error: 인자는 JSON 객체여야 함"}, nil
+			return session.ToolResult{Failed: true, Text: "error: " + lang.Say("인자는 JSON 객체여야 함")}, nil
 		}
 		for key := range fields {
 			if _, ok := properties[key]; !ok {
-				return session.ToolResult{Text: "error: 알 수 없는 인자 " + key}, nil
+				return session.ToolResult{Failed: true, Text: "error: " + lang.Say("알 수 없는 인자 %s", key)}, nil
 			}
 		}
 		for _, key := range required {
 			v := fields[key]
 			if len(v) == 0 || bytes.Equal(v, []byte("null")) {
-				return session.ToolResult{Text: "error: 필요한 인자 " + key}, nil
+				return session.ToolResult{Failed: true, Text: "error: " + lang.Say("필요한 인자 %s", key)}, nil
 			}
 		}
 		if err := ctx.Err(); err != nil {
@@ -42,7 +41,7 @@ func harness(name, description string, properties map[string]any, required []str
 		}
 		text, err := run(ctx, raw)
 		if err != nil {
-			return session.ToolResult{Text: "error: " + err.Error()}, nil
+			return session.ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 		}
 		return session.ToolResult{Text: text}, nil
 	}}
@@ -67,9 +66,11 @@ func (l *live) tools() []session.HarnessTool {
 		{"task_record", "Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다.", withID, []string{"id"}, l.taskRecord},
 		{"tell", "Task 조율자에게 말을 보낸다.", map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
 		{"task_stop", "실행 중인 Task를 멈춘다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
-			return "멈춤 요청", l.StopTask(a.ID)
+			return lang.Say("멈춤 요청"), l.StopTask(a.ID)
 		}},
-		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) { return "실행 시작", l.RunTask(ctx, a.ID) }},
+		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) {
+			return lang.Say("실행 시작"), l.RunTask(ctx, a.ID)
+		}},
 	} {
 		ts = append(ts, harness(t.name, t.description, t.props, t.required, func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var a toolArgs
@@ -108,7 +109,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				if len(a.HTML) > canvasLimit {
 					return "", lang.Errorf("html은 4MiB 이하여야 함")
 				}
-				return "채팅에 그림을 보임", nil
+				return lang.Say("채팅에 그림을 보임"), nil
 			}),
 		harness("canvas_put", "대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다.",
 			map[string]any{"name": str, "html": str, "path": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
@@ -129,25 +130,25 @@ func (l *live) visualTools() []session.HarnessTool {
 				if err != nil {
 					return "", err
 				}
-				return "캔버스에 넣음: " + path, nil
+				return lang.Say("캔버스에 넣음: %s", path), nil
 			}),
 		harness("canvas_remove", "대화 캔버스에서 화면 하나를 뺀다.", map[string]any{"name": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 			if err := parse(raw); err != nil {
 				return "", err
 			}
-			return "캔버스에서 뺌", l.RemoveCanvas(l.c.ID, a.Name)
+			return lang.Say("캔버스에서 뺌"), l.RemoveCanvas(l.c.ID, a.Name)
 		}),
 	}
 }
 func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
-	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
+	return lang.Say("할 일 목록을 저장함"), l.Store.SetTodos(l.c.ID, a.Items, false)
 }
 func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
 	if strings.TrimSpace(a.Text) == "" {
 		return "", lang.Errorf("전할 말이 비어 있음")
 	}
 	mid, err := l.Store.TellFrom(l.c.ID, a.ID, a.Text)
-	return fmt.Sprintf("%s 메시지 %d 등록", a.ID, mid), err
+	return lang.Say("%s 메시지 %d 등록", a.ID, mid), err
 }
 func (l *live) taskRecord(ctx context.Context, a toolArgs) (string, error) {
 	d, err := l.Store.TaskRecord(ctx, a.ID)

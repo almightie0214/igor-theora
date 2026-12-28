@@ -77,7 +77,7 @@ func (d *desktop) changeHotkey(key string) {
 }
 
 func (d *desktop) hotkeyTaken(key string) {
-	d.hotkeyError = d.language().Say("%s 키는 다른 프로그램이 쓰고 있습니다", key)
+	d.hotkeyError = lang.Say("%s 키는 다른 프로그램이 쓰고 있습니다", key)
 }
 
 // bindHotkey takes the new key before it lets the old one go, so a key that is taken leaves things as they were.

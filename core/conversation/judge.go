@@ -27,7 +27,7 @@ func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decis
 	if r.Effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return permission.Decision{Effect: "deny", Reason: lang.Textf("도구 호출 막힘: %s — %w", p.Tool, r.Reason)}, nil
+		return permission.Decision{Effect: "deny", Reason: lang.Errorf("도구 호출 막힘: %s — %w", p.Tool, r.Reason)}, nil
 	}
 	now, err := l.decision(p, mode)
 	if err != nil {
@@ -56,20 +56,20 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		return checker.ReadOnly(ctx, action)
 	}
 	if l.judgeDenials >= judgeDenialLimit {
-		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
+		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
 	}
 	if p.Action == "write" {
 		action.Path, action.Arguments = d.Path, json.RawMessage(p.arguments)
 		_, err := os.Stat(action.Path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 대상 파일의 상태를 확인할 수 없음")}
+			return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 실패: 대상 파일의 상태를 확인할 수 없음")}
 		}
 		action.Exists = new(err == nil)
 	}
 	action.Project = l.c.Project
 	words, err := l.recentJudgeWords(ctx)
 	if err != nil {
-		return judge.Ruling{Effect: "ask", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
 	return checker.ReviewAction(ctx, action)

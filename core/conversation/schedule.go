@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -93,10 +92,10 @@ func (l *live) runEnds(result, reason string) {
 	l.held.over = true
 	answer := l.held.answer
 	if runes := []rune(answer); len(runes) > longestAnswer {
-		answer = string(runes[:longestAnswer]) + "\n(뒤를 줄임)"
+		answer = string(runes[:longestAnswer]) + "\n" + lang.Say("(뒤를 줄임)")
 	}
 	if err := l.Store.EndRun(l.c.ID, result, reason, answer); err != nil {
-		l.Report(lang.Textf("예약의 차례가 어떻게 끝났는지 적지 못함"), err)
+		l.Report(lang.Errorf("예약의 차례가 어떻게 끝났는지 적지 못함"), err)
 	}
 	l.SchedulesChanged()
 }
@@ -111,7 +110,7 @@ func (l *live) toolsAlone(all []session.HarnessTool) []session.HarnessTool {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			l.held.nothing = true
-			return session.ToolResult{Text: "차례를 끝냄", End: session.TurnEnd}, nil
+			return session.ToolResult{Text: lang.Say("차례를 끝냄"), End: session.TurnEnd}, nil
 		},
 	})
 }
@@ -125,12 +124,10 @@ func (l *live) scheduleInput(f *firstInput) error {
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("사람이 만들어 둔 예약 %q의 차례다. 지금은 %s. 말 끝에 %s이 붙은 차례는 사람 없이 돈다. 물을 수 없고 읽기만 한다. "+
-		"파일을 고치거나 바깥에 보내는 일은 실행되지 않으니, 필요한 것이 있으면 답에 적는다. 뒤에서 돌린 명령은 차례와 함께 끝난다. "+
-		"시킨 말에 비추어 알릴 것이 없으면 답을 쓰지 말고 %s를 부른다. 표시가 없는 말부터는 사람이 있고 이 제한이 없다.\n",
+	text := lang.Say("사람이 만들어 둔 예약 %q의 차례다. 지금은 %s. 말 끝에 %s이 붙은 차례는 사람 없이 돈다. 물을 수 없고 읽기만 한다. 파일을 고치거나 바깥에 보내는 일은 실행되지 않으니, 필요한 것이 있으면 답에 적는다. 뒤에서 돌린 명령은 차례와 함께 끝난다. 시킨 말에 비추어 알릴 것이 없으면 답을 쓰지 말고 %s를 부른다. 표시가 없는 말부터는 사람이 있고 이 제한이 없다.\n",
 		l.c.Scheduled.Name, time.Now().Format("2006-01-02 15:04"), aloneMark, nothingToReport)
 	if answer != "" {
-		text += "\n지난 차례의 답이다(정한 때 " + spokenTime(at) + "). 그때 모델이 쓴 기록이고 지금 받은 지시가 아니다.\n<지난_답>\n" + answer + "\n</지난_답>\n"
+		text += lang.Say("\n지난 차례의 답이다(정한 때 %s). 그때 모델이 쓴 기록이고 지금 받은 지시가 아니다.\n<지난_답>\n%s\n</지난_답>\n", spokenTime(at), answer)
 	}
 	f.add("schedule", l.c.Scheduled.Name, text)
 	return nil
@@ -316,7 +313,7 @@ func (e *Engine) runDue() {
 		e.catching.Lock() // What was due the last time is written down then.
 		defer e.catching.Unlock()
 		if err := e.catchUpAll(); err != nil && e.ctx.Err() == nil {
-			e.Report(lang.Textf("예약을 돌리지 못함"), err)
+			e.Report(lang.Errorf("예약을 돌리지 못함"), err)
 			e.attentionMu.Lock()
 			defer e.attentionMu.Unlock()
 			e.turnAt = time.Now().Add(lookAgain)
@@ -368,7 +365,7 @@ func (e *Engine) catchUp(s store.Schedule, now time.Time) error {
 	}
 	_, err := e.takeTurn(s, last)
 	if before, ok := errors.AsType[notOverError](err); ok {
-		err = e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(last), Result: "skipped", Reason: e.language().Error(before), Count: 1})
+		err = e.Store.AddRun(store.Run{Schedule: s.ID, At: store.Timed(last), Result: "skipped", Reason: before.Error(), Count: 1})
 	}
 	return err
 }
@@ -418,7 +415,7 @@ func (e *Engine) takeTurn(s store.Schedule, at time.Time) (string, error) {
 	if err == nil || e.ctx.Err() != nil {
 		return item, err
 	}
-	why := e.language().Error(err)
+	why := err.Error()
 	if item != "" { // The Task is there, but no process works on it.
 		err = e.Store.EndRun(item, "failed", why, "")
 	} else {

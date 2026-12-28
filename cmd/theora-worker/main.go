@@ -6,10 +6,12 @@ import (
 	"os"
 
 	"github.com/almightie0214/igor-theora/core/agentcli"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 func main() {
+	lang.Set(lang.Language(os.Getenv("THEORA_WORKER_LANGUAGE")))
 	if len(os.Args) == 3 && os.Args[1] == "terminal" {
 		exit, err := sandbox.KeepTerminal(os.Args[2])
 		if err != nil {

@@ -42,7 +42,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 		_, unc = uncName(q.actual)
 	}
 	if unc || remoteVolume(q.actual) {
-		q.reason = lang.Textf("UNC 경로")
+		q.reason = lang.Errorf("UNC 경로")
 	}
 	return q, true
 }

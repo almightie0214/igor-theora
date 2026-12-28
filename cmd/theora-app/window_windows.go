@@ -130,7 +130,7 @@ func (d *desktop) open() {
 	}
 	login, err := d.session.Login()
 	if err != nil {
-		d.problem(d.language().Say("창 로그인 실패"), err, d.open)
+		d.problem(lang.Say("창 로그인 실패"), err, d.open)
 		return
 	}
 	// The login redirect preserves this fragment without sending it to the server.
@@ -242,10 +242,8 @@ type appError struct {
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
-func (d *desktop) language() lang.Language { return config.Language(d.home) }
-
 func (d *desktop) report(err error) {
-	d.addError(d.language().Error(err))
+	d.addError(err.Error())
 	d.render()
 }
 
@@ -270,13 +268,13 @@ func (d *desktop) render() {
 	state["portNotice"] = d.portNotice
 	state["hotkey"], state["hotkeyError"] = hotkeyOf(d.settings), d.hotkeyError
 	if err != nil {
-		state["error"] = d.language().Error(err)
+		state["error"] = err.Error()
 	}
 	if d.update != nil {
 		state["update"] = d.update
 	}
 	if problem != nil {
-		state["helperError"] = d.language().Error(problem)
+		state["helperError"] = problem.Error()
 	}
 	data, _ := json.Marshal(state)
 	d.script(fmt.Sprintf("window.theoraDesktop=%s;dispatchEvent(new Event('theora-desktop'))", data))
@@ -286,7 +284,7 @@ func (d *desktop) browser() {
 	if d.session != nil {
 		href, err := d.session.Login()
 		if err != nil {
-			d.problem(d.language().Say("브라우저 로그인 실패"), err, d.browser)
+			d.problem(lang.Say("브라우저 로그인 실패"), err, d.browser)
 			return
 		}
 		d.external(href)
@@ -409,7 +407,7 @@ func (d *desktop) repair(action string) {
 		d.post(func() {
 			d.repairing = ""
 			if err != nil {
-				d.addError(d.language().Error(err))
+				d.addError(err.Error())
 			}
 			d.render()
 		})

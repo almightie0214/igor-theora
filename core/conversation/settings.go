@@ -119,7 +119,7 @@ func (e *Engine) setModel(id string, t config.ChatTarget) error {
 	if c.Model.Provider == "" || c.Model.Provider == t.Provider {
 		return nil
 	}
-	return e.notice(id, lang.Textf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
+	return e.notice(id, lang.Say("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
 		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider), nil)
 }
 func (e *Engine) loadRules() (*permission.Rules, error) {
@@ -155,10 +155,9 @@ func (e *Engine) Permissions() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := e.language()
 	var invalid []map[string]any
 	for _, rule := range r.Invalid {
-		invalid = append(invalid, map[string]any{"entry": rule.Entry, "raw": rule.Raw, "reason": l.Error(rule.Reason)})
+		invalid = append(invalid, map[string]any{"entry": rule.Entry, "raw": rule.Raw, "reason": rule.Reason.Error()})
 	}
 	return map[string]any{"rules": r.List(), "invalid": invalid}, nil
 }

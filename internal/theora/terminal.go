@@ -50,7 +50,7 @@ func (a *consoleAPI) terminalRoutes(mux *http.ServeMux) {
 			for _, t := range a.conversations.Terminals(id) {
 				tab := shellTab{N: t.N, Name: t.Name(), Shell: t.Shell}
 				if end := t.Ended(); end != nil {
-					tab.End, tab.Exit = a.language().Error(end), t.Exit()
+					tab.End, tab.Exit = errorText(end), t.Exit()
 				} else {
 					tab.Run, tab.Hidden = t.Running(), t.Hidden()
 				}
@@ -174,7 +174,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 		}
 		defer c.CloseNow()
 		if err != nil {
-			endScreen(r.Context(), c, a.language().Error(screenRefused(err)))
+			endScreen(r.Context(), c, errorText(screenRefused(err)))
 			return
 		}
 		c.SetReadLimit(1 << 20)
@@ -201,7 +201,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 					}
 				}
 				if err != nil && screen.Ended() == nil {
-					c.Close(websocket.StatusInternalError, closeReason(a.language().Error(err)))
+					c.Close(websocket.StatusInternalError, closeReason(errorText(err)))
 					return
 				}
 			}
@@ -222,7 +222,7 @@ func (a *consoleAPI) screenSocket(find func(id, n string) (*conversation.Screen,
 			c.Close(websocket.StatusTryAgainLater, "")
 			return
 		}
-		endScreen(ctx, c, a.language().Error(why))
+		endScreen(ctx, c, errorText(why))
 	}
 }
 

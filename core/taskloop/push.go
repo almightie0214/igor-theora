@@ -145,7 +145,7 @@ func (r *run) confirmRemote(ctx context.Context, remote string, state *store.Tas
 		return err
 	}
 	r.landing.Push = "rejected"
-	r.landing.Worktree = "미갱신"
-	d := r.newDecision("decision", "user", "전송 기록 대조", "미반영 확인", r.landing.Commit+" / "+remote)
+	r.landing.Worktree = lang.Say("미갱신")
+	d := r.newDecision("decision", "user", lang.Say("전송 기록 대조"), lang.Say("미반영 확인"), r.landing.Commit+" / "+remote)
 	return r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d)))
 }

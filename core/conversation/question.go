@@ -162,7 +162,7 @@ func questionOutput(questions []Question, a Answer) (output string, names map[st
 		return "", nil, nil, lang.Errorf("모든 질문에 답이 필요함")
 	}
 	var out strings.Builder
-	out.WriteString("사람의 답:")
+	out.WriteString(lang.Say("사람의 답:"))
 	names = map[string][]string{}
 	for _, q := range questions {
 		formatted, err := q.answered(a.Answers[q.Question], len(a.Files[q.Question]) > 0)
@@ -171,13 +171,13 @@ func questionOutput(questions []Question, a Answer) (output string, names map[st
 		}
 		for _, f := range a.Files[q.Question] {
 			names[q.Question] = append(names[q.Question], f.Name)
-			formatted = append(formatted, "붙인 파일 "+f.Name)
+			formatted = append(formatted, lang.Say("붙인 파일 %s", f.Name))
 		}
 		files = append(files, a.Files[q.Question]...)
 		fmt.Fprintf(&out, "\n- %q = %q", q.Question, strings.Join(formatted, ", "))
 	}
 	if len(files) > 0 {
-		out.WriteString("\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다.")
+		out.WriteString(lang.Say("\n붙인 파일은 적은 순서대로 바로 뒤의 사람 말에 있다."))
 	}
 	return out.String(), names, files, nil
 }
@@ -195,7 +195,7 @@ func (q *Question) answered(values []string, attached bool) ([]string, error) {
 			return nil, lang.Errorf("답이 비어 있음")
 		}
 		if !slices.ContainsFunc(q.Options, func(o QuestionOption) bool { return o.Label == value }) {
-			value = "직접 씀: " + value
+			value = lang.Say("직접 씀: %s", value)
 		}
 		formatted = append(formatted, value)
 	}

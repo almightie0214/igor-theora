@@ -7,9 +7,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// Language is the one the person reads. It is Korean until chosen, and while the setting cannot be read. What else is wrong
-// with the console settings does not matter to it.
-func Language(home string) lang.Language {
+// readLanguage reads the choice even if another setting is invalid.
+func readLanguage(home string) lang.Language {
 	var console struct {
 		Language lang.Language `json:"language"`
 	}
@@ -20,13 +19,13 @@ func Language(home string) lang.Language {
 	return lang.Korean
 }
 
-// CurrentLanguage is for a program that has no home at hand.
+// CurrentLanguage reads the startup choice, including for commands that need no home.
 func CurrentLanguage() lang.Language {
 	home, err := HomeDir()
 	if err != nil {
 		return lang.Korean
 	}
-	return Language(home)
+	return readLanguage(home)
 }
 
 func languages() []string {

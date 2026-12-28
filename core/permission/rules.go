@@ -32,7 +32,7 @@ func (r Rule) Same(other Rule) bool {
 type Decision struct {
 	Effect  string
 	Rule    *Rule
-	Reason  *lang.Text
+	Reason  error
 	Outside bool
 	Path    string
 	// Fixed is an ask the person answers each time: a rule Theora locks asks, or the path may lead elsewhere next time.
@@ -44,13 +44,13 @@ func (r *Rule) decision() Decision {
 	if r.Locked && r.Effect == "ask" {
 		switch {
 		case r.Target == "schedule_add":
-			d.Reason = lang.Textf("예약을 만드는 데는 승인이 필요함")
+			d.Reason = lang.Errorf("예약을 만드는 데는 승인이 필요함")
 		case r.Action != "write":
-			d.Reason = lang.Textf("Task 등록에는 승인이 필요함")
+			d.Reason = lang.Errorf("Task 등록에는 승인이 필요함")
 		case strings.HasPrefix(r.Target, gitTarget):
-			d.Reason = lang.Textf("Git 설정이나 훅을 바꿀 수 있는 경로")
+			d.Reason = lang.Errorf("Git 설정이나 훅을 바꿀 수 있는 경로")
 		default:
-			d.Reason = lang.Textf("켜 두면 다음 대화부터 모델이 따르는 글과 명령")
+			d.Reason = lang.Errorf("켜 두면 다음 대화부터 모델이 따르는 글과 명령")
 		}
 	}
 	return d

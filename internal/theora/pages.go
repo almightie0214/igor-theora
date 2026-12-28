@@ -64,10 +64,10 @@ func (a *consoleAPI) pageView(s browser.State) pageView {
 		return nil
 	}
 	if s.Failed != nil {
-		v.Failed, v.Places = a.language().Error(s.Failed), places(s.Failed)
+		v.Failed, v.Places = s.Failed.Error(), places(s.Failed)
 	}
 	if n := s.Note; n != nil {
-		v.Note = &pageNote{a.language().Error(n.Why), n.Address, places(n.Why)}
+		v.Note = &pageNote{n.Why.Error(), n.Address, places(n.Why)}
 	}
 	return v
 }
@@ -211,7 +211,7 @@ func (a *consoleAPI) pageSocket(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, browser.ErrGone) {
 			err = browser.ErrOff // Whoever still shows it did not close it.
 		}
-		endScreen(r.Context(), c, a.language().Error(err))
+		endScreen(r.Context(), c, errorText(err))
 		return
 	}
 	c.SetReadLimit(1 << 20)
@@ -252,13 +252,13 @@ func (a *consoleAPI) pageSocket(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-p.Done():
-			endScreen(ctx, c, a.language().Error(p.Ended()))
+			endScreen(ctx, c, errorText(p.Ended()))
 			return
 		case <-view.Changed:
 			err = tell(map[string]any{"page": a.pageView(p.State())})
 		case said := <-view.Said:
 			if said.Wrong != nil {
-				err = tell(map[string]string{"wrong": a.language().Error(said.Wrong)})
+				err = tell(map[string]string{"wrong": errorText(said.Wrong)})
 			} else {
 				err = tell(said)
 			}

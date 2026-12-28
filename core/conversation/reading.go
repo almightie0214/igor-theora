@@ -17,20 +17,20 @@ import (
 type onlyReading struct {
 	tools   []string
 	mcp     bool   // the person is asked of each call
-	refusal string // what the assistant hears of the rest
+	refusal error  // what the assistant hears of the rest
 	mark    string // goes with the person's words meanwhile
 }
 
 var readers = []string{"read", "search", "recall", "past", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}
 
 var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "canvas_put", "canvas_remove", "plan"), true,
-	"error: 계획 모드라 실행하지 않았다. 필요하면 계획에 적어라.", planMark}
+	lang.Errorf("계획 모드라 실행하지 않았다. 필요하면 계획에 적어라."), planMark}
 
-var onSide = &onlyReading{readers, false, "error: 곁질문에서는 읽기만 한다. 실행하지 않았다.", sideMark}
+var onSide = &onlyReading{readers, false, lang.Errorf("곁질문에서는 읽기만 한다. 실행하지 않았다."), sideMark}
 
 // alone holds the turn that a schedule began. What would be asked of the person is refused, see ask.
 var alone = &onlyReading{append(slices.Clip(readers), nothingToReport), false,
-	"error: 예약이 연 차례에서는 읽기만 한다. 실행하지 않았다. 필요하면 답에 적어라.", aloneMark}
+	lang.Errorf("예약이 연 차례에서는 읽기만 한다. 실행하지 않았다. 필요하면 답에 적어라."), aloneMark}
 
 // reads is what the conversation is held to now, nil for nothing.
 func (l *live) reads() *onlyReading { return l.bounds().only }
@@ -78,11 +78,11 @@ func (r *onlyReading) runs(tool, action, agent string) bool {
 // permitReading lets a command run that is not known to change something, whatever the mode. It could not either way.
 func (l *live) permitReading(ctx context.Context, p Pending) (string, error) {
 	if !l.letRead(ctx, &p) {
-		refusal := l.under.only.refusal
+		refusal := l.under.only.refusal.Error()
 		if p.why != nil {
-			refusal += " 까닭: " + p.why.Error()
+			refusal = lang.Say("%s 까닭: %s", refusal, p.why)
 		}
-		return l.step.blocked(refusal, nil)
+		return l.step.blocked("error: "+refusal, nil)
 	}
 	return "", nil
 }

@@ -31,7 +31,7 @@ func (c *Client) Decision(ctx context.Context, body []byte) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: "키가 거부됨", AuthRevision: sent.revision()}
+		return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: lang.Say("키가 거부됨"), AuthRevision: sent.revision()}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)

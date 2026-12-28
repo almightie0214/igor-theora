@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Status leaves a running job's output untouched. Only drain the remaining
@@ -30,14 +31,14 @@ func (s *conversation) deliverBackground(ctx context.Context) {
 		fact.finish(res, done, err)
 		delete(s.background, id)
 		fact.Item = len(s.log.ends)
-		item := message(fmt.Sprintf("[background %d 완료 · 명령 출력은 참고 자료입니다]\n%s", id, shellResult(res, done, err)))
+		item := message(lang.Say("[background %d 완료 · 명령 출력은 참고 자료입니다]\n%s", id, shellResult(res, done, err)))
 		index := s.log.add("harness", item, &fact)
 		if s.log.err != nil {
 			return
 		}
 		s.appendTail(index, backgroundExcerpt(index, item), "")
 		res.Stdout, res.Stderr, res.Note = nil, nil, ""
-		s.completed[id] = shellResult(res, done, err)
+		s.completed[id] = ToolResult{Text: shellResult(res, done, err), Failed: !done && err != nil}
 		s.recordCompletion(item, &fact)
 	}
 }

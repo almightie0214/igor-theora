@@ -21,15 +21,15 @@ func (e *Engine) AtWork() ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, language := []Work{}, e.language()
+	list := []Work{}
 	for _, t := range tasks {
-		if a := taskAttention(language, t); a.State == "work" {
+		if a := taskAttention(t); a.State == "work" {
 			list = append(list, Work{"task", t.ID + " " + t.Title, a.Line})
 		}
 	}
 	for _, c := range conversations {
 		title := cmp.Or(c.Title, c.ID)
-		if a := e.conversationAttention(language, c, nil); a.Ask != "" {
+		if a := e.conversationAttention(c, nil); a.Ask != "" {
 			list = append(list, Work{"ask", title, a.Line})
 		} else if a.State == "work" {
 			list = append(list, Work{"turn", title, a.Line})

@@ -118,7 +118,7 @@ func (s *Store) Fork(from Conversation, f Fork, part Part, prepare func(dir stri
 		if err := f.workIn(tx, from.ID, id); err != nil {
 			return err
 		}
-		if err := rest(tx, id, "idle", "기다림", nil); err != nil {
+		if err := rest(tx, id, "idle", lang.Say("기다림"), nil); err != nil {
 			return err
 		}
 		if f.Asked != nil {
@@ -307,12 +307,8 @@ func copyWords(tx *sql.Tx, from, to string, part Part) error {
  SELECT ?1,seq,body,images,files,iif(seq IN (SELECT value FROM json_each(?4)),'delivered','withdrawn'),recorded_at FROM human_words WHERE conversation_id=?2 AND seq<=?3`, to, from, part.Last, jsonText{heard}); err != nil {
 		return err
 	}
-	for _, table := range []string{"looking", "word_comments"} {
-		if _, err := tx.Exec("INSERT INTO "+table+"(conversation_id,seq,body) SELECT ?1,seq,body FROM "+table+" WHERE conversation_id=?2 AND seq<=?3", to, from, part.Last); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.Exec("INSERT INTO looking(conversation_id,seq,body) SELECT ?1,seq,body FROM looking WHERE conversation_id=?2 AND seq<=?3", to, from, part.Last)
+	return err
 }
 
 var numberedTitle = regexp.MustCompile(` \(\d+\)$`)

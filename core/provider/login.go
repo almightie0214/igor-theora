@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -24,16 +23,15 @@ func Login(ctx context.Context, dir string, p codex.Provider, in io.Reader, out 
 	if p.Transport() == "cli" {
 		return loginCLI(ctx, dir, p, out)
 	}
-	language := config.CurrentLanguage()
 	if p.ServiceAccount {
-		fmt.Fprintln(out, language.Say("Vertex 서비스 계정 JSON을 입력하세요:"))
+		fmt.Fprintln(out, lang.Say("Vertex 서비스 계정 JSON을 입력하세요:"))
 		var service json.RawMessage
 		if json.NewDecoder(in).Decode(&service) != nil {
 			return codex.ErrAuthFileInvalid
 		}
 		return RegisterKey(ctx, dir, p, "", service)
 	}
-	fmt.Fprintln(out, p.Name, language.Say("API 키를 입력하세요:"))
+	fmt.Fprintln(out, p.Name, lang.Say("API 키를 입력하세요:"))
 	key, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
@@ -63,7 +61,7 @@ func LoginSubscription(ctx context.Context, dir, name string, device bool, clien
 		client = codex.NewHTTPClient(120 * time.Second)
 		defer client.CloseIdleConnections()
 	}
-	opts := codex.LoginOptions{Provider: name, Client: client, Show: show, Language: config.CurrentLanguage()}
+	opts := codex.LoginOptions{Provider: name, Client: client, Show: show}
 	login := codex.Login
 	if device {
 		login = codex.LoginDevice

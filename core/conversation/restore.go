@@ -82,7 +82,7 @@ func (e *Engine) goBack(ctx context.Context, c store.Conversation, to goingTo, t
 }
 
 func (e *Engine) filesBack(ctx context.Context, c store.Conversation, to goingTo) (undo Undo, files int, err error) {
-	if err := e.Store.ConversationEvent(c.ID, "rewinding", "status", "되감는 중"); err != nil {
+	if err := e.Store.ConversationEvent(c.ID, "rewinding", "status", lang.Say("되감는 중")); err != nil {
 		return undo, 0, err
 	}
 	// A Git folder that broke is one that a restore repairs. The files are kept without it.
@@ -199,7 +199,7 @@ func (e *Engine) copyBack(ctx context.Context, c store.Conversation, to goingTo,
 		}
 	}
 	if err := dropUndo(ctx, c.Dir, to.from, *to.copy, true); err != nil {
-		e.Report(lang.Textf("되살린 기록을 지우지 못함"), err)
+		e.Report(lang.Errorf("되살린 기록을 지우지 못함"), err)
 	}
 	return nil
 }

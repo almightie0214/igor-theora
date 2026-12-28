@@ -169,7 +169,6 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		l := a.language()
-		io.WriteString(w, `<!doctype html><html lang="`+string(l)+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+l.Say("콘솔 연결")+`</title><main><h1>`+l.Say("연결")+`</h1><p>`+l.Error(a.loginHelp(r))+`</p></main></html>`)
+		io.WriteString(w, `<!doctype html><html lang="`+string(lang.Current())+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+lang.Say("콘솔 연결")+`</title><main><h1>`+lang.Say("연결")+`</h1><p>`+a.loginHelp(r).Error()+`</p></main></html>`)
 	})
 }

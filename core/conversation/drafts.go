@@ -115,7 +115,7 @@ func (e *Engine) dropDraftFiles(dir string, w store.HumanWord) {
 		return
 	}
 	if err := removeUnused(dir, names, e.Store); err != nil {
-		e.Report(lang.Textf("보낸 글이나 지운 글의 첨부 파일을 지우지 못함"), err)
+		e.Report(lang.Errorf("보낸 글이나 지운 글의 첨부 파일을 지우지 못함"), err)
 	}
 }
 

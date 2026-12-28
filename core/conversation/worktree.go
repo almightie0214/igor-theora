@@ -429,7 +429,7 @@ func (e *Engine) makeWorktree(ctx context.Context, c store.Conversation, left re
 		return err
 	}
 	e.FilesChanged(c.Folder)
-	if err := e.tellFolder(c, lang.Textf("작업 사본을 만들었습니다 · %s", w.Branch), ""); err != nil {
+	if err := e.tellFolder(c, lang.Say("작업 사본을 만들었습니다 · %s", w.Branch), ""); err != nil {
 		return err
 	}
 	return dropCopies(ctx, c, left)
@@ -447,14 +447,14 @@ func restoreKept(ctx context.Context, c store.Conversation, left remains) error 
 
 // tellFolder writes down that a folder was made. The assistant hears where it works now when what it has read tells of
 // another, or of one that had more in it.
-func (e *Engine) tellFolder(c store.Conversation, line *lang.Text, first string) error {
-	told := map[string]any{}
+func (e *Engine) tellFolder(c store.Conversation, line, first string) error {
 	if _, err := os.Stat(filepath.Join(c.Dir, "transcript.jsonl")); err == nil {
-		told["shown"], told["text"] = line.In(e.language()), first+worktreeInput(c)+"요약할 때도 이 폴더에서 일한다는 것을 남긴다.\n"
+		instruction := first + worktreeInput(c) + "요약할 때도 이 폴더에서 일한다는 것을 남긴다.\n"
+		return e.Store.ConversationEvent(c.ID, "notice", "turn", line, map[string]string{"text": instruction, "shown": line})
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return e.notice(c.ID, line, told)
+	return e.notice(c.ID, line, nil)
 }
 
 // remakeWorktree brings back the last commit after someone removed the folder. What Git still knows of it tells which one.
@@ -494,13 +494,13 @@ func (e *Engine) remakeWorktree(ctx context.Context, c store.Conversation) error
 		return lang.Errorf("작업 사본을 다시 만들지 못함 (%s): %w", w.Folder, errors.Join(err, fileio.RemoveAll(w.Folder)))
 	}
 	e.FilesChanged(c.Folder)
-	line := lang.Textf("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다")
+	line := lang.Say("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다")
 	turns, err := backups(c.Dir)
 	if err != nil {
 		return err
 	}
 	if len(turns) > 0 {
-		line = lang.Textf("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다. 그 전의 파일은 되감기로 볼 수 있습니다")
+		line = lang.Say("작업 사본의 폴더가 없어 마지막 커밋으로 다시 만들었습니다. 그 전의 파일은 되감기로 볼 수 있습니다")
 	}
 	return e.notice(c.ID, line, nil)
 }
@@ -573,7 +573,7 @@ func (e *Engine) WorkInProject(ctx context.Context, id string) error {
 		// Words are waiting for an answer that needs none of it.
 		ctx := context.WithoutCancel(ctx)
 		if err := errors.Join(dropNewWorktree(ctx, c), dropBackup(ctx, c.Dir, keepName)); err != nil {
-			if err := e.notice(id, lang.Textf("만들다 만 작업 사본을 지우지 못함 (%s): %w", w.Folder, err), nil); err != nil {
+			if err := e.notice(id, lang.Say("만들다 만 작업 사본을 지우지 못함 (%s): %w", w.Folder, err), nil); err != nil {
 				return err
 			}
 		}

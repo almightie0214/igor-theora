@@ -36,13 +36,14 @@ func Main(window func([]string) error) error {
 			return err
 		}
 	}
+	lang.Set(config.CurrentLanguage())
 	args := os.Args[1:]
 	if window != nil && (len(args) == 0 || args[0] != "run" && args[0] != cleanupCommand) {
 		return window(args)
 	}
 
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), config.CurrentLanguage().Say("usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> [--device-code] | logout <계정> | models [provider]"))
+		fmt.Fprintln(flag.CommandLine.Output(), lang.Say("usage: theora console [--port N] | console link | task add <file> [T-번호] | task diff T-번호 | task confirm-unpushed T-번호 결과커밋 원격커밋 | task apply|discard T-번호 검토번호 | task limits T-번호 --max-tokens N --max-cost-usd 금액 --max-seconds N | run <task-id> | status [task-id] | measure <transcript.jsonl> | tell <task-id> <내용…> | login <provider> [--device-code] | logout <계정> | models [provider]"))
 	}
 	flag.Parse()
 	args = flag.Args()
@@ -55,7 +56,7 @@ func Main(window func([]string) error) error {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, config.CurrentLanguage().Error(err))
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(1)
 	}
 	return nil
@@ -121,7 +122,7 @@ func databaseCommand(ctx context.Context, args []string, home, profile string, c
 		defer db.Close()
 	}
 	if args[0] == "status" {
-		if err := status(ctx, config.Language(home), args[1:], db, out); err != nil || len(args) > 1 {
+		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
 			return err
 		}
 		return accountStatus(ctx, home, profile, db, out)
@@ -210,10 +211,9 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		l := config.Language(home)
-		when := l.Say("다음 run의 첫 조율자 요청 전에 전달합니다.")
+		when := lang.Say("다음 run의 첫 조율자 요청 전에 전달합니다.")
 		if state == "running" || state == "landing" {
-			when = l.Say("조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다.")
+			when = lang.Say("조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다.")
 		}
 		_, err = fmt.Fprintln(out, when)
 		return err
@@ -236,7 +236,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err = cmp.Or(err, roles.Unread); err != nil {
 			return err
 		}
-		return roles.RefreshModels(ctx, config.Language(home), filter, out)
+		return roles.RefreshModels(ctx, filter, out)
 	}
 }
 

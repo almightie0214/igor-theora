@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/judge"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -85,7 +84,7 @@ func (r *run) recordNetwork(row networkEntry, persist bool) error {
 	key := net.JoinHostPort(row.Host, strconv.Itoa(row.Port))
 	if i, ok := r.network.latest[key]; ok {
 		last := r.network.entries[i]
-		if last.Allow == row.Allow && last.Reason == row.Reason {
+		if persist && last.Allow == row.Allow && last.Rule == row.Rule {
 			return nil
 		}
 	}
@@ -121,8 +120,7 @@ func (r *run) decideNetwork(ctx context.Context, raw string, port int, commands 
 		if err != nil {
 			row.Reason = err.Error()
 		} else {
-			allow, reason, ruled := rules.Network(r.task.Repo, host)
-			row.Allow, row.Reason, row.Rule = allow, reason.In(lang.Korean), ruled
+			row.Allow, row.Reason, row.Rule = rules.Network(r.task.Repo, host)
 			if !row.Rule {
 				row.Allow, row.Reason = r.network.memory.Decide(ctx, host, port, func() (bool, string) {
 					checker := judge.Checker{Home: r.opts.Home, Roles: r.opts.roles, Work: r.opts.roles.Implementer}

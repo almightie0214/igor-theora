@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -83,7 +82,7 @@ func (s *Store) AddConversationTask(id, repo, base string, spec any, words []int
 		if _, err := tx.Exec("UPDATE conversations SET registered_through=? WHERE id=?", latest, id); err != nil {
 			return err
 		}
-		return conversationEvent(tx, id, "task", "turn", task+" 등록", stamp(), map[string]string{"task": task})
+		return conversationEvent(tx, id, "task", "turn", lang.Say("%s 등록", task), stamp(), map[string]string{"task": task})
 	})
 	return task, err
 }
@@ -138,7 +137,7 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 				return err
 			}
 		}
-		if err := conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), items); err != nil {
+		if err := conversationEvent(tx, id, role, "todo", lang.Say("할 일 %d개", len(items)), stamp(), items); err != nil {
 			return err
 		}
 		if title := begun(before, items); title != "" && !human {
@@ -178,20 +177,20 @@ func recordNotice(tx *sql.Tx, id, text string) error {
 }
 
 func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error {
-	kind := "착륙"
+	text := lang.Say("%s 착륙", task)
 	if d.Kind == "stop" {
-		kind = "멈춤"
+		text = lang.Say("%s 멈춤", task)
 	}
-	text := task + " " + kind
 	if d.Choice != "canceled" {
-		text = strings.Join(strings.Fields(text+": "+d.Choice+" · "+d.Reason), " ")
+		text = strings.Join(strings.Fields(text+": "+ChoiceText(d.Kind, d.Choice)+" · "+d.Reason), " ")
 	}
 	if d.Kind == "landing" && !strings.HasPrefix(d.Choice, "landing_failed ") {
 		var codes string
-		if err := tx.QueryRow("SELECT coalesce("+lastExceptions("?")+",'')", task).Scan(&codes); err != nil {
+		var unchanged bool
+		if err := tx.QueryRow("SELECT coalesce("+lastExceptions("?1")+",''), EXISTS(SELECT 1 FROM landings WHERE task_id=?1 AND complete AND push_result='unchanged')", task).Scan(&codes, &unchanged); err != nil {
 			return err
 		}
-		labels := ExceptionLabels(lang.Korean, exceptionCodes(codes, d.Choice == NothingToChange))
+		labels := ExceptionLabels(exceptionCodes(codes, unchanged))
 		text = strings.Join(append([]string{text}, labels...), " · ")
 	}
 	return conversationEvent(tx, conversation, "notice", "turn", text, stamp(), map[string]string{"text": text, "task": task})
@@ -271,7 +270,7 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := recordNotice(tx, id, "사람이 바꾼 할 일 목록: "+string(data)); err != nil {
+		if err := recordNotice(tx, id, lang.Say("사람이 바꾼 할 일 목록: %s", data)); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec("UPDATE conversations SET todos_changed=0 WHERE id=?", id); err != nil {

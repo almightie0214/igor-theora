@@ -46,13 +46,13 @@ func (g Task) PreviewBase(ctx context.Context, commit string) (*BasePush, error)
 }
 
 // EnsureBase creates only a missing branch, from the commit seen at registration.
-func (g Task) EnsureBase(ctx context.Context, commit string) (*lang.Text, error) {
+func (g Task) EnsureBase(ctx context.Context, commit string) (string, error) {
 	if origin, err := hasOrigin(ctx, g.Repo); err != nil || !origin {
-		return nil, err
+		return "", err
 	}
 	address, _, err := gitops.PushAddress(ctx, g.Repo)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	ref := "refs/heads/" + g.Base
 	exists := func() (bool, error) {
@@ -71,34 +71,34 @@ func (g Task) EnsureBase(ctx context.Context, commit string) (*lang.Text, error)
 	found, err := exists()
 	if err != nil {
 		if g.fetchBaseIfMissing(ctx) == nil {
-			return nil, nil
+			return "", nil
 		}
-		return nil, lang.Errorf("origin에서 %s 브랜치를 확인할 수 없어 Task를 등록할 수 없음: %w", g.Base, err)
+		return "", lang.Errorf("origin에서 %s 브랜치를 확인할 수 없어 Task를 등록할 수 없음: %w", g.Base, err)
 	}
-	var note *lang.Text
+	var note string
 	if !found {
 		var skipped []string
 		push := gitops.Push{Address: address, Commit: commit, Branch: g.Base, Was: new("")}
 		if local, err := userValue(ctx, g.Repo, "rev-parse", "--verify", ref); err != nil || local != commit {
-			return nil, lang.Errorf("그사이 base 브랜치가 바뀜. 확인한 뒤 다시 등록")
+			return "", lang.Errorf("그사이 base 브랜치가 바뀜. 확인한 뒤 다시 등록")
 		}
 		if err := sendBase(gitops.NoteSkipped(ctx, &skipped), g.Repo, push); err == nil {
-			note = lang.Textf("origin에 %s 브랜치가 없어 먼저 push했음 (커밋 %s)", g.Base, commit[:7])
+			note = lang.Say("origin에 %s 브랜치가 없어 먼저 push했음 (커밋 %s)", g.Base, commit[:7])
 		} else if now, _ := exists(); now {
-			note = lang.Textf("push는 실패했지만 origin에 지금 %s 브랜치가 있음", g.Base)
+			note = lang.Say("push는 실패했지만 origin에 지금 %s 브랜치가 있음", g.Base)
 		} else {
-			return nil, lang.Errorf("origin에 %s 브랜치 push 실패: %w", g.Base, err)
+			return "", lang.Errorf("origin에 %s 브랜치 push 실패: %w", g.Base, err)
 		}
 		if len(skipped) > 0 {
-			note = lang.Textf("%s, 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 %s)", note, strings.Join(skipped, ", "))
+			note = lang.Say("%s, 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 %s)", note, strings.Join(skipped, ", "))
 		}
 	}
 	if err := g.fetchBaseIfMissing(ctx); err != nil {
 		err = lang.Errorf("origin에서 %s 브랜치를 가져올 수 없어 Task를 등록할 수 없음. 먼저 push하거나 다른 브랜치를 고른다: %w", g.Base, err)
-		if note != nil {
+		if note != "" {
 			err = lang.Errorf("%s\n%w", note, err)
 		}
-		return nil, err
+		return "", err
 	}
 	return note, nil
 }
@@ -124,9 +124,9 @@ func sendBase(ctx context.Context, repo string, push gitops.Push) error {
 	return lang.Errorf("전송 브랜치의 현재 커밋을 확인할 수 없습니다")
 }
 
-func RecordBasePush(db *store.Store, id string, note *lang.Text) error {
-	if note == nil {
+func RecordBasePush(db *store.Store, id string, note string) error {
+	if note == "" {
 		return nil
 	}
-	return db.Decision(id, store.Decision{Kind: "decision", Actor: "harness", Situation: "Task 등록", Choice: note.Error(), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	return db.Decision(id, store.Decision{Kind: "decision", Actor: "harness", Situation: lang.Say("Task 등록"), Choice: note, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 }

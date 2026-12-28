@@ -36,7 +36,7 @@ func (c *client) codexAccount() (string, error) {
 		return "", err
 	}
 	if result.Account == nil || result.Account.Type != "chatgpt" {
-		return "", &codex.ErrProviderRejected{Status: 401, Body: "Codex에서 ChatGPT 구독 계정으로 로그인하세요"}
+		return "", &codex.ErrProviderRejected{Status: 401, Body: lang.Say("Codex에서 ChatGPT 구독 계정으로 로그인하세요")}
 	}
 	return result.Account.Email, nil
 }
@@ -196,7 +196,8 @@ func (s *codexStream) openThread(params object, resume string) error {
 			s.thread, s.resumed = resume, true
 			return nil
 		}
-		if !sessionUnavailable(err) && !strings.Contains(strings.ToLower(err.Error()), "no rollout found") {
+		f, ok := errors.AsType[*failure](err)
+		if !sessionUnavailable(err) && (!ok || !strings.Contains(strings.ToLower(f.Message), "no rollout found")) {
 			return err
 		}
 		delete(params, "threadId")
@@ -231,7 +232,7 @@ func (t Turn) codexInput(resumed bool) ([]object, error) {
 			}
 			for _, f := range item.Files {
 				if f.Mime != codex.MimeText {
-					return nil, &codex.ErrRequestRejected{Status: 415, Body: "Codex PDF 입력 미지원"}
+					return nil, &codex.ErrRequestRejected{Status: 415, Body: lang.Say("Codex PDF 입력 미지원")}
 				}
 				text(f.Text())
 			}

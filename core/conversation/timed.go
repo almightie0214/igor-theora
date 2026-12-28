@@ -227,13 +227,13 @@ func (e *Engine) ring() {
 		}
 		if err != nil && e.ctx.Err() == nil {
 			wait = lookAgain
-			e.Report(lang.Textf("%s: 정한 때에 할 일을 하지 못함", id), err)
+			e.Report(lang.Errorf("%s: 정한 때에 할 일을 하지 못함", id), err)
 		}
 	}
 	e.runDue()
 	if e.dayOver() {
 		if err := e.Digest(); err != nil {
-			e.Report(lang.Textf("하루 정리를 알리지 못함"), err)
+			e.Report(lang.Errorf("하루 정리를 알리지 못함"), err)
 		}
 	}
 	e.attentionMu.Lock()
@@ -285,7 +285,7 @@ func (e *Engine) goOnDue(c store.Conversation, missed bool) error {
 		return err
 	}
 	if missed {
-		return e.notice(c.ID, lang.Textf("정한 때가 지나 이어 하지 않았습니다. 그때 콘솔이 꺼져 있었거나 PC가 잠들어 있었습니다"), nil)
+		return e.notice(c.ID, lang.Say("정한 때가 지나 이어 하지 않았습니다. 그때 콘솔이 꺼져 있었거나 PC가 잠들어 있었습니다"), nil)
 	}
 	c.Resumes = ""
 	e.wakeLocked(c)

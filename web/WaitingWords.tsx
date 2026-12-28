@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
-import type { Again, View, Waiting } from './conversation'
+import type { View, Waiting } from './conversation'
 import { Icon, IconButton } from './icons'
 import { soon } from './detail'
 import { firstWords, oneLine } from './Secret'
@@ -13,7 +13,7 @@ type Change = (seq: number, change: Record<string, unknown>) => Promise<unknown>
 
 /** The words that wait to go, over the message box. Pressed they are changed in place, and the handle moves them. Those that
  * go at a time stand under the others, the earliest first. What cannot be put back where it was, because it has gone meanwhile, is kept with `keep`. */
-export function WaitingWords({view, refresh, fail, keep}: {view: View; refresh: () => void; fail: (error: string) => void; keep: (words: Again) => void}) {
+export function WaitingWords({view, refresh, fail, keep}: {view: View; refresh: () => void; fail: (error: string) => void; keep: (words: string) => void}) {
   const {id, waiting} = view, [moved, setMoved] = useState<{of: Waiting[]; words: Waiting[]}>()
   // What was moved shows in its new place until the server tells of it.
   const all = moved?.of === waiting ? moved.words : waiting, words = all.filter(w => !w.at), timed = all.filter(w => w.at).sort((a, b) => a.at!.localeCompare(b.at!))
@@ -40,7 +40,7 @@ export function WaitingWords({view, refresh, fail, keep}: {view: View; refresh: 
   }
   function end(seq: number, body: string, focus: boolean) {
     setEditing(now => now === seq ? undefined : now)
-    setMoved({of: waiting, words: all.map(word => word.seq === seq ? {...word, ...word.again ? {again: {...word.again, text: body}} : {body}} : word)})
+    setMoved({of: waiting, words: all.map(word => word.seq === seq ? {...word, body} : word)})
     refresh()
     if (focus) requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-word="${seq}"] .wt`)?.focus())
   }
@@ -69,26 +69,23 @@ export function WaitingWords({view, refresh, fail, keep}: {view: View; refresh: 
 const idle = 60_000, tell = 10_000
 
 function WordEdit({word, change, keep, fail, end}: {
-  word: Waiting; change: Change; keep: (words: Again) => void; fail: (error: string) => void; /** body: what it says now. focus: the person goes on in the row. */ end: (body: string, focus: boolean) => void
+  word: Waiting; change: Change; keep: (words: string) => void; fail: (error: string) => void; /** body: what it says now. focus: the person goes on in the row. */ end: (body: string, focus: boolean) => void
 }) {
-  // Comments that stand before the words stay as they are.
-  const [{text: was, comments}] = useState(word.again ?? {text: word.body, comments: []})
+  const [{seq, body: was, images, files}] = useState(word)
   const [text, setText] = useState(was), [touch] = useState(() => matchMedia('(pointer: coarse)').matches)
   const over = useRef(false), typed = useRef(text), told = useRef(0), due = useRef(0), box = useRef<HTMLTextAreaElement>(null)
-  // The words as they were when this began: the list is read again meanwhile.
-  const [{seq, body: whole, images, files}] = useState(word)
   const finish = useEffectEvent(async (save: boolean, focus = false) => {
     if (over.current) return
     over.current = true
     clearTimeout(due.current)
-    const next = save && (typed.current.trim() || images.length || files.length || comments.length) ? typed.current : was
+    const next = save && (typed.current.trim() || images.length || files.length) ? typed.current : was
     let body = next
-    try { await change(seq, {was: whole, text: next === was ? whole : next}) }
+    try { await change(seq, {was, text: next}) }
     catch (e) {
       body = was
       if (next === was) fail(errorText(e))
       else {
-        keep({text: next, comments})
+        keep(next)
         toast((e as {status?: number}).status === 409 ? say('더는 기다리지 않는 말이라 고친 글을 입력창에 두었습니다') : errorText(e))
       }
     }

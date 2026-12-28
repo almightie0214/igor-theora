@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -56,7 +57,7 @@ func (w *WorkFact) visibleLines(path, text string) (map[int]string, error) {
 		for n := span.First; n <= span.Last; n++ {
 			line, rest, ok := strings.Cut(text, "\n")
 			if !ok {
-				return nil, fmt.Errorf("incomplete source reference")
+				return nil, lang.Errorf("incomplete source reference")
 			}
 			text = rest
 			if filepath.ToSlash(path) != filepath.ToSlash(span.Path) {
@@ -68,13 +69,13 @@ func (w *WorkFact) visibleLines(path, text string) (map[int]string, error) {
 			}
 			suffix, ok := strings.CutPrefix(line, prefix)
 			if !ok || len(suffix) == 0 || (suffix[0] != ':' && suffix[0] != '-') {
-				return nil, fmt.Errorf("invalid source reference")
+				return nil, lang.Errorf("invalid source reference")
 			}
 			result[n] = suffix[1:]
 		}
 	}
 	if len(result) == 0 {
-		return nil, fmt.Errorf("read_id does not contain lines for this path")
+		return nil, lang.Errorf("read_id does not contain lines for this path")
 	}
 	return result, nil
 }

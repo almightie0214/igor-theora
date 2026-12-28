@@ -57,7 +57,7 @@ func (roles Roles) Target(name string, t config.Target) *Role {
 
 func (pool *accounts) report(err error) {
 	if pool.progress != nil {
-		fmt.Fprintln(pool.progress, config.Language(pool.home).Error(err))
+		fmt.Fprintln(pool.progress, err.Error())
 	}
 }
 
@@ -203,7 +203,7 @@ func (roles Roles) targets(yield func(*Role, config.Target) bool) {
 
 // RefreshModels takes one before-and-after snapshot per provider across all roles
 // and reports targets the fresh catalog rejects.
-func (roles Roles) RefreshModels(ctx context.Context, l lang.Language, filter string, out io.Writer) error {
+func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
 	seen := map[[2]string]bool{}
 	byProvider := map[string]modelRefresh{}
 	var failures []error
@@ -220,21 +220,21 @@ func (roles Roles) RefreshModels(ctx context.Context, l lang.Language, filter st
 		}
 		old := catalog.before[t.Model].Window
 		info, note, err := roles.refreshedModel(t, catalog)
-		var line *lang.Text
+		var line string
 		if err != nil {
-			line = lang.Textf("%s/%s %d → 실패: %w", t.Provider, t.Model, old, err)
+			line = lang.Say("%s/%s %d → 실패: %w", t.Provider, t.Model, old, err)
 			failures = append(failures, err)
 		} else {
-			efforts := featureList(info.Efforts)
+			efforts := featureList(info.Efforts).Error()
 			if info.MeasuredEfforts != nil {
-				efforts = lang.Textf("%w(실측)", efforts)
+				efforts = lang.Say("%w(실측)", efforts)
 			}
-			line = lang.Textf("%s/%s %d → %d · effort %w · tier %w", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers))
+			line = lang.Say("%s/%s %d → %d · effort %w · tier %w", t.Provider, t.Model, old, info.Window, efforts, featureList(info.ServiceTiers))
 		}
-		if note != nil {
-			line = lang.Textf("%w · %w", line, note)
+		if note != "" {
+			line = lang.Say("%w · %w", line, note)
 		}
-		fmt.Fprintln(out, strings.Join(strings.Fields(line.In(l)), " "))
+		fmt.Fprintln(out, strings.Join(strings.Fields(line), " "))
 	}
 	if len(seen) == 0 {
 		return lang.Errorf("설정에 해당 모델이 없습니다: %s", filter)
@@ -242,12 +242,12 @@ func (roles Roles) RefreshModels(ctx context.Context, l lang.Language, filter st
 	return errors.Join(failures...)
 }
 
-func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.Model, *lang.Text, error) {
+func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.Model, string, error) {
 	info := catalog.after[t.Model]
 	if catalog.err != nil {
-		return info, nil, catalog.err
+		return info, "", catalog.err
 	}
-	var note *lang.Text
+	var note string
 	if catalog.lookupErr != nil {
 		if errors.Is(catalog.lookupErr, ErrNoAccount) {
 			// The last logout deletes the catalog. CLI can still report the configured window.
@@ -259,9 +259,9 @@ func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.
 			}
 		}
 		if !info.Configured {
-			return info, nil, catalog.lookupErr
+			return info, "", catalog.lookupErr
 		}
-		note = lang.Textf("목록 조회 실패: %w · 지정값 사용", catalog.lookupErr)
+		note = lang.Say("목록 조회 실패: %w · 지정값 사용", catalog.lookupErr)
 	}
 	info, err := usableModel(t.Provider, t.Model, info)
 	if err == nil {
@@ -401,18 +401,18 @@ func (registry Registry) CheckNewSettings(ctx context.Context, roles, saved conf
 	return nil
 }
 
-func featureList(values []string) *lang.Text {
+func featureList(values []string) error {
 	switch named := slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" }); {
 	case values == nil:
-		return lang.Textf("모름")
+		return lang.Errorf("모름")
 	case len(values) == 0:
-		return lang.Textf("없음")
+		return lang.Errorf("없음")
 	case len(named) == 0:
-		return lang.Textf("기본")
+		return lang.Errorf("기본")
 	case len(named) < len(values):
-		return lang.Textf("기본, %s", strings.Join(named, ", "))
+		return lang.Errorf("기본, %s", strings.Join(named, ", "))
 	default:
-		return lang.Textf("%s", strings.Join(named, ", "))
+		return lang.Errorf("%s", strings.Join(named, ", "))
 	}
 }
 

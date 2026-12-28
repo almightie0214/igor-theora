@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -29,7 +29,7 @@ type Executor interface {
 	ReadFile(path string, limit int64) ([]byte, error)
 	WriteFile(path string, data []byte) error
 	Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error)
-	ReadLines(path string, first, last int) (string, error)
+	ReadLines(path string, first, last int) (string, bool, error)
 	EditMany(path string, edits []sandbox.Edit) error
 }
 
@@ -111,12 +111,12 @@ func (t tool) parse(input string) (arguments, error) {
 	}
 	for _, key := range t.required {
 		if _, ok := fields[key]; !ok {
-			return a, fmt.Errorf("missing argument %q", key)
+			return a, lang.Errorf("missing argument %q", key)
 		}
 	}
 	for key, value := range fields {
 		if !slices.Contains(t.required, key) && !slices.Contains(t.optional, key) {
-			return a, fmt.Errorf("unknown argument %q", key)
+			return a, lang.Errorf("unknown argument %q", key)
 		}
 		if err := a.set(key, value); err != nil {
 			return a, err
@@ -145,7 +145,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	default:
 		var text *string
 		if err := json.Unmarshal(value, &text); err != nil || text == nil {
-			return fmt.Errorf("%s must be a string", key)
+			return lang.Errorf("%s must be a string", key)
 		}
 		a.text[key] = *text
 	}
@@ -155,7 +155,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 func (a *arguments) setFlag(key string, value json.RawMessage) error {
 	var flag *bool
 	if json.Unmarshal(value, &flag) != nil || flag == nil {
-		return fmt.Errorf("%s must be a boolean", key)
+		return lang.Errorf("%s must be a boolean", key)
 	}
 	switch key { // The permission check reads writes.
 	case "background":
@@ -169,7 +169,7 @@ func (a *arguments) setFlag(key string, value json.RawMessage) error {
 func (a *arguments) setTimeout(value json.RawMessage) error {
 	var seconds *int64
 	if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
-		return fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
+		return lang.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
 	}
 	a.timeout = time.Duration(*seconds) * time.Second
 	a.timeoutSet = true
@@ -179,7 +179,7 @@ func (a *arguments) setTimeout(value json.RawMessage) error {
 func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 	index := slices.IndexFunc(s.builtins, func(t tool) bool { return t.name == call.Name })
 	if index < 0 {
-		return arguments{}, fmt.Errorf("unknown tool %q", call.Name)
+		return arguments{}, lang.Errorf("unknown tool %q", call.Name)
 	}
 	a, err := s.builtins[index].parse(call.Arguments)
 	if err == nil && s.Role == "assistant" && a.text["path"] != "" {
@@ -191,12 +191,12 @@ func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
 	a, err := s.builtinArgs(call)
 	if err != nil {
-		return ToolResult{Text: "error: " + err.Error()}, nil, nil
+		return ToolResult{Failed: true, Text: "error: " + err.Error()}, nil, nil
 	}
 	result := "ok"
 	switch call.Name {
 	case "shell_output":
-		return ToolResult{Text: s.shellOutput(ctx, a.id)}, nil, nil
+		return s.shellOutput(ctx, a.id), nil, nil
 	case "shell_stop":
 		result, err = s.stopBackground(a.id)
 		result = cmp.Or(result, "ok")
@@ -211,7 +211,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 	default:
 		e, openErr := s.Tools.OpenExecutor()
 		if openErr != nil {
-			return ToolResult{Text: "error: " + openErr.Error()}, nil, openErr
+			return ToolResult{Failed: true, Text: "error: " + openErr.Error()}, nil, openErr
 		}
 		compare := s.watchChange(call.Name, a.text["path"])
 		result, err = s.workerTool(ctx, e, call.Name, a)
@@ -220,12 +220,12 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		}
 	}
 	if err != nil {
-		return ToolResult{Text: "error: " + err.Error()}, nil, nil
+		return ToolResult{Failed: true, Text: "error: " + err.Error()}, nil, nil
 	}
 	if call.Name == "write" || call.Name == "edit" {
 		s.recordChange(a.text["path"])
 	}
-	return ToolResult{Text: result}, nil, nil
+	return ToolResult{Text: result, Failed: s.work != nil && s.work.Exit == nil && s.work.Error != ""}, nil, nil
 }
 
 func (s *conversation) recordChange(path string) {
@@ -293,12 +293,12 @@ func PlainOutput(text string, work *WorkFact) string {
 func (a *arguments) setEnv(value json.RawMessage) error {
 	var env map[string]*string
 	if err := json.Unmarshal(value, &env); err != nil || env == nil {
-		return errors.New("env must be an object with string values")
+		return lang.Errorf("env must be an object with string values")
 	}
 	a.env = make(map[string]string, len(env))
 	for name, val := range env {
 		if val == nil {
-			return fmt.Errorf("env[%q] must be a string", name)
+			return lang.Errorf("env[%q] must be a string", name)
 		}
 		a.env[name] = *val
 	}
@@ -311,7 +311,7 @@ func (a *arguments) setIndex(key string, value json.RawMessage) error {
 		dst = &a.section
 	}
 	if json.Unmarshal(value, dst) != nil || *dst == 0 {
-		return fmt.Errorf("%s must be a positive integer", key)
+		return lang.Errorf("%s must be a positive integer", key)
 	}
 	return nil
 }
@@ -319,7 +319,7 @@ func (a *arguments) setIndex(key string, value json.RawMessage) error {
 func (a *arguments) setContextLines(value json.RawMessage) error {
 	var n *int
 	if json.Unmarshal(value, &n) != nil || n == nil || *n < 0 || *n > 20 {
-		return errors.New("context_lines must be an integer from 0 to 20")
+		return lang.Errorf("context_lines must be an integer from 0 to 20")
 	}
 	a.around = *n
 	return nil

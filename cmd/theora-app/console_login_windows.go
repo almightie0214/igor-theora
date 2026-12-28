@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/claude"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -27,7 +28,7 @@ func (d *desktop) consoleLogin() {
 	if d.session == nil {
 		return
 	}
-	w := application.NewWindow(application.WebviewWindowOptions{Title: d.language().Say("Claude Console 로그인"), URL: claude.ConsoleURL + "/login", Width: 560, Height: 780})
+	w := application.NewWindow(application.WebviewWindowOptions{Title: lang.Say("Claude Console 로그인"), URL: claude.ConsoleURL + "/login", Width: 560, Height: 780})
 	done := make(chan struct{})
 	finished := false
 	finish := func(reply map[string]string) {
@@ -41,7 +42,7 @@ func (d *desktop) consoleLogin() {
 	}
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		d.post(func() {
-			finish(map[string]string{"error": d.language().Say("Claude Console 로그인 창을 닫아 로그인하지 않았습니다")})
+			finish(map[string]string{"error": lang.Say("Claude Console 로그인 창을 닫아 로그인하지 않았습니다")})
 		})
 	})
 	app := d.app.Context()

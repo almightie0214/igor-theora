@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/browser"
@@ -126,16 +125,16 @@ func (l *live) permitOpen(ctx context.Context, p Pending, a browsing) (string, e
 	}
 	l.step.Target = shownAddress(u)
 	if !browser.Local(u.Hostname()) {
-		return l.permitWeb(ctx, u, lang.Textf("%s 열기", l.step.Target))
+		return l.permitWeb(ctx, u, lang.Say("%s 열기", l.step.Target))
 	}
 	if l.OwnPort(browser.Port(u)) {
 		return l.step.blocked("error: "+browser.ErrConsole.Error(), nil)
 	}
-	return l.permitPort(ctx, p, u, lang.Textf("%s 열기", l.step.Target))
+	return l.permitPort(ctx, p, u, lang.Say("%s 열기", l.step.Target))
 }
 
 // permitPort asks the person of the port of a page of this computer, once.
-func (l *live) permitPort(ctx context.Context, p Pending, u *url.URL, does *lang.Text) (string, error) {
+func (l *live) permitPort(ctx context.Context, p Pending, u *url.URL, does string) (string, error) {
 	place := browser.Place(u.Hostname(), browser.Port(u))
 	if l.under.mode != "default" || l.Browser.Allowed(l.c.ID, place) {
 		return "", nil
@@ -148,7 +147,7 @@ func (l *live) permitPort(ctx context.Context, p Pending, u *url.URL, does *lang
 	return refused, err
 }
 
-func (l *live) permitWeb(ctx context.Context, u *url.URL, does *lang.Text) (string, error) {
+func (l *live) permitWeb(ctx context.Context, u *url.URL, does string) (string, error) {
 	host, err := hostOf(u.String())
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -161,11 +160,11 @@ func (l *live) permitWeb(ctx context.Context, u *url.URL, does *lang.Text) (stri
 func (l *live) permitAct(ctx context.Context, p Pending, a *browsing) (string, error) {
 	a.page = l.Browser.At(l.c.ID)
 	if a.page == nil {
-		return "error: 열린 페이지가 없다. open으로 연다.", nil
+		return "error: " + lang.Say("열린 페이지가 없다. open으로 연다."), nil
 	}
 	u, err := browser.Address(a.page.State().Address)
 	if err != nil {
-		return "error: 페이지에 주소가 없다. open으로 연다.", nil
+		return "error: " + lang.Say("페이지에 주소가 없다. open으로 연다."), nil
 	}
 	a.at, l.step.Target = u.Host, shownAddress(u)
 	if a.Action == "handover" {
@@ -181,16 +180,16 @@ func (l *live) permitAct(ctx context.Context, p Pending, a *browsing) (string, e
 		l.step.Target = a.Key
 	}
 	if browser.Local(u.Hostname()) {
-		return l.permitPort(ctx, p, u, lang.Textf("%s 쓰기", l.step.Target))
+		return l.permitPort(ctx, p, u, lang.Say("%s 쓰기", l.step.Target))
 	}
 	if a.Action == "errors" {
-		return "error: 오류는 이 PC의 페이지에서만 읽는다.", nil
+		return "error: " + lang.Say("오류는 이 PC의 페이지에서만 읽는다."), nil
 	}
 	if a.Action == "look" && strings.TrimSpace(a.Question) == "" {
-		return "error: 바깥 페이지를 볼 때는 question이 필요하다.", nil
+		return "error: " + lang.Say("바깥 페이지를 볼 때는 question이 필요하다."), nil
 	}
 	if !a.page.Trusted() {
-		if refused, err := l.permitWeb(ctx, u, lang.Textf("%s 보기", l.step.Target)); refused != "" || err != nil {
+		if refused, err := l.permitWeb(ctx, u, lang.Say("%s 보기", l.step.Target)); refused != "" || err != nil {
 			return refused, err
 		}
 		a.page.Trust(u.String())
@@ -215,28 +214,28 @@ func (a *browsing) on(ctx context.Context) (browser.Thing, error) {
 // permitOutside decides on a press or on words for a site elsewhere.
 func (l *live) permitOutside(ctx context.Context, p Pending, a browsing) (string, error) {
 	if a.Action == "type" && a.thing.Secret {
-		return l.step.blocked("error: 암호는 사람이 넣는다. handover로 넘긴다.", nil)
+		return l.step.blocked("error: "+lang.Say("암호는 사람이 넣는다. handover로 넘긴다."), nil)
 	}
 	l.step.Site, p.Target, p.arguments = a.at, a.at, ""
 	args := map[string]any{"site": a.at, "action": a.Action, "on": a.thing.Name}
 	switch a.Action {
 	case "click":
-		p.does = lang.Textf("%s에서 “%s” 누름", a.at, a.thing.Name)
+		p.does = lang.Say("%s에서 “%s” 누름", a.at, a.thing.Name)
 	case "type":
-		p.does, p.Summary = lang.Textf("%s의 “%s”에 씀", a.at, a.thing.Name), a.Text
+		p.does, p.Summary = lang.Say("%s의 “%s”에 씀", a.at, a.thing.Name), a.Text
 		if a.Enter {
-			p.does = lang.Textf("%s의 “%s”에 쓰고 Enter 누름", a.at, a.thing.Name)
+			p.does = lang.Say("%s의 “%s”에 쓰고 Enter 누름", a.at, a.thing.Name)
 		}
 		args["text"], args["enter"] = a.Text, a.Enter
 	case "key":
-		p.does = lang.Textf("%s에서 %s 누름", a.at, a.Key)
+		p.does = lang.Say("%s에서 %s 누름", a.at, a.Key)
 		if a.thing.Name != "" {
-			p.does = lang.Textf("%s의 “%s”에서 %s 누름", a.at, a.thing.Name, a.Key)
+			p.does = lang.Say("%s의 “%s”에서 %s 누름", a.at, a.thing.Name, a.Key)
 		}
 		args["key"] = a.Key
 	}
 	if p.once = a.page.LoggedIn(); p.once {
-		p.why = lang.Textf("직접 글을 넣은 사이트입니다. 로그인되어 있을 수 있습니다.")
+		p.why = lang.Errorf("직접 글을 넣은 사이트입니다. 로그인되어 있을 수 있습니다.")
 		args["person_may_be_logged_in"] = true
 	}
 	given, err := json.Marshal(args)
@@ -290,8 +289,8 @@ func (e *Engine) GiveBrowser(id string, p *browser.Page) error {
 	if !e.Browser.Give(p) { // On another screen it was given back before.
 		return nil
 	}
-	line := lang.Textf("브라우저를 모델에게 돌려줌 · %s", shownAddress(at))
-	if err := e.notice(id, line, map[string]any{"browser": true, "shown": line.In(e.language()),
+	line := lang.Say("브라우저를 모델에게 돌려줌 · %s", shownAddress(at))
+	if err := e.Store.ConversationEvent(id, "notice", "turn", line, map[string]any{"browser": true, "shown": line,
 		"text": "사람이 브라우저를 돌려주었다. look으로 지금 페이지를 보고 하던 일을 이어서 한다."}); err != nil {
 		return err
 	}
@@ -302,7 +301,7 @@ func (e *Engine) GiveBrowser(id string, p *browser.Page) error {
 func (l *live) browseAs(ctx context.Context, a browsing) (string, []byte, error) {
 	if a.Action == "open" {
 		done, err := l.Browser.Show(ctx, l.c.ID, a.URL)
-		return l.browsed(a, done, "열었다", err)
+		return l.browsed(a, done, lang.Say("열었다"), err)
 	}
 	u, err := browser.Address(a.page.State().Address)
 	if err != nil || u.Host != a.at {
@@ -313,36 +312,48 @@ func (l *live) browseAs(ctx context.Context, a browsing) (string, []byte, error)
 		return "", nil, browser.ErrMoved
 	}
 	var done browser.Done
-	did, name := "", ""
-	if browser.Local(u.Hostname()) {
-		name = ": " + strconv.Quote(a.thing.Name)
-	}
+	var did string
+
 	l.step.Page = a.page.ID
 	switch a.Action {
 	case "look":
 		return l.lookAt(ctx, a)
 	case "handover":
 		l.Browser.Want(a.page)
-		return "사람에게 넘겼다. 무엇을 해야 하는지 답에 적고 턴을 끝낸다. 사람이 돌려주면 알린다.", nil, nil
+		return lang.Say("사람에게 넘겼다. 무엇을 해야 하는지 답에 적고 턴을 끝낸다. 사람이 돌려주면 알린다."), nil, nil
 	case "errors":
-		return l.faults(a.page), nil, nil
+		text, err := l.faults(a.page)
+		return text, nil, err
 	case "click":
-		did = "눌렀다" + name
+		did = a.actionText(browser.Local(u.Hostname()))
 		done, err = a.page.Press(ctx, a.thing)
 	case "type":
-		did = "썼다" + name
+		did = a.actionText(browser.Local(u.Hostname()))
 		done, err = a.page.Write(ctx, a.thing, a.Text, a.Enter)
 	case "key":
-		did = a.Key + "를 눌렀다"
+		did = lang.Say("%s를 눌렀다", a.Key)
 		done, err = a.page.Key(ctx, a.Key)
 	case "scroll":
-		did = "굴렸다"
+		did = lang.Say("굴렸다")
 		done, err = a.page.Scroll(ctx, a.To == "up")
 	case "size":
-		did = "폭을 바꿨다"
+		did = lang.Say("폭을 바꿨다")
 		done, err = a.page.Size(ctx, browseWidths[a.Width])
 	}
 	return l.browsed(a, done, did, err)
+}
+
+func (a browsing) actionText(local bool) string {
+	if a.Action == "type" {
+		if local {
+			return lang.Say("썼다: %q", a.thing.Name)
+		}
+		return lang.Say("썼다")
+	}
+	if local {
+		return lang.Say("눌렀다: %q", a.thing.Name)
+	}
+	return lang.Say("눌렀다")
 }
 
 // browsed tells what came of an act. Words of a page elsewhere are not among it.
@@ -352,37 +363,40 @@ func (l *live) browsed(a browsing, done browser.Done, did string, err error) (st
 	}
 	l.step.Page = done.Page.ID
 	if done.Closed {
-		return did + ". 페이지가 스스로 닫혔다.", nil, nil
+		return lang.Say("%s. 페이지가 스스로 닫혔다.", did), nil, nil
 	}
 	s := done.Page.State()
 	var out strings.Builder
-	line := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
+
 	if s.Failed != nil {
-		line("error: 페이지를 열지 못했다: %v", s.Failed)
+		fmt.Fprintln(&out, lang.Say("페이지를 열지 못했다: %v", s.Failed))
 	} else {
-		line("%s.", did)
+		fmt.Fprintln(&out, lang.Say("%s.", did))
 	}
 	if status := done.Page.Status(); a.Action == "open" && status >= 400 {
-		line("서버의 답: HTTP %d", status)
+		fmt.Fprintln(&out, lang.Say("서버의 답: HTTP %d", status))
 	}
 	if done.Elsewhere != "" {
-		line("다른 사이트로 가려 해 멈췄다: %s\n가려면 open으로 연다.", withoutKeys(done.Elsewhere))
+		fmt.Fprintln(&out, lang.Say("다른 사이트로 가려 해 멈췄다: %s\n가려면 open으로 연다.", withoutKeys(done.Elsewhere)))
 	}
 	for _, q := range done.Asked {
 		if q.Ours {
-			line("페이지가 물었다(%s). 취소로 답했다: %q", q.Kind, store.Cut(q.Text, 500))
+			fmt.Fprintln(&out, lang.Say("페이지가 물었다(%s). 취소로 답했다: %q", q.Kind, store.Cut(q.Text, 500)))
 		} else {
-			line("페이지가 물었다(%s). 취소로 답했다.", q.Kind)
+			fmt.Fprintln(&out, lang.Say("페이지가 물었다(%s). 취소로 답했다.", q.Kind))
 		}
 	}
 	if done.Kept != nil {
-		line("%v", done.Kept)
+		fmt.Fprintln(&out, lang.Say("%v", done.Kept))
 	}
 	if _, place := done.Kept.(browser.PlaceError); place {
-		line("꼭 필요하면 사람이 패널의 페이지에서 허용한다.")
+		fmt.Fprintln(&out, lang.Say("꼭 필요하면 사람이 패널의 페이지에서 허용한다."))
 	}
 	if s.Address != "" {
-		line("지금 주소: %s", l.addressFor(s.Address))
+		fmt.Fprintln(&out, lang.Say("지금 주소: %s", l.addressFor(s.Address)))
+	}
+	if s.Failed != nil {
+		return "", nil, errors.New(strings.TrimSpace(out.String()))
 	}
 	return strings.TrimSpace(out.String()), nil, nil
 }
@@ -429,10 +443,10 @@ func (l *live) lookAt(ctx context.Context, a browsing) (string, []byte, error) {
 	end := min(len(text), a.Offset+limit)
 	part := string(text[a.Offset:end])
 	if end < len(text) {
-		part += fmt.Sprintf("\n(글 %d자 가운데 %d자까지다. 나머지는 offset %d으로 본다.)", len(text), end, end)
+		part += "\n" + lang.Say("(글 %d자 가운데 %d자까지다. 나머지는 offset %d으로 본다.)", len(text), end, end)
 	}
 	if here {
-		return fmt.Sprintf("주소: %s\n제목: %s\n보이는 곳: 위에서 %d~%d / %d\n\n%s", s.Address, s.Title, s.Top, s.Top+s.Seen, s.Height, part), s.JPEG, nil
+		return lang.Say("주소: %s\n제목: %s\n보이는 곳: 위에서 %d~%d / %d\n\n%s", s.Address, s.Title, s.Top, s.Top+s.Seen, s.Height, part), s.JPEG, nil
 	}
 	var r reading
 	address := withoutKeys(s.Address)
@@ -449,13 +463,13 @@ func (l *live) lookAt(ctx context.Context, a browsing) (string, []byte, error) {
 	return out, nil, nil
 }
 
-func (l *live) faults(p *browser.Page) string {
+func (l *live) faults(p *browser.Page) (string, error) {
 	list, here := p.Faults()
 	if !here {
-		return "error: 오류는 이 PC의 페이지에서만 읽는다."
+		return "", lang.Errorf("오류는 이 PC의 페이지에서만 읽는다.")
 	}
 	if len(list) == 0 {
-		return "오류가 없다."
+		return lang.Say("오류가 없다."), nil
 	}
 	var out strings.Builder
 	for _, f := range list {
@@ -468,5 +482,5 @@ func (l *live) faults(p *browser.Page) string {
 		}
 		out.WriteByte('\n')
 	}
-	return strings.TrimSpace(out.String())
+	return strings.TrimSpace(out.String()), nil
 }

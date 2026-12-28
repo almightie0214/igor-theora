@@ -201,7 +201,7 @@ func (a *consoleAPI) runLogin(ctx context.Context, dir string, device bool, logi
 	a.loginMu.Lock()
 	if err != nil && ctx.Err() == nil {
 		login.view.URL, login.view.Code = "", ""
-		login.view.Error = a.language().Error(loginFailure(err))
+		login.view.Error = loginFailure(err).Error()
 	} else {
 		a.login = nil
 	}

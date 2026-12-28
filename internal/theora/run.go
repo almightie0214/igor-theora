@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -45,7 +44,7 @@ func runReportingStart(ctx context.Context, id string, opts taskloop.Options, ou
 		if errors.Is(err, store.ErrTaskMissing) {
 			status = http.StatusNotFound
 		}
-		send.Encode(RunStart{status, config.Language(opts.Home).Error(err)})
+		send.Encode(RunStart{status, errorText(err)})
 	}
 	return err
 }
@@ -94,13 +93,13 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 			result <- nil
 			cmd.Wait() // The Task's stop record carries post-start failures.
 			if err := leave(); err != nil {
-				a.output.report(lang.Textf("Task %s 실행 잠금 해제 실패", id), err)
+				a.output.report(lang.Errorf("Task %s 실행 잠금 해제 실패", id), err)
 			}
 			if a.ctx.Err() != nil {
 				return
 			}
 			if err := taskloop.EndDeadRun(a.db, id); err != nil {
-				a.output.report(lang.Textf("Task %s 멈춤 기록 실패", id), err)
+				a.output.report(lang.Errorf("Task %s 멈춤 기록 실패", id), err)
 			}
 			return
 		}

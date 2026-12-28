@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -245,7 +244,7 @@ func sameArguments(args json.RawMessage) any {
 // A step the judge blocks keeps the request, so the person can.
 func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
 	if free, err := l.Store.UseLeave(l.c.ID, request); err != nil {
-		return judge.Ruling{Effect: "deny", Reason: lang.Textf("판정 실패: 한 번 허용한 것을 읽을 수 없음 · %w", err)}
+		return judge.Ruling{Effect: "deny", Reason: lang.Errorf("판정 실패: 한 번 허용한 것을 읽을 수 없음 · %w", err)}
 	} else if free {
 		return judge.Ruling{Effect: "allow"}
 	}
@@ -267,7 +266,7 @@ func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error)
 	} else if step.Name == browserTool {
 		p.Action, p.Target = browserTool, step.Site
 	}
-	p.Name = p.title(e.language())
+	p.Name = p.title()
 	if p.Action != "shell" {
 		return p, nil
 	}
@@ -286,7 +285,7 @@ func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error)
 		return p, err
 	}
 	p.Dir = shellDirectory(repo, p.Dir)
-	p.summarize(e.language(), nil)
+	p.summarize(nil)
 	return p, nil
 }
 
@@ -318,7 +317,7 @@ func (e *Engine) AllowStep(id string, event int64) error {
 		what = step.Site
 	}
 	answer := map[string]any{"id": p.ID, "decision": "allow_once", "request": step.Request,
-		"text": fmt.Sprintf("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.title(lang.Korean), what)}
+		"text": lang.Say("판정이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.Name, what)}
 	if err := e.Store.LetThrough(id, event, p.Name, p, answer); err != nil {
 		return err
 	}

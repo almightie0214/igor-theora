@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
@@ -121,7 +122,7 @@ func (c *client) incoming(msg packet) error {
 		}
 		reply["result"] = result
 	default:
-		reply["error"] = object{"code": -32601, "message": "지원하지 않는 요청"}
+		reply["error"] = object{"code": -32601, "message": lang.Say("지원하지 않는 요청")}
 	}
 	return c.send(reply)
 }
@@ -188,7 +189,7 @@ func (c *client) ask(active bool, t ToolCall) (bool, error) {
 	}
 	t.refused = true
 	c.pending[t.ToolCallID] = t
-	return false, c.turn.Observe(asked, "error: 허용되지 않아 실행하지 않음")
+	return false, c.turn.Observe(asked, "error: "+lang.Say("허용되지 않아 실행하지 않음"))
 }
 
 // announced keeps a call the CLI told of until it tells its end.
@@ -217,7 +218,7 @@ func (c *client) lost(t ToolCall) error {
 	if t.Started.IsZero() && (t.Kind == "other" || t.Kind == "mcp") {
 		return nil
 	}
-	return c.ended(t, "결과 확인 불가")
+	return c.ended(t, lang.Say("결과 확인 불가"))
 }
 
 func (c *client) permit(active bool, t ToolCall) (bool, error) {

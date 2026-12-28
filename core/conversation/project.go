@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -150,7 +149,7 @@ func readContractPreview(r io.Reader) (string, error) {
 		return "", err
 	}
 	if len(data) > contractLimit {
-		return strings.ToValidUTF8(string(data[:contractLimit]), "") + "\n… (앞부분만 표시)", nil
+		return strings.ToValidUTF8(string(data[:contractLimit]), "") + "\n… " + lang.Say("(앞부분만 표시)"), nil
 	}
 	return string(data), nil
 }
@@ -221,13 +220,13 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 	}
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
-	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project)
+	b.WriteString(lang.Say("프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project))
 	if branch != "" && c.Worktree == nil { // The last part tells of a worktree.
-		fmt.Fprintf(&b, "브랜치 %s\n", branch)
+		b.WriteString(lang.Say("브랜치 %s\n", branch))
 	}
-	fmt.Fprintf(&b, "언어 %s\n", config.Language(home))
+	b.WriteString(lang.Say("언어 %s\n", lang.Current()))
 	if c.Task != "" {
-		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
+		b.WriteString(lang.Say("연결된 Task %s\n", c.Task))
 	}
 	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
 		name := contractNames[i]
@@ -236,26 +235,26 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 			return err
 		}
 		if *text = body; missing {
-			fmt.Fprintf(&b, "(%s 파일 없음; 읽을 필요 없음)\n", name)
+			b.WriteString(lang.Say("(%s 파일 없음; 읽을 필요 없음)\n", name))
 		}
 	}
 	user, project := userMemoryPath(home), projectMemoryPath(parent)
 	if f.keepOut(l.leftOut); l.leftOut.Has(store.LeftMemory) {
-		fmt.Fprintf(&b, "사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project)
+		b.WriteString(lang.Say("사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project))
 		f.add("project", "", b.String())
 		return nil
 	}
 	f.add("project", "", b.String())
-	for _, p := range []struct{ kind, title, path string }{{"user_memory", "사용자 기억", user}, {"project_memory", "프로젝트 기억", project}} {
+	for _, p := range []struct{ kind, title, path string }{{"user_memory", lang.Say("사용자 기억"), user}, {"project_memory", lang.Say("프로젝트 기억"), project}} {
 		body, missing, err := l.read(f, p.kind, "", p.path)
 		if err != nil {
 			return err
 		}
-		text := p.title + " 경로 " + p.path + "\n"
+		text := lang.Say("%s 경로 %s\n", p.title, p.path)
 		if body != "" {
 			text += "# " + p.title + "\n" + body + "\n"
 		} else if missing {
-			text += "(" + p.title + " 파일 없음; 읽을 필요 없음)\n"
+			text += lang.Say("(%s 파일 없음; 읽을 필요 없음)\n", p.title)
 		}
 		f.add(p.kind, "", text)
 	}

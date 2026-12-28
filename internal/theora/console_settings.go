@@ -21,7 +21,7 @@ type shellChoice struct {
 func (a *consoleAPI) shells() []shellChoice {
 	shells := []shellChoice{}
 	for _, s := range sandbox.Shells() {
-		shells = append(shells, shellChoice{s.ID, sandbox.ShellTitle(s.ID, a.language())})
+		shells = append(shells, shellChoice{s.ID, sandbox.ShellTitle(s.ID)})
 	}
 	return shells
 }
@@ -74,6 +74,11 @@ func (a *consoleAPI) changeConsole(change func(*config.Console) error) (was, now
 
 // followConsole has what runs by itself go by the settings.
 func (a *consoleAPI) followConsole(now config.Console) {
+	if now.Language != lang.Current() {
+		lang.Set(now.Language)
+		a.output.publish(DesktopEvent{Language: now.Language})
+		a.attended(a.conversations.RefreshAttention())
+	}
 	a.checkAwake()
 	a.conversations.SetDaily(now.Daily)
 }
@@ -83,8 +88,6 @@ func (a *consoleAPI) rewriteConsoleSettings(r *http.Request) (any, error) {
 	if err := a.rewriteConsole(); err != nil {
 		return nil, err
 	}
-	now, _ := config.ReadConsole(a.home)
-	a.followConsole(now)
 	a.settingsChanged()
 	return a.consoleSettings(r)
 }
@@ -96,5 +99,9 @@ func (a *consoleAPI) rewriteConsole() error {
 	if err == nil {
 		return &apiError{http.StatusConflict, lang.Errorf("화면 설정을 읽을 수 있어 다시 쓰지 않았습니다")}
 	}
-	return config.SaveConsole(a.home, first)
+	if err := config.SaveConsole(a.home, first); err != nil {
+		return err
+	}
+	a.followConsole(first)
+	return nil
 }

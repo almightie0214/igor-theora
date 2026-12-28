@@ -1,7 +1,9 @@
 package taskloop_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -67,6 +69,26 @@ func TestGateCandidateChecks(t *testing.T) {
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "작업 환경 준비 실패: "+prepare) ||
 		!strings.Contains(err.Error(), "disabled") || len(coordinator()) != before {
 		t.Fatalf("expected the preparation error before planning, got %v", err)
+	}
+	checkFailedDefinition(t, f)
+}
+
+func checkFailedDefinition(t *testing.T, f *taskFixture) {
+	t.Helper()
+	// Mentioning a failed definition's digest in the specification must never authorize skipping it.
+	f.task.ID = ""
+	const failing = "git show HEAD:missing.txt"
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: failing, Paths: []string{"prepare.txt"}}}}, nil)
+	for attempt := range 2 {
+		if attempt == 1 {
+			f.task.Constraints = []string{fmt.Sprintf("Preserve theora.gate.json (%x)", sha256.Sum256([]byte(f.file("theora.gate.json"))))}
+			path := filepath.Join(f.root, "task.json")
+			testdir.WriteJSON(t, path, f.task)
+			f.command(true, "task", "add", path, f.task.ID)
+		}
+		if err := f.run(); err == nil || !strings.Contains(err.Error(), "검사 정의 확인 실패: "+failing) {
+			t.Fatalf("expected definition failure before planning, got %v", err)
+		}
 	}
 }
 

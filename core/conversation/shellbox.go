@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ type executor struct {
 	current        *shellBox
 	boxes          map[*sandbox.Worker]*shellBox
 	closing        sync.WaitGroup
-	lastFailure    string
+	lastFailure    error
 	starting       context.CancelFunc
 }
 
@@ -142,12 +143,12 @@ func (x *executor) launch(ctx context.Context, p shellPlan, scope writeScope, po
 		x.closeWorkers(next)
 		return nil, context.Canceled
 	}
-	x.lastFailure = ""
+	x.lastFailure = nil
 	warning := next.worker.WriteWarning
 	next.worker.WriteWarning = nil
 	tickets := x.l.access.update(x.l.c.ID, warning, false)
 	if warning != nil {
-		line := lang.Textf("샌드박스 쓰기 제한 · %w", warning)
+		line := lang.Errorf("샌드박스 쓰기 제한 · %w", warning)
 		x.l.sandboxNotice(line, tickets...)
 		next.worker.Note = strings.TrimSpace(next.worker.Note + "\n" + line.Error())
 	}
@@ -317,11 +318,13 @@ func (x *executor) command(ctx context.Context, c *sandbox.Command) (*sandbox.Wo
 }
 
 // unaskedNote tells the model why a command may have failed, as no sandbox tells which write it refused.
-const unaskedNote = "아무 파일도 쓸 수 없는 곳에서 묻지 않고 실행함. 쓰지 못해 실패했으면 같은 명령을 writes=true로 다시 부른다."
+func unaskedNote() string {
+	return lang.Say("아무 파일도 쓸 수 없는 곳에서 묻지 않고 실행함. 쓰지 못해 실패했으면 같은 명령을 writes=true로 다시 부른다.")
+}
 
 func (p shellPlan) note(text string) string {
 	if p.unasked {
-		text = unaskedNote + "\n" + text
+		text = unaskedNote() + "\n" + text
 	}
 	return strings.TrimSpace(text)
 }
@@ -342,7 +345,7 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {
-			x.l.sandboxNotice(lang.Textf("%s", res.Note))
+			x.l.sandboxNotice(lang.Errorf("%s", res.Note))
 		}
 	}
 	if w.Note != "" {
@@ -412,7 +415,7 @@ func (x *executor) Stop(n uint64) error {
 	}
 	if err = j.worker.Stop(j.id); err != nil {
 		x.l.mu.Lock()
-		j.Problem = x.l.language().Error(err)
+		j.Problem = err.Error()
 		x.l.mu.Unlock()
 		x.l.jobsChanged()
 		x.l.leftover(lang.Errorf("명령 %d 끝내기 실패 · 작업 폴더 %s: %w", n, j.dir, err))
@@ -433,9 +436,9 @@ func (x *executor) startFailed(err error) error {
 	if failed, ok := err.(*startError); ok {
 		start, cleanup = failed.start, failed.cleanup
 	}
-	line := lang.Textf("샌드박스를 띄우지 못함: %w", err)
-	if line.Error() != x.lastFailure {
-		x.lastFailure = line.Error()
+	line := lang.Errorf("샌드박스를 띄우지 못함: %w", err)
+	if !reflect.DeepEqual(err, x.lastFailure) {
+		x.lastFailure = err
 		tickets := x.l.access.update(x.l.c.ID, start, false)
 		if cleanup != nil {
 			tickets = append(tickets, x.l.access.cleanupTickets(cleanup)...)

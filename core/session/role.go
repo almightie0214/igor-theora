@@ -34,6 +34,7 @@ type Tools struct {
 }
 
 type ToolResult struct {
+	Failed          bool
 	Text            string
 	End             Reason
 	InstructionFrom string // Set by the harness only when a sender actually supplied this output.
@@ -154,17 +155,17 @@ func (s *conversation) permitOne(ctx context.Context, call codex.Item, aid Aid) 
 	if err != nil {
 		return "", err
 	}
-	return refused[0], nil
+	return refused[0].Text, nil
 }
 
 // permitTools gives the refusals of calls that run together, empty for one that may run.
-func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]string, error) {
-	refused := make([]string, len(calls))
+func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]ToolResult, error) {
+	refused := make([]ToolResult, len(calls))
 	if s.Role != "assistant" {
 		return refused, ctx.Err()
 	}
 	if s.Permit == nil {
-		return []string{"error: 대화 권한 판정이 설정되지 않음"}, nil
+		return []ToolResult{{Failed: true, Text: "error: " + lang.Say("대화 권한 판정이 설정되지 않음")}}, nil
 	}
 	// MCP checks the arguments delivered to the server after extracting the reader question.
 	if strings.HasPrefix(calls[0].Name, "mcp__") {
@@ -178,13 +179,19 @@ func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]s
 			asks[i].Change = func(ctx context.Context) *linediff.Change { return s.plannedChange(ctx, call) }
 		case "shell":
 			if _, err := s.builtinArgs(call); err != nil {
-				return []string{"error: " + err.Error()}, nil
+				return []ToolResult{{Failed: true, Text: "error: " + err.Error()}}, nil
 			}
 			e, err := s.Tools.OpenExecutor()
 			if err != nil {
 				return nil, err
 			}
-			asks[i].Read = func(path string) (string, bool) { return s.read(e, path) }
+			asks[i].Read = func(path string) (string, bool) {
+				text, err := s.read(e, path)
+				if err != nil {
+					return "error: " + err.Error(), true
+				}
+				return text, false
+			}
 		}
 	}
 	refused, err := s.Permit(ctx, asks)
@@ -199,7 +206,7 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		if h.Run != nil && h.Name == call.Name {
 			args := json.RawMessage(call.Arguments)
 			if !json.Valid(args) {
-				return ToolResult{Text: "error: invalid JSON arguments"}, nil, nil
+				return ToolResult{Failed: true, Text: "error: " + lang.Say("invalid JSON arguments")}, nil, nil
 			}
 			output, err := h.Run(ctx, args)
 			if err == nil && output.Picture != nil {

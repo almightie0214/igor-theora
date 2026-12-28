@@ -53,7 +53,7 @@ func (a *consoleAPI) unreadSettings() (all int, files []unreadFile) {
 	}
 	for _, file := range settings {
 		if err := file.read(); err != nil {
-			files = append(files, unreadFile{file.name, filepath.Join(file.folder, file.name), a.language().Error(err), err})
+			files = append(files, unreadFile{file.name, filepath.Join(file.folder, file.name), err.Error(), err})
 		}
 	}
 	return len(settings), files

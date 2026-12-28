@@ -16,7 +16,7 @@ import (
 func (e *Engine) newBrowser() (*browser.Browser, error) {
 	profiles, err := config.BrowserProfiles(e.Profile)
 	return browser.New(browser.Options{Profiles: profiles, Own: e.OwnPort, Denied: e.pageDenied, Shell: e.shellReaches, Changed: e.PagesChanged,
-		Report: func(err error) { e.Report(lang.Textf("브라우저 정리"), err) }}), err
+		Report: func(err error) { e.Report(lang.Errorf("브라우저 정리"), err) }}), err
 }
 
 // pageDenied tells whether a web rule of the project keeps the pages of a conversation from a host.
@@ -71,7 +71,7 @@ func (e *Engine) shellReaches(ctx context.Context, conversation, host string, po
 	case way == "free", way == "allow":
 		return true
 	case way == "judge" && x != nil && !browser.Itself(host):
-		allow, _ := x.decideNetwork(ctx, host, port, []string{"패널 브라우저에 연 이 PC의 페이지가 부름"})
+		allow, _ := x.decideNetwork(ctx, host, port, []string{lang.Say("패널 브라우저에 연 이 PC의 페이지가 부름")})
 		return allow
 	}
 	kept, err := e.kept(c, Pending{Action: "web", Target: host})

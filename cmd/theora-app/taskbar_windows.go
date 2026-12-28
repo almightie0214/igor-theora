@@ -21,7 +21,7 @@ func (d *desktop) showWaiting(raw string) {
 	}
 	picture, err := base64.StdEncoding.DecodeString(encoded)
 	if err == nil {
-		label, w := d.language().Say("확인 필요 %d개", count), d.window
+		label, w := lang.Say("확인 필요 %d개", count), d.window
 		err = application.InvokeSyncWithError(func() error { return overlay(w32.HWND(w.NativeWindow()), picture, label) })
 	}
 	// The report waits for the person too and changes the number, so only the first of a row is told.

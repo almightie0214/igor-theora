@@ -15,7 +15,6 @@ import (
 // A person goes back to before one of their words, also past a compaction and with a console that starts anew. The model
 // gets nothing of what was gone back over and reads the rest from its cache. No word of the person's is lost.
 func TestChatRewind(t *testing.T) {
-	t.Parallel()
 	home, profile := configuredHome(t)
 	provider := make(chatProvider)
 	s := chatConnect(t, home, profile, projectRepo(t), provider.chatServe)
@@ -98,7 +97,75 @@ func TestChatRewind(t *testing.T) {
 	s.chatFinish(leather)
 	answeredAgain(t, s, provider)
 	stoppedEarly(t, s, provider)
+	planLanguage(t, s, provider)
 	commentedAgain(t, s, provider)
+	for _, tt := range []struct{ language, refusal, missing string }{
+		{"en", "Not run in plan mode. Include it in the plan if needed.", "base has no check definition"},
+		{"ja", "プランモードのため実行しませんでした。必要ならプランに含めてください。", "ベースにチェック定義がありません。"},
+		{"zh", "计划模式下未执行。如有需要，请写入计划。", "基准分支中没有检查定义"},
+	} {
+		t.Run(tt.language, func(t *testing.T) {
+			j := consoleAddJob(t, home, profile, projectRepo(t))
+			s.call("PUT", "/api/settings/console", wire{"language": tt.language}, 200)
+			defer s.call("PUT", "/api/settings/console", wire{"language": "ko"}, 200)
+			checkTranslatedNotice(t, s, provider, j, tt.refusal, tt.missing)
+		})
+	}
+}
+
+// A Task fails before starting its first check. Its notice and a refused tool call
+// must reach the model and the person unchanged, including after another language change.
+func checkTranslatedNotice(t *testing.T, s *chatSession, provider chatProvider, j *consoleJob, refusal, missing string) {
+	t.Helper()
+	checkMissingDefinition(t, j, missing)
+	var chat struct{ ID string }
+	data := s.call("POST", "/api/conversations", wire{"project": j.repo, "model": modelTarget("openai", "chat"), "task": j.id, "text": "Check this task.", "planning": true}, 200)
+	if err := json.Unmarshal(data, &chat); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/conversations/" + chat.ID
+	req := receive(t, provider, s.events, "Task notice")
+	var notice string
+	for _, item := range s.view(path).Items {
+		if item.Kind == "notice" && item.Task == j.id {
+			notice = item.Text
+		}
+	}
+	if !strings.Contains(notice, missing) || hasHangul(notice) || !testdir.HasMessage(req.input, "user", notice) {
+		t.Fatalf("Task notice: %q", notice)
+	}
+	req.reply <- testdir.CallReply("write", "path", "hello", "content", "hello")
+	next := receive(t, provider, s.events, "refusal")
+	result, _, _ := strings.Cut(testdir.ToolOutput(next.input, ""), "\nusage:")
+	if result != "error: "+refusal {
+		t.Fatalf("tool refusal: %q", result)
+	}
+	next.reply <- testdir.Text("Understood.")
+	s.waitReply(s.events, path, "Understood.")
+	checkStoredNotice(t, s, path, notice, result)
+	s.call("PUT", "/api/settings/console", wire{"language": "ko"}, 200)
+	checkStoredNotice(t, s, path, notice, result)
+	s.sendMessage(path, "Continue.")
+	last := receive(t, provider, s.events, "history after language change")
+	if !testdir.HasMessage(last.input, "user", notice) || !testdir.ContainsText(last.input, result) {
+		t.Fatal("the model history changed")
+	}
+	last.reply <- testdir.Text("Continued.")
+	s.waitReply(s.events, path, "Continued.")
+}
+
+func checkStoredNotice(t *testing.T, s *chatSession, path, notice, result string) {
+	t.Helper()
+	v := s.view(path)
+	if !hasNotice(v, notice) || !slices.ContainsFunc(toolSteps(v), func(step conversation.Step) bool {
+		return step.Name == "write" && step.Status == "blocked" && s.toolStep(path, step.ID).Output == result
+	}) {
+		t.Fatal("the recorded notice or refusal changed")
+	}
+}
+
+func hasHangul(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r >= '가' && r <= '힣' })
 }
 
 // answeredAgain has the last answer given again. The model gets the words, also those added while it was at work, and
@@ -151,67 +218,152 @@ func stoppedEarly(t *testing.T, s *chatSession, provider chatProvider) {
 	s.chatFinish(right)
 }
 
-// commentedAgain sends words with a comment again from a console in English. The person reads the comment in English, and the
-// model gets the same as the first time, with what the person changed while the words waited.
+// A new heading is visible immediately. The next desktop notification belongs to the answer.
+func planLanguage(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	s.call("POST", "/api/seen", wire{"ids": []string{s.view(s.path).ID}}, 200)
+	s.call("PUT", s.path+"/mode", wire{"planning": true}, 200)
+	app := s.desktopRequest("GET", "events")
+	defer app.Body.Close()
+	told := make(chan notice, 2)
+	go func() {
+		decoder := json.NewDecoder(app.Body)
+		for {
+			var event struct{ Notice *notice }
+			if decoder.Decode(&event) != nil {
+				return
+			}
+			if event.Notice != nil {
+				select {
+				case told <- *event.Notice:
+				case <-t.Context().Done():
+					return
+				}
+			}
+		}
+	}()
+	s.sendMessage(s.path, "Plan the binding.")
+	receive(t, provider, s.events, "plan request").reply <- testdir.CallReply("plan", "title", "Binding", "body", "Bind it.")
+	card := s.chatAskPath("plan")
+	if got := receive(t, told, s.events, "plan notice"); got.Body != "계획 · Binding" {
+		t.Fatal(got)
+	}
+	s.call("PUT", "/api/settings/console", wire{"language": "en"}, 200)
+	if got := s.waitAttention(s.events, s.path, "wait"); got.Line != "Plan · Binding" {
+		t.Fatalf("translated plan: %+v", got)
+	}
+	s.call("POST", card, wire{"decision": "approve", "mode": "auto"}, 200)
+	receive(t, provider, s.events, "approved plan").reply <- testdir.Text("Bound.")
+	s.call("PUT", "/api/settings/console", wire{"language": "ko"}, 200)
+	if got := receive(t, told, s.events, "answer after language changes"); got.Body != "Bound." {
+		t.Fatalf("unexpected notification: %+v", got)
+	}
+	s.chatFinish("Plan the binding.")
+}
+
+// A canvas notice is read back from the conversation and sent with the next request.
+func canvasNotice(t *testing.T, s *chatSession, provider chatProvider) string {
+	t.Helper()
+	const line = "Added the drawing \"Cover\" to the canvas"
+	s.sendMessage(s.path, "Draw the cover.")
+	receive(t, provider, s.events, "drawing").reply <- testdir.CallReply("show_visual", "title", "Two\nLines", "html", "<p>Cover</p>")
+	retry := receive(t, provider, s.events, "drawing error")
+	problem, _, _ := strings.Cut(testdir.ToolOutput(retry.input, ""), "\nusage:")
+	if !strings.Contains(problem, "title becomes the frame name") || !strings.Contains(problem, "must be a single line") {
+		t.Fatalf("untranslated tool error: %q", problem)
+	}
+	retry.reply <- testdir.CallReply("show_visual", "title", "Cover", "html", "<p>Cover</p>")
+	receive(t, provider, s.events, "after drawing").reply <- testdir.Text("Drawn.")
+	for _, step := range toolSteps(s.chatFinish("Draw the cover.")) {
+		if step.Name == "show_visual" && step.Status == "failed" && s.toolStep(s.path, step.ID).Output != problem {
+			t.Fatal("the tool error changed between model and screen")
+		}
+		if step.Visual == "Cover" {
+			s.call("POST", s.path+"/canvas", wire{"visual": step.ID}, 200)
+			break
+		}
+	}
+	if !hasNotice(s.view(s.path), line) {
+		t.Fatal("missing English canvas notice")
+	}
+	return line
+}
+
+func hasNotice(v conversation.View, text string) bool {
+	return slices.ContainsFunc(v.Items, func(item conversation.Item) bool { return item.Kind == "notice" && item.Text == text })
+}
+
+// A sent comment is part of the words, including when they return to the message box.
 func commentedAgain(t *testing.T, s *chatSession, provider chatProvider) {
 	t.Helper()
 	const typed, changed = "Like this one.", "Unlike this one."
-	const heard = "[페이지 127.0.0.1:4701에서 고른 것]\n\n> 100% <b>\n\n> `<b>100%</b>`\n\n"
 	const seen = "[Picked from the page 127.0.0.1:4701]\n\n> 100% <b>\n\n> `<b>100%</b>`\n\n"
 	comments := json.RawMessage(`[{"path":"","line":0,"range":"","quote":"100% <b>","text":"","page":{"at":"127.0.0.1:4701","local":true,"code":"<b>100%</b>"}}]`)
 	s.call("PUT", "/api/settings/console", map[string]string{"language": "en"}, 200)
-	send := func(text string, comments json.RawMessage) {
-		t.Helper()
-		s.call("POST", s.path+"/messages", map[string]any{"text": text, "comments": comments}, 200)
-		req := receive(t, provider, s.events, text)
-		if !testdir.HasMessage(req.input, "user", heard+text) {
-			t.Fatalf("the model did not get the comment as before: %+v", req.input.Items[len(req.input.Items)-1])
-		}
-		req.reply <- testdir.Text("Alike.")
-		s.chatFinish(seen + text)
+	line := canvasNotice(t, s, provider)
+	s.call("POST", s.path+"/messages", wire{"text": typed, "comments": comments, "files": s.attach(s.path, codex.File{Name: "picture", Data: chatPicture(t).Data})}, 200)
+	req := receive(t, provider, s.events, typed)
+	if !testdir.HasMessage(req.input, "user", line) || !testdir.HasMessage(req.input, "user", seen+typed) {
+		t.Fatal("the model and the screen got different words")
 	}
-	send(typed, comments)
-	back := s.goBack(s.path, startedTurn(t, s.view(s.path), "[Picked from the page 127.0.0.1:4701]"), "talk", 200)
-	box := s.drafts(s.path).Input
-	var kept any
-	if err := json.Unmarshal(box.Comments, &kept); err != nil || box.Text != typed {
-		t.Fatalf("the message box after going back: %+v (%v)", box, err)
-	}
-	// The screen writes the same comments in its own way.
-	s.call("PUT", s.path+"/drafts", map[string]any{"input": map[string]any{"text": typed, "comments": kept}}, 200)
-	s.call("POST", fmt.Sprintf("%s/rewound/%d/undo", s.path, back.Rewind), map[string]any{}, 200)
-	if left := s.drafts(s.path).Input; left.Text != "" || string(left.Comments) != "[]" {
-		t.Fatalf("the message box after it was taken back: %+v", left)
-	}
-	send(typed, box.Comments)
+	req.reply <- testdir.Text("Alike.")
+	s.chatFinish(seen + typed)
+	resendComment(t, s, provider, seen+typed)
 
 	const work = "Go on."
 	s.sendMessage(s.path, work)
 	working := receive(t, provider, s.events, work)
 	s.call("POST", s.path+"/messages", map[string]any{"text": typed, "comments": comments, "later": true}, 200)
 	waits := s.view(s.path).Waiting[0]
-	if waits.Body != seen+typed || waits.Again == nil || waits.Again.Text != typed {
+	if waits.Body != seen+typed {
 		t.Fatalf("the waiting word: %+v", waits)
 	}
-	s.call("PUT", fmt.Sprintf("%s/words/%d", s.path, waits.Seq), map[string]string{"was": waits.Body, "text": changed}, 200)
+	s.call("PUT", fmt.Sprintf("%s/words/%d", s.path, waits.Seq), map[string]string{"was": waits.Body, "text": seen + changed}, 200)
 	working.reply <- testdir.Text("Gone on.")
 	last := receive(t, provider, s.events, changed)
-	if !testdir.HasMessage(last.input, "user", heard+changed) {
+	if !testdir.HasMessage(last.input, "user", seen+changed) {
 		t.Fatalf("the model did not get the changed words after their comment: %+v", last.input.Items[len(last.input.Items)-1])
 	}
 	last.reply <- testdir.Text("Unlike.")
 	s.chatFinish(seen + changed)
 
 	var begun struct{ ID, Title string }
-	if err := json.Unmarshal(s.call("POST", "/api/conversations", map[string]any{"project": s.view(s.path).Project, "model": s.view(s.path).Model, "text": typed, "comments": box.Comments}, 200), &begun); err != nil {
+	if err := json.Unmarshal(s.call("POST", "/api/conversations", map[string]any{"project": s.view(s.path).Project, "model": s.view(s.path).Model, "text": typed, "comments": comments}, 200), &begun); err != nil {
 		t.Fatal(err)
 	}
 	fresh := receive(t, provider, s.events, "a new conversation")
-	if !testdir.HasMessage(fresh.input, "user", heard+typed) || begun.Title != "[Picked from the page 127.0.0.1:4701]" {
+	if !testdir.HasMessage(fresh.input, "user", seen+typed) || begun.Title != "[Picked from the page 127.0.0.1:4701]" {
 		t.Fatalf("the new conversation %+v does not begin with the comment: %+v", begun, fresh.input.Items)
 	}
 	fresh.reply <- testdir.Text("Alike.")
 	s.waitReply(s.events, "/api/conversations/"+begun.ID, "Alike.")
+	s.call("PUT", "/api/settings/console", map[string]string{"language": "ko"}, 200)
+	if !hasNotice(s.view(s.path), line) || !slices.Contains(said(s.view(s.path)), seen+changed) || !slices.Contains(said(s.view("/api/conversations/"+begun.ID)), seen+typed) {
+		t.Fatal("changing the language rewrote a sent comment")
+	}
+}
+
+func resendComment(t *testing.T, s *chatSession, provider chatProvider, text string) {
+	t.Helper()
+	heading, _, _ := strings.Cut(text, "\n")
+	back := s.goBack(s.path, startedTurn(t, s.view(s.path), heading), "talk", 200)
+	box := s.drafts(s.path).Input
+	if box.Text != text || len(box.Files) != 1 || string(box.Comments) != "[]" {
+		t.Fatalf("the message box after going back: %+v", box)
+	}
+	s.call("PUT", "/api/settings/console", wire{"language": "ja"}, 200)
+	s.call("POST", fmt.Sprintf("%s/rewound/%d/undo", s.path, back.Rewind), wire{}, 200)
+	s.call("PUT", "/api/settings/console", wire{"language": "en"}, 200)
+	if left := s.drafts(s.path).Input; left.Text != "" || len(left.Files) != 0 || string(left.Comments) != "[]" {
+		t.Fatalf("the message box after it was taken back: %+v", left)
+	}
+	s.call("POST", s.path+"/messages", wire{"text": box.Text}, 200)
+	resent := receive(t, provider, s.events, "rewound comment")
+	if !testdir.HasMessage(resent.input, "user", box.Text) {
+		t.Fatal("rewound words changed when sent again")
+	}
+	resent.reply <- testdir.Text("Alike.")
+	s.chatFinish(box.Text)
 }
 
 // checkWentBack checks that a request goes on from what the model got before the last word of an earlier one.
@@ -256,4 +408,21 @@ func said(v conversation.View) (words []string) {
 		}
 	}
 	return words
+}
+
+func checkMissingDefinition(t *testing.T, j *consoleJob, missing string) {
+	t.Helper()
+	for _, args := range [][]string{{"rm", "theora.gate.json"}, {"commit", "-m", "Remove check definition"}} {
+		if _, err := testdir.Git(j.repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := childCLI(t, j.home, j.profile, "", "run", j.id).CombinedOutput()
+	if err == nil || !strings.Contains(string(out), missing) || hasHangul(string(out)) {
+		t.Fatalf("run: %s (%v)", out, err)
+	}
+	status, err := childCLI(t, j.home, j.profile, "", "status", j.id).CombinedOutput()
+	if err != nil || !strings.Contains(string(status), missing) || hasHangul(string(status)) {
+		t.Fatalf("status: %s (%v)", status, err)
+	}
 }

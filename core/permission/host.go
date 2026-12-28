@@ -64,10 +64,10 @@ func HostWithin(host, parent string) bool {
 }
 
 // Network applies domain rules before an interactive or model decision.
-func (r *Rules) Network(project, host string) (bool, *lang.Text, bool) {
+func (r *Rules) Network(project, host string) (bool, string, bool) {
 	q, ok := r.request(At(project), "web", host)
 	if !ok || host == "web_search" {
-		return false, lang.Textf("잘못된 호스트 이름"), true
+		return false, lang.Say("잘못된 호스트 이름"), true
 	}
 	var allow *Rule
 	for _, rule := range r.entries {
@@ -75,14 +75,14 @@ func (r *Rules) Network(project, host string) (bool, *lang.Text, bool) {
 			continue
 		}
 		if rule.Effect == "deny" {
-			return false, lang.Textf("거부 규칙 web %s", rule.Target), true
+			return false, lang.Say("거부 규칙 web %s", rule.Target), true
 		}
 		if rule.Effect == "allow" {
 			allow = &rule
 		}
 	}
 	if allow != nil {
-		return true, lang.Textf("허용 규칙 web %s", allow.Target), true
+		return true, lang.Say("허용 규칙 web %s", allow.Target), true
 	}
-	return false, nil, false
+	return false, "", false
 }

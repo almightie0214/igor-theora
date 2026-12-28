@@ -2,8 +2,6 @@ package session
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
@@ -12,12 +10,13 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	_ "golang.org/x/image/webp"
 )
 
 var imageFormats = map[string]string{".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp"}
 
-func (s *conversation) read(e Executor, path string) (text string, failed bool) {
+func (s *conversation) read(e Executor, path string) (string, error) {
 	format := imageFormats[strings.ToLower(filepath.Ext(path))]
 	var limit int64
 	if format != "" {
@@ -25,30 +24,30 @@ func (s *conversation) read(e Executor, path string) (text string, failed bool) 
 	}
 	data, err := e.ReadFile(path, limit)
 	if err != nil {
-		return "error: " + err.Error(), true
+		return "", err
 	}
 	s.work = &WorkFact{Action: "read", Path: path}
 	if format == "" {
-		return string(data), false
+		return string(data), nil
 	}
 	if err := s.addImage(path, format, data); err != nil {
-		return "error: " + err.Error(), true
+		return "", err
 	}
-	return path, false
+	return path, nil
 }
 
 const maxImageBytes = 5 << 20
 
 func (s *conversation) addImage(label, format string, data []byte) error {
 	if len(data) > maxImageBytes {
-		return errors.New("image exceeds 5 MiB")
+		return lang.Errorf("image exceeds 5 MiB")
 	}
 	cfg, actual, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || actual != format || imageFormats["."+actual] != actual {
-		return fmt.Errorf("invalid %s image", format)
+		return lang.Errorf("invalid %s image", format)
 	}
 	if cfg.Width > 2000 || cfg.Height > 2000 {
-		return errors.New("image dimensions exceed 2000 pixels")
+		return lang.Errorf("image dimensions exceed 2000 pixels")
 	}
 	if s.toolImage == nil {
 		s.toolImage = new(message(label))

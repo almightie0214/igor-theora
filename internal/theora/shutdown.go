@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -68,10 +67,10 @@ func (a *consoleAPI) shutdownConsole(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.commitShutdown(r.Context(), progress); err != nil {
-		send(shutdownUpdate{Failure: a.language().Error(err)})
+		send(shutdownUpdate{Failure: err.Error()})
 		return
 	}
-	if !send(shutdownUpdate{Waiting: a.language().Say("콘솔 종료와 샌드박스 정리 중"), Closing: true}) {
+	if !send(shutdownUpdate{Waiting: lang.Say("콘솔 종료와 샌드박스 정리 중"), Closing: true}) {
 		return
 	}
 	for {
@@ -90,7 +89,7 @@ func (a *consoleAPI) shutdownConsole(w http.ResponseWriter, r *http.Request) {
 			}
 			final := shutdownUpdate{Done: true}
 			if a.stop.result != nil {
-				final.Failure = a.language().Error(a.stop.result)
+				final.Failure = a.stop.result.Error()
 			}
 			send(final)
 			return
@@ -103,7 +102,7 @@ func (a *consoleAPI) commitShutdown(ctx context.Context, progress func(string)) 
 	select {
 	case s.owner <- struct{}{}:
 	default:
-		progress(a.language().Say("이미 요청한 종료를 기다리는 중"))
+		progress(lang.Say("이미 요청한 종료를 기다리는 중"))
 		select {
 		case <-s.committed:
 			return nil
@@ -174,9 +173,9 @@ func stopRuns(ctx context.Context, home string, db *store.Store, progress func(s
 			return nil, err
 		}
 		if len(waiting) > 0 {
-			progress(config.Language(home).Say("Task 멈춤 대기 · %s", strings.Join(waiting, ", ")))
+			progress(lang.Say("Task 멈춤 대기 · %s", strings.Join(waiting, ", ")))
 		} else {
-			progress(config.Language(home).Say("Task 실행 준비 또는 결과 기록과 정리 대기"))
+			progress(lang.Say("Task 실행 준비 또는 결과 기록과 정리 대기"))
 		}
 		select {
 		case <-ctx.Done():

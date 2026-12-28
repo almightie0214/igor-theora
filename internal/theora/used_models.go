@@ -44,7 +44,6 @@ type usedCatalog struct {
 	EffortCandidates []string `json:"effort_candidates"`
 	unused           []config.ModelName
 	usedBy           map[config.ModelName][]string
-	language         lang.Language
 }
 
 type lookup int
@@ -60,7 +59,7 @@ func (a *consoleAPI) usedModels(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) refreshUsedModels(r *http.Request) (any, error) {
-	jobs, err := a.usedProviders(r.Context(), &usedCatalog{language: a.language()}, fullLookup)
+	jobs, err := a.usedProviders(r.Context(), &usedCatalog{}, fullLookup)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +76,7 @@ func (a *consoleAPI) refreshUsedModels(r *http.Request) (any, error) {
 	}
 	for id, job := range jobs {
 		if job.err != nil {
-			c.Problems[id] = a.language().Error(job.err)
+			c.Problems[id] = errorText(job.err)
 		}
 	}
 	return c, nil
@@ -92,7 +91,7 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if err != nil {
 		return nil, err
 	}
-	c := &usedCatalog{language: a.language(), Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
+	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
 	c.usedBy = rolesUsing(roles)
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
@@ -254,7 +253,7 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) {
 	id, endpoint := p.ID, p.EndpointKey()
 	if snapshot.Problem != nil {
-		c.Problems[id] = c.language.Error(snapshot.Problem)
+		c.Problems[id] = errorText(snapshot.Problem)
 	}
 	for _, model := range slices.Sorted(maps.Keys(snapshot.Models)) {
 		info := snapshot.Models[model]

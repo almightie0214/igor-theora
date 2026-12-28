@@ -19,6 +19,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -57,7 +58,7 @@ func (s MCPStatus) String() string {
 	if s.Err != nil {
 		return fmt.Sprintf("MCP %s: %s", s.Name, strings.Join(strings.Fields(s.Err.Error()), " "))
 	}
-	return fmt.Sprintf("MCP %s: 연결됨 (도구 %d개)", s.Name, s.selected)
+	return lang.Say("MCP %s: 연결됨 (도구 %d개)", s.Name, s.selected)
 }
 
 // Detail adds the server's last words.
@@ -104,7 +105,7 @@ func (s *conversation) startMCP(ctx context.Context, e Executor) (string, func()
 		status := c.status(c.err)
 		if c.err != nil {
 			if c.external {
-				warnings = append(warnings, "MCP "+c.name+": 연결 실패")
+				warnings = append(warnings, lang.Say("MCP %s: 연결 실패", c.name))
 			} else {
 				warnings = append(warnings, status.Detail())
 			}
@@ -181,7 +182,7 @@ func (c *mcpServer) listTools(s *conversation, e Executor) error {
 			continue
 		}
 		if seen[t.Name] {
-			return fmt.Errorf("duplicate MCP tool %q", t.Name)
+			return lang.Errorf("duplicate MCP tool %q", t.Name)
 		}
 		seen[t.Name] = true
 		spec, field, err := c.learn(t)
@@ -223,27 +224,27 @@ func (c *mcpServer) pipeError() error {
 	return c.watch.readErr
 }
 
-func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args json.RawMessage) string {
+func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args json.RawMessage) (string, bool) {
 	if refused := c.refusal(s); refused != "" {
-		return refused
+		return refused, true
 	}
 	result, err := c.ask(ctx, name, args)
 	if cause := context.Cause(c.ctx); cause != nil {
-		return c.exited(c.failure(s, cause))
+		return c.exited(c.failure(s, cause)), true
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return "error: " + ctx.Err().Error()
+			return "error: " + ctx.Err().Error(), true
 		}
 		if _, ok := errors.AsType[*jsonrpc.Error](err); ok && c.pipeError() == nil {
-			return "error: " + err.Error()
+			return "error: " + err.Error(), true
 		}
-		return c.exited(c.failure(s, cmp.Or(c.pipeError(), err)))
+		return c.exited(c.failure(s, cmp.Or(c.pipeError(), err))), true
 	}
 	if c.external {
-		return externalOutput(result)
+		return externalOutput(result), result.IsError
 	}
-	return s.mcpResult(name, result)
+	return s.mcpResult(name, result), result.IsError
 }
 
 // ask calls a tool until it answers, ctx ends or the server stays silent.
@@ -277,7 +278,7 @@ func (c *mcpServer) refusal(s *conversation) string {
 }
 
 func (c *mcpServer) exited(err error) string {
-	return fmt.Sprintf("error: mcp server %s exited: %v", c.name, err)
+	return "error: " + lang.Say("mcp server %s exited: %v", c.name, err)
 }
 
 // Only the session goroutine replaces callbacks and the tools advertised to the model.
@@ -330,7 +331,7 @@ func (s *conversation) checkMCP(beforeRequest bool) {
 		}
 		failure := c.err.Error()
 		if c.external && !errors.Is(c.err, config.ErrMCPWithdrawn) {
-			failure = "연결 종료"
+			failure = lang.Say("연결 종료")
 		}
 		s.appendItem("harness", message("MCP "+c.name+": "+failure))
 	}
@@ -374,19 +375,19 @@ func (s *conversation) mcpResult(name string, r *mcp.CallToolResult) string {
 		case *mcp.ImageContent:
 			format, ok := strings.CutPrefix(p.MIMEType, "image/")
 			if !ok {
-				text.WriteString("[image omitted]")
+				text.WriteString(lang.Say("[image omitted]"))
 				continue
 			}
 			if err := s.addImage(name, format, p.Data); err != nil {
-				fmt.Fprintf(&text, "[image omitted] (%s)", err)
+				text.WriteString(lang.Say("[image omitted] (%s)", err))
 			}
 		case *mcp.AudioContent:
-			text.WriteString("[audio omitted]")
+			text.WriteString(lang.Say("[audio omitted]"))
 		default:
 			data, _ := json.Marshal(p)
 			var kind struct{ Type string }
 			json.Unmarshal(data, &kind)
-			fmt.Fprintf(&text, "[%s omitted]", kind.Type)
+			text.WriteString(lang.Say("[%s omitted]", kind.Type))
 		}
 	}
 	return text.String()

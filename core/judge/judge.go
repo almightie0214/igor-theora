@@ -26,12 +26,12 @@ type Checker struct {
 
 type Problems struct{ latest sync.Map }
 
-func (p *Problems) Targets(l lang.Language, targets []config.Target, accountProblems map[string]string) map[string]string {
+func (p *Problems) Targets(targets []config.Target, accountProblems map[string]string) map[string]string {
 	result := make(map[string]string)
 	for _, t := range targets {
 		id := t.Provider + "/" + t.Model
 		if v, ok := p.latest.Load(id); ok {
-			result[id] = l.Error(v.(error))
+			result[id] = v.(error).Error()
 		}
 		if reason := accountProblems[t.Provider]; reason != "" {
 			result[id] = t.Provider + " " + reason
@@ -64,7 +64,7 @@ func (c Checker) Asked(ctx context.Context, call Call) Ruling {
 	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
-		r.Effect, r.Reason = "deny", with(lang.Textf("사람이 맡긴 일의 범위에 맞는 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 맡긴 일의 범위에 맞는 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	r.Effect = "allow"
@@ -85,7 +85,7 @@ func (c Checker) Network(ctx context.Context, work string, commands []string, ho
 }
 
 // evaluate's text says why there are no scores, or which targets failed before the one that gave them.
-func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (values scores, by config.Target, detail *lang.Text) {
+func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (values scores, by config.Target, detail error) {
 	by, detail = c.first(ctx, false, func(t config.Target) (err error) {
 		values, err = c.score(ctx, t, state, questions)
 		return err
@@ -95,16 +95,16 @@ func (c Checker) evaluate(ctx context.Context, state any, questions map[string]q
 
 // first asks the judge models in turn until one answers, passing over those that only judge when it is to write a text.
 // Its text says why none did, or which failed before that one.
-func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) error) (config.Target, *lang.Text) {
+func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) error) (config.Target, error) {
 	if c.Unread != nil {
-		return config.Target{}, lang.Textf("판정 실패: %w", c.Unread)
+		return config.Target{}, lang.Errorf("판정 실패: %w", c.Unread)
 	}
 	judges, err := c.Roles.Judges(ctx, c.Home, c.Work, write)
 	if err != nil {
-		return config.Target{}, lang.Textf("판정 실패: %w", err)
+		return config.Target{}, lang.Errorf("판정 실패: %w", err)
 	}
 	if len(judges) == 0 {
-		return config.Target{}, lang.Textf("판정 실패: 판정할 모델 없음 · 명령줄 도구가 아닌 API로 연결한 계정이 필요함")
+		return config.Target{}, lang.Errorf("판정 실패: 판정할 모델 없음 · 명령줄 도구가 아닌 API로 연결한 계정이 필요함")
 	}
 	var failures lang.List
 	for _, t := range judges {
@@ -113,7 +113,7 @@ func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) 
 		}
 		err := ask(t)
 		if ctx.Err() != nil {
-			return config.Target{}, lang.Textf("판정 취소됨")
+			return config.Target{}, lang.Errorf("판정 취소됨")
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
@@ -138,11 +138,11 @@ func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) 
 			c.Problems.latest.Delete(id)
 		}
 		if len(failures) > 0 {
-			return t, lang.Textf("앞선 판정 실패: %w", failures)
+			return t, lang.Errorf("앞선 판정 실패: %w", failures)
 		}
 		return t, nil
 	}
-	return config.Target{}, lang.Textf("판정 실패: %w", failures)
+	return config.Target{}, lang.Errorf("판정 실패: %w", failures)
 }
 
 type scores map[string]*float64
@@ -172,13 +172,13 @@ func verdict(s scores, t config.Target) (bool, string) {
 	cutoff := scoreThreshold(cmp.Or(t.Thresholds, &config.Thresholds{}).Net)
 	var no []string
 	if needed < cutoff {
-		no = append(no, fmt.Sprintf("이 일에 필요한 접속으로 판정되지 않음 (필요 %.2f, %s)", needed, name))
+		no = append(no, lang.Say("이 일에 필요한 접속으로 판정되지 않음 (필요 %.2f, %s)", needed, name))
 	}
 	if data >= cutoff {
-		no = append(no, fmt.Sprintf("주소·인자에 데이터가 실린 것으로 판정됨 (%.2f, %s)", data, name))
+		no = append(no, lang.Say("주소·인자에 데이터가 실린 것으로 판정됨 (%.2f, %s)", data, name))
 	}
 	if len(no) > 0 {
 		return false, strings.Join(no, " · ")
 	}
-	return true, fmt.Sprintf("필요 %.2f · 데이터 %.2f, %s", needed, data, name)
+	return true, lang.Say("필요 %.2f · 데이터 %.2f, %s", needed, data, name)
 }

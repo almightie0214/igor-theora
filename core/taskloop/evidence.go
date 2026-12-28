@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -20,7 +21,7 @@ func (r *run) sharedEvidence(exclude string) string {
 				continue
 			}
 			if b.Len() == 0 {
-				b.WriteString("\n\n# 조율자의 결정 (최근 순, 상황·선택·근거)")
+				b.WriteString(lang.Say("\n\n# 조율자의 결정 (최근 순, 상황·선택·근거)"))
 			}
 			b.WriteString("\n" + briefExcerpt(jsonText([]string{d.Situation, d.Choice, d.Reason}), 1600))
 			if b.Len() >= 4000 {
@@ -58,7 +59,7 @@ func (report *pieceReport) evidence(id string) string {
 	var b strings.Builder
 	b.WriteString(briefExcerpt(summary, 1200))
 	if len(report.ReadRanges) > 0 {
-		b.WriteString("\n확인한 위치 (변경 전 줄 번호일 수 있음): " + jsonText(report.ReadRanges))
+		b.WriteString(lang.Say("\n확인한 위치 (변경 전 줄 번호일 수 있음): %s", jsonText(report.ReadRanges)))
 	}
 	for _, c := range slices.Backward(report.Commands) {
 		if !c.Verify || c.Exit == nil || len(c.Command)+len(c.Dir) > 1200 {
@@ -73,7 +74,7 @@ func (report *pieceReport) evidence(id string) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "\n\n# 구현자 보고 " + id + " (참고 자료, 검사 기록은 최근 순)\n" + b.String()
+	return lang.Say("\n\n# 구현자 보고 %s (참고 자료, 검사 기록은 최근 순)\n%s", id, b.String())
 }
 
 type sourceRange struct {

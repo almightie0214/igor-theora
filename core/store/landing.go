@@ -18,11 +18,7 @@ type Target struct {
 }
 
 // Unchanged is the push of a Task whose result is what the branch already holds: it has no commit either.
-// NothingToChange says so where the Task tells how it ended.
-const (
-	Unchanged       = "unchanged"
-	NothingToChange = "바꿀 것이 없었음"
-)
+const Unchanged = "unchanged"
 
 type Landing struct {
 	Target   Target `json:"targets"`
@@ -36,17 +32,17 @@ type Landing struct {
 // Summary names each landing step once and leaves out steps with no value.
 func (l Landing) Summary() string {
 	if l.Push == Unchanged {
-		return NothingToChange
+		return lang.Say("바꿀 것이 없었음")
 	}
-	push := map[string]string{"pushed": "성공", "no_origin": "origin 없음"}[l.Push]
-	parts := []string{"commit " + l.Commit, "push " + cmp.Or(push, l.Push)}
+	push := map[string]string{"pushed": lang.Say("성공"), "no_origin": lang.Say("origin 없음")}[l.Push]
+	parts := []string{lang.Say("commit %s, %s", l.Commit, lang.Say("push %s", cmp.Or(push, StateText(l.Push))))}
 	if l.Worktree != "" {
-		parts = append(parts, "실제 폴더 "+l.Worktree)
+		parts = append(parts, lang.Say("실제 폴더 %s", l.Worktree))
 	}
 	if l.Backup != "" {
-		parts = append(parts, "백업 "+l.Backup)
+		parts = append(parts, lang.Say("백업 %s", l.Backup))
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, lang.Say(", "))
 }
 
 func (s *Store) Landing(task, repo, base string, round int) (Landing, error) {
@@ -91,7 +87,7 @@ func (s *Store) SaveLanding(task, repo, base string, round int, l Landing, d *De
 			return err
 		}
 	}
-	if err := harnessEvent(tx, task, round, "", "landing", l.Commit+" "+l.Push); err != nil {
+	if err := harnessEvent(tx, task, round, "", "landing", l.Commit+" "+StateText(l.Push)); err != nil {
 		return err
 	}
 	return s.commit(tx)

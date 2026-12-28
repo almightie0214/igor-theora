@@ -32,17 +32,20 @@ type Sight struct {
 }
 
 // kinds are the things that somebody can do something with, as the model reads them.
-var kinds = map[string]string{
-	"button": "단추", "link": "링크", "textbox": "칸", "searchbox": "검색 칸", "spinbutton": "숫자 칸", "combobox": "고르는 목록", "listbox": "목록", "option": "고를 것",
-	"checkbox": "체크 상자", "radio": "하나만 고르는 단추", "switch": "스위치", "slider": "슬라이더", "tab": "탭", "treeitem": "나무의 줄",
-	"menuitem": "메뉴 줄", "menuitemcheckbox": "메뉴 줄", "menuitemradio": "메뉴 줄", "DisclosureTriangle": "펼침 단추",
-	"Date": "날짜 칸", "DateTime": "날짜와 시각 칸", "InputTime": "시각 칸", "ColorWell": "색 칸",
+var kinds = map[string]error{
+	"button": lang.Errorf("단추"), "link": lang.Errorf("링크"), "textbox": lang.Errorf("칸"), "searchbox": lang.Errorf("검색 칸"), "spinbutton": lang.Errorf("숫자 칸"), "combobox": lang.Errorf("고르는 목록"), "listbox": lang.Errorf("목록"), "option": lang.Errorf("고를 것"),
+	"checkbox": lang.Errorf("체크 상자"), "radio": lang.Errorf("하나만 고르는 단추"), "switch": lang.Errorf("스위치"), "slider": lang.Errorf("슬라이더"), "tab": lang.Errorf("탭"), "treeitem": lang.Errorf("나무의 줄"),
+	"menuitem": lang.Errorf("메뉴 줄"), "menuitemcheckbox": lang.Errorf("메뉴 줄"), "menuitemradio": lang.Errorf("메뉴 줄"), "DisclosureTriangle": lang.Errorf("펼침 단추"),
+	"Date": lang.Errorf("날짜 칸"), "DateTime": lang.Errorf("날짜와 시각 칸"), "InputTime": lang.Errorf("시각 칸"), "ColorWell": lang.Errorf("색 칸"),
 }
 
 // states are what such a thing can be, in the order in which they are told.
-var states = []struct{ name, value, words string }{
-	{"disabled", "true", "못 누름"}, {"checked", "true", "체크됨"}, {"checked", "mixed", "일부 체크됨"}, {"pressed", "true", "눌림"}, {"selected", "true", "골라짐"},
-	{"expanded", "true", "펼쳐짐"}, {"expanded", "false", "접힘"}, {"invalid", "true", "잘못됨"}, {"required", "true", "꼭 필요함"}, {"focused", "true", "글쇠를 받음"},
+var states = []struct {
+	name, value string
+	words       error
+}{
+	{"disabled", "true", lang.Errorf("못 누름")}, {"checked", "true", lang.Errorf("체크됨")}, {"checked", "mixed", lang.Errorf("일부 체크됨")}, {"pressed", "true", lang.Errorf("눌림")}, {"selected", "true", lang.Errorf("골라짐")},
+	{"expanded", "true", lang.Errorf("펼쳐짐")}, {"expanded", "false", lang.Errorf("접힘")}, {"invalid", "true", lang.Errorf("잘못됨")}, {"required", "true", lang.Errorf("꼭 필요함")}, {"focused", "true", lang.Errorf("글쇠를 받음")},
 }
 
 // word is a value of the tree in which a browser tells what a page says to who cannot see it.
@@ -151,7 +154,7 @@ func (t *telling) node(nodes map[string]*branch, n *branch, frame string) error 
 	if n.Ignored {
 		return t.all(nodes, n, frame)
 	}
-	if kinds[role] != "" || n.is("focusable") == "true" && !slices.Contains([]string{"RootWebArea", "Iframe", "dialog", "document"}, role) {
+	if kinds[role] != nil || n.is("focusable") == "true" && !slices.Contains([]string{"RootWebArea", "Iframe", "dialog", "document"}, role) {
 		return t.thing(nodes, n, frame)
 	}
 	switch role {
@@ -164,7 +167,7 @@ func (t *telling) node(nodes map[string]*branch, n *branch, frame string) error 
 		return t.within(n)
 	case "image", "img":
 		if name := oneLine(n.Name.String()); name != "" {
-			t.say("[그림 " + strconv.Quote(name) + "]")
+			t.say(lang.Say("[그림 %s]", strconv.Quote(name)))
 		}
 	case "heading":
 		level, _ := strconv.Atoi(n.is("level"))
@@ -192,7 +195,7 @@ func (t *telling) within(n *branch) error {
 	}
 	t.line("")
 	if t.frame(frame.Node.Frame) != nil {
-		t.say("[다른 사이트의 틀이라 보이지 않음]")
+		t.say(lang.Say("[다른 사이트의 틀이라 보이지 않음]"))
 	}
 	return t.ctx.Err()
 }
@@ -203,14 +206,14 @@ func (t *telling) thing(nodes map[string]*branch, n *branch, frame string) error
 	if name == "" {
 		name = oneLine(textOf(nodes, n))
 	}
-	if kind == "" {
+	if kind == nil {
 		if name == "" { // Something that only scrolls takes keys too.
 			return t.all(nodes, n, frame)
 		}
-		kind = "누를 것"
+		kind = lang.Errorf("누를 것")
 	}
 	t.things = append(t.things, Thing{Role: role, Name: cut(name, 200), node: n.Node, frame: frame, from: t.from})
-	words, editable := "["+strconv.Itoa(len(t.things))+"] "+kind+" "+strconv.Quote(cut(name, 200)), n.is("editable") != ""
+	words, editable := "["+strconv.Itoa(len(t.things))+"] "+kind.Error()+" "+strconv.Quote(cut(name, 200)), n.is("editable") != ""
 	if is := statesOf(nodes, n, editable); len(is) > 0 {
 		words += " (" + strings.Join(is, ", ") + ")"
 	}
@@ -223,7 +226,7 @@ func (t *telling) thing(nodes map[string]*branch, n *branch, frame string) error
 	}
 	if role == "combobox" {
 		if options := optionsOf(nodes, n); len(options) > 0 {
-			t.say("고를 것: " + strings.Join(options[:min(len(options), 40)], " / "))
+			t.say(lang.Say("고를 것: %s", strings.Join(options[:min(len(options), 40)], " / ")))
 			return nil
 		}
 	}
@@ -234,13 +237,13 @@ func (t *telling) thing(nodes map[string]*branch, n *branch, frame string) error
 
 func statesOf(nodes map[string]*branch, n *branch, editable bool) (is []string) {
 	if editable && n.Value.String() == "" && textOf(nodes, n) == "" {
-		is = append(is, "비어 있음")
+		is = append(is, lang.Say("비어 있음"))
 	} else if editable {
-		is = append(is, "채워짐")
+		is = append(is, lang.Say("채워짐"))
 	}
 	for _, s := range states {
 		if n.is(s.name) == s.value {
-			is = append(is, s.words)
+			is = append(is, s.words.Error())
 		}
 	}
 	return is

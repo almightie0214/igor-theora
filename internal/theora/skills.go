@@ -32,16 +32,15 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 		Unused []string `json:"unused,omitempty"`
 		Error  string   `json:"error,omitempty"`
 	}
-	l := a.language()
 	installedSkills, installedPlugins, err := config.LoadSkills(a.home)
 	skills, plugins := []skillRow{}, []pluginRow{}
 	for _, s := range installedSkills {
-		skills = append(skills, skillRow{s, l.Error(s.Err)})
+		skills = append(skills, skillRow{s, errorText(s.Err)})
 	}
 	for _, p := range installedPlugins {
-		row := pluginRow{Plugin: p, Error: l.Error(p.Err)}
+		row := pluginRow{Plugin: p, Error: errorText(p.Err)}
 		for _, part := range p.Unused {
-			row.Unused = append(row.Unused, l.Error(part))
+			row.Unused = append(row.Unused, part.Error())
 		}
 		plugins = append(plugins, row)
 	}
@@ -49,7 +48,7 @@ func (a *consoleAPI) listSkills(*http.Request) (any, error) {
 	list := map[string]any{"skills": skills, "plugins": plugins, "size": utf8.RuneCountInString(conversation.SkillText(a.home)),
 		"dir": config.SkillKind.Dir(a.home), "ready": config.ReadySkills()}
 	if err != nil {
-		list["error"] = l.Error(err)
+		list["error"] = err.Error()
 	}
 	return list, nil
 }

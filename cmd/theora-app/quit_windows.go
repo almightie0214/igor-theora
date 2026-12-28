@@ -222,7 +222,7 @@ func requestQuit(home string, report func(string)) error {
 	if err = connectQuit(pipe, pid, report); err != nil {
 		return err
 	}
-	report(config.Language(home).Say("앱 프로세스 종료 대기"))
+	report(lang.Say("앱 프로세스 종료 대기"))
 	if _, err = windows.WaitForSingleObject(process, windows.INFINITE); err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func quitInstalled() error {
 	steps := make(chan string)
 	done := make(chan error, 1)
 	go func() { done <- requestQuit(home, func(s string) { steps <- s }) }()
-	last := config.Language(home).Say("앱과 서버의 종료 응답 대기")
+	last := lang.Say("앱과 서버의 종료 응답 대기")
 	idle := time.NewTimer(time.Minute)
 	defer idle.Stop()
 	fmt.Println(last)

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const upsertHandoff = `INSERT INTO handoffs(task_id, round, facts, interpretation) VALUES(?, ?, ?, ?)
@@ -25,14 +26,24 @@ func (s *Store) Decision(task string, d Decision) error {
 	return s.write(func(tx *sql.Tx) error { return d.insert(tx, task) })
 }
 
+func GateDefinitionPass(l lang.Language, digest string) (situation, choice string) {
+	return l.Say("검사 정의 확인"), l.Say("통과 %s", digest)
+}
+
 func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
-	var passed bool
-	err := s.db.QueryRow(`SELECT EXISTS(
-		SELECT 1 FROM tasks t JOIN decisions d ON d.task_id=t.id
-		WHERE t.repo=? AND d.kind='decision' AND d.actor='harness'
-			AND d.situation='검사 정의 확인' AND d.choice=?
-	)`, repo, "통과 "+digest).Scan(&passed)
-	return passed, err
+	// A translation change can only miss an old pass and safely rerun the checks.
+	for _, l := range lang.Languages() {
+		situation, choice := GateDefinitionPass(l, digest)
+		var passed bool
+		err := s.db.QueryRow(`SELECT EXISTS(
+			SELECT 1 FROM tasks t JOIN decisions d ON d.task_id=t.id
+			WHERE t.repo=? AND d.kind='decision' AND d.actor='harness' AND d.situation=? AND d.choice=?
+		)`, repo, situation, choice).Scan(&passed)
+		if err != nil || passed {
+			return passed, err
+		}
+	}
+	return false, nil
 }
 
 // insert records the decision. A landing or a stop is news for the conversations of its Task to report. Without any it waits
@@ -57,11 +68,11 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, notified)); err != nil {
 		return err
 	}
-	summary := d.Situation + " → " + d.Choice
+	summary := d.Situation + " → " + ChoiceText(d.Kind, d.Choice)
 	if canceled {
-		summary = "멈춤"
+		summary = lang.Say("멈춤")
 	} else if d.Actor == "provider" {
-		summary = d.Reason + " → " + d.Choice
+		summary = d.Reason + " → " + ChoiceText(d.Kind, d.Choice)
 	}
 	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {
 		return err
@@ -76,8 +87,8 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 
 // quiet tells that a Task which a schedule began had nothing to change. Nobody is told of a turn like that.
 func (d Decision) quiet(tx *sql.Tx, task string) (began bool, err error) {
-	if d.Choice == NothingToChange {
-		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schedule_runs WHERE item=?)", task).Scan(&began)
+	if d.Kind == "landing" {
+		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM schedule_runs s JOIN landings l ON s.item=l.task_id WHERE s.item=? AND l.complete AND l.push_result='unchanged')", task).Scan(&began)
 	}
 	return began, err
 }
@@ -136,7 +147,7 @@ func (s *Store) ChangeLimits(id string, spec, meter any, reason string) error {
 		if err := changedOne(tx.Exec("UPDATE tasks SET spec=?,meter=? WHERE id=?", jsonText{spec}, jsonText{meter}, id)); err != nil {
 			return err
 		}
-		d := Decision{Kind: "decision", Actor: "user", Situation: "Task 상한 변경", Choice: reason, Reason: "누적 사용량 유지", RecordedAt: stamp()}
+		d := Decision{Kind: "decision", Actor: "user", Situation: lang.Say("Task 상한 변경"), Choice: reason, Reason: lang.Say("누적 사용량 유지"), RecordedAt: stamp()}
 		return d.insert(tx, id)
 	})
 }

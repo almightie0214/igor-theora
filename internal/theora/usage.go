@@ -100,7 +100,7 @@ func (a *consoleAPI) usageReport(r *http.Request) (any, error) {
 	}
 	priced := pricedReport{Rows: []pricedRow{}, Total: report.Total, WrongPrices: map[string]string{}, ArchiveErrors: failures}
 	for name, err := range wrong {
-		priced.WrongPrices[name] = a.language().Error(err)
+		priced.WrongPrices[name] = err.Error()
 	}
 	for _, row := range report.Rows {
 		p := pricedRow{UsageRow: row, Payable: scope.By == "model" && provider.Payable(row.Provider)}

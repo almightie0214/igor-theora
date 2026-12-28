@@ -176,7 +176,7 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (bool, error) {
 	}
 	var notice string
 	if old.Status != "waiting" {
-		change := Decision{Kind: "decision", Actor: "harness", Situation: "Task 명세 변경", Choice: diffs, Reason: "새 명세를 적용함", RecordedAt: stamp()}
+		change := Decision{Kind: "decision", Actor: "harness", Situation: lang.Say("Task 명세 변경"), Choice: diffs, Reason: lang.Say("새 명세를 적용함"), RecordedAt: stamp()}
 		if err := recordSpecChange(tx, id, change); err != nil {
 			return false, err
 		}
@@ -185,7 +185,7 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (bool, error) {
 	if err := changedOne(tx.Exec("UPDATE tasks SET repo=?,base=?,spec=?,spec_notice=spec_notice||? WHERE id=?", repo, base, string(data), notice, id)); err != nil {
 		return false, err
 	}
-	if err := harnessEvent(tx, id, 0, "", "task_status", "명세를 바꿈"); err != nil {
+	if err := harnessEvent(tx, id, 0, "", "task_status", lang.Say("명세를 바꿈")); err != nil {
 		return false, err
 	}
 	return true, s.commit(tx)
@@ -211,7 +211,7 @@ func addTask(tx *sql.Tx, repo, base string, spec any, conversation string, words
 	if err != nil {
 		return "", err
 	}
-	if err := harnessEvent(tx, id, 0, "", "task_status", "등록함"); err != nil {
+	if err := harnessEvent(tx, id, 0, "", "task_status", lang.Say("등록함")); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -240,7 +240,7 @@ func specChanges(old, newSpec json.RawMessage) (string, error) {
 	var changes []string
 	for _, field := range slices.Sorted(maps.Keys(after)) {
 		if !bytes.Equal(before[field], after[field]) {
-			changes = append(changes, fmt.Sprintf("%s: %s → %s", field, cmp.Or(string(before[field]), "없음"), cmp.Or(string(after[field]), "없음")))
+			changes = append(changes, lang.Say("%s: %s → %s", field, cmp.Or(string(before[field]), lang.Say("없음")), cmp.Or(string(after[field]), lang.Say("없음"))))
 		}
 	}
 	return strings.Join(changes, "\n"), nil

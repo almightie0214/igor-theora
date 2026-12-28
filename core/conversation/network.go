@@ -48,27 +48,27 @@ func (l *live) serve(role string) {
 	}
 }
 
-func (x *executor) networkRule(host string) (bool, *lang.Text, bool) {
+func (x *executor) networkRule(host string) (bool, string, bool) {
 	l := x.l
 	l.settings.Lock()
 	defer l.settings.Unlock()
 	rules, err := l.loadRules()
 	if err != nil {
-		return false, lang.Textf("%s", err), true
+		return false, err.Error(), true
 	}
 	return rules.Network(l.c.Project, host)
 }
 
 // Session-start hooks have neither a user request to review nor a permission card.
-func (x *executor) hookNetwork(_ context.Context, host string, _ int, _ []string) (bool, *lang.Text) {
+func (x *executor) hookNetwork(_ context.Context, host string, _ int, _ []string) (bool, string) {
 	name, err := permission.NormalizeHost(host)
 	if err != nil {
-		return false, lang.Textf("%s", err)
+		return false, err.Error()
 	}
 	if allow, reason, ok := x.networkRule(name); ok {
 		return allow, reason
 	}
-	return false, lang.Textf("시작 훅의 허용 목록에 없는 호스트")
+	return false, lang.Say("시작 훅의 허용 목록에 없는 호스트")
 }
 
 func (x *executor) decideNetwork(ctx context.Context, host string, port int, commands []string) (bool, string) {
@@ -77,13 +77,13 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 		return false, err.Error()
 	}
 	if allow, reason, ok := x.networkRule(host); ok {
-		return allow, reason.Error()
+		return allow, reason
 	}
 	l := x.l
 	if kept, err := l.kept(l.c, Pending{Action: "web", Target: host}); err != nil {
 		return false, err.Error()
 	} else if kept != nil {
-		return true, "사람이 이 대화 동안 허용함"
+		return true, lang.Say("사람이 이 대화 동안 허용함")
 	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		for mode := l.currentMode(); permission.Unruled(mode) == "judge"; { // With full leave only a command that changes nothing is in a sandbox.
@@ -103,12 +103,12 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 			return false, err.Error()
 		}
 		if out != "" {
-			return false, "사람이 거부함"
+			return false, lang.Say("사람이 거부함")
 		}
-		return true, "사람이 허용함"
+		return true, lang.Say("사람이 허용함")
 	})
 	if override, rule, ok := x.networkRule(host); ok {
-		return override, rule.Error()
+		return override, rule
 	}
 	return allow, reason
 }
@@ -132,8 +132,8 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 	if p.Action == browserTool { // Its target is where it does something.
 		tool = p.Tool
 	}
-	blocked := "도구 호출 막힘: " + tool + " — "
-	denied := func() string { return blocked + "거부 규칙 " + p.Action + " " + d.Rule.Target }
+	blocked := func(reason string) string { return lang.Say("도구 호출 막힘: %s — %s", tool, reason) }
+	denied := func() string { return blocked(lang.Say("거부 규칙 %s %s", p.Action, d.Rule.Target)) }
 	if d.Effect == "deny" {
 		return denied(), nil
 	}
@@ -153,12 +153,12 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 		r := l.review(request, func() judge.Ruling {
 			call, err := l.requestedCall(ctx, tool, args)
 			if err != nil {
-				return judge.Ruling{Effect: "deny", Reason: lang.Textf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+				return judge.Ruling{Effect: "deny", Reason: lang.Errorf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 			}
 			return l.actionJudge(true).Asked(ctx, call)
 		})
 		if r.Effect == "deny" {
-			return blocked + r.Reason.Error(), nil
+			return blocked(r.Reason.Error()), nil
 		}
 	}
 	d, err = l.decision(p, mode)

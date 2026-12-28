@@ -77,7 +77,7 @@ type ConsolePort struct {
 }
 
 func ConsolePortFlag(flags *flag.FlagSet, port *ConsolePort) {
-	flags.Func("port", config.CurrentLanguage().Say("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
+	flags.Func("port", lang.Say("측정·시험용 포트 `N` (0은 자동 배정). 생략하면 홈에 기억한 포트 또는 %d부터 빈 포트를 찾아 저장합니다. 지정하면 저장값을 읽거나 바꾸지 않습니다.", firstConsolePort), func(raw string) error {
 		n, err := strconv.ParseUint(raw, 10, 16)
 		if err != nil {
 			return lang.Errorf("포트는 0부터 65535까지의 십진수로 지정하세요")
@@ -127,7 +127,7 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	guard := startWatcher(exe)
-	output := &consoleOutput{home: home, terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
+	output := &consoleOutput{terminal: stderr, clients: make(map[chan DesktopEvent]bool), progress: make(chan string, 32)}
 
 	api, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, output)
 	if err != nil {
@@ -178,7 +178,7 @@ func console(ctx context.Context, home, profile string, port ConsolePort, client
 func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint16) {
 	if ready == nil {
 		fmt.Fprint(a.output.terminal, "console: ")
-		writeLoginAddresses(a.output.terminal, a.language(), "http://"+a.addr+a.codes.issue(), a.codes.issue())
+		writeLoginAddresses(a.output.terminal, "http://"+a.addr+a.codes.issue(), a.codes.issue())
 	} else {
 		ready <- number
 	}
@@ -186,7 +186,7 @@ func (a *consoleAPI) announceConsole(ready chan<- uint16, number, previous uint1
 		a.output.failureNotice(a.portErr)
 	}
 	if previous != 0 && previous != number {
-		notice := a.language().Say("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
+		notice := lang.Say("기억한 포트(%d)가 사용 중이거나 예약되어 폰 연결 포트가 바뀌었습니다. 새 포트(%d)로 연결하려면 이 PC에서 다음 명령을 실행하세요.\ntailscale serve --bg http://%s", previous, number, a.addr)
 		fmt.Fprintln(a.output.terminal, notice)
 		a.output.publish(DesktopEvent{PortNotice: notice})
 	}
@@ -396,7 +396,7 @@ func (a *consoleAPI) followed(err error) {
 		return
 	}
 	if err != nil {
-		a.output.report(lang.Textf("상태 갱신 실패, 5초마다 다시 시도함"), err)
+		a.output.report(lang.Errorf("상태 갱신 실패, 5초마다 다시 시도함"), err)
 	}
 	a.settingsChanged()
 }
@@ -406,12 +406,12 @@ func (a *consoleAPI) followed(err error) {
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)
 	if err != nil {
-		a.output.report(lang.Textf("Task 결과 보고 확인 실패"), err)
+		a.output.report(lang.Errorf("Task 결과 보고 확인 실패"), err)
 		return after
 	}
 	for _, id := range ids {
 		if err := a.conversations.ReportTask(id); err != nil && a.ctx.Err() == nil {
-			a.output.report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
+			a.output.report(lang.Errorf("%s: Task 결과 보고 시작 실패", id), err)
 		}
 	}
 	return next

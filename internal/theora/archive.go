@@ -378,7 +378,7 @@ func (a *consoleAPI) reserve(p archivePaths, automatic bool) (finish func(error)
 	return func(err error) error {
 		wakeErr := wake()
 		if wakeErr != nil && err == nil { // A failed wake cannot undo an already published archive.
-			a.output.report(lang.Textf("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
+			a.output.report(lang.Errorf("%s 보관 후 미뤄 둔 Task 결과 보고 시작 실패", p.id), wakeErr)
 			return nil
 		}
 		return errors.Join(err, wakeErr)

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type server struct {
@@ -36,6 +38,7 @@ func Serve(pipe string) error {
 	if err := in.Decode(&init); err != nil {
 		return err
 	}
+	lang.Set(init.Language)
 	env, err := initialize(init)
 	if send := s.respond(response{ID: init.ID}, err); err != nil || send != nil {
 		return send
@@ -58,6 +61,7 @@ func Serve(pipe string) error {
 			}
 			return err
 		}
+		lang.Set(req.Language)
 		if err := s.dispatch(ctx, req); err != nil {
 			return err
 		}
@@ -147,11 +151,11 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 	case "cancel", "output", "stop", "status":
 		v, found := s.jobs.Load(req.Target)
 		if !found {
-			return s.respond(res, fmt.Errorf("unknown shell id %d", req.Target))
+			return s.respond(res, lang.Errorf("unknown shell id %d", req.Target))
 		}
 		p := v.(*process)
 		if req.Op != "cancel" && !p.background {
-			return s.respond(res, fmt.Errorf("shell id %d is not a background command", req.Target))
+			return s.respond(res, lang.Errorf("shell id %d is not a background command", req.Target))
 		}
 		if req.Op == "status" {
 			status, err := p.status()
@@ -206,7 +210,7 @@ func readFile(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("file exceeds %d byte limit", limit)
+		return nil, lang.Errorf("file exceeds %d byte limit", limit)
 	}
 	return data, err
 }
@@ -231,7 +235,8 @@ func fileRequest(req request, res *response) error {
 		res.Search, err = searchSource(req)
 		return err
 	case "lines":
-		data, err := readLines(req)
+		data, cut, err := readLines(req)
+		res.Truncated = cut
 		res.Data = []byte(data)
 		return err
 	default:

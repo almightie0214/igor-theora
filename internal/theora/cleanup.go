@@ -233,14 +233,14 @@ func watchConsole(home, profile string) error {
 	}
 	if err := errors.Join(recoverConsole(home, profile, db), db.Close()); err != nil {
 		path := filepath.Join(home, "data", "cleanup-error.txt")
-		return errors.Join(err, fileio.WriteFile(path, []byte(config.Language(home).Error(err)), 0600))
+		return errors.Join(err, fileio.WriteFile(path, []byte(err.Error()), 0600))
 	}
 	return nil
 }
 
 func recoverConsole(home, profile string, db *store.Store) error {
 	ctx := context.Background()
-	output := &consoleOutput{home: home, terminal: io.Discard, closing: true}
+	output := &consoleOutput{terminal: io.Discard, closing: true}
 	e, err := conversation.New(ctx, conversation.Options{Home: home, Profile: profile, Store: db, Report: output.report})
 	if err != nil {
 		return err

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -170,7 +169,7 @@ func (s *conversation) closeTurn(why error) {
 		}
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: " + why.Error()}
 		s.appendItem("tool_output", out)
-		s.record(Event{Item: &out, Offset: s.log.start(s.ids[len(s.ids)-1]), Interrupted: true})
+		s.record(Event{Item: &out, Offset: s.log.start(s.ids[len(s.ids)-1]), Interrupted: true, ToolFailed: true})
 	}
 	s.appendImages()
 	s.log.add("turn_end", why.Error(), nil)
@@ -217,7 +216,7 @@ func ReadOutputAt(ctx context.Context, path string, offset int64) (string, *line
 func ReadMemoAt(ctx context.Context, path string, offset int64) (Memo, error) {
 	row, err := readRowAt(ctx, path, offset)
 	if err == nil && row.Segment == nil {
-		err = fmt.Errorf("no compaction at %d", offset)
+		err = lang.Errorf("no compaction at %d", offset)
 	}
 	if err != nil {
 		return Memo{}, err

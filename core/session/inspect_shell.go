@@ -85,7 +85,10 @@ func (c *shellCommand) result(row entry[json.RawMessage], item codex.Item, bg ui
 		return
 	}
 	if f != nil {
-		c.Exit, c.Stopped, c.StopText, c.Error = f.Exit, f.Stopped, lang.Korean.Error(sandbox.StopText(f.Stopped)), f.Fault()
+		c.Exit, c.Stopped, c.Error = f.Exit, f.Stopped, f.Fault()
+		if why := sandbox.StopText(f.Stopped); why != nil {
+			c.StopText = why.Error()
+		}
 	}
 	c.collectOutput(item, row)
 }
@@ -119,7 +122,8 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 		return
 	}
 	for line := range strings.SplitSeq(head, "\n") {
-		if strings.HasPrefix(line, "네트워크 막힘: ") && !slices.Contains(c.Network, line) {
+		// WorkFact has no network field. Only the generated header precedes stdout.
+		if slices.ContainsFunc(blockedHeaders, func(prefix string) bool { return strings.HasPrefix(line, prefix) }) && !slices.Contains(c.Network, line) {
 			c.Network = append(c.Network, line)
 		}
 	}
@@ -132,7 +136,27 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 	c.addOutput(stderr)
 }
 
-var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (full output in |head and tail in |full output not saved: )([^\r\n]+) \.\.\.\]\n`)
+// The saved command has no network field, so its header is recognized in every language.
+var blockedHeaders = func() (prefixes []string) {
+	for _, l := range lang.Languages() {
+		before, _, _ := strings.Cut(l.Say("네트워크 막힘: %s — %s", "\x00", ""), "\x00")
+		prefixes = append(prefixes, before)
+	}
+	return prefixes
+}()
+
+var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (?:(?:full output|head and tail) in ([^\r\n]+)|full output not saved: [^\r\n]+) \.\.\.\]\n`)
+
+// OutputPaths lists the saved files linked from a tool result.
+func OutputPaths(output string) []string {
+	var paths []string
+	for _, m := range outputMarker.FindAllStringSubmatch(output, -1) {
+		if m[2] != "" {
+			paths = append(paths, m[2])
+		}
+	}
+	return paths
+}
 
 func (c *shellCommand) addOutput(data string) {
 	if data == "" {
@@ -144,8 +168,8 @@ func (c *shellCommand) addOutput(data string) {
 		if err == nil {
 			size = n
 			c.Truncated = true
-			if strings.HasSuffix(data[m[4]:m[5]], " in ") {
-				c.Files = append(c.Files, outputFile{strings.Clone(data[m[6]:m[7]]), n})
+			if m[4] >= 0 {
+				c.Files = append(c.Files, outputFile{strings.Clone(data[m[4]:m[5]]), n})
 			}
 			data = data[m[1]:]
 		}

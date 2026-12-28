@@ -64,15 +64,20 @@ func (e *Engine) Attentions() map[string]Attention {
 }
 
 // Attend works out again what the given conversations and Tasks show and tells what changed.
-func (e *Engine) Attend(ids ...string) error { return e.attend(ids, false) }
+func (e *Engine) Attend(ids ...string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return e.attend(ids, false)
+}
+
+// RefreshAttention rereads every item, including events that just arrived.
+func (e *Engine) RefreshAttention() error { return e.attend(nil, false) }
 
 // Restored attends to an item that came back from the archive. What it told before is no news.
 func (e *Engine) Restored(id string) error { return e.attend([]string{id}, true) }
 
 func (e *Engine) attend(ids []string, restored bool) error {
-	if len(ids) == 0 {
-		return nil
-	}
 	e.attentionMu.Lock()
 	defer e.attentionMu.Unlock()
 	now, err := e.readAttention(ids)
@@ -171,10 +176,9 @@ func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 		return nil, err
 	}
 	now := make(map[string]Attention, len(conversations)+len(tasks))
-	language := e.language()
 	running := make(map[string][]string)
 	for _, t := range tasks {
-		now[t.ID] = taskAttention(language, t)
+		now[t.ID] = taskAttention(t)
 		if now[t.ID].State == "work" {
 			running[t.ID] = []string{t.ID + " " + t.Title}
 			if t.Origin != "" {
@@ -183,7 +187,7 @@ func (e *Engine) readAttention(ids []string) (map[string]Attention, error) {
 		}
 	}
 	for _, c := range conversations {
-		a := e.conversationAttention(language, c, append(running[c.ID], running[c.Task]...))
+		a := e.conversationAttention(c, append(running[c.ID], running[c.Task]...))
 		if c.Until != "" {
 			if a, err = e.putOff(c, a); err != nil {
 				return nil, err
@@ -216,17 +220,17 @@ func (e *Engine) putOff(c store.Conversation, a Attention) (Attention, error) {
 }
 
 // conversationAttention goes from what holds the conversation up to what can wait. running are its Tasks at work.
-func (e *Engine) conversationAttention(language lang.Language, c store.Conversation, running []string) Attention {
+func (e *Engine) conversationAttention(c store.Conversation, running []string) Attention {
 	pending, _, progress := e.snapshot(&c)
 	switch {
 	case pending != nil:
-		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(language), Ask: pending.ID, news: c.StatusID}
+		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID}
 	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking" || c.Status == "rewinding":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {
 			since = progress.WorkingSince.UTC().Format(time.RFC3339Nano)
 		}
-		return Attention{State: "work", Kind: "work", Since: since, Line: progress.line(language)}
+		return Attention{State: "work", Kind: "work", Since: since, Line: progress.line()}
 	}
 	a := Attention{State: "seen", Since: c.StatusAt, Line: cmp.Or(c.Error, c.Answer), news: c.AnswerID}
 	if c.Status == "error" {
@@ -238,16 +242,16 @@ func (e *Engine) conversationAttention(language lang.Language, c store.Conversat
 	case c.Unread:
 		a.State, a.Kind = "wait", "answer"
 	case c.Missed != "":
-		a.State, a.Kind, a.Since, a.Line = "wait", "late", c.Missed, language.Say("정한 때가 지나 보내지 않은 말이 있습니다")
+		a.State, a.Kind, a.Since, a.Line = "wait", "late", c.Missed, lang.Say("정한 때가 지나 보내지 않은 말이 있습니다")
 	case len(running) > 0:
 		a.State, a.Kind, a.Line = "work", "task", strings.Join(running, " · ")
 	}
 	return a
 }
 
-func taskAttention(language lang.Language, t store.TaskSummary) Attention {
+func taskAttention(t store.TaskSummary) Attention {
 	if t.Display == "running" || t.Display == "landing" {
-		a := Attention{State: "work", Kind: "task", Since: t.CreatedAt, Line: language.Say("회차 %d", t.Round)}
+		a := Attention{State: "work", Kind: "task", Since: t.CreatedAt, Line: lang.Say("회차 %d", t.Round)}
 		// A run that is still getting ready has only its last event.
 		if since := cmp.Or(t.RunningSince, t.LastEvent); since != nil {
 			a.Since = *since
@@ -261,10 +265,10 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 	if t.End.Kind == "landing" {
 		a.Line = t.End.Choice
 	}
-	a.Line = store.Line(strings.Join(append(store.ExceptionLabels(language, t.Exceptions), a.Line), " · "), 300)
+	a.Line = store.Line(strings.Join(append(store.ExceptionLabels(t.Exceptions), a.Line), " · "), 300)
 	if t.End.Unseen {
 		a.State, a.Kind = "wait", "task"
-		if t.End.Choice == "error" || t.End.Choice == "interrupted" {
+		if t.End.Kind == "stop" && (t.End.Choice == "error" || t.End.Choice == "interrupted") {
 			a.Kind = "error"
 		}
 	}
@@ -272,13 +276,13 @@ func taskAttention(language lang.Language, t store.TaskSummary) Attention {
 }
 
 // line is what the person decides on: the question, the command or the file, or else what the tool would do.
-func (p *Pending) line(l lang.Language) string {
+func (p *Pending) line() string {
 	text := p.Name
 	switch {
 	case p.Kind == "question":
 		text = p.Questions[0].Question
 	case p.Kind == "plan":
-		text = l.Say("계획 · %s", p.Name)
+		text = lang.Say("계획 · %s", p.Name)
 	case p.Action == "shell" || p.Action == "write":
 		text = p.Target
 	}
@@ -286,18 +290,18 @@ func (p *Pending) line(l lang.Language) string {
 }
 
 // line says what the turn is at.
-func (p Progress) line(l lang.Language) string {
+func (p Progress) line() string {
 	switch {
 	case p.Compacting:
-		return l.Say("컨텍스트 압축 중")
+		return lang.Say("컨텍스트 압축 중")
 	case p.Retry != nil:
-		return l.Say("곧 다시 시도")
+		return lang.Say("곧 다시 시도")
 	case p.Command != nil:
 		return p.Command.Line
 	case p.Activity != "":
 		return p.Activity
 	case p.Thinking != nil:
-		return cmp.Or(p.Thinking.Title, l.Say("생각 중"))
+		return cmp.Or(p.Thinking.Title, lang.Say("생각 중"))
 	}
 	return ""
 }

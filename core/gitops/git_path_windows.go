@@ -130,7 +130,7 @@ func physicalPath(path string) (string, error) {
 			return path, nil
 		}
 	}
-	return "", errors.New("too many directory links in project path")
+	return "", lang.Errorf("too many directory links in project path")
 }
 
 func replaceLinkPart(path string) (string, bool, error) {

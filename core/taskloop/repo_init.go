@@ -3,7 +3,6 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,21 +33,21 @@ func (g Task) PlanRepoInit(ctx context.Context) (*RepoInit, error) {
 	if _, err := userIdentity(ctx, g.Repo); err != nil {
 		return nil, lang.Errorf("첫 커밋의 Git 사용자 이름·메일 확인 실패: %w\n설정: git config --global user.name \"이름\" / git config --global user.email \"메일\"", err)
 	}
-	include := ".gitignore가 없어 전부 담음"
+	include := lang.Say(".gitignore가 없어 전부 담음")
 	if ignored {
-		include = ".gitignore가 빼는 파일은 담지 않음"
+		include = lang.Say(".gitignore가 빼는 파일은 담지 않음")
 	}
 	if junctions := len(paths) - 1; junctions > 0 {
-		include += fmt.Sprintf(" · 정션 %d개는 담지 않음", junctions)
+		include += " · " + lang.Say("정션 %d개는 담지 않음", junctions)
 	}
-	p.Steps = append(p.Steps, "이 폴더에 git 저장소를 만듦 (git init, 브랜치 "+g.Base+")")
+	p.Steps = append(p.Steps, lang.Say("이 폴더에 git 저장소를 만듦 (git init, 브랜치 %s)", g.Base))
 	p.commands = append(p.commands, repoInitCommand{args: []string{"init", "--template=", "--initial-branch=" + g.Base}})
-	p.Steps = append(p.Steps, "폴더의 파일을 첫 커밋으로 담음 · "+include)
+	p.Steps = append(p.Steps, lang.Say("폴더의 파일을 첫 커밋으로 담음 · %s", include))
 	p.commands = append(p.commands,
 		repoInitCommand{args: []string{"add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"}, input: []byte(strings.Join(paths, "\x00") + "\x00")},
-		repoInitCommand{args: []string{"-c", "maintenance.auto=false", "-c", "user.useConfigOnly=true", "commit", "--allow-empty", "--no-gpg-sign", "-m", "첫 커밋"}},
+		repoInitCommand{args: []string{"-c", "maintenance.auto=false", "-c", "user.useConfigOnly=true", "commit", "--allow-empty", "--no-gpg-sign", "-m", lang.Say("첫 커밋")}},
 	)
-	p.Steps = append(p.Steps, "원격은 만들지 않음 · push하지 않음")
+	p.Steps = append(p.Steps, lang.Say("원격은 만들지 않음 · push하지 않음"))
 	return p, nil
 }
 

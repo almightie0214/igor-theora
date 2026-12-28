@@ -112,12 +112,12 @@ func (b *budget) begin(call invocation) (func(*codex.Response) error, error) {
 	key := call.Provider + "/" + call.Model
 	if b.costLimit() > 0 && !pricedProtocol(call.Provider) {
 		b.reason = "price_missing"
-		b.problem = fmt.Sprintf("%s 제공자의 비용 계산에 필요한 사용량 형식이 정의되지 않았습니다", key)
+		b.problem = lang.Say("%s 제공자의 비용 계산에 필요한 사용량 형식이 정의되지 않았습니다", key)
 		return nil, b.halt(errLimit)
 	}
 	if _, ok := b.prices[key]; !ok && b.costLimit() > 0 {
 		b.reason = "price_missing"
-		b.problem = fmt.Sprintf("%s 단가가 없거나 잘못 적혔습니다. Task의 ‘상한 변경’에서 단가를 적고 상한을 다시 저장하세요", key)
+		b.problem = lang.Say("%s 단가가 없거나 잘못 적혔습니다. Task의 ‘상한 변경’에서 단가를 적고 상한을 다시 저장하세요", key)
 		b.wantsPrice(key)
 		return nil, b.halt(errLimit)
 	}
@@ -339,7 +339,7 @@ func (b *budget) close(result *Result) error {
 	}
 	if b.reason == "usage_unknown" || b.reason == "usage_pending" || b.reason != "" && result.Reason != "passed" {
 		result.Reason = b.reason
-		result.Detail = fmt.Sprintf("%s · 캐시 제외 토큰 %d개 · 환산 %s달러 · 누적 %.3f초 · 미확인 %d건", b.explanation(), b.Tokens, b.Cost, b.Elapsed.Seconds(), b.Missing+len(b.Calls))
+		result.Detail = lang.Say("%s · 캐시 제외 토큰 %d개 · 환산 %s달러 · 누적 %.3f초 · 미확인 %d건", b.explanation(), b.Tokens, b.Cost, b.Elapsed.Seconds(), b.Missing+len(b.Calls))
 	}
 	result.Meter = b.meter
 	return errors.Join(b.failure, b.db.SaveMeter(b.id, b.meter))
@@ -415,17 +415,17 @@ func saveLimits(db *store.Store, id string, task Task, m meter, cost int64) erro
 func (b *budget) explanation() string {
 	switch b.reason {
 	case "usage_unknown":
-		return "제공자 응답에 사용량이 없거나 호출과 연결할 수 없어 종료했습니다"
+		return lang.Say("제공자 응답에 사용량이 없거나 호출과 연결할 수 없어 종료했습니다")
 	case "usage_pending":
-		return "제공자 사용량 확인 대기 중입니다. 다시 실행하면 확인합니다"
+		return lang.Say("제공자 사용량 확인 대기 중입니다. 다시 실행하면 확인합니다")
 	case "price_missing":
 		return b.problem
 	}
 	var labels []string
 	for _, limit := range b.Limits {
-		labels = append(labels, map[string]string{"token_limit": "토큰", "cost_limit": "비용", "time_limit": "실행 시간"}[limit])
+		labels = append(labels, map[string]string{"token_limit": lang.Say("토큰"), "cost_limit": lang.Say("비용"), "time_limit": lang.Say("실행 시간")}[limit])
 	}
-	return strings.Join(labels, ", ") + " 상한에 도달했습니다. 누계보다 높게 설정한 뒤 재개하세요"
+	return lang.Say("%s 상한에 도달했습니다. 누계보다 높게 설정한 뒤 재개하세요", strings.Join(labels, ", "))
 }
 
 func recordInterruption(db *store.Store, id string, state *store.TaskRun) error {
@@ -440,7 +440,7 @@ func recordInterruption(db *store.Store, id string, state *store.TaskRun) error 
 	if err := db.SaveMeter(id, m); err != nil {
 		return err
 	}
-	return db.Decision(id, store.Decision{Kind: "decision", Actor: "harness", Situation: "비정상 종료", Choice: "실행 시간 추정", Reason: "중단을 발견한 시각까지 포함하여 실제보다 길 수 있습니다", RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	return db.Decision(id, store.Decision{Kind: "decision", Actor: "harness", Situation: lang.Say("비정상 종료"), Choice: lang.Say("실행 시간 추정"), Reason: lang.Say("중단을 발견한 시각까지 포함하여 실제보다 길 수 있습니다"), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // The usage ledger is authoritative across restarts and rate supplements.

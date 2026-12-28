@@ -96,7 +96,7 @@ func (r *reviewer) brief(ctx context.Context, limit int) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "language: %s\n\nchanges:\n%s\n", r.language().Name(), strings.Join(countLines(r.files), "\n"))
+	fmt.Fprintf(&out, "language: %s\n\nchanges:\n%s\n", lang.Current().Name(), strings.Join(countLines(r.files), "\n"))
 	if rules != "" {
 		fmt.Fprintf(&out, "\nrules (AGENTS.md):\n%s\n", rules)
 	}
@@ -210,7 +210,7 @@ func numbered(text string, first, last int) string {
 			break
 		}
 		if n-first >= reviewLines || out.Len()+len(line) > reviewRead {
-			fmt.Fprintf(&out, "… cut before line %d\n", n)
+			fmt.Fprintln(&out, lang.Say("… cut before line %d", n))
 			break
 		}
 		fmt.Fprintf(&out, "%d:%s\n", n, strings.TrimRight(line, "\r\n"))
@@ -260,7 +260,7 @@ func (r *reviewer) report() session.HarnessTool {
 			return session.ToolResult{}, ctx.Err()
 		}
 		if err != nil {
-			return session.ToolResult{Text: "error: " + err.Error()}, nil
+			return session.ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 		}
 		r.found = found
 		return session.ToolResult{Text: "ok", End: session.Reported}, nil

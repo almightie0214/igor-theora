@@ -127,7 +127,7 @@ func (l *live) compactAsked() (bool, string) {
 func (l *live) compacting() {
 	l.mu.Lock()
 	l.progress.Compacting = true
-	l.status("working", "컨텍스트 압축 중") // Also when it comes before the first request of a turn.
+	l.status("working", lang.Say("컨텍스트 압축 중")) // Also when it comes before the first request of a turn.
 	l.mu.Unlock()
 	l.progressChanged()
 }

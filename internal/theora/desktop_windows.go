@@ -96,6 +96,9 @@ func (s *DesktopSession) Listen(receive func(DesktopEvent), connection func(erro
 		if e.Sequence != 0 {
 			after = e.Sequence
 		}
+		if e.Language != "" && s.done == nil {
+			lang.Set(e.Language)
+		}
 		receive(e)
 	}
 	stream := s.stream

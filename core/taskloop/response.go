@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (r *run) recordResponse(piece, role, path string, e session.Event) error {
@@ -18,10 +20,10 @@ func (r *run) recordResponse(piece, role, path string, e session.Event) error {
 		Tried  []codex.Tried `json:"tried,omitempty"`
 		*codex.FailureDetail
 	}{Status: cmp.Or(resp.Status, "completed"), Tried: resp.Tried}
-	summary := fmt.Sprintf("%s/%s %s, %d items", resp.Provider, resp.Model, data.Status, len(resp.Items))
+	summary := lang.Say("%s/%s %s, %d items", resp.Provider, resp.Model, store.StateText(data.Status), len(resp.Items))
 	switch {
 	case errors.Is(e.Err, context.Canceled):
-		data.Status, summary = "canceled", "모델 요청 취소"
+		data.Status, summary = "canceled", lang.Say("모델 요청 취소")
 	case e.Err != nil:
 		data.Status = "failed"
 		data.FailureDetail = &codex.DescribeFailure(e.Err).FailureDetail

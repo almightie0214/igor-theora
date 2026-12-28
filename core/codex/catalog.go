@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"path"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Model holds catalog metadata. A nil list means the provider did not report it.
@@ -62,7 +64,7 @@ type effortLevels []string
 func (levels *effortLevels) UnmarshalJSON(data []byte) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	if start, err := d.Token(); err != nil || start != json.Delim('{') {
-		return errors.New("invalid effort capability")
+		return lang.Errorf("invalid effort capability")
 	}
 	*levels = effortLevels{}
 	for d.More() {

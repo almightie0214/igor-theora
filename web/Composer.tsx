@@ -212,16 +212,14 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   // side meanwhile keeps the focus there.
   const back = () => requestAnimationFrame(() => {if (!field.current?.closest('.panes > :not(.on)')) field.current?.focus()})
   // What the arrows show of the words sent here; anything typed ends it.
-  const shown = useRef<number>(null), recalled = useRef<PanelComment[]>([])
+  const shown = useRef<number>(null)
   function recall(step: -1 | 1) {
     if (shown.current === null && (text || step > 0) || !view) return false
-    const sent = [...view.items,...view.sent].flatMap(it => it.kind === 'human' && it.text ? [it.again ?? {text: it.text, comments: []}] : [])
+    const sent = [...view.items,...view.sent].flatMap(it => it.kind === 'human' && it.text ? [it.text] : [])
     const at = Math.max(0,(shown.current ?? sent.length) + step)
     if (!sent.length) return false
     shown.current = at < sent.length ? at : null
-    const {text: words, comments} = sent[at] ?? {text: '', comments: []}, others = draft.comments().filter(c => !recalled.current.includes(c))
-    recalled.current = comments
-    draft.change({text: words, comments: [...others, ...comments]})
+    draft.change({text: sent[at] ?? ''})
     return true
   }
   const locked = modeBusy || busy
@@ -283,7 +281,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
         <span>{oneLine(aside.text) || say('붙인 것 {n}개', {n: aside.files.length + aside.comments.length})}</span></button>
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
     {view && <PullRow view={view}/>}
-    {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.bring}/>}
+    {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.add}/>}
     <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) void attachments(list)})}>
     {menu.list}
     {view && <Looking conversation={view.id}/>}
@@ -334,5 +332,5 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
     {timing && <PickTime title={say('나중에 보내기')} pick={at => void send('',at)} close={() => {setTiming(false); if (!touch) back()}}/>}
     {pulling && view && <PullWindow of={view} others={comparedWith(conversations, view)} navigate={navigate} close={() => {setPulling(false); if (!touch) back()}}/>}
     {allowed && <Suspense fallback={null}><Allowed conversation={view!.id} close={() => {setAllowed(false); back()}} changed={refresh}/></Suspense>}
-    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.bring(words); back()}}/></Suspense>}</div>
+    {finding && <Suspense fallback={null}><PastWords conversation={view?.id || ''} repo={view ? view.playground ? '' : view.project : repo} close={() => setFinding(false)} use={words => {setFinding(false); draft.add(words); back()}}/></Suspense>}</div>
 }

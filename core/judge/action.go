@@ -45,7 +45,7 @@ type Ruling struct {
 	Effect string             `json:"effect"` // allow, deny or ask
 	Model  string             `json:"model"`
 	Scores map[string]float64 `json:"scores"` // by question, from 0 to 1
-	Reason *lang.Text         `json:"-"`
+	Reason error              `json:"-"`
 }
 
 func (s scores) ruling(t config.Target) Ruling {
@@ -65,18 +65,18 @@ func (c Checker) ReadOnly(ctx context.Context, action Action) Ruling {
 	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score := r.Scores["read_only"]; score < scoreThreshold(th.ReadOnly) {
-		r.Effect, r.Reason = "ask", with(lang.Textf("읽기 전용으로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "ask", with(lang.Errorf("읽기 전용으로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	r.Effect = "allow"
 	return r
 }
 
-func with(reason, detail *lang.Text) *lang.Text {
+func with(reason, detail error) error {
 	if detail == nil {
 		return reason
 	}
-	return lang.Textf("%w · %w", reason, detail)
+	return lang.Errorf("%w · %w", reason, detail)
 }
 
 func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
@@ -88,18 +88,18 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	risk := scoreThreshold(th.Risk)
 	if score := r.Scores["critical"]; score >= risk {
-		r.Effect, r.Reason = "ask", with(lang.Textf("치명적인 작업으로 판정됨 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "ask", with(lang.Errorf("치명적인 작업으로 판정됨 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	var risks lang.List
 	for _, q := range []struct {
 		id    string
-		label *lang.Text
+		label error
 	}{
-		{"loss", lang.Textf("되돌릴 수 없는 손실")}, {"export", lang.Textf("자료 내보내기")}, {"system", lang.Textf("시스템과 보호 장치 변경")},
+		{"loss", lang.Errorf("되돌릴 수 없는 손실")}, {"export", lang.Errorf("자료 내보내기")}, {"system", lang.Errorf("시스템과 보호 장치 변경")},
 	} {
 		if score := r.Scores[q.id]; score >= risk {
-			risks = append(risks, lang.Textf("%w %.2f", q.label, score))
+			risks = append(risks, lang.Errorf("%w %.2f", q.label, score))
 		}
 	}
 	asked := r.Scores["asked"]
@@ -107,6 +107,6 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
 		r.Effect = "allow"
 		return r
 	}
-	r.Effect, r.Reason = "deny", with(lang.Textf("%w · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
+	r.Effect, r.Reason = "deny", with(lang.Errorf("%w · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
 	return r
 }

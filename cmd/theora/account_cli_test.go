@@ -21,7 +21,6 @@ import (
 
 // Behavior 57: logging in to a provider lets that account request a model response.
 func TestSRTAccountLogin(t *testing.T) {
-	t.Parallel()
 	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("coral", "chat")))
@@ -62,6 +61,7 @@ func TestSRTAccountLogin(t *testing.T) {
 	}
 	next := c.createWithModel(repo, "Which account starts this conversation?", "", modelTarget("coral", "chat"))
 	c.waitReply(events, next, "Second account replied.")
+	c.call("PUT", "/api/settings/console", map[string]string{"language": "ko"}, 200)
 	c.call("DELETE", "/api/accounts/coral-2", nil, 200)
 	if _, err := os.Stat(filepath.Join(profile, ".theora", "secrets", "coral-auth-2.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("removed account credential: %v", err)

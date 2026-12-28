@@ -30,7 +30,7 @@ func (e *Engine) left(ctx context.Context, c store.Conversation, touched bool) {
 	if err == nil {
 		e.Listed(c.ID)
 	} else if ctx.Err() == nil {
-		e.Report(lang.Textf("바뀐 줄과 브랜치를 목록에 남기지 못함"), err)
+		e.Report(lang.Errorf("바뀐 줄과 브랜치를 목록에 남기지 못함"), err)
 	}
 }
 

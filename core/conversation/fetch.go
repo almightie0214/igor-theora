@@ -96,7 +96,7 @@ func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error
 		return "", lang.Errorf("offset이 글 길이를 넘음")
 	}
 	end := min(len(p.text), args.Offset+30000)
-	return fmt.Sprintf("출처 %s\noffset %d..%d / %d\n%s", p.source, args.Offset, end, len(p.text), string(p.text[args.Offset:end])), nil
+	return lang.Say("출처 %s\noffset %d..%d / %d\n%s", p.source, args.Offset, end, len(p.text), string(p.text[args.Offset:end])), nil
 }
 
 const fetchLimit = 4 << 20

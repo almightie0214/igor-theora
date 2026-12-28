@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type pieceEvent struct {
@@ -34,7 +35,7 @@ func (r *run) hearWords() error {
 				if r.ctx.Err() != nil {
 					return
 				}
-				if err := r.decide("decision", "harness", "사람의 말을 듣지 못함", "조각이 끝나거나 물을 때 전함", err.Error()); err != nil {
+				if err := r.decide("decision", "harness", lang.Say("사람의 말을 듣지 못함"), lang.Say("조각이 끝나거나 물을 때 전함"), err.Error()); err != nil {
 					r.abort(err)
 				}
 				return
@@ -62,13 +63,13 @@ func (r *run) wait(ctx context.Context, id string) toolResult {
 		changed, running := r.changed, r.runningLocked()
 		r.mu.Unlock()
 		if !waiting {
-			return reject("no pending event or active piece to wait for")
+			return reject(lang.Say("no pending event or active piece to wait for"))
 		}
 		// What the person said follows this result, as it does any other.
 		if told, err := r.opts.Store.Told(r.task.ID); err != nil {
 			return output("", err)
 		} else if told {
-			return output(jsonText(map[string]any{"human": "사람의 말이 와 있습니다. 이 결과에 이어서 전합니다.", "running": running}), nil)
+			return output(jsonText(map[string]any{"human": lang.Say("사람의 말이 와 있습니다. 이 결과에 이어서 전합니다."), "running": running}), nil)
 		}
 		select {
 		case <-ctx.Done():
@@ -107,7 +108,7 @@ func (r *run) ask(ctx context.Context, p *piece, question string) toolResult {
 }
 func (r *run) answer(ctx context.Context, a toolArgs) toolResult {
 	res := r.deliverAnswer(a.values["piece"], a.values["text"], a.values["reason"])
-	if res.err == nil && res.text == "ok" && a.wait {
+	if res.err == nil && !res.rejected && a.wait {
 		return r.wait(ctx, "")
 	}
 	return res
@@ -118,7 +119,7 @@ func (r *run) deliverAnswer(id, text, reason string) toolResult {
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
 	if p == nil || p.Status != "asking" {
-		return reject("piece is not waiting for an answer")
+		return reject(lang.Say("piece is not waiting for an answer"))
 	}
 	if reason != "" {
 		if err := r.decideLocked("decision", "orchestrator", p.Question, text, reason); err != nil {
@@ -134,7 +135,7 @@ func (r *run) deliverAnswer(id, text, reason string) toolResult {
 		return output("", err)
 	}
 	if reason != "" {
-		text += "\n근거: " + reason
+		text += "\n" + lang.Say("근거: %s", reason)
 	}
 	ch <- text
 	return output("ok", nil)

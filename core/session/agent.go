@@ -146,7 +146,7 @@ func (a *agentTurn) said(text string) error {
 
 func (a *agentTurn) invoke(caller context.Context, name, args string) (agentcli.ToolResult, error) {
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
-		return agentcli.ToolResult{Text: "error: 종료된 세션"}, nil
+		return agentcli.ToolResult{Failed: true, Text: "error: " + lang.Say("종료된 세션")}, nil
 	}
 	// The agent may stop waiting for a call (its own time limit or an interrupt). Stop the tool
 	// then, so no card waits for an answer nobody will read, while the turn goes on.
@@ -177,11 +177,11 @@ func (a *agentTurn) runCall(ctx context.Context, call codex.Item) agentcli.ToolR
 	batch := a.nextBatch(ctx, []codex.Item{call}, false)
 	if ctx.Err() != nil && a.ctx.Err() == nil {
 		// Record what the agent got: no result.
-		batch[0].result, batch[0].report, batch[0].err, batch[0].image = ToolResult{Text: "error: 에이전트가 결과를 기다리지 않고 도구 호출을 끊음"}, nil, nil, nil
+		batch[0].result, batch[0].report, batch[0].err, batch[0].image = ToolResult{Failed: true, Text: "error: " + lang.Say("에이전트가 결과를 기다리지 않고 도구 호출을 끊음")}, nil, nil, nil
 		batch[0].cut = true
 	}
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
-	out := agentcli.ToolResult{Text: batch[0].result.Text}
+	out := agentcli.ToolResult{Text: batch[0].result.Text, Failed: batch[0].result.Failed}
 	if img := batch[0].image; img != nil && a.err == nil && ctx.Err() == nil {
 		// MCP replies immediately, not at the next direct API tool batch.
 		// Persist the same images now for resume and cross-provider handoff.
@@ -209,9 +209,9 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 		if len(a.tail) == before {
 			continue
 		}
-		label := "[작업 중에 사람이 보낸 말]"
+		label := lang.Say("[작업 중에 사람이 보낸 말]")
 		if m.From == "harness" {
-			label = "[하네스 알림]"
+			label = lang.Say("[하네스 알림]")
 		}
 		out.Text += "\n\n" + label + "\n" + m.Text
 		out.Images = append(out.Images, m.Images...)
@@ -236,7 +236,7 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 			a.recordChange(paths[0])
 		}
 	}
-	result := toolRun{result: ToolResult{Text: output}, work: a.work}
+	result := toolRun{result: ToolResult{Text: output, Failed: t.Status == "failed"}, work: a.work}
 	if t.Status == "completed" {
 		result.change = t.Change
 	}
@@ -371,7 +371,7 @@ func (c nativeCall) shell() (string, error) {
 func NativeShell(input string) (string, error) {
 	c, ok := readNative(input)
 	if !ok {
-		return "", errors.New("the call names no single command and folder")
+		return "", lang.Errorf("the call names no single command and folder")
 	}
 	return c.shell()
 }
@@ -452,5 +452,5 @@ func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, na
 			Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent}}
 	}
 	refused, err := a.Permit(ctx, asks)
-	return err == nil && !slices.ContainsFunc(refused, func(out string) bool { return out != "" }), err
+	return err == nil && !slices.ContainsFunc(refused, func(out ToolResult) bool { return out.Text != "" }), err
 }

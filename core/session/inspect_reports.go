@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type reportLine struct {
@@ -61,26 +62,26 @@ func (r Report) Text() string {
 		lines = append(lines, r.Summary)
 	}
 	if r.Findings != nil && len(r.Findings) == 0 {
-		lines = append(lines, "지적 없음")
+		lines = append(lines, lang.Say("지적 없음"))
 	}
 	for _, f := range r.Findings {
-		lines = append(lines, fmt.Sprintf("#%d %s\n관찰 · %s\n기대 · %s", f.Number, f.Location, f.Observation, f.Expected))
+		lines = append(lines, lang.Say("#%d %s\n관찰 · %s\n기대 · %s", f.Number, f.Location, f.Observation, f.Expected))
 	}
 	for _, d := range r.Dispositions {
-		action := "수정"
+		action := lang.Say("수정")
 		if d.Action == "rejected" {
-			action = "거절"
+			action = lang.Say("거절")
 		}
 		line := fmt.Sprintf("#%d %s · %s", d.Number, action, d.Reason)
 		if d.Cause != "" {
-			line += "\n원인 · " + d.Cause
+			line += "\n" + lang.Say("원인 · %s", d.Cause)
 		}
 		lines = append(lines, line)
 	}
 	for _, c := range r.Checks {
-		result := "미해결"
+		result := lang.Say("미해결")
 		if c.Closed {
-			result = "해결"
+			result = lang.Say("해결")
 		}
 		lines = append(lines, fmt.Sprintf("#%d %s · %s", c.Number, result, c.Reason))
 	}

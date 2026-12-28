@@ -92,7 +92,7 @@ func (a *consoleAPI) schedulesChanged() { a.publish("event: schedules\ndata: {}\
 
 // runFailed tells the person that a schedule could not even begin its turn, for no conversation does.
 func (a *consoleAPI) runFailed(s store.Schedule, why string) {
-	n, phones := a.announce(Notice{ID: "schedule-" + strconv.FormatInt(s.ID, 10), Path: "/now/schedules", Title: a.language().Say("예약 실패 · %s", s.Name), Body: why, news: true}, false)
+	n, phones := a.announce(Notice{ID: "schedule-" + strconv.FormatInt(s.ID, 10), Path: "/now/schedules", Title: lang.Say("예약 실패 · %s", s.Name), Body: why, news: true}, false)
 	if phones {
 		a.wg.Go(func() { a.push(n) })
 	}
@@ -103,7 +103,7 @@ func (a *consoleAPI) runFailed(s store.Schedule, why string) {
 func (a *consoleAPI) nothingToTell(id string) {
 	a.attend(id)
 	if err := a.putAway(a.ctx, id); err != nil && !stays(err) && a.ctx.Err() == nil {
-		a.output.report(lang.Textf("%s: 볼 것이 없는 예약의 대화를 보관하지 못함", id), err)
+		a.output.report(lang.Errorf("%s: 볼 것이 없는 예약의 대화를 보관하지 못함", id), err)
 	}
 	a.settingsChanged()
 	a.schedulesChanged()

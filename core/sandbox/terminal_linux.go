@@ -3,7 +3,6 @@ package sandbox
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -30,7 +29,7 @@ type terminalSys struct {
 func StartTerminal(worker string, shell Shell, dir string, cols, rows int) (*Terminal, error) {
 	cmd := exec.Command(worker, "terminal", shell.path)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color"), shell.env...)
+	cmd.Env = append(append(os.Environ(), "TERM=xterm-256color", "THEORA_WORKER_LANGUAGE="+string(lang.Current())), shell.env...)
 	// KeepTerminal's own errors; the shell writes to the terminal.
 	var failed strings.Builder
 	cmd.Stderr = &failed
@@ -167,7 +166,7 @@ func killChildren() ([]string, error) {
 		if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
 			return killed, lang.Errorf("터미널 프로세스 %d 끝내기 실패: %w", pid, err)
 		}
-		killed = append(killed, fmt.Sprintf("%d %s(상태 %s)", pid, name, state))
+		killed = append(killed, lang.Say("%d %s(상태 %s)", pid, name, state))
 	}
 	return killed, nil
 }

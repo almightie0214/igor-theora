@@ -113,16 +113,14 @@ func (s *Store) OrderWords(id string, order []int) error {
 		if len(words) != len(order) || len(words) == 0 {
 			return ErrWordGone
 		}
-		for _, table := range []string{"looking", "word_comments"} {
-			if _, err := tx.Exec("DELETE FROM "+table+" WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?))", id, jsonText{order}); err != nil {
-				return err
-			}
+		if _, err := tx.Exec("DELETE FROM looking WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?))", id, jsonText{order}); err != nil {
+			return err
 		}
 		for i, place := range words {
 			w := words[slices.IndexFunc(words, func(w HumanWord) bool { return w.Seq == order[i] })]
 			_, err := tx.Exec("UPDATE human_words SET body=?,images=?,files=?,delivery=?,recorded_at=? WHERE conversation_id=? AND seq=?",
 				w.Body, jsonText{w.Images}, jsonText{w.Files}, w.Delivery, w.RecordedAt, id, place.Seq)
-			if err = errors.Join(err, putBeside(tx, id, place.Seq, w)); err != nil {
+			if err = errors.Join(err, putLooking(tx, id, place.Seq, w.Looking)); err != nil {
 				return err
 			}
 		}

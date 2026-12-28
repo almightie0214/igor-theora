@@ -1,8 +1,6 @@
 package conversation
 
 import (
-	"database/sql"
-	"errors"
 	"sync"
 	"time"
 
@@ -89,7 +87,7 @@ func (e *Engine) LetWordGo(id string, seq int, was, text string) error {
 	e.rewording.Lock()
 	var err error
 	if text != was {
-		err = e.reword(id, seq, was, text)
+		err = e.Store.SetWordBody(id, seq, was, text)
 	}
 	kept := e.rewording.stay(waitingWord{id, seq}, nil)
 	e.rewording.Unlock()
@@ -97,25 +95,6 @@ func (e *Engine) LetWordGo(id string, seq int, was, text string) error {
 		e.goOnWithWords(id)
 	}
 	return err
-}
-
-// reword changes a waiting word from what the person saw. Comments that stand before it in their language stay, and text is
-// what comes after them.
-func (e *Engine) reword(id string, seq int, was, text string) error {
-	w, err := e.Store.HumanWord(id, seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return store.ErrWordGone
-	}
-	if err != nil {
-		return err
-	}
-	if seen, again := e.shown(w.Body, w.Comments); again != nil {
-		if seen != was {
-			return store.ErrWordGone
-		}
-		was, text = w.Body, withComments(lang.Korean, again.Comments, text)
-	}
-	return e.Store.SetWordBody(id, seq, was, text)
 }
 
 // goOnWithWords has a session at rest take what waited for the person. One that is not there leaves it waiting, as before,

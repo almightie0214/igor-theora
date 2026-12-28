@@ -11,21 +11,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type DesktopEvent struct {
-	At         time.Time `json:",omitzero"`
-	Notice     *Notice   `json:",omitempty"`
-	Sequence   uint64    `json:",omitempty"`
-	Error      string    `json:",omitempty"`
-	PortNotice string    `json:",omitempty"`
-	err        error     // what Error says
+	Language   lang.Language `json:",omitempty"`
+	At         time.Time     `json:",omitzero"`
+	Notice     *Notice       `json:",omitempty"`
+	Sequence   uint64        `json:",omitempty"`
+	Error      string        `json:",omitempty"`
+	PortNotice string        `json:",omitempty"`
+	err        error         // what Error says
 }
 
 type consoleOutput struct {
-	home     string
 	sequence uint64
 	closing  bool
 	failure  error
@@ -36,11 +35,11 @@ type consoleOutput struct {
 	clients  map[chan DesktopEvent]bool
 }
 
-func (o *consoleOutput) report(text *lang.Text, err error) {
+func (o *consoleOutput) report(text error, err error) {
 	if err != nil {
 		err = fmt.Errorf("%w: %w", text, err)
 	}
-	line := text.In(config.Language(o.home))
+	line := text.Error()
 	o.mu.Lock()
 	if o.closing && err != nil {
 		// The command and shutdown response already deliver the final error.
@@ -63,7 +62,7 @@ func (o *consoleOutput) report(text *lang.Text, err error) {
 }
 
 func (o *consoleOutput) failureNotice(err error) {
-	text := config.Language(o.home).Error(err)
+	text := err.Error()
 	fmt.Fprintln(o.terminal, text)
 	o.publish(DesktopEvent{Error: text, err: err})
 }
@@ -128,6 +127,7 @@ func (o *consoleOutput) stream(w http.ResponseWriter, r *http.Request) {
 			ch <- line
 		}
 	}
+	ch <- DesktopEvent{Language: lang.Current()}
 	o.clients[ch] = true
 	o.mu.Unlock()
 	defer func() { o.mu.Lock(); delete(o.clients, ch); o.mu.Unlock() }()

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -141,13 +142,13 @@ func analyze(diff snapshot.Diff, def Definition) []Flag {
 		old := cmp.Or(change.OldPath, change.Path)
 		lost := change.Status == "D" || !testName.MatchString(strings.ToLower(change.Path)) || counts[change.Path].Added < counts[old].Deleted
 		if testName.MatchString(strings.ToLower(old)) && lost {
-			flags = append(flags, Flag{"test_reduction", old, "test removed or reduced"})
+			flags = append(flags, Flag{"test_reduction", old, lang.Say("test removed or reduced")})
 		}
 		if !def.scoped(change.Path) && (change.OldPath == "" || !def.scoped(change.OldPath)) {
-			flags = append(flags, Flag{"unchecked", change.Path, "no check with paths covers this file"})
+			flags = append(flags, Flag{"unchecked", change.Path, lang.Say("no check with paths covers this file")})
 		}
 		if secrets[change.Path] {
-			flags = append(flags, Flag{"secret", change.Path, "added line matches a credential pattern"})
+			flags = append(flags, Flag{"secret", change.Path, lang.Say("added line matches a credential pattern")})
 		}
 	}
 	return flags
@@ -157,13 +158,13 @@ func pathFlags(name string, refs []string) []Flag {
 	var flags []Flag
 	lower := strings.ToLower(name)
 	if dependency.MatchString(path.Base(lower)) {
-		flags = append(flags, Flag{"dependency", name, "manifest or lockfile"})
+		flags = append(flags, Flag{"dependency", name, lang.Say("manifest or lockfile")})
 	}
 	if buildFile.MatchString(lower) {
-		flags = append(flags, Flag{"build", name, "CI, build or shell script"})
+		flags = append(flags, Flag{"build", name, lang.Say("CI, build or shell script")})
 	}
 	if gatePath(lower, refs) {
-		flags = append(flags, Flag{"gate", name, "gate definition, command path or test helper"})
+		flags = append(flags, Flag{"gate", name, lang.Say("gate definition, command path or test helper")})
 	}
 	return flags
 }

@@ -21,15 +21,15 @@ type Refused struct {
 }
 
 // Line is the notice a person reads.
-func (r Refused) Line() *lang.Text {
-	var what lang.List
+func (r Refused) Line() string {
+	var what []string
 	if len(r.PDFs) > 0 {
-		what = append(what, fmt.Errorf("PDF %s", strings.Join(r.PDFs, ", ")))
+		what = append(what, fmt.Sprintf("PDF %s", strings.Join(r.PDFs, ", ")))
 	}
 	if r.Images > 0 {
-		what = append(what, lang.Textf("그림 %d장", r.Images))
+		what = append(what, lang.Say("그림 %d장", r.Images))
 	}
-	return lang.Textf("모델 제공자가 받지 않아 기록에서 뺌: %w · %s", what, r.Cause)
+	return lang.Say("모델 제공자가 받지 않아 기록에서 뺌: %w · %s", strings.Join(what, " · "), r.Cause)
 }
 
 // refusal is the transcript form: every item before its row lost these kinds.
@@ -37,13 +37,6 @@ type refusal struct {
 	PDF    bool `json:"pdf,omitzero"`
 	Images bool `json:"images,omitzero"`
 }
-
-type refusalRow struct {
-	id int
-	refusal
-}
-
-const refusedPDF = "모델 제공자가 이 PDF를 받지 않아 내용이 전달되지 않았습니다."
 
 // strip returns the item without the refused kinds. A line in their place tells
 // the model what the person attached and that it never arrived.
@@ -54,13 +47,13 @@ func (k refusal) strip(item codex.Item, out *Refused) codex.Item {
 		for i, f := range item.Files {
 			if isPDF(f) {
 				out.PDFs = append(out.PDFs, f.Name)
-				item.Files[i] = codex.File{Name: f.Name, Mime: codex.MimeText, Data: []byte(refusedPDF)}
+				item.Files[i] = codex.File{Name: f.Name, Mime: codex.MimeText, Data: []byte(lang.Say("모델 제공자가 이 PDF를 받지 않아 내용이 전달되지 않았습니다."))}
 			}
 		}
 	}
 	if k.Images && len(item.Images) > 0 {
 		out.Images += len(item.Images)
-		item.Text = strings.TrimPrefix(fmt.Sprintf("%s\n[그림 %d장은 모델 제공자가 받지 않아 전달되지 않았습니다.]", item.Text, len(item.Images)), "\n")
+		item.Text = strings.TrimPrefix(lang.Say("%s\n[그림 %d장은 모델 제공자가 받지 않아 전달되지 않았습니다.]", item.Text, len(item.Images)), "\n")
 		item.Images = nil
 	}
 	return item
@@ -74,14 +67,29 @@ func (k refusal) stripAll(items []codex.Item, out *Refused) []codex.Item {
 	return stripped
 }
 
-// withoutRefused applies the refusals recorded after a transcript row to its item.
-func (t *transcript) withoutRefused(id int, item codex.Item) codex.Item {
-	for _, r := range t.refusals {
-		if id < r.id {
-			item = r.strip(item, new(Refused))
+// Keep only the messages changed by an attachment refusal. Their original
+// wording is in the accepted request, also when compaction brings one back.
+func (s *conversation) keepStripped(k refusal, sent []codex.Item) {
+	if s.log.stripped == nil {
+		s.log.stripped = make(map[int]codex.Item)
+	}
+	for i, id := range s.ids {
+		item := s.tail[i]
+		if k.Images && len(item.Images) > 0 || k.PDF && slices.ContainsFunc(item.Files, func(f codex.File) bool { return f.Mime == codex.MimePDF }) {
+			s.tail[i] = sent[len(sent)-len(s.ids)+i]
+			s.log.stripped[id] = s.tail[i]
 		}
 	}
-	return item
+	// The active instructions are the last items of memory, in ledger order.
+	at := len(sent) - len(s.ids)
+	for _, d := range slices.Backward(s.compacted.Instructions) {
+		if d.Status == "유효" && at > 0 {
+			at--
+			if item := sent[at]; len(item.Files) > 0 || k.Images {
+				s.log.stripped[d.ID] = item
+			}
+		}
+	}
 }
 
 // attachmentRefused reports a provider turning the request itself down. An
@@ -114,8 +122,9 @@ func (s *conversation) retryWithout(ctx context.Context, first codex.Response, f
 		resp, err := s.call(ctx, req, s.runCLI)
 		if err == nil {
 			// The row precedes the reply, so a restart reads the record as the provider took it.
-			id := s.log.writeEntry(entry[any]{Source: "refused", Refusal: &kinds})
-			s.log.refusals = append(s.log.refusals, refusalRow{id, kinds})
+			s.log.writeEntry(entry[any]{Source: "refused", Refusal: &kinds})
+			s.tail = tail
+			s.keepStripped(kinds, req.Items)
 			s.record(Event{Refused: &out})
 		}
 		s.observe(resp, err, false)

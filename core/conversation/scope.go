@@ -153,12 +153,13 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	if unplanned != nil {
 		return "error: " + unplanned.Error(), nil
 	}
-	p.Scope = scope.shown(l.language(), plan, expand)
-	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand)
+	added := plan.description(expand)
+	p.Scope = scope.shown(plan.root, added)
+	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand, added)
 	if effect == "deny" {
 		l.judgeDenials++
 		l.judgeChanged = true
-		return l.step.blocked("error: 도구 호출 막힘: 셸 — "+p.why.Error(), nil)
+		return l.step.blocked("error: "+lang.Say("도구 호출 막힘: 셸 — %s", p.why), nil)
 	}
 	if plan.root != "" {
 		if err := sandbox.CheckVolumeWrite(plan.root); err != nil {
@@ -175,7 +176,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
-func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance, expand bool) (string, bool) {
+func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance, expand bool, added string) (string, bool) {
 	if kept != nil && !d.Fixed {
 		return "allow", false
 	}
@@ -189,7 +190,7 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 		return "allow", false
 	}
 	judged := *p
-	judged.Scope = plan.description(lang.Korean, expand)
+	judged.Scope = added
 	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
 	p.why = r.Reason
 	if r.Effect == "deny" {
@@ -220,33 +221,32 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 }
 
 // shown is what the card says of it: the place a yes adds, and the others the conversation can write to already.
-func (s writeScope) shown(l lang.Language, plan shellPlan, expand bool) string {
-	added := plan.description(l, expand)
-	others := slices.DeleteFunc(s.paths(), func(v string) bool { return v == plan.root })
+func (s writeScope) shown(root, added string) string {
+	others := slices.DeleteFunc(s.paths(), func(v string) bool { return v == root })
 	if len(others) == 0 {
 		return added
 	}
-	also := l.Say("함께 쓸 수 있는 곳 %s", strings.Join(others, ", "))
+	also := lang.Say("함께 쓸 수 있는 곳 %s", strings.Join(others, ", "))
 	if added == "" {
 		return also
 	}
 	return added + " · " + also
 }
 
-func (plan shellPlan) description(l lang.Language, expand bool) string {
+func (plan shellPlan) description(expand bool) string {
 	switch {
 	case plan.agent != "":
-		return l.Say("%s 자체 셸에서 실행 · Theora가 쓰기 범위를 막지 않음", plan.agent)
+		return lang.Say("%s 자체 셸에서 실행 · Theora가 쓰기 범위를 막지 않음", plan.agent)
 	case plan.missing && (expand || plan.free()):
-		label := l.Say("%s를 만들고 쓰기 허락", plan.dir)
+		label := lang.Say("%s를 만들고 쓰기 허락", plan.dir)
 		if plan.repo {
-			label += " · " + l.Say("저장소 전체 %s", plan.root)
+			label += " · " + lang.Say("저장소 전체 %s", plan.root)
 		}
 		return label
 	case expand && plan.repo:
-		return l.Say("저장소 전체 쓰기 허락 · %s", plan.root)
+		return lang.Say("저장소 전체 쓰기 허락 · %s", plan.root)
 	case expand:
-		return l.Say("바로 아래 새 항목과 그 안에 쓰기 허락 · %s", plan.root)
+		return lang.Say("바로 아래 새 항목과 그 안에 쓰기 허락 · %s", plan.root)
 	}
 	return ""
 }

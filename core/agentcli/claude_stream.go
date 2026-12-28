@@ -189,7 +189,7 @@ func (s *claudeStream) permission(p claudePacket) error {
 		return err
 	}
 	// Only Theora's server can execute a tool, after checking the actual call.
-	decision := object{"behavior": "deny", "message": "이 역할에서 허용되지 않은 도구입니다"}
+	decision := object{"behavior": "deny", "message": lang.Say("이 역할에서 허용되지 않은 도구입니다")}
 	if allow {
 		s.pending[p.RequestID] = call
 		decision = object{"behavior": "allow", "updatedInput": req.Input}
@@ -206,13 +206,13 @@ func (s *claudeStream) invoke(ctx context.Context, name, args string) (ToolResul
 			return s.turn.Invoke(ctx, name, args)
 		}
 	}
-	return ToolResult{Text: "error: 승인되지 않은 도구 요청입니다"}, nil
+	return ToolResult{Failed: true, Text: "error: " + lang.Say("승인되지 않은 도구 요청입니다")}, nil
 }
 
 func (s *claudeStream) rate(p claudePacket) {
 	info := p.RateLimitInfo
 	if info.Status == "rejected" {
-		s.problem = &codex.ErrQuotaReached{Body: "Claude Code 구독 한도 소진"}
+		s.problem = &codex.ErrQuotaReached{Body: lang.Say("Claude Code 구독 한도 소진")}
 	}
 	var q codex.Quota
 	for _, kind := range slices.Sorted(maps.Keys(info.UnifiedWindows)) {
@@ -248,11 +248,11 @@ func (s *claudeStream) failure(msg string) error {
 	status := failureStatus(0, lower)
 	switch {
 	case strings.Contains(lower, "authentication_failed"), strings.Contains(lower, "authentication_error"), strings.Contains(lower, "not logged in"), strings.Contains(lower, "unauthorized"), strings.Contains(lower, "invalid api key"), status == 401:
-		return &codex.ErrProviderRejected{Status: 401, Body: "Claude Code 로그인이 필요합니다"}
+		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("Claude Code 로그인이 필요합니다")}
 	case strings.Contains(lower, "rate_limit"), strings.Contains(lower, "rate limit"), status == 429, strings.Contains(lower, "too many requests"), strings.Contains(lower, "quota"), strings.Contains(lower, "hit your limit"), strings.Contains(lower, "usage limit"):
-		return &codex.ErrQuotaReached{Body: "Claude Code 구독 한도 소진"}
+		return &codex.ErrQuotaReached{Body: lang.Say("Claude Code 구독 한도 소진")}
 	case strings.Contains(lower, "model_not_found"), strings.Contains(lower, "model not found"):
-		return &codex.ErrModelUnsupported{Body: "Claude Code 모델을 사용할 수 없습니다"}
+		return &codex.ErrModelUnsupported{Body: lang.Say("Claude Code 모델을 사용할 수 없습니다")}
 	case s.problem != nil:
 		return s.problem
 	}

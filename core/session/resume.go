@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type sessionHeader struct {
@@ -38,7 +39,7 @@ func (s *conversation) open(mcpWarnings string) error {
 	s.log = transcript{file: f, compact: s.Compact, ends: []int64{0}}
 	s.background = make(map[uint64]WorkFact)
 	s.backgroundIDs = make(map[uint64]uint64)
-	s.completed = make(map[uint64]string)
+	s.completed = make(map[uint64]ToolResult)
 	if s.Resume {
 		err = s.restore()
 		if err == nil && mcpWarnings != "" {
@@ -69,13 +70,15 @@ type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
 	*conversation
-	taskBrief string           // Latest registered specification recorded in this transcript.
-	tools     []codex.ToolSpec // The latest recorded, which the session may have others than now.
-	remaining []codex.Item     // Items in the response envelope still awaiting numbered rows.
-	calls     []codex.Item
-	cutReason string // The first interrupted tool in this reply, including a prior recovery.
-	nudge     bool
-	response  codex.Response
+	lastRequest json.RawMessage
+	requestTail int
+	taskBrief   string           // Latest registered specification recorded in this transcript.
+	tools       []codex.ToolSpec // The latest recorded, which the session may have others than now.
+	remaining   []codex.Item     // Items in the response envelope still awaiting numbered rows.
+	calls       []codex.Item
+	cutReason   string // The first interrupted tool in this reply, including a prior recovery.
+	nudge       bool
+	response    codex.Response
 }
 
 func (s *conversation) restore() (err error) {
@@ -135,6 +138,9 @@ func (r *replay) completeRestore() error {
 	s := r.conversation
 	if s.head.RunID == "" {
 		return errors.New("transcript has no complete session header")
+	}
+	if err := r.restoreReferences(); err != nil {
+		return err
 	}
 	if err := s.log.restoreHistory(); err != nil {
 		return err
@@ -216,6 +222,8 @@ func (r *replay) readRecord(row transcriptRow) error {
 		return r.bind(row.Item)
 	case "model_request":
 		if !row.Memo {
+			r.lastRequest = row.Exchange
+			r.requestTail = len(r.ids)
 			r.waiting = false
 			r.prepared = true
 			r.nudge = false
@@ -270,9 +278,14 @@ func (r *replay) readRefusal(row transcriptRow) error {
 	if row.Refusal == nil {
 		return fmt.Errorf("transcript row %d names no refused attachments", row.ID)
 	}
-	r.log.refusals = append(r.log.refusals, refusalRow{row.ID, *row.Refusal})
-	r.tail = row.Refusal.stripAll(r.tail, new(Refused))
-	r.memory = row.Refusal.stripAll(r.memory, new(Refused))
+	var req struct{ Items []codex.Item }
+	if err := json.Unmarshal(r.lastRequest, &req); err != nil {
+		return err
+	}
+	if len(req.Items) < len(r.tail) {
+		return fmt.Errorf("refused attachments: request shorter than tail at %d", row.ID)
+	}
+	r.keepStripped(*row.Refusal, req.Items)
 	return nil
 }
 
@@ -379,6 +392,7 @@ func (r *replay) readItem(row transcriptRow) error {
 	}
 	switch row.Source {
 	case "memory":
+		r.requestTail = 0
 		return r.installMemory(item, row.Segment)
 	case "agent_call":
 		r.external = ""
@@ -502,14 +516,14 @@ func (s *conversation) skipCalls(items []codex.Item, cause error) error {
 
 func skippedCall(call codex.Item, cause string) codex.Item {
 	return codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,
-		Output: "error: 앞선 호출이 중단되어 실행하지 못함 · " + cause}
+		Output: "error: " + lang.Say("앞선 호출이 중단되어 실행하지 못함 · %s", cause)}
 }
 
 func (r *replay) finish() {
 	// The replacement worker cannot recover jobs still pending in the previous worker.
 	for bg, fact := range r.background {
 		fact.Item = len(r.log.ends)
-		item := message(fmt.Sprintf("백그라운드 명령 %d의 결과를 기록하기 전에 세션이 끊겼습니다.", bg))
+		item := message(lang.Say("백그라운드 명령 %d의 결과를 기록하기 전에 세션이 끊겼습니다.", bg))
 		r.log.writeEntry(entry[any]{Source: "status", Item: item, Work: &fact, Cut: true})
 		delete(r.background, bg)
 	}
@@ -518,7 +532,7 @@ func (r *replay) finish() {
 		r.publishText(r.ids[len(r.ids)-1], item)
 	}
 	for _, call := range r.calls {
-		out, cut := r.missingOutput(call)
+		out, cut, failed := r.missingOutput(call)
 		if cut && r.Role == "assistant" {
 			// What the conversation knew of this call ended with the last process.
 			i := slices.IndexFunc(r.tail, func(item codex.Item) bool { return item.Kind == "function_call" && item.CallID == call.CallID })
@@ -526,32 +540,32 @@ func (r *replay) finish() {
 		}
 		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: cut})
 		r.appendTail(id, out, "")
-		r.record(Event{Item: &out, Offset: r.log.start(id), Interrupted: true})
+		r.record(Event{Item: &out, Offset: r.log.start(id), Interrupted: true, ToolFailed: failed})
 	}
 	r.appendImages()
 	if r.nudge {
-		r.appendItem("harness", message(continuePrompt))
+		r.appendItem("harness", message(continuePrompt()))
 	}
 }
 
 // Only the first pending call could have run before interruption.
-func (r *replay) missingOutput(call codex.Item) (codex.Item, bool) {
+func (r *replay) missingOutput(call codex.Item) (codex.Item, bool, bool) {
 	if r.cutReason != "" {
-		return skippedCall(call, r.cutReason), false
+		return skippedCall(call, r.cutReason), false, true
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID}
 	if r.response.Status == "completed" && !codex.IsCLI(r.response.Provider) {
 		if ok, err := r.recoverReview(call); ok {
 			out.Output = "ok"
-			return out, false
+			return out, false, false
 		} else if err != nil {
 			out.Output = "error: " + err.Error()
-			return out, false
+			return out, false, true
 		}
 	}
-	r.cutReason = "하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다."
+	r.cutReason = lang.Say("하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다.")
 	out.Output = "error: " + r.cutReason
-	return out, true
+	return out, true, true
 }
 
 func (s *conversation) setWindow(size int) {

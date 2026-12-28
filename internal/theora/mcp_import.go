@@ -70,7 +70,7 @@ func (a *consoleAPI) mcpImport(name string, s config.MCPServer, problem error) m
 	} else if err := config.ValidateMCP(name, s); problem == nil {
 		problem = err
 	}
-	row.Problem = a.language().Error(problem)
+	row.Problem = errorText(problem)
 	return row
 }
 
@@ -154,7 +154,7 @@ func (a *consoleAPI) externalMCP(r *http.Request) (any, error) {
 					s.Token = mask
 				}
 			}
-			sources[i] = mcpSource{tool.name, tool.from, append([]mcpImport{}, servers...), a.language().Error(err)}
+			sources[i] = mcpSource{tool.name, tool.from, append([]mcpImport{}, servers...), errorText(err)}
 		})
 	}
 	group.Wait()

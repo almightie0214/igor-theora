@@ -190,7 +190,7 @@ func Open(ctx context.Context, workDir, gitDir, ref string, excludes []string) (
 	for _, name := range excludes {
 		name = filepath.Clean(name)
 		if !filepath.IsLocal(name) || name == "." {
-			return nil, fmt.Errorf("invalid exclusion %q", name)
+			return nil, lang.Errorf("invalid exclusion %q", name)
 		}
 		r.excludes[pathKey(filepath.ToSlash(name))] = true
 	}
@@ -224,7 +224,7 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 		return nil, err
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("work directory is not a directory: %s", work)
+		return nil, lang.Errorf("work directory is not a directory: %s", work)
 	}
 	dir, err := filepath.Abs(gitDir)
 	if err != nil {

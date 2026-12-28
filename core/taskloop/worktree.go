@@ -42,7 +42,7 @@ func (r *run) updateLocal(ctx context.Context, old string) (string, error) {
 			return "", err
 		}
 		_, err := userGit(ctx, r.task.Repo, nil, nil, "update-ref", "refs/heads/"+r.task.Base, r.landing.Commit, old)
-		return "base ref 갱신", err
+		return lang.Say("base ref 갱신"), err
 	}
 	f := r.folder(dir)
 	return f.update(ctx, old, r.landing.Commit, func(work string, b folderBackup) (mergedFolder, error) {
@@ -57,7 +57,7 @@ func (r *run) folder(dir string) localFolder {
 func (r *run) mergeUserChanges(ctx context.Context, f localFolder, old, work string, b folderBackup) (m mergedFolder, err error) {
 	landed, err := userValue(ctx, f.dir, "rev-parse", r.landing.Commit+"^{tree}")
 	if err != nil || !b.dirty {
-		return mergedFolder{files: r.landing.Commit, index: landed, action: "갱신"}, err
+		return mergedFolder{files: r.landing.Commit, index: landed, action: lang.Say("갱신")}, err
 	}
 	r.landing.Backup = b.id
 	if err := r.saveLanding(); err != nil {
@@ -67,13 +67,13 @@ func (r *run) mergeUserChanges(ctx context.Context, f localFolder, old, work str
 	if err != nil {
 		return m, err
 	}
-	m.action = "미커밋 작업과 스테이징 복원"
+	m.action = lang.Say("미커밋 작업과 스테이징 복원")
 	index, kept, err := f.mergeIndex(ctx, old, r.landing.Commit, b)
 	if err != nil {
 		return m, err
 	}
 	if !kept {
-		m.action = "미커밋 작업 복원, 충돌한 스테이징은 백업 " + b.id + "에서 복구 가능"
+		m.action = lang.Say("미커밋 작업 복원, 충돌한 스테이징은 백업 %s에서 복구 가능", b.id)
 	}
 	m.files, m.index = files, index
 	if len(conflicts) > 0 {

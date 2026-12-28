@@ -108,7 +108,7 @@ func (a *consoleAPI) askGitHub(ctx context.Context, host, tool string, args map[
 		case !again && worked && (github.Reads(tool) || errors.Is(err, mcp.ErrSessionMissing)):
 			continue
 		}
-		f := &github.Failure{Why: github.Offline, Said: a.language().Error(err)}
+		f := &github.Failure{Why: github.Offline, Said: err.Error()}
 		if errors.Is(err, config.ErrMCPToken) || errors.Is(err, config.ErrMCPLogin) || errors.Is(err, config.ErrMCPRelogin) {
 			f.Why = github.NoToken
 		}
@@ -133,7 +133,7 @@ func (a *consoleAPI) failedAt(s *gitHubServer, f *github.Failure, err error) err
 func (a *consoleAPI) useGitHub(host string) (*gitHubServer, error) {
 	name, server, ok := a.gitHubNamed(host)
 	if !ok {
-		return nil, &github.Failure{Why: github.Refused, Said: a.language().Error(config.ErrMCPWithdrawn)}
+		return nil, &github.Failure{Why: github.Refused, Said: config.ErrMCPWithdrawn.Error()}
 	}
 	g := &a.github
 	g.mu.Lock()
@@ -171,7 +171,7 @@ func (a *consoleAPI) openGitHub(name string, server config.MCPServer) *gitHubSer
 		}
 		<-life.Done()
 		if err := s.calls.Close(); err != nil {
-			a.output.report(lang.Textf("GitHub 서버와의 연결을 정리하지 못함"), err)
+			a.output.report(lang.Errorf("GitHub 서버와의 연결을 정리하지 못함"), err)
 		}
 	})
 	return s

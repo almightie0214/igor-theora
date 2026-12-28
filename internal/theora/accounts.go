@@ -77,14 +77,13 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	if err != nil {
 		return nil, err
 	}
-	l := config.Language(home)
-	rows, err := accountRows(l, db, roles, accounts, saved)
+	rows, err := accountRows(db, roles, accounts, saved)
 	if err != nil {
 		return nil, err
 	}
-	list := &accountList{Accounts: rows, OrderError: l.Error(orderError)}
+	list := &accountList{Accounts: rows, OrderError: errorText(orderError)}
 	if list.Consoles, err = provider.ConsoleLogins(dir); err != nil {
-		list.ConsoleError = l.Error(err)
+		list.ConsoleError = err.Error()
 	}
 	for _, p := range registry {
 		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
@@ -93,7 +92,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	return list, nil
 }
 
-func accountRows(l lang.Language, db *store.Store, roles config.Roles, accounts []provider.AccountInfo, saved []store.AccountSnapshot) ([]consoleAccount, error) {
+func accountRows(db *store.Store, roles config.Roles, accounts []provider.AccountInfo, saved []store.AccountSnapshot) ([]consoleAccount, error) {
 	snapshots := make(map[[2]string]store.AccountSnapshot, len(saved))
 	for _, s := range saved {
 		snapshots[[2]string{s.Provider, s.Account}] = s
@@ -107,13 +106,13 @@ func accountRows(l lang.Language, db *store.Store, roles config.Roles, accounts 
 			s.Windows = []store.AccountWindow{}
 		}
 		for i := range s.Windows {
-			s.Windows[i].Label = windowLabel(l, s.Windows[i].Label)
+			s.Windows[i].Label = codex.WindowLabel(s.Windows[i].Label)
 		}
 		rejected, err := s.State.CurrentRejection(db, info.Provider, info.Key, info.Revision)
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: l.Error(info.AuthError), err: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == nil && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, Name: info.Name, AuthError: errorText(info.AuthError), err: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == nil && (info.Kind != "cli" || rejected == nil), Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
@@ -127,19 +126,6 @@ func accountRows(l lang.Language, db *store.Store, roles config.Roles, accounts 
 	return rows, nil
 }
 
-// windowLabel puts the words Theora gave a limit in l. The rest of the label is the provider's.
-func windowLabel(l lang.Language, label string) string {
-	parts := strings.Split(label, " · ")
-	for i, part := range parts {
-		for _, word := range []*lang.Text{lang.Textf("1주"), lang.Textf("구독"), lang.Textf("모델"), lang.Textf("요청"), lang.Textf("토큰")} {
-			if part == word.Error() {
-				parts[i] = word.In(l)
-			}
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
 func accountStatus(ctx context.Context, home, profile string, db *store.Store, out io.Writer) error {
 	list, err := consoleAccounts(ctx, home, profile, db)
 	if err != nil {
@@ -151,19 +137,19 @@ func accountStatus(ctx context.Context, home, profile string, db *store.Store, o
 		}
 	}
 	for _, a := range list.Accounts {
-		if _, err := fmt.Fprintln(out, a.statusLine(config.Language(home))); err != nil {
+		if _, err := fmt.Fprintln(out, a.statusLine()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a consoleAccount) statusLine(l lang.Language) string {
+func (a consoleAccount) statusLine() string {
 	if a.AuthError != "" {
 		return cmp.Or(a.Name, a.Account) + " · " + a.AuthError
 	}
 	if !a.LoggedIn {
-		return l.Say("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
+		return lang.Say("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
 	}
 	parts := []string{cmp.Or(a.Name, a.Account)}
 	if a.Email != "" {
@@ -175,17 +161,17 @@ func (a consoleAccount) statusLine(l lang.Language) string {
 		parts = append(parts, masked)
 	}
 	for _, w := range a.Windows {
-		value := l.Say("모름")
+		value := lang.Say("모름")
 		if w.RemainingPercent != nil {
 			value = strconv.FormatFloat(*w.RemainingPercent, 'f', -1, 64) + "%"
 		}
 		parts = append(parts, strings.TrimSpace(w.Label+" "+value))
 	}
 	if a.Credits != "" {
-		parts = append(parts, l.Say("잔액 %s", a.Credits))
+		parts = append(parts, lang.Say("잔액 %s", a.Credits))
 	}
 	if r := a.Rejection; r != nil {
-		label := l.Say("거부됨")
+		label := lang.Say("거부됨")
 		if r.Status > 0 {
 			label += " " + strconv.Itoa(r.Status)
 		}
@@ -193,7 +179,7 @@ func (a consoleAccount) statusLine(l lang.Language) string {
 		if r.Reason != "" {
 			parts = append(parts, oneLine(r.Reason))
 		}
-		parts = append(parts, l.Say("다시 로그인 필요"), "theora login "+a.Provider)
+		parts = append(parts, lang.Say("다시 로그인 필요"), "theora login "+a.Provider)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -223,7 +209,7 @@ func logoutCommand(ctx context.Context, home, profile string, db *store.Store, k
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, config.Language(home).Say("%s 로그아웃함 · 다시 쓰려면 theora login %s", name, id))
+	_, err = fmt.Fprintln(out, lang.Say("%s 로그아웃함 · 다시 쓰려면 theora login %s", name, id))
 	return err
 }
 
@@ -255,7 +241,7 @@ func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
 	a.settingsChanged()
 	texts := map[string]string{}
 	for key, failure := range failures {
-		texts[key] = a.language().Error(failure)
+		texts[key] = failure.Error()
 	}
 	return map[string]any{"errors": texts}, err
 }

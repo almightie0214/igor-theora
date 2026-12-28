@@ -152,7 +152,7 @@ func endLeave(tx *sql.Tx, at, where string, args ...any) error {
 		}
 		data := map[string]any{"id": g.id, "step": g.step, "decision": "lapsed"}
 		if g.heard {
-			data["text"] = "앞에서 알린 한 번 허용이 쓰이지 않은 채 응답이 끝나 사라짐: " + g.name + "\n그 호출을 다시 하라는 말은 더 따르지 않는다. 지금 하는 일에 필요하면 다시 하되, 그때는 판정을 받는다."
+			data["text"] = lang.Say("앞에서 알린 한 번 허용이 쓰이지 않은 채 응답이 끝나 사라짐: %s\n그 호출을 다시 하라는 말은 더 따르지 않는다. 지금 하는 일에 필요하면 다시 하되, 그때는 판정을 받는다.", g.name)
 		}
 		if err := conversationEvent(tx, g.conversation, "answer", "permission", g.name, at, data); err != nil {
 			return err
