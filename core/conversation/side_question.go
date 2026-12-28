@@ -26,9 +26,8 @@ const askedHere = "사람이 하던 일과 따로 곁질문을 연다. 앞의 �
 const sideStays = 10 * time.Minute
 
 // AskOnSide begins a conversation that only reads with all of another, which goes on by itself and hears nothing of it.
-// text is what the person typed of the words.
-func (e *Engine) AskOnSide(ctx context.Context, id, words, text string, model config.ChatTarget) (side string, err error) {
-	word, err := prepareWord(words, "", nil)
+func (e *Engine) AskOnSide(ctx context.Context, id string, comments []Comment, text string, model config.ChatTarget) (side string, err error) {
+	word, err := prepareWord(comments, text, "", nil)
 	if err == nil {
 		err = checkHeld(model)
 	}

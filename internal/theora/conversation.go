@@ -76,7 +76,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations/defaults": a.conversationDefaults,
 		"GET /api/words": func(r *http.Request) (any, error) {
 			q := r.URL.Query()
-			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
+			return a.conversations.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
 		},
 		"GET /api/conversations":             a.listConversations,
 		"PUT /api/conversations/{id}/model":  a.changeModel,
@@ -190,8 +190,9 @@ func clientError(err error) error {
 }
 
 type wordBody struct {
-	Text  string           `json:"text"`
-	Files []store.WordFile `json:"files"` // attached before with attachFile
+	Text     string                 `json:"text"`
+	Files    []store.WordFile       `json:"files"` // attached before with attachFile
+	Comments []conversation.Comment `json:"comments"`
 }
 
 // compact has the notes keep what the person says.
@@ -232,7 +233,7 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 		}
 		m.ContextWindow, m.Thresholds = 0, nil
 	}
-	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Text, b.Files, conversation.When{At: b.At})
+	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Comments, b.Text, b.Files, conversation.When{At: b.At})
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err}
 	}
@@ -243,17 +244,12 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
 		conversation.When
-		Looking  string                 `json:"looking"` // a file and the lines in sight, or the address of a page
-		Comments []conversation.Comment `json:"comments"`
+		Looking string `json:"looking"` // a file and the lines in sight, or the address of a page
 	}
 	if err := decode(r, &b, 4<<20); err != nil {
 		return nil, err
 	}
-	text, err := conversation.WithComments(b.Comments, b.Text)
-	if err != nil {
-		return nil, &apiError{400, err}
-	}
-	return okResult(a.conversations.Send(r.PathValue("id"), text, b.Looking, b.Files, b.When))
+	return okResult(a.conversations.Send(r.PathValue("id"), b.Comments, b.Text, b.Looking, b.Files, b.When))
 }
 func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
 	q := r.URL.Query()

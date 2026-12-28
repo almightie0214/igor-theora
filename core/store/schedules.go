@@ -153,7 +153,7 @@ func (s *Store) Schedule(id int64) (Schedule, error) {
 
 // SaveSchedule makes a schedule, or changes the one of that number. Its turns count from now.
 func (s *Store) SaveSchedule(v Schedule) (id int64, err error) {
-	name := cmp.Or(HideKeys(v.Name), firstTitle(v.Body))
+	name := cmp.Or(HideKeys(v.Name), FirstTitle(v.Body))
 	values := []any{v.Kind, name, v.Project, v.Body, jsonText{v.Model}, jsonText{v.Every}, Timed(time.Now())}
 	if v.ID != 0 {
 		return v.ID, changedOne(s.exec("UPDATE schedules SET kind=?,name=?,repo=?,body=?,model=?,every=?,since=? WHERE id=? AND deleted_at IS NULL", append(values, v.ID)...))

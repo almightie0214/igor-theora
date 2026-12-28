@@ -10,6 +10,7 @@ import (
 type Beginning struct {
 	Project, Task string
 	Title         string // empty for how its first words begin
+	Words         string // those as the person reads them, empty for as the assistant does
 	Mode          string // empty for that of the last conversation
 	Planning      bool
 	Model         config.ChatTarget

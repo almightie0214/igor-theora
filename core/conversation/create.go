@@ -23,8 +23,8 @@ const mostCompared = 4
 
 // Create starts a conversation in mode, or inherits the last conversation's mode. The words leave the box of that number.
 // With models to compare it starts one for each and returns the first. When the words go at a time, it rests until then.
-func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, files []store.WordFile, when When) (store.Conversation, error) {
-	w, err := prepareWord(text, "", files)
+func (e *Engine) Create(ctx context.Context, b store.Beginning, comments []Comment, text string, files []store.WordFile, when When) (store.Conversation, error) {
+	w, err := prepareWord(comments, text, "", files)
 	if err == nil {
 		err = when.set(&w)
 	}
@@ -50,6 +50,7 @@ func (e *Engine) Create(ctx context.Context, b store.Beginning, text string, fil
 			}
 		}
 	}
+	b.Words, _ = e.shown(w.Body, w.Comments)
 	if strings.TrimSpace(b.Project) == "" {
 		return e.createPlayground(ctx, b, w)
 	}
@@ -197,5 +198,5 @@ func (e *Engine) begin(all []beginning, folder, branch string, w store.HumanWord
 // FirstWord is what the person began a conversation with. Those that are compared all have the same.
 func (e *Engine) FirstWord(id string) (Item, error) {
 	w, err := e.Store.FirstWord(id)
-	return humanItem(id, w, Item{Kind: "human", RecordedAt: w.RecordedAt}), err
+	return e.humanItem(id, w, Item{Kind: "human", RecordedAt: w.RecordedAt}), err
 }

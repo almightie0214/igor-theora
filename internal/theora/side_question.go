@@ -51,12 +51,8 @@ func (a *consoleAPI) askOnSide(r *http.Request) (any, error) {
 	if err := a.chosenModel(r.Context(), &b.Model); err != nil {
 		return nil, err
 	}
-	words, err := conversation.WithComments(b.Comments, b.Text)
-	if err != nil {
-		return nil, &apiError{400, err}
-	}
 	id := r.PathValue("id")
-	side, err := a.conversations.AskOnSide(r.Context(), id, words, b.Text, b.Model)
+	side, err := a.conversations.AskOnSide(r.Context(), id, b.Comments, b.Text, b.Model)
 	if err != nil {
 		return nil, movedError(err)
 	}

@@ -224,12 +224,16 @@ func (e *Engine) copyOf(ctx context.Context, c store.Conversation, r store.Rewin
 
 // boxOf makes one draft of words that were sent.
 func (e *Engine) boxOf(words []store.HumanWord) store.Draft {
-	d := store.Draft{Files: []store.WordFile{}, Comments: json.RawMessage("[]")}
+	d, comments := store.Draft{Files: []store.WordFile{}}, []Comment{}
 	var texts []string
 	images := 0
 	for _, w := range words {
-		if strings.TrimSpace(w.Body) != "" {
-			texts = append(texts, w.Body)
+		text := w.Body
+		if _, again := e.shown(w.Body, w.Comments); again != nil {
+			text, comments = again.Text, append(comments, again.Comments...)
+		}
+		if strings.TrimSpace(text) != "" {
+			texts = append(texts, text)
 		}
 		for _, name := range w.Images {
 			images++
@@ -238,6 +242,7 @@ func (e *Engine) boxOf(words []store.HumanWord) store.Draft {
 		d.Files = append(d.Files, w.Files...)
 	}
 	d.Text = strings.Join(texts, "\n\n")
+	d.Comments, _ = json.Marshal(comments) // It was read from JSON.
 	return d
 }
 

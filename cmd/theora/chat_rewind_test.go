@@ -98,6 +98,7 @@ func TestChatRewind(t *testing.T) {
 	s.chatFinish(leather)
 	answeredAgain(t, s, provider)
 	stoppedEarly(t, s, provider)
+	commentedAgain(t, s, provider)
 }
 
 // answeredAgain has the last answer given again. The model gets the words, also those added while it was at work, and
@@ -148,6 +149,69 @@ func stoppedEarly(t *testing.T, s *chatSession, provider chatProvider) {
 	}
 	next.reply <- testdir.Text("Shelved.")
 	s.chatFinish(right)
+}
+
+// commentedAgain sends words with a comment again from a console in English. The person reads the comment in English, and the
+// model gets the same as the first time, with what the person changed while the words waited.
+func commentedAgain(t *testing.T, s *chatSession, provider chatProvider) {
+	t.Helper()
+	const typed, changed = "Like this one.", "Unlike this one."
+	const heard = "[페이지 127.0.0.1:4701에서 고른 것]\n\n> 100% <b>\n\n> `<b>100%</b>`\n\n"
+	const seen = "[Picked from the page 127.0.0.1:4701]\n\n> 100% <b>\n\n> `<b>100%</b>`\n\n"
+	comments := json.RawMessage(`[{"path":"","line":0,"range":"","quote":"100% <b>","text":"","page":{"at":"127.0.0.1:4701","local":true,"code":"<b>100%</b>"}}]`)
+	s.call("PUT", "/api/settings/console", map[string]string{"language": "en"}, 200)
+	send := func(text string, comments json.RawMessage) {
+		t.Helper()
+		s.call("POST", s.path+"/messages", map[string]any{"text": text, "comments": comments}, 200)
+		req := receive(t, provider, s.events, text)
+		if !testdir.HasMessage(req.input, "user", heard+text) {
+			t.Fatalf("the model did not get the comment as before: %+v", req.input.Items[len(req.input.Items)-1])
+		}
+		req.reply <- testdir.Text("Alike.")
+		s.chatFinish(seen + text)
+	}
+	send(typed, comments)
+	back := s.goBack(s.path, startedTurn(t, s.view(s.path), "[Picked from the page 127.0.0.1:4701]"), "talk", 200)
+	box := s.drafts(s.path).Input
+	var kept any
+	if err := json.Unmarshal(box.Comments, &kept); err != nil || box.Text != typed {
+		t.Fatalf("the message box after going back: %+v (%v)", box, err)
+	}
+	// The screen writes the same comments in its own way.
+	s.call("PUT", s.path+"/drafts", map[string]any{"input": map[string]any{"text": typed, "comments": kept}}, 200)
+	s.call("POST", fmt.Sprintf("%s/rewound/%d/undo", s.path, back.Rewind), map[string]any{}, 200)
+	if left := s.drafts(s.path).Input; left.Text != "" || string(left.Comments) != "[]" {
+		t.Fatalf("the message box after it was taken back: %+v", left)
+	}
+	send(typed, box.Comments)
+
+	const work = "Go on."
+	s.sendMessage(s.path, work)
+	working := receive(t, provider, s.events, work)
+	s.call("POST", s.path+"/messages", map[string]any{"text": typed, "comments": comments, "later": true}, 200)
+	waits := s.view(s.path).Waiting[0]
+	if waits.Body != seen+typed || waits.Again == nil || waits.Again.Text != typed {
+		t.Fatalf("the waiting word: %+v", waits)
+	}
+	s.call("PUT", fmt.Sprintf("%s/words/%d", s.path, waits.Seq), map[string]string{"was": waits.Body, "text": changed}, 200)
+	working.reply <- testdir.Text("Gone on.")
+	last := receive(t, provider, s.events, changed)
+	if !testdir.HasMessage(last.input, "user", heard+changed) {
+		t.Fatalf("the model did not get the changed words after their comment: %+v", last.input.Items[len(last.input.Items)-1])
+	}
+	last.reply <- testdir.Text("Unlike.")
+	s.chatFinish(seen + changed)
+
+	var begun struct{ ID, Title string }
+	if err := json.Unmarshal(s.call("POST", "/api/conversations", map[string]any{"project": s.view(s.path).Project, "model": s.view(s.path).Model, "text": typed, "comments": box.Comments}, 200), &begun); err != nil {
+		t.Fatal(err)
+	}
+	fresh := receive(t, provider, s.events, "a new conversation")
+	if !testdir.HasMessage(fresh.input, "user", heard+typed) || begun.Title != "[Picked from the page 127.0.0.1:4701]" {
+		t.Fatalf("the new conversation %+v does not begin with the comment: %+v", begun, fresh.input.Items)
+	}
+	fresh.reply <- testdir.Text("Alike.")
+	s.waitReply(s.events, "/api/conversations/"+begun.ID, "Alike.")
 }
 
 // checkWentBack checks that a request goes on from what the model got before the last word of an earlier one.
