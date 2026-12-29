@@ -223,7 +223,7 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 
 func reviewerTools(background bool) []tool {
 	command := shell()
-	command.description = lang.Say("Run a %s command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Use read and search for file inspection. Run only newly added or updated targeted tests not covered by checks and short focused counterexample probes. Do not run unrelated test directories, full repository suites, or slow --doctest-modules sweeps outside checks. Commands default to a 180-second timeout; an explicit timeout_seconds overrides it (0 disables the timeout).", sandbox.ShellName)
+	command.description = lang.Say("Run a %s command in the read-only review workspace. Pass multi-line probe scripts via stdin (e.g. command \"python -\" with stdin). Use read and search for file inspection. Run only newly added or updated targeted tests not covered by checks and short focused counterexample probes. Do not run unrelated test directories, full repository suites, or slow --doctest-modules sweeps outside checks. Commands run in the foreground default to a 180-second timeout; an explicit timeout_seconds overrides it (0 disables the timeout).", sandbox.ShellName)
 	reporting := tool{"report", lang.Say("Report findings or cause checks as requested in the current review turn."), nil, []string{"findings", "checks"}}
 	if background {
 		return []tool{command, shellOutput(), shellStop(), sourceRead(), searchSource(), recall(), reporting}

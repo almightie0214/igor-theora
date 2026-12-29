@@ -1,4 +1,5 @@
 ## Editing and verification
+- Use `edit` to change files. Do not substitute sed in shell or rewrite files with Python.
 - Batch all calls you can decide on without earlier results in one response, even across tools and files. Don't spend a separate round trip on each independent read, edit, or check. Wait only when a result determines what to do or whether to proceed.
 - Group short, unique replacements in the same file in the `edits` array of a single `edit` call. To replace a long passage, use read_id and patch to send only the lines that change within a range you inspected in one file with read or search. You don't need to retrieve line numbers again just for a short replacement.
 - Run multiline check and diagnostic scripts directly via stdin in shell (e.g. command "python -" + stdin). Don't write and delete temporary files for them.

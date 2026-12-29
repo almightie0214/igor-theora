@@ -30,7 +30,9 @@ type QuestionOption struct {
 	Preview     string `json:"preview,omitempty"`
 }
 
+// The screen adds its own field for writing an answer, so an option may carry neither name.
 func otherOption(l lang.Language) string { return l.Say("기타") }
+func writeOwn(l lang.Language) string    { return l.Say("직접 쓰기") }
 func recommended() string                { return lang.Say("(추천)") }
 
 func (l *live) questionTool() session.HarnessTool {
@@ -41,7 +43,7 @@ func (l *live) questionTool() session.HarnessTool {
 	options["maxItems"] = 4
 	questions := array(object(map[string]any{"question": text(300), "header": text(12), "multiSelect": map[string]string{"type": "boolean"}, "options": options}, "question", "header", "options"))
 	questions["minItems"], questions["maxItems"] = 1, 4
-	tool := harness("ask_human", lang.Say("사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '%s'는 넣지 않는다. 선택지는 고를 것이 있으면 2~4개를 주고, 없으면 비워 직접 쓰게 한다. 추천하는 것은 맨 앞에 두고 이름 끝에 '%s'을 붙인다. 선택지의 preview는 마크다운 해석 없이 고정폭 글자로 그대로 보인다.", otherOption(lang.Current()), recommended()), map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
+	tool := harness("ask_human", lang.Say("사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '%s'나 '%s'는 넣지 않는다. 선택지는 고를 것이 있으면 2~4개를 주고, 없으면 비워 직접 쓰게 한다. 추천하는 것은 맨 앞에 두고 이름 끝에 '%s'을 붙인다. 선택지의 preview는 마크다운 해석 없이 고정폭 글자로 그대로 보인다.", otherOption(lang.Current()), writeOwn(lang.Current()), recommended()), map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
 	tool.Verbatim = true
 	return tool
 }
@@ -96,7 +98,7 @@ func (q *Question) checkOptions() error {
 			return lang.Errorf("이름과 설명이 필요하고 이름은 겹치면 안 됨")
 		}
 		seen[label] = true
-		if slices.ContainsFunc(lang.Languages(), func(l lang.Language) bool { return label == otherOption(l) || label == l.Say("직접 쓰기") }) {
+		if slices.ContainsFunc(lang.Languages(), func(l lang.Language) bool { return label == otherOption(l) || label == writeOwn(l) }) {
 			return lang.Errorf("직접 쓰기는 화면이 붙임")
 		}
 		if utf8.RuneCountInString(o.Label) > 40 || utf8.RuneCountInString(o.Description) > 300 || utf8.RuneCountInString(o.Preview) > 4000 {

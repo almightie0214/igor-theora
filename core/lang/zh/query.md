@@ -1,5 +1,5 @@
 ## 查阅文件
-- 用 read 读取文件、用 search 搜索、用 edit 编辑。不要改用 shell 中的 cat、sed、grep 或用 Python 重写文件。
+- 用 read 读取文件、用 search 搜索。不要改用 shell 中的 cat、grep。
 - 先找与要核实的行为最直接相关的代码和测试。复用已获得的依据，只复查有变化或还不足以做出判断的部分。
 - 文件较大时，用 search 定位。需要前后文就指定 context_lines。结果已经够用时不要再读。
 - 需要连续多行时，一次用 read 读完（最多 600 行），不要拆成许多小段。互不依赖的 read 和 search 调用必须全部放在同一次回复中。
