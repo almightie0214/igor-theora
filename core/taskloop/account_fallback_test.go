@@ -58,7 +58,7 @@ func TestAccountTaskQuotaFallback(t *testing.T) {
 			}
 			f.finish()
 			if got := f.file("document.txt"); got != "Completed by the second account." {
-				t.Fatalf("landed document: %q", got)
+				t.Fatalf("applied document: %q", got)
 			}
 		})
 	}

@@ -140,7 +140,7 @@ func (r *run) confirmRemote(ctx context.Context, remote string, state *store.Tas
 			return lang.Errorf("이미 반영된 커밋입니다. 실행 명령으로 복구하세요")
 		}
 	}
-	// With the landing settled the console would lock the Task to record this, just when the person archives it or runs it again.
+	// With the push resolved the console would lock the Task to record this, just when the person archives it or runs it again.
 	if err := recordDeath(r.opts.Store, r.task.ID, state); err != nil {
 		return err
 	}

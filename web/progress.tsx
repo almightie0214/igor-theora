@@ -9,7 +9,7 @@ import { hideSecrets, oneLine, withSecrets } from './Secret'
 import { say } from './text'
 
 const pushResults: Record<string, string> = {
-  pushed: say('성공'), no_origin: say('origin 없음'), prepared: say('전송 준비'), sending: say('전송 중'), rejected: say('전송 거절'),
+  pushed: say('전송 성공'), no_origin: say('origin 없음'), prepared: say('전송 준비'), sending: say('전송 중'), rejected: say('전송 거절'),
 }
 const signals: Record<string, string> = {
   same_failure: say('같은 검사가 같은 방식으로 실패'),
@@ -39,8 +39,8 @@ function LandingStatus({ landing }: { landing: Landing }) {
   if (landing.push_result === 'unchanged') return <div className="nowrow"><Pill tone="ok">{nothingToChange}</Pill><span className="dim">{say('커밋하거나 push하지 않음')}</span></div>
   const push = pushResults[landing.push_result] ?? landing.push_result
   return <>
-    <div className="nowrow"><span className="lbl">{say('착륙#단계')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
-      {[landing.base_branch, landing.commit_hash.slice(0, 7)].filter(Boolean).join(' ')}{push && ' · push ' + push}
+    <div className="nowrow"><span className="lbl">{say('반영')}</span><Pill tone={landing.complete ? 'ok' : 'warn'}>
+      {[landing.base_branch, landing.commit_hash.slice(0, 7)].filter(Boolean).join(' ')}{push && ' · ' + push}
     </Pill></div>
     {(landing.worktree_action || landing.backup_snapshot) && <div className="nowrow"><span className="lbl">{say('실제 폴더')}</span>
       <span>{landing.worktree_action}{landing.backup_snapshot && <>{' · '}{say('백업')}{' '}<span className="mono">{landing.backup_snapshot}</span></>}</span></div>}
@@ -172,7 +172,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
   const running = live && !round.ended_at
   const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece && p.rounds.at(-1) === round.number))
   const landed = detail.landing?.complete && detail.landing.round === round.number
-  const label = v ? (v.Pass ? (landed && detail.landing!.push_result !== 'unchanged' ? say('통과 · 착륙') : say('통과')) : say('미달')) : running ? say('진행 중') : say('종료')
+  const label = v ? (v.Pass ? (landed && detail.landing!.push_result !== 'unchanged' ? say('통과 · 반영됨') : say('통과')) : say('미달')) : running ? say('진행 중') : say('종료')
   const cause = landed ? exceptionText(detail.summary.exceptions) : v?.Reason || (!v && !running ? stopReason : '')
   return <><details className={'round' + (running ? ' active-round' : '')} open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
@@ -211,7 +211,7 @@ export function Progress({ accounts, detail, navigate, returnPiece, path, openCo
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={detail.pieces.filter(p => p.rounds.includes(round.number))} />)}
     {landing && <div className="land"><i className={'dot ' + (landing.complete ? 'ok' : 'warn')} />
-      {landing.push_result === 'unchanged' ? nothingToChange : landing.complete ? say('착륙') : say('착륙 기록')}{' · '}{say('회차 {n} · {time}', {n: landing.round, time: timeOf(landing.recorded_at)})}
+      {landing.push_result === 'unchanged' ? nothingToChange : landing.complete ? say('반영됨') : say('반영 기록')}{' · '}{say('회차 {n} · {time}', {n: landing.round, time: timeOf(landing.recorded_at)})}
       {landing.complete ? <span className="mono" title={landing.commit_hash}>{landing.commit_hash.slice(0, 7)}</span> : <LandingStatus landing={landing} />}</div>}
   </>
 }

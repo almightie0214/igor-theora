@@ -36,11 +36,11 @@ func TestLocalSettingsStayLocal(t *testing.T) {
 	}
 	const ident = "Project Author <author@project.test>"
 	if got := f.git("log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); got != ident+"|"+ident {
-		t.Fatalf("landing commit identity: %s", got)
+		t.Fatalf("result commit identity: %s", got)
 	}
 }
 
-// Behavior 25: two pieces land their completed files together on the remote base branch.
+// Behavior 25: two pieces have their changes applied together to the remote base branch.
 func TestPiecesFinishTogether(t *testing.T) {
 	t.Parallel()
 	t.Run("token limit", checkParallelLimit)
@@ -52,7 +52,7 @@ func TestPiecesFinishTogether(t *testing.T) {
 	f.finish()
 	landed := f.result().Commit
 	if head := f.gitAt(origin, "rev-parse", "refs/heads/"+f.task.Base); landed == "" || head != landed {
-		t.Fatalf("remote %s tip %s, landed commit %s", f.task.Base, head, landed)
+		t.Fatalf("remote %s tip %s, applied commit %s", f.task.Base, head, landed)
 	}
 	for _, part := range []string{"one", "two"} {
 		if got := f.gitAt(origin, "show", f.task.Base+":"+part+".txt"); got != "chapter "+part {
@@ -61,7 +61,7 @@ func TestPiecesFinishTogether(t *testing.T) {
 	}
 }
 
-// Behavior 35: a rejected push is checked against the new remote base before landing.
+// Behavior 35: a rejected push is checked against the new remote base before applying changes.
 func TestLandingOnAdvancedRemote(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"updated definition", "removed definition"} {
@@ -113,11 +113,11 @@ func checkAdvancedRemote(t *testing.T, removeDefinition bool) {
 	f.finish()
 	commit := f.result().Commit
 	if commit == "" || f.gitAt(origin, "rev-parse", "main") != commit || f.gitAt(origin, "rev-parse", "main^") != ahead || f.gitAt(origin, "show", "main:document.txt") != "ready" {
-		t.Fatalf("remote landing %q", commit)
+		t.Fatalf("remote result %q", commit)
 	}
 }
 
-// Behavior 36: landing preserves human changes and reports the backup for a staging conflict.
+// Behavior 36: applying changes preserves human changes and reports the backup for a staging conflict.
 func TestLandingPreservesHumanChanges(t *testing.T) {
 	t.Parallel()
 	for _, conflict := range []bool{false, true} {
@@ -146,7 +146,7 @@ func TestLandingPreservesHumanChanges(t *testing.T) {
 			if !conflict {
 				landed, err := os.ReadFile(filepath.Join(f.task.Repo, filepath.FromSlash(long)))
 				if f.git("show", ":base.txt") != "prepared" || f.file("base.txt") != "draft\n" || err != nil || string(landed) != "long result\n" {
-					t.Fatalf("human index or working copy lost, landed %q (%v)\n%s", landed, err, f.log.String())
+					t.Fatalf("human index or working copy lost, applied %q (%v)\n%s", landed, err, f.log.String())
 				}
 				checkLongCopy(t, f.result().Dir, long)
 				return
@@ -165,7 +165,7 @@ func TestLandingPreservesHumanChanges(t *testing.T) {
 }
 
 // longName is a project file path that fits Windows' 259-character limit in the
-// project but not in the copies a landing makes in the Task's own, deeper folders.
+// project but not in the copies made when applying changes in the Task's own, deeper folders.
 func longName(repo string) string {
 	const limit, room = 259, 20 // room keeps the project's directories clear of Git's shorter directory limit
 	size := limit - room - len(repo) - len("/")
@@ -176,7 +176,7 @@ func longName(repo string) string {
 	return name
 }
 
-// checkLongCopy confirms the premise: the landing's copy of the file passed the limit.
+// checkLongCopy confirms the premise: the file copied while applying changes passed the limit.
 func checkLongCopy(t *testing.T, run, name string) {
 	t.Helper()
 	if copied := len(run) + len("/reapply-0000000000/files/") + len(name); copied <= 259 {
@@ -184,7 +184,7 @@ func checkLongCopy(t *testing.T, run, name string) {
 	}
 }
 
-// Behavior 37: restoring remote write access lets the same Task finish its pending landing. It waits while the repository
+// Behavior 37: restoring remote write access lets the same Task apply its pending changes. It waits while the repository
 // has a setting that a model could have written and that could give a password away or name a program. A hook that a model could have set in
 // the repository that receives it on this PC does not run, however the address names that repository.
 func TestLandingAfterWriteAccessReturns(t *testing.T) {
@@ -202,11 +202,17 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	f.git("config", "remote.origin.url", address)
 	f.gitAt(origin, "config", "receive.hideRefs", "refs/heads/main")
 	if err := f.run(); err == nil {
-		t.Fatal("landing unexpectedly succeeded")
+		t.Fatal("changes were unexpectedly applied")
+	}
+	status := f.command(true, "status", f.task.ID)
+	for _, output := range []string{f.log.String(), status} {
+		if !strings.Contains(output, "반영 실패") || strings.Contains(output, "landing_failed") {
+			t.Fatalf("expected a readable failure in the Task output:\n%s", output)
+		}
 	}
 	candidate := f.result().Commit
-	if candidate == "" {
-		t.Fatal("missing candidate for retry")
+	if !strings.Contains(status, "commit "+candidate+", 전송 거절") {
+		t.Fatalf("expected the candidate and rejected push for retry:\n%s", status)
 	}
 	f.gitAt(origin, "config", "--unset", "receive.hideRefs")
 	folders := filepath.Join(f.opts.Home, "data", "sandbox-folders.json")
@@ -233,12 +239,12 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 		t.Fatalf("a hook that a model could have written ran: %v", err)
 	}
 	if !strings.Contains(f.log.String(), hooks) {
-		t.Fatalf("the landing does not name the hooks it left out:\n%s", f.log.String())
+		t.Fatalf("the result does not name the hooks it left out:\n%s", f.log.String())
 	}
 }
 
 // Behavior 94: starting a Task names the registered base branch that has disappeared,
-// a missing Git identity for its landing commit, and a base that uses Git LFS.
+// a missing Git identity for its result commit, and a base that uses Git LFS.
 func TestMissingBaseBranch(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
@@ -250,7 +256,7 @@ func TestMissingBaseBranch(t *testing.T) {
 	f.git("branch", "-m", "main")
 	f.git("config", "--unset", "user.name")
 	f.coord = func(*http.Request, codex.Request) (codex.Response, error) {
-		t.Error("model work started without an identity for the landing commit")
+		t.Error("model work started without an identity for the result commit")
 		return codex.Response{}, errors.New("unexpected model request")
 	}
 	if err := f.run(); err == nil || !strings.Contains(f.result().Detail, "git -C \""+f.task.Repo+"\" config") || !strings.Contains(f.result().Detail, "user.name") {
@@ -284,7 +290,7 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	if head, status := f.git("rev-parse", "HEAD"), f.git("status", "--porcelain"); head != before || status != "" {
 		t.Fatalf("checkout after failed update: %s, %s", head, status)
 	}
-	// A new base while landing is pending requires a fresh conflict review.
+	// A new base while changes are pending requires a fresh conflict review.
 	f.git("config", "--unset", "core.hooksPath")
 	testdir.Write(t, filepath.Join(f.task.Repo, "peer.txt"), "peer")
 	f.git("add", "peer.txt")
@@ -293,7 +299,7 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	requests := review()
 	if len(requests) != 2 || gateEvidenceFor(t, requests[1:]).CheckConflict != conflictClaim ||
 		f.result().Round != 2 || f.git("show", "main:document.txt") != "ready" || f.git("show", "main:peer.txt") != "peer" {
-		t.Fatalf("expected a new review and landing on the advanced base:\n%s", f.log.String())
+		t.Fatalf("expected a new review before applying changes to the advanced base:\n%s", f.log.String())
 	}
 }
 

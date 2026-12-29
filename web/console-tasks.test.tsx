@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails } from './console_fixture'
+import { button, conversation, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails } from './console_fixture'
 
 it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
   const switched = 'openai/unlisted · 건너뜀 → openai/first · 계정 한도에 도달함 → openai-2/second'
@@ -20,6 +20,39 @@ it('Task 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는
   expect(row.querySelector('.who')?.textContent).toBe('멈춤')
   expect(row.querySelector('.txt')?.textContent).toBe('')
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
+})
+
+it('반영 실패 기록에서 실패 이유와 전송 기록을 읽는다', async () => {
+  const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'landing_failed'},
+    landing: {round: 1, complete: false, base_branch: 'main', commit_hash: 'abcd1234', push_result: 'rejected',
+      worktree_action: '', backup_snapshot: null, recorded_at: stamp},
+    decisions: [{id: 1, task: task.id, round: 1, kind: 'landing', actor: 'harness', choice: 'landing_failed {"push":"rejected"}',
+      reason: '전송 거절', situation: '반영 실패', recorded_at: stamp}]})
+  await open(path)
+  await element('.now', '반영 실패')
+  await element('.land .pill', 'main abcd123 · 전송 거절')
+  await open(path + '/record')
+  const row = await element('.ev', '전송 거절')
+  expect(row.querySelector('.dot.err')).not.toBeNull()
+  expect(row.textContent?.match(/반영 실패/g)).toHaveLength(1)
+  expect(row.textContent).toContain('{"push":"rejected"}')
+  expect(row.textContent).not.toContain('landing_failed')
+})
+
+it('지난 Task 통보는 저장된 글로 보이고 당시 커밋을 펼쳐 볼 수 있다', async () => {
+  const summary = {...task, status: 'stopped', display_status: 'stopped', end_reason: 'passed', round: 1}
+  const choice = 'commit abcd1234, push origin 없음', reason = '착륙 단계별 처리 결과'
+  const text = task.id + ' 착륙: ' + choice + ' · ' + reason
+  taskDetails({summary, decisions: [{id: 2, task: task.id, round: 1, kind: 'landing', choice, reason, recorded_at: stamp}],
+    landing: {round: 1, complete: true, base_branch: 'main', commit_hash: 'abcd1234', push_result: 'no_origin',
+      worktree_action: '갱신', backup_snapshot: null, recorded_at: stamp}})
+  const path = conversation({tasks: [summary], items: [
+    {id: 1, kind: 'task', task: task.id, recorded_at: stamp},
+    {id: 2, kind: 'notice', task: task.id, text, recorded_at: stamp}]})
+  await open(path)
+  await element('.tline', '반영됨 · 회차 1')
+  ;(await element('details.notice summary', text)).click()
+  await element('details.notice[open]', 'main · abcd123 · 갱신 · 회차 1')
 })
 
 it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 원문을 펼친다', async () => {
@@ -80,7 +113,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   const other = {...task, id: 'T-18', title: '다른 프로젝트', repo: '/elsewhere'}
   const retry = {...task, id: 'T-13', title: '멈춘 Task', status: 'stopped', display_status: 'stopped', end_reason: 'canceled'}
   const active = {...task, id: 'T-14', title: '실행 중 Task', status: 'running', display_status: 'running'}
-  const passed = {...retry, id: 'T-15', title: '착륙한 Task', end_reason: 'passed'}
+  const passed = {...retry, id: 'T-15', title: '반영된 Task', end_reason: 'passed'}
   const rows = [task, retry, active, passed, other].map(row => ({...row}))
   const update = () => reply('/api/tasks', rows.map(row => ({...row, attention: {state: row.display_status === 'running' ? 'work' : 'seen'}})))
   update()
@@ -104,7 +137,7 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   ;(await button('Task 전체 시작')).click()
   let dialog = await element('dialog', retry.id)
   expect(dialog.textContent).toContain(task.title)
-  expect(dialog.textContent).not.toMatch(/실행 중 Task|다른 프로젝트|착륙한 Task/)
+  expect(dialog.textContent).not.toMatch(/실행 중 Task|다른 프로젝트|반영된 Task/)
   expect(requests).toHaveLength(0)
   ;(await element('dialog button', 'Task 전체 시작')).click()
   const error = await element('dialog li [role="alert"]', '저장소를 열 수 없음')

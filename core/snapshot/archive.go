@@ -34,7 +34,7 @@ func (r *Repo) taskRefs(ctx context.Context, id string) ([]string, error) {
 	return strings.Fields(string(out)), err
 }
 
-// BundleTask saves every snapshot, catch-up and landing ref owned by this Task.
+// BundleTask saves every snapshot, catch-up and result commit ref owned by this Task.
 func BundleTask(ctx context.Context, dir, id, bundle string) error {
 	r, err := taskRepository(dir)
 	if err != nil || r == nil {

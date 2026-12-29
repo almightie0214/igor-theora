@@ -65,11 +65,11 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 }
 
 func taskState(t store.TaskSummary) string {
-	return strings.Join(append([]string{stateText(t.Display, t.Reason)}, store.ExceptionLabels(t.Exceptions)...), " · ")
+	return strings.Join(append([]string{stateText(t.Display, t.Reason, t.Unchanged)}, store.ExceptionLabels(t.Exceptions)...), " · ")
 }
 
 // stateText names why an ended Task ended. The store keeps "stopped" and the reason apart.
-func stateText(state, reason string) string {
+func stateText(state, reason string, unchanged bool) string {
 	if state == "stopped" && reason == "canceled" {
 		return lang.Say("멈춤")
 	}
@@ -77,7 +77,7 @@ func stateText(state, reason string) string {
 		return lang.Say("끊김")
 	}
 	if state == "stopped" {
-		return lang.Say("끝남: %s", oneLine(store.StateText(reason)))
+		return lang.Say("끝남: %s", oneLine(store.EndText(reason, unchanged)))
 	}
 	return store.StateText(state)
 }
@@ -102,11 +102,11 @@ func detailText(d store.TaskDetail) (string, int64) {
 			fmt.Fprint(&b, lang.Say("결정%s  %s  회차 %d  멈춤\n", mark, v.RecordedAt, v.Round))
 			continue
 		}
-		fmt.Fprint(&b, lang.Say("결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(store.StateText(v.Actor)), oneLine(v.Situation), oneLine(store.ChoiceText(v.Kind, v.Choice)), oneLine(v.Reason)))
+		fmt.Fprint(&b, lang.Say("결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(store.StateText(v.Actor)), oneLine(v.Situation), oneLine(v.ChoiceAfterSituation()), oneLine(v.Reason)))
 	}
 	if landing := d.Landing; landing != nil {
 		done := map[bool]string{true: lang.Say("끝남"), false: lang.Say("끝나지 않음")}[landing.Complete]
-		fmt.Fprint(&b, lang.Say("착륙  %s  (%s)\n", oneLine(landing.Summary()), done))
+		fmt.Fprint(&b, lang.Say("반영 기록  %s  (%s)\n", oneLine(landing.Summary()), done))
 	}
 	if totals := usageText(d.Usage); totals != "" {
 		fmt.Fprintln(&b, "Task"+totals)
@@ -117,7 +117,7 @@ func detailText(d store.TaskDetail) (string, int64) {
 		}
 	}
 	for _, s := range d.Sessions {
-		fmt.Fprint(&b, lang.Say("세션 %d  %s  조각 %s  종료 %s  압축 %d회%s\n", s.ID, store.StateText(s.Role), oneLine(s.Piece), oneLine(store.StateText(s.Reason)), s.Compactions, usageText(s.Usage)))
+		fmt.Fprint(&b, lang.Say("세션 %d  %s  조각 %s  종료 %s  압축 %d회%s\n", s.ID, store.StateText(s.Role), oneLine(s.Piece), oneLine(store.EndText(s.Reason, d.Unchanged)), s.Compactions, usageText(s.Usage)))
 	}
 	for _, m := range d.Pending {
 		fmt.Fprint(&b, lang.Say("미전달 tell  %s\n", oneLine(m.Body)))

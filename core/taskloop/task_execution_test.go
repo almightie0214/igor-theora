@@ -104,7 +104,7 @@ func TestTaskCoordinatorNoProgressStops(t *testing.T) {
 	log := f.log.String()
 	if got.Reason != "no_progress" || got.Round != 2 || !strings.Contains(got.Detail, "조율자") ||
 		!strings.Contains(got.Detail, "propose_done") || !strings.Contains(log, got.Detail) ||
-		strings.Count(log, "harness: 조율자 세션 교체") != 2 || len(received()) != 10 {
+		strings.Count(log, "하네스: 조율자 세션 교체") != 2 || len(received()) != 10 {
 		t.Fatalf("expected one replacement per round, then a stop: %+v\n%s", got, log)
 	}
 }
@@ -204,9 +204,9 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 		t.Fatal("coordinator did not receive the repeated check failure")
 	}
 	log := f.log.String()
-	for _, stage := range []string{"feedback", "new_session", "split", "stop"} {
+	for _, stage := range []string{"피드백 강화", "새 세션", "분할", "멈춤"} {
 		var found bool
-		_, log, found = strings.Cut(log, "harness: "+stage+" (")
+		_, log, found = strings.Cut(log, "하네스: "+stage+" (")
 		if !found {
 			t.Fatalf("missing intervention %s in run output", stage)
 		}

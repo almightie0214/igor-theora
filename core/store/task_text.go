@@ -1,14 +1,25 @@
 package store
 
-import "github.com/almightie0214/igor-theora/core/lang"
+import (
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+)
 
 // StateText labels machine values only at their point of display.
 func StateText(code string) string {
-	// Preserve the original spelling in Korean command output and event summaries.
-	if text := states[code]; text != nil && lang.Current() != lang.Korean {
+	if text := states[code]; text != nil {
 		return text.Error()
 	}
 	return code
+}
+
+// EndText distinguishes a completed Task with no changes from one that applied them.
+func EndText(reason string, unchanged bool) string {
+	if reason == "passed" && unchanged {
+		return StateText(Unchanged)
+	}
+	return StateText(reason)
 }
 
 var states = map[string]error{
@@ -26,7 +37,7 @@ var states = map[string]error{
 	"incomplete":        lang.Errorf("미완료"),
 	"checks":            lang.Errorf("검사"),
 	"prepare":           lang.Errorf("준비"),
-	"landing":           lang.Errorf("착륙 중"),
+	"landing":           lang.Errorf("반영 중"),
 	"harness":           lang.Errorf("하네스"),
 	"orchestrator":      lang.Errorf("조율자"),
 	"implementer":       lang.Errorf("구현자"),
@@ -57,7 +68,7 @@ var states = map[string]error{
 	"passed":            lang.Errorf("반영됨"),
 	"no_progress":       lang.Errorf("진전이 없어 멈춤"),
 	"all_blocked":       lang.Errorf("사용할 계정이 없어 멈춤"),
-	"landing_failed":    lang.Errorf("착륙 실패"),
+	"landing_failed":    lang.Errorf("반영 실패"),
 	"feedback":          lang.Errorf("피드백 강화"),
 	"new_session":       lang.Errorf("새 세션"),
 	"piece_fix":         lang.Errorf("담당 조각 재수정"),
@@ -70,7 +81,26 @@ var states = map[string]error{
 	"round_no_progress": lang.Errorf("진전이 없어 멈춤"),
 }
 
+func applyFailure(kind, choice string) (string, bool) {
+	if kind != "landing" {
+		return "", false
+	}
+	return strings.CutPrefix(choice, "landing_failed ")
+}
+
+// The stored failure code precedes the JSON record. The situation already names
+// the failure when both fields are shown together.
+func (d Decision) ChoiceAfterSituation() string {
+	if details, failed := applyFailure(d.Kind, d.Choice); failed {
+		return details
+	}
+	return ChoiceText(d.Kind, d.Choice)
+}
+
 func ChoiceText(kind, choice string) string {
+	if details, failed := applyFailure(kind, choice); failed {
+		return StateText("landing_failed") + " " + details
+	}
 	if kind == "stop" || kind == "intervention" {
 		return StateText(choice)
 	}

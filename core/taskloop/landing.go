@@ -61,7 +61,7 @@ func (r *run) proposalLoop(ctx context.Context, p proposal, passed bool) toolRes
 			if errors.Is(err, errStale) {
 				return toolResult{text: err.Error(), end: "review_stale"}
 			}
-			if logErr := r.decide("landing", "harness", lang.Say("착륙 실패"), "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
+			if logErr := r.decide("landing", "harness", lang.Say("반영 실패"), "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
 				return output("", logErr)
 			}
 			return toolResult{text: err.Error(), end: "landing_failed"}
@@ -320,7 +320,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	if r.recovering() && t.origin {
 		note = lang.Say("%s, push는 앞서 멈춘 실행이 해서 그때 훅을 돌렸는지는 모름", note)
 	}
-	if recordErr := r.landed(note, lang.Say("착륙 단계별 처리 결과")); recordErr != nil {
+	if recordErr := r.landed(note, lang.Say("반영 단계별 처리 결과")); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
 	if t.origin {
@@ -335,7 +335,11 @@ func (r *run) landed(note, reason string) error {
 	complete.Complete = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := r.newDecision("landing", "harness", lang.Say("착륙"), note, reason)
+	situation := lang.Say("반영됨")
+	if complete.Push == store.Unchanged {
+		situation = lang.Say("Task 끝남")
+	}
+	d := r.newDecision("landing", "harness", situation, note, reason)
 	if err := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); err != nil {
 		return err
 	}

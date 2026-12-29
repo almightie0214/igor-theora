@@ -134,6 +134,11 @@ func TestTaskTokenLimit(t *testing.T) {
 	if got := f.result(); got.Reason != "passed" || got.Meter.Tokens != 7 || got.Meter.Cost != "0.000017000000" {
 		t.Fatal(got)
 	}
+	for _, out := range []string{f.log.String(), f.command(true, "status"), f.command(true, "status", f.task.ID)} {
+		if !strings.Contains(out, "바꿀 것이 없었음") || strings.Contains(out, "반영됨") {
+			t.Fatalf("expected no changes in Task output:\n%s", out)
+		}
+	}
 }
 
 func TestReviewMovement(t *testing.T) {

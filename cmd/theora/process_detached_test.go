@@ -23,7 +23,7 @@ import (
 
 // Behavior 98: a Task approved in conversation finishes independently after its console closes.
 // A submodule the conversation registered, with an fsmonitor command in its own Git folder,
-// never runs that command in Theora's Git, which lands the Task into the checkout.
+// never runs that command in Theora's Git, which applies the Task's changes to the checkout.
 func TestSRTProcessDetachedTask(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -113,7 +113,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	}
 	setGate(strings.Replace(definition, "prepared-base", "prepared-new", 1))
 	out := strings.ReplaceAll(runAgain(), "\r\n", "\n")
-	for _, line := range []string{"검사 정의 확인 echo prepared-new", "검사 정의 확인 git show HEAD:CLAUDE.md", "검사 정의 확인 git rev-list --count HEAD", " 착륙\n"} {
+	for _, line := range []string{"검사 정의 확인 echo prepared-new", "검사 정의 확인 git show HEAD:CLAUDE.md", "검사 정의 확인 git rev-list --count HEAD", " 반영\n"} {
 		if strings.Count(out, line) != 1 {
 			t.Errorf("expected one %q stage:\n%s", line, out)
 		}
@@ -162,9 +162,9 @@ func openBoxes(t *testing.T, home, profile string) []string {
 
 func reportAfterKill(t *testing.T, home, profile, repo, path string, boxes []string) {
 	t.Helper()
-	// The landing came while no console ran. Reporting it needs no new sandbox.
+	// The changes were applied while no console ran. Reporting it needs no new sandbox.
 	next := startConsole(t, home, profile, testdir.ModelServer(t, testdir.Fixed(testdir.Text("The note was published."))))
-	waitReport(t, next, path, "착륙", "The note was published.")
+	waitReport(t, next, path, "반영됨", "The note was published.")
 	next.waitCleanup()
 	for _, box := range boxes {
 		if _, err := os.Lstat(box); !errors.Is(err, os.ErrNotExist) {

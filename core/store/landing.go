@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -29,13 +28,12 @@ type Landing struct {
 	Backup   string `json:"backup,omitempty"`
 }
 
-// Summary names each landing step once and leaves out steps with no value.
+// Summary names each step of applying changes once and leaves out steps with no value.
 func (l Landing) Summary() string {
 	if l.Push == Unchanged {
-		return lang.Say("바꿀 것이 없었음")
+		return StateText(l.Push)
 	}
-	push := map[string]string{"pushed": lang.Say("성공"), "no_origin": lang.Say("origin 없음")}[l.Push]
-	parts := []string{lang.Say("commit %s, %s", l.Commit, lang.Say("push %s", cmp.Or(push, StateText(l.Push))))}
+	parts := []string{lang.Say("commit %s, %s", l.Commit, StateText(l.Push))}
 	if l.Worktree != "" {
 		parts = append(parts, lang.Say("실제 폴더 %s", l.Worktree))
 	}

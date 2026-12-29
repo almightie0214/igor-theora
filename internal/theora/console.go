@@ -401,7 +401,7 @@ func (a *consoleAPI) followed(err error) {
 	a.settingsChanged()
 }
 
-// reportTasks wakes each conversation whose commissioned Task landed or stopped and that has not
+// reportTasks wakes each conversation whose commissioned Task finished or stopped and that has not
 // answered it yet. A conversation that cannot be woken shows why on the console output.
 func (a *consoleAPI) reportTasks(after int64) int64 {
 	ids, next, err := a.db.UnansweredTaskNotices(after)

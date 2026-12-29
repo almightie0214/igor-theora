@@ -287,7 +287,7 @@ func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result D
 }
 
 // Windows checkouts cannot represent the executable bit. Apply the same
-// base-index modes to both review trees that git add retains on landing.
+// base-index modes to both review trees that git add retains when applying changes.
 func (r *Repo) exportModes(ctx context.Context, files map[string]entry) error {
 	raw, err := r.baseCommand(ctx, "ls-files", "--stage", "-z").Output()
 	if err != nil {

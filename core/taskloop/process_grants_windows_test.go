@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// A failed grant cleanup is reported separately from landing. The run looks
+// A failed grant cleanup is reported separately from applying changes. The run looks
 // up srt in this process, so only this test needs a process-wide PATH.
 func TestSRTProcessGrantCleanupFailure(t *testing.T) {
 	testdir.SRT(t)
@@ -37,7 +37,7 @@ func TestSRTProcessGrantCleanupFailure(t *testing.T) {
 	processCheckWorkspace(t, f)
 	result := f.result()
 	if result.Reason != "passed" || f.git("rev-parse", "main") != result.Commit {
-		t.Fatalf("landing: %s %s", result.Reason, result.Commit)
+		t.Fatalf("applying changes: %s %s", result.Reason, result.Commit)
 	}
 	output := f.log.String()
 	if !strings.Contains(output, "srt") || !strings.Contains(output, "정리 실패") {

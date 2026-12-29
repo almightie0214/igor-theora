@@ -192,7 +192,7 @@ func checkArchivedResume(t *testing.T) {
 	j.onPlan = nil
 	j.finish()
 	if !bytes.Contains(c.call("GET", path, nil, 200), []byte(`"end_reason":"passed"`)) {
-		t.Fatal("reopened Task did not land")
+		t.Fatal("changes from the reopened Task were not applied")
 	}
 }
 

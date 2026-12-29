@@ -108,7 +108,7 @@ func checkTaskRelease(t *testing.T) {
 		t.Fatalf("pieces %+v, rounds %+v\n%s", detail.Pieces, detail.Rounds, out)
 	}
 	if data, err := os.ReadFile(filepath.Join(repo, "index.txt")); err != nil || string(data) != "Contents" {
-		t.Fatalf("landing: %s %v", data, err)
+		t.Fatalf("applying changes: %s %v", data, err)
 	}
 	count := 0
 	for _, d := range detail.Decisions {

@@ -82,7 +82,7 @@ type run struct {
 	dir, work, cache, project, ref string
 	private                        []string
 	git                            localGit
-	ident                          []string // author and committer of the landing commit
+	ident                          []string // author and committer of the result commit
 	store                          *snapshot.Repo
 	definition                     gate.Definition
 	preparation                    string
@@ -91,7 +91,7 @@ type run struct {
 	startBase                      string // the base branch's commit when this process started the run
 	heads                          baseHeads
 	landing                        store.Landing
-	skippedHooks                   []string // folders of hooks that landing left out, as far as it got
+	skippedHooks                   []string // folders of hooks skipped while applying changes, as far as it got
 	landingErr                     error
 	noProgressDetail               string
 	agents, claude                 string
@@ -215,7 +215,7 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		if result.Reason == "canceled" {
 			fmt.Fprintln(opts.Progress, lang.Say("멈춤"))
 		} else {
-			fmt.Fprintf(opts.Progress, "%s (%s)\n", store.StateText(result.Reason), result.Dir)
+			fmt.Fprintf(opts.Progress, "%s (%s)\n", store.EndText(result.Reason, result.Push == store.Unchanged), result.Dir)
 		}
 	}()
 	result, err = r.execute(ctx)
@@ -478,7 +478,7 @@ func finishAccounting(opts Options, state *store.TaskRun, cause error) error {
 	if err = b.db.StopTask(b.id, result.Reason, result.Detail, ""); err != nil {
 		return err
 	}
-	fmt.Fprintf(opts.Progress, "%s (%s)\n", store.StateText(result.Reason), state.Dir)
+	fmt.Fprintf(opts.Progress, "%s (%s)\n", store.EndText(result.Reason, result.Push == store.Unchanged), state.Dir)
 	err = errors.Join(cause, jsonFile(path, result))
 	if finishedRun(result.Reason) {
 		err = errors.Join(err, cleanRunFiles(state.Dir))

@@ -403,7 +403,7 @@ func trustedOnlyGlobally(t *testing.T, repo, ident string) (string, []string) {
 }
 
 // Behavior 102: all four roles receive the complete design saved at registration, and an unreadable design path prevents registration.
-// The landing commit of a project trusted only by the user's global Git configuration carries the author that configuration gives.
+// The result commit of a project trusted only by the user's global Git configuration carries the author that configuration gives.
 func TestSRTTaskRegisteredDesign(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -440,7 +440,7 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := testdir.Git(p.repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); err != nil || got != ident+"|"+ident {
-		t.Fatalf("landing commit identity: %s (%v)", got, err)
+		t.Fatalf("result commit identity: %s (%v)", got, err)
 	}
 	for _, role := range []string{"coordinator", "implementer", "piece reviewer", "final reviewer"} {
 		if _, ok := seen.Load(role); !ok {

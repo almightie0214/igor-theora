@@ -36,7 +36,7 @@ export function ErrorBand({ stage, text, passing, source = text, children }: { s
 
 const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: say('하네스'), provider: say('모델 제공자'), user: say('사람')}
 const kinds = {
-  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('착륙#단계'), 'ok'],
+  decision: [say('결정'), 'info'], intervention: [say('개입'), 'warn'], stop: [say('멈춤#상태'), 'err'], landing: [say('반영'), 'ok'],
 }
 function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void }) {
   type Entry = { time: string; key: string; decision?: Decision; message?: Detail['messages'][number] }
@@ -52,12 +52,15 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       {!!w.images?.length && <ImageViewer namesOnly images={w.images.map(name => ({name,url:conversationEndpoint(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}))}/>}
       {!!w.files?.length && <FileChips files={w.files.map(f => ({name:f.name,url:conversationEndpoint(detail.origin!.conversation_id)+'/files/'+encodeURIComponent(f.stored)}))}/>}</div>)}</div></details>}
     {entries.map(({ time, key, decision, message }) => {
-    const [kind, tone] = decision ? kinds[decision.kind] : ['tell', 'info']
+    const failed = decision?.kind === 'landing' && decision.choice.startsWith('landing_failed ')
+    const [kind, tone] = failed ? [endReason('landing_failed'), 'err'] : decision ? kinds[decision.kind] : ['tell', 'info']
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (decision.actor && (actors[decision.actor] || decision.actor)) : say('전해진 말')}</b>{kind}</span>
-      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice)) : decision.kind === 'intervention' ? stageNames[decision.choice] ?? decision.choice : withSecrets(decision.choice)}
+      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? (decision.choice !== 'canceled' && endReason(decision.choice))
+        : decision.kind === 'intervention' ? stageNames[decision.choice] ?? decision.choice
+        : withSecrets(failed ? decision.choice.slice('landing_failed '.length) : decision.choice)}
         <DecisionReason decision={decision}/></> : <>{withSecrets(message?.body ?? '')} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: pieceName(p.id), description: p.description, n: p.report.reviews.length})}</summary>

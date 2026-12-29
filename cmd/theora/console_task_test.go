@@ -498,7 +498,7 @@ func TestConsolePieceActivityAcrossRounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"조각 p1  회차 1, 2  running", "조각 p2  회차 1, 2  done", "조각 2 · 도는 것 1", "회차 2  입력 45 · 출력 0 · 적중률 —", "회차 1  입력 100 · 출력 12 · 적중률 20%", "회차 2  입력 200 · 출력 12 · 적중률 10%", "파일 목록 작성  입력 90 · 출력 0 · 적중률 11% (모름 1건)"} {
+	for _, want := range []string{"조각 p1  회차 1, 2  진행 중", "조각 p2  회차 1, 2  완료", "조각 2 · 도는 것 1", "회차 2  입력 45 · 출력 0 · 적중률 —", "회차 1  입력 100 · 출력 12 · 적중률 20%", "회차 2  입력 200 · 출력 12 · 적중률 10%", "파일 목록 작성  입력 90 · 출력 0 · 적중률 11% (모름 1건)"} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("missing %q in status: %s", want, out)
 		}
@@ -629,7 +629,7 @@ func checkInterruptedPush(t *testing.T, hook string) {
 	var view store.ConsoleDetail
 	c.get(path, &view)
 	if !view.Pending {
-		t.Fatal("missing landing protection")
+		t.Fatal("missing protection for pending changes")
 	}
 	var landing struct {
 		Commit string `json:"commit_hash"`

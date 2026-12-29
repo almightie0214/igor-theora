@@ -56,7 +56,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 	})
 	f.finish()
 	if got := f.file("document.txt"); got != "ready" {
-		t.Fatalf("landed document: %q", got)
+		t.Fatalf("applied document: %q", got)
 	}
 	for _, model := range []string{"planner", "author", "backup", "review"} {
 		for _, effort := range []string{"", "low", "medium", "high", "xhigh", "max"} {

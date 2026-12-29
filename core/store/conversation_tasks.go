@@ -177,26 +177,30 @@ func recordNotice(tx *sql.Tx, id, text string) error {
 }
 
 func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error {
-	text := lang.Say("%s 착륙", task)
+	_, failed := applyFailure(d.Kind, d.Choice)
+	text := task
+	var labels []string
 	if d.Kind == "stop" {
 		text = lang.Say("%s 멈춤", task)
-	}
-	if d.Choice != "canceled" {
-		text = strings.Join(strings.Fields(text+": "+ChoiceText(d.Kind, d.Choice)+" · "+d.Reason), " ")
-	}
-	if d.Kind == "landing" && !strings.HasPrefix(d.Choice, "landing_failed ") {
+	} else if d.Kind == "landing" && !failed {
 		var codes string
 		var unchanged bool
 		if err := tx.QueryRow("SELECT coalesce("+lastExceptions("?1")+",''), EXISTS(SELECT 1 FROM landings WHERE task_id=?1 AND complete AND push_result='unchanged')", task).Scan(&codes, &unchanged); err != nil {
 			return err
 		}
-		labels := ExceptionLabels(exceptionCodes(codes, unchanged))
+		if !unchanged {
+			text = lang.Say("%s 반영됨", task)
+		}
+		labels = ExceptionLabels(exceptionCodes(codes, unchanged))
+	}
+	if d.Choice != "canceled" {
+		text = strings.Join(strings.Fields(text+": "+ChoiceText(d.Kind, d.Choice)+" · "+d.Reason), " ")
 		text = strings.Join(append([]string{text}, labels...), " · ")
 	}
 	return conversationEvent(tx, conversation, "notice", "turn", text, stamp(), map[string]string{"text": text, "task": task})
 }
 
-// A Task's landing or stop notice is news the assistant reports without waiting for a human word.
+// A notice that a Task's changes were applied or the Task stopped is news the assistant reports without waiting for a human word.
 const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
 
 // NewsAfter reports whether something that starts a turn by itself came after the last notice the assistant received:

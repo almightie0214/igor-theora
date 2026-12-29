@@ -138,7 +138,7 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 		}))
 	f.finish()
 	if f.git("show", "main:one.txt") != "# One" || f.git("show", "main:two.txt") != "# Two" {
-		t.Fatal("parallel repairs did not land together")
+		t.Fatal("parallel repairs were not applied together")
 	}
 }
 
@@ -188,9 +188,9 @@ func TestTaskRepeatedReviewStops(t *testing.T) {
 	checkRepairEvidence(t, reviewer()[1:2])
 	checkRepairHistory(t, author(), edits)
 	log := f.log.String()
-	for _, stage := range []string{"feedback", "piece_fix", "split", "stop"} {
+	for _, stage := range []string{"피드백 강화", "담당 조각 재수정", "분할", "멈춤"} {
 		var found bool
-		_, log, found = strings.Cut(log, "harness: "+stage+" (")
+		_, log, found = strings.Cut(log, "하네스: "+stage+" (")
 		if !found {
 			t.Fatalf("missing %s in %s", stage, f.log.String())
 		}

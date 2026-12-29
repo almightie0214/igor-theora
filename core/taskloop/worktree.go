@@ -35,7 +35,7 @@ func (r *run) updateLocal(ctx context.Context, old string) (string, error) {
 		return "", err
 	}
 	if !ok {
-		return "", lang.Errorf("로컬 base가 착륙 도중 변경됨")
+		return "", lang.Errorf("로컬 base가 반영 도중 변경됨")
 	}
 	if dir == "" {
 		if err = r.localAllowed(); err != nil {
