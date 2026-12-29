@@ -1,6 +1,6 @@
 # Igor Theora
 
-[한국어](README.md) · English · [Product page (Korean)](https://igor-theora.pages.dev/) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
+[한국어](README.md) · English · [日本語](README.ja.md) · [简体中文](README.zh.md) · [Product page (Korean)](https://igor-theora.pages.dev/) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
 
 Theora lets you read, edit, and test code with AI models in a project on your computer. Use the Windows app or open the console in a browser on Windows or Linux. Commands run on your computer. The conversation, relevant code, and command output are sent to the models you choose.
 
@@ -8,10 +8,12 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 |---|---|
 | Understand a project and make changes one step at a time | [Start a chat](#first-chat). Select **Plan** to see an approach before editing. |
 | Try several solutions to the same problem | [Compare models](#worktrees-and-model-comparison) in separate working copies and bring back the result you want. |
-| Delegate implementation, checks, and review | Give a [Task](#tasks) a goal and acceptance criteria. **By default, passing changes are pushed to `origin` if configured.** |
+| Have Theora implement, check, and apply changes | Give a [Task](#tasks) a goal and acceptance criteria. **By default, passing changes are pushed to `origin` if configured.** |
 | Run a check or make a change at a set time | [Schedule](#schedules) a read-only chat or a Task. |
 
 ## Get started
+
+<!-- guide -->
 
 ### Install on Windows
 
@@ -39,7 +41,7 @@ Press `Shift+Tab` in the message box to switch modes. These defaults apply to Th
 | Mode | Files and commands |
 |---|---|
 | **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections and Claude Code. |
-| **Ask** | Ask before writing files or running commands not classified as read-only. Commands run in the sandbox. With no model to judge, a command first runs in a sandbox where it can write no file, and only those that have to write ask. |
+| **Ask** | Ask before writing files or running commands not classified as read-only. Commands run in the sandbox. Without a judge model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
 | **Auto** | Edit files in the working folder and run sandboxed commands within the allowed scope. A judge model evaluates requests such as writes outside that folder. |
 | **Full access** | After the judge checks a shell command, it runs **as your user, without file or network isolation**. |
 
@@ -49,7 +51,7 @@ Use **Settings → Permissions → Test rules** to check a file path, web addres
 
 In a Git repository with at least one commit, choose whether a new chat edits the project folder directly or starts in a **New worktree**. When starting from the current branch, you can include uncommitted changes.
 
-Choose **Choose model → Compare several models**, select two to four models, and send one request. Each model gets its own chat and working copy, starting from the same files. Inspect the answers and diffs, then select **Bring into the project folder** on the result you want.
+Open **Choose model → Compare several models…**, select two to four models, and send one request. Each model gets its own chat and working copy, starting from the same files. Inspect the answers and diffs, click **Choose** next to the result you want, then confirm in the **Bring into the project folder** window.
 
 ### Chats and panels
 
@@ -70,6 +72,8 @@ Choose **Choose model → Compare several models**, select two to four models, a
 
 ## Connect models
 
+<!-- guide -->
+
 Open **Settings → Accounts → Add account**. For a command-line interface (CLI), install the corresponding program on this computer first.
 
 | Connection | Options and requirements |
@@ -78,16 +82,16 @@ Open **Settings → Accounts → Add account**. For a command-line interface (CL
 | Service account | `vertex` with service account JSON |
 | Direct subscription | ChatGPT (`codex`) via browser or device code; Claude (`claude`) via a browser on the same computer |
 | Official CLI | Codex CLI (`codex-cli`), Claude Code (`claude-cli`), Antigravity (`agy`), Grok (`grok-cli`) |
-| Custom API | Save a versioned base URL and a format: `responses`, `chat_completions`, `messages`, or `gemini`. Then add an account for the server. Leave the key blank for a local server without authentication. |
-| Custom ACP | Register a trusted local agent command and its arguments separately. Authenticate through the agent. |
-| Judge only | `typesafe` or `google` decision API key |
+| **Custom → Custom API** | Save a versioned base URL and a format: `responses`, `chat_completions`, `messages`, or `gemini`. Then add an account for the server. Leave the key blank for a local server without authentication. |
+| **Custom → Custom ACP** | Register a trusted local agent command and its arguments separately. Authenticate through the agent. |
+| **Judge only** | API key for `typesafe` or `google`. For `google`, select Google from the company list, then choose **Judge only · API key**. |
 
 **`codex` and `claude` are unofficial direct subscription connections.** Theora stores and refreshes OAuth tokens and sends official CLI versions and identifiers. These connections may stop working if the services change. Choose `codex-cli` or `claude-cli` to let the official CLI manage login instead.
 
 ### Accounts and limits
 
 - **Accounts** shows account order and remaining quotas by company. When a quota runs out or authentication fails, Theora tries the next account, then the next model configured for that role. This may send chat and tool history to another provider.
-- Set the order in **Models → Models for each role**. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Configure **Read** to read web sources. **Judge** picks, among the models in use, direct API models and judge-only models such as Jev. If you set none, a judge-only account judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Adding one direct API account solves this.
+- In **Settings → Models**, set the model order for each role. If a direct API model is missing from chat, check login and **Models in use**. If its context window is unknown, add it to a role and set the size in tokens. Choose a **Reader** model to read web sources. **Judge** picks, among the models in use, direct API models and judge-only models such as Jev. If you set none, a judge-only account judges, and without one the model you are chatting with does. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account and assign its model to **Judge**, or add a judge-only account.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.
@@ -96,9 +100,11 @@ Direct APIs and Claude Code with native tools disabled use Theora tools. Other C
 
 ## Tasks
 
+<!-- guide -->
+
 1. In **Settings → Models**, assign models to **Coordinator**, **Implementer**, and **Reviewer**.
 2. Describe the goal and acceptance criteria in the project chat. For example: “Create a Task to trim whitespace around search queries. A whitespace-only query should show all results. Preserve the current sort order and test both behaviors.”
-3. Check the project, target branch, commands, limits, and how to apply the result on the registration card. Registration starts the Task. For a folder without Git, the card also covers repository creation and the initial commit.
+3. Check the project and target branch, then review the registration card for limits and how changes will be applied. To see the check commands, click **View in panel** and expand **Check definition · theora.gate.json**. Registration starts the Task. For a folder without Git, the card also covers repository creation and the initial commit.
 4. Open the Task to see progress, commands, failures, and the final report. Send additional instructions from chat while it runs.
 
 **Tasks apply changes automatically by default, with no spending or time limit.** If `origin` lacks the target branch, Theora pushes the branch when you register the Task, even if you choose **After passing → Apply after review**. This can send your unpushed local commits. Review lets you inspect the Task’s changes and destination before applying them. When applying changes, Theora pushes to `origin` if configured, using your Git settings and credentials, before attempting to update the local branch.
@@ -113,9 +119,9 @@ The coordinator organizes the work. The implementer writes code and regression t
 
 ### Limits and recovery
 
-Set cumulative limits on uncached tokens, cost in USD, or active seconds at registration. Zero means unlimited. Uncached tokens count input minus cached input plus output. A cost limit needs prices per million tokens for all models, including fallbacks, under **Settings → Token usage → Model prices**. Estimates can differ from actual charges.
+Set cumulative limits on uncached tokens, cost in USD, or active seconds at registration. Zero means unlimited. Uncached tokens count input minus cached input plus output. For a cost limit, go to **Settings → Token usage → Model** and click **Add price** or the displayed amount for each model, including fallbacks, to enter prices per million tokens. Estimates can differ from actual charges.
 
-Requests in flight and external CLI turns may exceed the limit. To resume after hitting one, raise the cumulative cap under **Change limits**. A Task ends if usage needed for a cap cannot be recovered.
+Requests in flight and external CLI turns may exceed the limit. To resume after hitting one, raise the cumulative cap under **Change limits**, click **Save limits**, then click **Start**. A Task ends if usage needed for a cap cannot be recovered.
 
 If a push is interrupted, start with **Check result and recover locally**. An uncertain result blocks archival and deletion. A moved base requires verification again. Discarding a Task is final.
 
@@ -124,7 +130,7 @@ If a push is interrupted, start with **Check result and recover locally**. An un
 In **Overview → Schedules → New schedule**, choose a project, model, prompt, and time. Run once, daily, on weekdays, weekly, or at a preset interval from 15 minutes to 12 hours.
 
 - **Ask:** Each run starts a fresh read-only chat. For example, ask for a weekday morning summary of changes that still need tests.
-- **Task:** Ask in chat to schedule a Task. Creating the schedule sends nothing to `origin`. Each run registers a new Task with the same specification and first pushes the target branch if it is missing from `origin`. Automatic application can push changes on every run. Check the destination and tests on the registration card.
+- **Task:** Ask in chat to schedule a Task. Creating the schedule sends nothing to `origin`. Each run registers a new Task with the same specification and first pushes the target branch if it is missing from `origin`. Automatic application can push changes on every run. Check the push destination on the registration card and expand **Check definition · theora.gate.json** in the panel to see what will be checked.
 
 Schedules use the host computer’s clock. **Keep the console running.** A run is skipped if the previous one is unfinished or the scheduled time is more than ten minutes past. Check the schedule history for outcomes and reasons.
 
@@ -134,11 +140,13 @@ On first installation, setup and the app use the Windows display language if it 
 
 The app installs under `%LOCALAPPDATA%\Programs\Theora`. It needs WebView2, Node.js 22.12 or later, Git 2.31 or later, and the bundled sandbox. Setup can download missing prerequisites. If administrator approval was canceled, run setup again to install the protected helper. Use **Settings → Status** to check sandbox registration and profile access. See the [notices](installer/windows/NOTICE.en.txt) for bundled software.
 
-The app looks for a new version on GitHub when it starts and once a day, and tells you at the top of the window. **Settings → General → Update** shows the installed version, and so does **Settings → Status** in any browser. Nothing is downloaded or installed until you press **Update**. If Tasks, conversations or terminal programs are running, the app lists them and asks before it stops them. **They do not start again by themselves in the new version.** Windows may ask for administrator approval during setup. If setup fails, the previous app opens again and shows why. Versions up to v0.3.1 lack this, so download the next setup file yourself.
+The app looks for a new version on GitHub when it starts and once a day, and tells you at the top of the window. **Settings → General → Update** shows the installed version, and so does **Settings → Status** in any browser. Nothing is downloaded or installed until you press **Update**. Before updating, the app lists running Tasks, chats generating a response or waiting for your reply, background commands, and programs running in terminals. It asks whether to stop them and update. **They do not start again by themselves in the new version.** Windows may ask for administrator approval during setup. If setup fails, the previous app opens again and shows why. Versions up to v0.3.1 lack this, so download the next setup file yourself.
 
-Close other Theora sessions under the same Windows account before uninstalling from **Settings → Apps → Installed apps**. Data is kept by default. **Deleting data removes the entire installation directory and `%USERPROFILE%\.theora\secrets`, including credentials shared by other installations.** Either choice revokes the account’s profile and persistent write grants. Machine-wide sandbox registration is separate. See the [detailed Windows notes in Korean](README.md#windows-설치와-제거).
+Close other Theora sessions under the same Windows account before uninstalling. In Windows **Settings → Apps → Installed apps**, click `…` to the right of **Theora**, then select **Uninstall**. Data is kept by default. **Deleting data removes the entire installation directory and `%USERPROFILE%\.theora\secrets`, including credentials shared by other installations.** Either choice revokes the account’s profile and persistent write grants. Machine-wide sandbox registration is separate. See the [detailed Windows notes in Korean](README.md#windows-설치와-제거).
 
 ## Console access and shutdown
+
+<!-- guide -->
 
 `theora console` listens on `127.0.0.1` and prints a one-time login URL. To get a new one, leave the server running and use `theora console link` in another terminal with the same home.
 
@@ -191,7 +199,7 @@ theora measure <transcript.jsonl>
 
 Set defaults in `task_defaults` in the home’s `config/theora.json`. Override them in a registration file with, for example, `"controls":{"landing_mode":"auto","on_check_conflict":"review","max_tokens":500000}`. Omitted values inherit the defaults at registration.
 
-After an interrupted push, run `theora run T-1` to check the remote history. **Only after server logs confirm that the push did not reach the remote**, use `theora task confirm-unpushed T-1 <result-commit> <observed-remote-commit>` to release protection. This command does not retry the push.
+After an interrupted push, run `theora run T-1` to check the remote history. **Only after the server’s push history confirms that the changes were not applied to the remote**, use `theora task confirm-unpushed T-1 <result-commit> <observed-remote-commit>` to release protection. This command does not retry the push.
 
 ## Development
 
