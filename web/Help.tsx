@@ -3,9 +3,8 @@ import { Dialog } from '@astryxdesign/core/Dialog'
 import { keyName, pressed, useHeldKeys } from './actions'
 import { Icon, IconButton } from './icons'
 import { AllBack, KeyList } from './KeyList'
-import { say } from './text'
+import { language, say } from './text'
 import { useViewWidth } from './useColumns'
-import readme from '../README.md?raw'
 
 const topics = [
   [say('대화 시작하기'), say('프로젝트를 고르고 할 일을 말합니다. 모델과 권한 모드는 가장 최근 대화를 따릅니다.')],
@@ -17,7 +16,11 @@ const topics = [
 export type HelpTab = 'keys' | 'guide'
 
 // The assistant does not know the console it runs in, so a question takes along what the README tells the person who uses it.
-const manual = () => new File(readme.split(/^(?=## )/m).filter(part => /^## (모델 연결|Task 운영 통제|시작하기|콘솔 접속과 종료)/.test(part)), say('Theora 사용 안내') + '.md')
+// Each README marks those sections itself. Only the one in the chosen language is downloaded; README.md is the Korean one.
+const mark = '<!-- guide -->\n\n'
+const readmes = import.meta.glob<string>('../README*.md', {query: '?raw', import: 'default'})
+const readme = await (readmes[`../README.${language}.md`] ?? readmes['../README.md'])()
+const manual = () => new File(readme.split(/^(?=## )/m).filter(part => part.includes(mark)).map(part => part.replace(mark, '')), say('Theora 사용 안내') + '.md')
 
 /** The shortcuts, found by name or by the key itself, and a short guide whose questions go to the message box. */
 export default function Help({tab, choose, ask, close}: {tab: HelpTab; choose: (tab: HelpTab) => void; ask: (question: string, about: File) => void; close: () => void}) {
