@@ -1,6 +1,6 @@
 # Igor Theora
 
-[한국어](README.md) · English · [日本語](README.ja.md) · [简体中文](README.zh.md) · [Product page (Korean)](https://igor-theora.pages.dev/) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
+[한국어](README.md) · English · [日本語](README.ja.md) · [简体中文](README.zh.md) · [Product page](https://igor-theora.pages.dev/?lang=en) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
 
 Theora lets you read, edit, and test code with AI models in a project on your computer. Use the Windows app or open the console in a browser on Windows or Linux. Commands run on your computer. The conversation, relevant code, and command output are sent to the models you choose.
 

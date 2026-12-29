@@ -214,7 +214,7 @@ func (l *live) assistantContract() string {
 	if config.IsPlayground(l.Profile, l.c.Project) {
 		advice += "\n" + playgroundAdvice()
 	}
-	return strings.NewReplacer("{{planMark}}", planMark(), "{{other}}", otherOption(lang.Current()), "{{recommended}}", recommended()).Replace(contract.Text()) + "\n" + advice
+	return strings.NewReplacer("{{planMark}}", planMark(), "{{other}}", otherOption(lang.Current()), "{{writeOwn}}", writeOwn(lang.Current()), "{{recommended}}", recommended()).Replace(contract.Text()) + "\n" + advice
 }
 
 func (l *live) beginTurn(s *session.Session) error {

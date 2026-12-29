@@ -1,6 +1,6 @@
 # Igor Theora
 
-[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · 简体中文 · [产品介绍（仅韩文）](https://igor-theora.pages.dev/) · [下载 Windows 版](https://github.com/almightie0214/igor-theora/releases) · [从源码运行](#从源码运行) · [开发与检查](#开发与检查)
+[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · 简体中文 · [产品介绍](https://igor-theora.pages.dev/?lang=zh-CN) · [下载 Windows 版](https://github.com/almightie0214/igor-theora/releases) · [从源码运行](#从源码运行) · [开发与检查](#开发与检查)
 
 用 Theora 打开本机上的项目，就能和 AI 模型一起阅读、修改和测试代码。可以使用 Windows 应用，也可以在 Windows 或 Linux 上用浏览器打开控制台。Theora 在本机处理文件、执行命令，并将对话以及完成工作所需的代码和命令输出发送给所选模型。
 
