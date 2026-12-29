@@ -1,6 +1,6 @@
 # Igor Theora
 
-[한국어](README.md) · English · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
+[한국어](README.md) · English · [Product page (Korean)](https://igor-theora.pages.dev/) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
 
 Theora lets you read, edit, and test code with AI models in a project on your computer. Use the Windows app or open the console in a browser on Windows or Linux. Commands run on your computer. The conversation, relevant code, and command output are sent to the models you choose.
 
@@ -130,7 +130,7 @@ Schedules use the host computer’s clock. **Keep the console running.** A run i
 
 ## Windows setup and removal
 
-On first installation, setup and the app use the Windows display language if it is Korean, English, Japanese, or Simplified Chinese. Other languages default to English. To change the app language, go to **Settings → General**.
+On first installation, setup and the app use the Windows display language if it is Korean, English, Japanese, or Simplified Chinese. Other languages default to English. To change the app language, go to **Settings → General**. The interface, the notices and errors Theora writes, and the instructions it gives models all use that language. Earlier chats and records stay as they were saved, and a running Task finishes in the language it started in.
 
 The app installs under `%LOCALAPPDATA%\Programs\Theora`. It needs WebView2, Node.js 22.12 or later, Git 2.31 or later, and the bundled sandbox. Setup can download missing prerequisites. If administrator approval was canceled, run setup again to install the protected helper. Use **Settings → Status** to check sandbox registration and profile access. See the [notices](installer/windows/NOTICE.en.txt) for bundled software.
 
@@ -191,7 +191,7 @@ theora measure <transcript.jsonl>
 
 Set defaults in `task_defaults` in the home’s `config/theora.json`. Override them in a registration file with, for example, `"controls":{"landing_mode":"auto","on_check_conflict":"review","max_tokens":500000}`. Omitted values inherit the defaults at registration.
 
-After an interrupted push, run `theora run T-1` to check the remote history. **Only after server logs confirm that the push did not land**, use `theora task confirm-unpushed T-1 <result-commit> <observed-remote-commit>` to release protection. This command does not retry the push.
+After an interrupted push, run `theora run T-1` to check the remote history. **Only after server logs confirm that the push did not reach the remote**, use `theora task confirm-unpushed T-1 <result-commit> <observed-remote-commit>` to release protection. This command does not retry the push.
 
 ## Development
 

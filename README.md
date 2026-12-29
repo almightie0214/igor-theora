@@ -1,6 +1,6 @@
 # Igor Theora
 
-한국어 · [English](README.en.md) · [Windows 다운로드](https://github.com/almightie0214/igor-theora/releases) · [소스에서 실행](#소스에서-실행) · [개발과 검사](#개발과-검사)
+한국어 · [English](README.en.md) · [제품 소개](https://igor-theora.pages.dev/) · [Windows 다운로드](https://github.com/almightie0214/igor-theora/releases) · [소스에서 실행](#소스에서-실행) · [개발과 검사](#개발과-검사)
 
 Theora는 내 컴퓨터의 프로젝트를 열어 인공지능 모델과 코드를 읽고, 고치고, 테스트하는 도구다. Windows 앱이나 Windows·Linux의 브라우저에서 쓴다. 파일과 명령은 내 컴퓨터에서 다루고, 대화와 작업에 필요한 코드·명령 출력은 선택한 모델에 보낸다.
 
@@ -132,7 +132,7 @@ Linux에서는 [소스에서 실행](#소스에서-실행)한 뒤 터미널에 �
 
 ## Windows 설치와 제거
 
-설치 프로그램은 앱과 샌드박스를 포함한다. 필요한 프로그램이 없으면 인터넷에서 내려받는다. 설치 위치는 `%LOCALAPPDATA%\Programs\Theora`다. 다시 설치하면 설치 프로그램은 기존 자료를 남긴다. 재설치로 멈춘 Task는 목록에서 직접 다시 실행한다. 처음 설치할 때 설치 창과 앱은 Windows 표시 언어에 따라 한국어, 영어, 일본어, 중국어 간체로 열린다. 그 밖의 언어는 영어로 열린다. 앱의 언어는 **설정 → 일반**에서 바꾼다.
+설치 프로그램은 앱과 샌드박스를 포함한다. 필요한 프로그램이 없으면 인터넷에서 내려받는다. 설치 위치는 `%LOCALAPPDATA%\Programs\Theora`다. 다시 설치하면 설치 프로그램은 기존 자료를 남긴다. 재설치로 멈춘 Task는 목록에서 직접 다시 실행한다. 처음 설치할 때 설치 창과 앱은 Windows 표시 언어에 따라 한국어, 영어, 일본어, 중국어 간체로 열린다. 그 밖의 언어는 영어로 열린다. 앱의 언어는 **설정 → 일반**에서 바꾼다. 화면의 글과 Theora가 만드는 알림·오류, 모델에게 주는 지시문이 그 언어를 따른다. 바꾸기 전에 오간 대화와 기록은 저장된 그대로 보이고, 돌고 있던 Task는 시작할 때의 언어로 끝난다.
 
 <details>
 <summary>필요한 프로그램과 설치 오류</summary>
@@ -327,7 +327,7 @@ deadcode ./cmd/theora ./cmd/theora-app ./cmd/theora-worker ./cmd/structurecheck 
 go test -count=1 -timeout=0 ./...
 ```
 
-콘솔의 **사용 안내**는 [한국어 README의 네 절을 직접 사용한다](web/Help.tsx). `시작하기`, `모델 연결`, `Task 운영 통제`, `콘솔 접속과 종료`를 고친 뒤에는 웹 화면을 다시 빌드한다.
+콘솔의 **사용 안내**는 [README의 네 절을 직접 사용한다](web/Help.tsx). 화면 언어가 한국어면 이 파일의 `시작하기`, `모델 연결`, `Task 운영 통제`, `콘솔 접속과 종료`를, 그 밖의 언어면 [영어 README](README.en.md)의 같은 절을 쓴다. 이 절들을 고친 뒤에는 웹 화면을 다시 빌드한다.
 
 웹 개발 서버(`npm --prefix web run dev`)를 켜기 전에 같은 홈의 콘솔을 먼저 켠다. 개발 서버는 시작할 때 `THEORA_HOME`을 지정하면 그 홈에서, 생략하면 저장소의 `.theora`에서 잠긴 `data/console.lock`의 포트를 한 번 읽는다. Linux에서는 잠금을 확인할 때 util-linux의 `flock` 명령을 쓴다. 콘솔을 다시 켜서 포트가 바뀌면 웹 개발 서버도 다시 켠다.
 
