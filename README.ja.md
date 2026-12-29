@@ -1,6 +1,6 @@
 # Igor Theora
 
-[한국어](README.md) · [English](README.en.md) · 日本語 · [简体中文](README.zh.md) · [製品紹介（韓国語のみ）](https://igor-theora.pages.dev/) · [Windows版をダウンロード](https://github.com/almightie0214/igor-theora/releases) · [ソースから実行する](#ソースから実行する) · [開発](#開発)
+[한국어](README.md) · [English](README.en.md) · 日本語 · [简体中文](README.zh.md) · [製品紹介](https://igor-theora.pages.dev/?lang=ja) · [Windows版をダウンロード](https://github.com/almightie0214/igor-theora/releases) · [ソースから実行する](#ソースから実行する) · [開発](#開発)
 
 Theoraは、手元のPCでプロジェクトを開き、AIモデルと一緒にコードを読んだり、修正したり、テストしたりできるツールです。Windowsアプリのほか、WindowsやLinuxのブラウザーからも使えます。ファイルの操作とコマンドの実行は手元のPCで行います。会話の内容と、作業に必要なコードやコマンドの出力は、選択したモデルに送信されます。
 
