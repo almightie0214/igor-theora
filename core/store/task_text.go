@@ -8,14 +8,6 @@ import (
 
 // StateText labels machine values only at their point of display.
 func StateText(code string) string {
-	// Preserve the original Korean output for unrelated states.
-	if lang.Current() == lang.Korean {
-		switch code {
-		case "landing", "landing_failed", "passed", Unchanged, "prepared", "sending", "rejected", "pushed", "no_origin":
-		default:
-			return code
-		}
-	}
 	if text := states[code]; text != nil {
 		return text.Error()
 	}

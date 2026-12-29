@@ -130,7 +130,7 @@ func checkConflictLanding(t *testing.T, manual bool) {
 	}
 	log := f.log.String()
 	if got := f.result(); got.Reason != "passed" || got.Round != 2 || f.git("show", "main:document.txt") != "ready" ||
-		!strings.Contains(f.file("project.cjs"), "'draft'") || !strings.Contains(log, "harness: 최종 리뷰에서 변경 금지 충돌 확인 후 통과 ("+conflictClaim+" · 실패한 checks: "+conflictCheck) {
+		!strings.Contains(f.file("project.cjs"), "'draft'") || !strings.Contains(log, "하네스: 최종 리뷰에서 변경 금지 충돌 확인 후 통과 ("+conflictClaim+" · 실패한 checks: "+conflictCheck) {
 		t.Fatalf("expected reviewed changes to be applied with the original test: %+v\n%s", got, log)
 	}
 }
