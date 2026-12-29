@@ -61,14 +61,14 @@ func (l *live) tools() []session.HarnessTool {
 		required          []string
 		run               toolFunc
 	}{
-		{"todo", "할 일 목록 전체를 바꾼다.", map[string]any{"items": array(todo)}, []string{"items"}, l.todo},
-		{"task_status", "Task 진행 상태를 본다.", withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
-		{"task_record", "Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다.", withID, []string{"id"}, l.taskRecord},
-		{"tell", "Task 조율자에게 말을 보낸다.", map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
-		{"task_stop", "실행 중인 Task를 멈춘다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
+		{"todo", lang.Say("할 일 목록 전체를 바꾼다."), map[string]any{"items": array(todo)}, []string{"items"}, l.todo},
+		{"task_status", lang.Say("Task 진행 상태를 본다."), withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
+		{"task_record", lang.Say("Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다."), withID, []string{"id"}, l.taskRecord},
+		{"tell", lang.Say("Task 조율자에게 말을 보낸다."), map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
+		{"task_stop", lang.Say("실행 중인 Task를 멈춘다."), withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
 			return lang.Say("멈춤 요청"), l.StopTask(a.ID)
 		}},
-		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) {
+		{"task_run", lang.Say("멈춘 Task를 다시 실행한다."), withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) {
 			return lang.Say("실행 시작"), l.RunTask(ctx, a.ID)
 		}},
 	} {
@@ -81,7 +81,7 @@ func (l *live) tools() []session.HarnessTool {
 		}))
 	}
 	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), l.browseTools()...)
-	return append(ts, l.webTool("web_read", "url", "주소와 질문을 읽는 모델에 보내 자료를 읽는다."), l.webTool("web_search", "query", "검색어와 질문으로 외부 자료를 찾는다."))
+	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 자료를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
 }
 
 // visualTools draw in the chat and on the conversation's canvas. A drawing is HTML (SVG
@@ -94,7 +94,7 @@ func (l *live) visualTools() []session.HarnessTool {
 		return json.Unmarshal(raw, &a)
 	}
 	return []session.HarnessTool{
-		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다. 사람이 만져 보고 고르게 하려면 단추나 입력이 부르는 스크립트에서 theora.pick('글')을 부른다. 그 글(2,000자까지)이 사람의 입력창에 붙고, 사람이 보내야 온다. 다시 부르면 앞의 것과 바뀐다.",
+		harness("show_visual", lang.Say("채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다. 사람이 만져 보고 고르게 하려면 단추나 입력이 부르는 스크립트에서 theora.pick('글')을 부른다. 그 글(2,000자까지)이 사람의 입력창에 붙고, 사람이 보내야 온다. 다시 부르면 앞의 것과 바뀐다."),
 			map[string]any{"title": str, "html": str}, []string{"title", "html"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err
@@ -111,7 +111,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				}
 				return lang.Say("채팅에 그림을 보임"), nil
 			}),
-		harness("canvas_put", "대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다.",
+		harness("canvas_put", lang.Say("대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다."),
 			map[string]any{"name": str, "html": str, "path": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err
@@ -132,7 +132,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				}
 				return lang.Say("캔버스에 넣음: %s", path), nil
 			}),
-		harness("canvas_remove", "대화 캔버스에서 화면 하나를 뺀다.", map[string]any{"name": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
+		harness("canvas_remove", lang.Say("대화 캔버스에서 화면 하나를 뺀다."), map[string]any{"name": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 			if err := parse(raw); err != nil {
 				return "", err
 			}

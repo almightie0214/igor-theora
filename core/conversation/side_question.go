@@ -17,10 +17,11 @@ import (
 )
 
 // sideMark goes with the person's words on the side. What the assistant hears there first says what it means.
-const sideMark = "[곁질문]"
+func sideMark() string { return lang.Say("[곁질문]") }
 
-const askedHere = "사람이 하던 일과 따로 곁질문을 연다. 앞의 내용은 본 대화의 사본이다. 본 대화는 따로 이어지고 이 뒤의 진행은 여기서 알 수 없다. " +
-	"사람 말 끝에 " + sideMark + "이 붙어 있는 동안은 읽기만 한다. 본 대화에서 하던 일이나 할 일 목록을 이어서 하지 않고, 물은 것에만 짧게 답한다."
+func askedHere() string {
+	return lang.Say("사람이 하던 일과 따로 곁질문을 연다. 앞의 내용은 본 대화의 사본이다. 본 대화는 따로 이어지고 이 뒤의 진행은 여기서 알 수 없다. 사람 말 끝에 %s이 붙어 있는 동안은 읽기만 한다. 본 대화에서 하던 일이나 할 일 목록을 이어서 하지 않고, 물은 것에만 짧게 답한다.", sideMark())
+}
 
 // sideStays is how long a question on the side can still be opened after the person closed it.
 const sideStays = 10 * time.Minute
@@ -38,7 +39,7 @@ func (e *Engine) AskOnSide(ctx context.Context, id string, comments []Comment, t
 	if err != nil {
 		return "", err
 	}
-	side, err = e.fork(ctx, c, store.Fork{Asked: &store.Asked{Word: word, Text: text, Model: model}}, session.Until{Began: e.workingSince(id)}, askedHere, false)
+	side, err = e.fork(ctx, c, store.Fork{Asked: &store.Asked{Word: word, Text: text, Model: model}}, session.Until{Began: e.workingSince(id)}, askedHere(), false)
 	if errors.Is(err, os.ErrNotExist) {
 		err = lang.Errorf("대화를 시작하는 중입니다. 잠시 뒤에 물어보세요")
 	}

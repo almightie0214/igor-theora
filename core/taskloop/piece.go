@@ -2,7 +2,6 @@ package taskloop
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,8 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed contract.md
-var implementerContract string
+var implementerContract = lang.Load("contract.md")
 
 func (r *run) projectChecks() string {
 	checks := jsonText(r.definition.Checks)
@@ -186,9 +184,9 @@ func (r *run) implement(ctx context.Context, p *piece) {
 }
 
 func (r *run) workPiece(ctx context.Context, p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
-	contract := implementerContract + "\n" + changeRestrictions + " " + checkConflict + " " + conflictReview
-	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
-	brief := "# Piece " + p.ID + "\n" + p.Description + r.preparation + r.mcpWarnings + r.projectChecks()
+	contract := implementerContract.Text() + "\n" + changeRestrictions() + " " + checkConflict() + " " + conflictReview()
+	ask := harnessTool("ask", lang.Say("Ask the orchestrator and wait for an answer."), []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
+	brief := lang.Say("# Piece %s", p.ID) + "\n" + p.Description + r.preparation + r.mcpWarnings + r.projectChecks()
 	if notice.Text != "" {
 		notice.Text += r.sharedEvidence(p.ID)
 	} else {
@@ -201,7 +199,7 @@ func (r *run) workPiece(ctx context.Context, p *piece, report *pieceReport, find
 		return res, err
 	}
 	if checkpoint.Reason == string(session.ContextFull) {
-		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
+		s.Brief = brief + lang.Say("\n\n# Handoff\n") + jsonText(report)
 	}
 	for {
 		s.Tools.MCP, s.Tools.CheckMCP = r.liveMCP(), r.checkMCP
@@ -220,7 +218,7 @@ func (r *run) workPiece(ctx context.Context, p *piece, report *pieceReport, find
 			return res, err
 		}
 		report.End, report.Changes = end, summarize(diff.Changes)
-		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
+		s.Brief = brief + lang.Say("\n\n# Handoff\n") + jsonText(report)
 	}
 }
 

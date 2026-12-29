@@ -13,6 +13,30 @@ import (
 
 type Flag struct{ Kind, Path, Detail string }
 
+func flag(kind, path string) Flag {
+	f := Flag{Kind: kind, Path: path}
+	f.Detail = f.detail(lang.Current())
+	return f
+}
+
+func (f Flag) detail(l lang.Language) string {
+	switch f.Kind {
+	case "test_reduction":
+		return l.Say("test removed or reduced")
+	case "unchecked":
+		return l.Say("no check with paths covers this file")
+	case "secret":
+		return l.Say("added line matches a credential pattern")
+	case "dependency":
+		return l.Say("manifest or lockfile")
+	case "build":
+		return l.Say("CI, build or shell script")
+	case "gate":
+		return l.Say("gate definition, command path or test helper")
+	}
+	return f.Detail
+}
+
 var (
 	dependency  = regexp.MustCompile(`^(go\.(mod|sum|work|work\.sum)|package(-lock)?\.json|.*-lock\..+|cargo\..+|pyproject\.toml|requirements.*\.txt|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|pipfile(\.lock)?|gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|gradle\.lockfile)$`)
 	buildFile   = regexp.MustCompile(`(^|/)(\.github/workflows/|\.circleci/|\.gitlab-ci\.ya?ml$|\.travis\.yml$|azure-pipelines\.ya?ml$|jenkinsfile$|makefile$|dockerfile(\..*)?$)|\.(sh|ps1|bat|cmd)$`)
@@ -142,13 +166,13 @@ func analyze(diff snapshot.Diff, def Definition) []Flag {
 		old := cmp.Or(change.OldPath, change.Path)
 		lost := change.Status == "D" || !testName.MatchString(strings.ToLower(change.Path)) || counts[change.Path].Added < counts[old].Deleted
 		if testName.MatchString(strings.ToLower(old)) && lost {
-			flags = append(flags, Flag{"test_reduction", old, lang.Say("test removed or reduced")})
+			flags = append(flags, flag("test_reduction", old))
 		}
 		if !def.scoped(change.Path) && (change.OldPath == "" || !def.scoped(change.OldPath)) {
-			flags = append(flags, Flag{"unchecked", change.Path, lang.Say("no check with paths covers this file")})
+			flags = append(flags, flag("unchecked", change.Path))
 		}
 		if secrets[change.Path] {
-			flags = append(flags, Flag{"secret", change.Path, lang.Say("added line matches a credential pattern")})
+			flags = append(flags, flag("secret", change.Path))
 		}
 	}
 	return flags
@@ -158,13 +182,13 @@ func pathFlags(name string, refs []string) []Flag {
 	var flags []Flag
 	lower := strings.ToLower(name)
 	if dependency.MatchString(path.Base(lower)) {
-		flags = append(flags, Flag{"dependency", name, lang.Say("manifest or lockfile")})
+		flags = append(flags, flag("dependency", name))
 	}
 	if buildFile.MatchString(lower) {
-		flags = append(flags, Flag{"build", name, lang.Say("CI, build or shell script")})
+		flags = append(flags, flag("build", name))
 	}
 	if gatePath(lower, refs) {
-		flags = append(flags, Flag{"gate", name, lang.Say("gate definition, command path or test helper")})
+		flags = append(flags, flag("gate", name))
 	}
 	return flags
 }

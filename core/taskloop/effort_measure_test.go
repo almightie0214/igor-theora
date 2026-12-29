@@ -37,7 +37,7 @@ func TestTaskMeasuresUnknownEfforts(t *testing.T) {
 	}))
 	f.server = testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		q, err := testdir.ReadModelRequest(r)
-		if err != nil || q.Instructions != codex.ProbeInstructions {
+		if err != nil || !testdir.IsProbe(q) {
 			work(w, r)
 			return
 		}
@@ -86,7 +86,7 @@ func TestTaskManualWindowUsesCatalogEfforts(t *testing.T) {
 			io.WriteString(w, `{"data":[{"id":"planner","aliases":["author","review"],"context_window":872000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
 			return
 		}
-		if q, err := testdir.ReadModelRequest(r); err == nil && q.Instructions == codex.ProbeInstructions {
+		if q, err := testdir.ReadModelRequest(r); err == nil && testdir.IsProbe(q) {
 			probes.Add(1)
 		}
 		work(w, r)

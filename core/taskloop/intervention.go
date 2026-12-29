@@ -45,16 +45,22 @@ func (h *roundVerdict) reuseFailure(prev *roundVerdict) gate.Verdict {
 	return gate.Verdict{Snapshot: h.Snapshot, Reason: h.Reason, Checks: h.Failed, Flags: h.Flags, Review: h.reviewResult()}
 }
 
-const changeRestrictions = "Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다."
+func changeRestrictions() string {
+	return lang.Say("Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다.")
+}
 
-const checkConflict = "기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다."
+func checkConflict() string {
+	return lang.Say("기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다.")
+}
 
-const conflictReview = "prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다."
+func conflictReview() string {
+	return lang.Say("prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다.")
+}
 
 func checkExpectation(c gate.CheckResult) string {
 	switch c.Stage {
 	case "checks":
-		return lang.Say("Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다.") + " " + lang.Say("기존 필수 검사와 변경 금지 조건을 함께 지킬 수 있는지 확인한다. 양립할 수 없으면 검사를 빼거나 금지된 변경과 복원을 반복하지 말고 충돌하는 조건, 검사 위치와 재현 근거를 기록해 보고한다.") + " " + lang.Say("보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다.") + " " + lang.Say("prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다.")
+		return changeRestrictions() + " " + checkConflict() + " " + lang.Say("보존할 동작이 깨졌다면 구현을 고친다. 변경이 허용된 기대값 중 명시적으로 바뀐 요구와 충돌하는 부분만 갱신한다.") + " " + conflictReview()
 	default:
 		return lang.Say("준비 명령의 실패 원인과 실행 환경을 확인한다.")
 	}
@@ -184,7 +190,7 @@ func (r *run) interveneLocked(h, match roundVerdict) (toolResult, *gate.Decision
 func (r *run) conflictPassDecision(h roundVerdict, reset string) *gate.Decision {
 	var failed []string
 	for _, c := range h.Failed {
-		failed = append(failed, fmt.Sprintf("%s (exit %d, %s)", c.Command, c.Exit, strings.Join(c.Keys, ", ")))
+		failed = append(failed, lang.Say("%s (exit %d, %s)", c.Command, c.Exit, strings.Join(c.Keys, ", ")))
 	}
 	approval := lang.Say("최종 리뷰에서 변경 금지 충돌 확인 후 통과")
 	reason := lang.Say("%s · 실패한 checks: %s", h.CheckConflict, strings.Join(failed, " · "))

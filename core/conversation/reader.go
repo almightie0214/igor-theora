@@ -3,7 +3,6 @@ package conversation
 import (
 	"cmp"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -17,8 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-//go:embed reader.md
-var readerContract string
+var readerContract = lang.Load("reader.md")
 
 func webAddress(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
@@ -56,7 +54,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 				return "", err
 			}
 			p := webPage{live: l, host: host, site: domain, read: &r}
-			tool = harness("fetch", "같은 사이트의 글을 읽는다. offset은 글자 단위다.", map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
+			tool = harness("fetch", lang.Say("같은 사이트의 글을 읽는다. offset은 글자 단위다."), map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)
 		if err != nil {
@@ -91,7 +89,7 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	}
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
 	step := l.step
-	s := session.Session{Provider: reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+	s := session.Session{Provider: reader, Brief: brief, Contract: readerContract.Text(), Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
 		if e.Response != nil {
 			step.Model = cmp.Or(e.Response.Model, step.Model)
 		}

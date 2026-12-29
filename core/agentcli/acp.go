@@ -202,7 +202,7 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 		switch item.Kind {
 		case "message":
 			if item.Role == "assistant" {
-				text("[이전 답변] " + item.Text)
+				text(lang.Say("[이전 답변]") + " " + item.Text)
 			} else {
 				text(item.Text)
 			}
@@ -223,9 +223,9 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 				blocks = append(blocks, object{"type": "resource", "resource": object{"uri": "file:///attachment.pdf", "mimeType": f.Mime, "blob": f.Data}})
 			}
 		case "function_call":
-			text("[도구 호출] " + item.Name + " " + item.Arguments)
+			text(lang.Say("[도구 호출]") + " " + item.Name + " " + item.Arguments)
 		case "function_call_output":
-			text("[도구 결과] " + item.Output)
+			text(lang.Say("[도구 결과]") + " " + item.Output)
 		}
 	}
 	return blocks, nil

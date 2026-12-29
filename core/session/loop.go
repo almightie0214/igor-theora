@@ -58,6 +58,8 @@ type Session struct {
 	Thoughts                  bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
+	// Rebuild the assistant instructions and local tools when the language changes.
+	AssistantPrompt func() (string, []HarnessTool)
 	// BeforeTurnEnd may hold an assistant turn open once: a notice it returns goes to the model
 	// instead of ending the turn. A turn the human stopped ends without it.
 	BeforeTurnEnd func() (string, error)
@@ -145,10 +147,13 @@ func (s Session) validateInput() error {
 
 // Run starts a session or continues its transcript.
 func Run(ctx context.Context, spec Session) (Result, error) {
-	if err := spec.validateInput(); err != nil {
+	s := conversation{Session: spec}
+	if s.AssistantPrompt != nil {
+		s.configureAssistant()
+	}
+	if err := s.validateInput(); err != nil {
 		return Result{Reason: Failed}, err
 	}
-	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -356,6 +361,9 @@ func (s *conversation) call(ctx context.Context, req codex.Request, run provider
 }
 
 func (s *conversation) request() codex.Request {
+	if s.needsPrompt() {
+		s.updatePrompt()
+	}
 	req := s.head
 	req.Preferred, req.Route = s.pin, s.route
 	req.DeveloperContract = s.Role == "implementer" || s.Role == "reviewer" || s.Role == "orchestrator"
@@ -536,18 +544,16 @@ func (s *conversation) instructions() string {
 	contract := s.Contract
 	switch s.Role {
 	case "assistant", "implementer":
-		contract += "\n\n" + workGuidance
+		contract += "\n\n" + queryGuidance.Text() + strings.TrimSuffix(workGuidance.Text(), "\n")
 	case "reviewer":
-		contract += "\n\n" + queryGuidance
+		contract += "\n\n" + strings.TrimSuffix(queryGuidance.Text(), "\n")
 	}
-	return contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 토큰 통계 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
+	return contract + "\n\n" + lang.Say("하네스는 턴마다 마지막 도구 출력 끝에 토큰 통계 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %%, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다.")
 }
 
 func (s *conversation) writeHead() {
-	s.head = codex.Request{
-		RunID:        rand.Text(),
-		Instructions: s.instructions(), Tools: s.toolSpecs(),
-	}
+	s.head.RunID = rand.Text()
+	s.head.Instructions, s.head.Tools = s.prompt()
 	s.log.add("instructions", s.head.Instructions, nil)
 	for _, tool := range s.head.Tools {
 		s.log.add("tool", tool, nil)

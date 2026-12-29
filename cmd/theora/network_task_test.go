@@ -101,15 +101,14 @@ type auditRow struct {
 
 func (n *networkAudit) review(t *testing.T, j *consoleJob, q codex.Request) {
 	for _, item := range q.Items {
-		_, body, found := strings.Cut(item.Text, "# Task and gate evidence\n")
-		if !found {
-			continue
-		}
-		raw, _, _ := strings.Cut(body, "\n\n# Base to candidate diff")
 		var facts struct{ Network []auditRow }
-		if err := json.Unmarshal([]byte(raw), &facts); err != nil {
-			t.Error(err)
-			return
+		for line := range strings.SplitSeq(item.Text, "\n") {
+			if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &facts) == nil && facts.Network != nil {
+				break
+			}
+		}
+		if facts.Network == nil {
+			continue
 		}
 		files, err := filepath.Glob(filepath.Join(j.home, "projects", "*", "runs", j.id+"-*", "network.jsonl"))
 		if err != nil || len(files) != 1 {

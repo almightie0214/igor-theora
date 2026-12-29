@@ -114,13 +114,13 @@ func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn 
 		turn.NewItems = len(a.tail) - a.externalTail
 	}
 	a.external = ""
-	turn.Request.Instructions += "\nTheora 역할: " + a.Role
+	turn.Request.Instructions += "\n" + lang.Say("Theora 역할: %s", a.Role)
 	if a.hostOnly {
-		turn.Request.Instructions += ". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요."
+		turn.Request.Instructions += lang.Say(". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요.")
 	} else if a.Role == "implementer" || a.Role == "reviewer" {
-		turn.Request.Instructions += ". Theora의 격리 정책으로 내장 셸 명령은 제한됩니다. 명령 실행·테스트·검증은 반드시 theora MCP의 shell을 사용하세요. 백그라운드 작업의 출력 확인과 중지도 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요."
+		turn.Request.Instructions += lang.Say(". Theora의 격리 정책으로 내장 셸 명령은 제한됩니다. 명령 실행·테스트·검증은 반드시 theora MCP의 shell을 사용하세요. 백그라운드 작업의 출력 확인과 중지도 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요.")
 	} else {
-		turn.Request.Instructions += ". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다."
+		turn.Request.Instructions += lang.Say(". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다.")
 	}
 	return turn
 }

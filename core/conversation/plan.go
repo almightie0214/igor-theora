@@ -19,13 +19,13 @@ import (
 )
 
 // planMark goes with the person's words while the conversation plans. The contract says what it means.
-const planMark = "[계획 모드]"
+func planMark() string { return lang.Say("[계획 모드]") }
 
 type planArgs struct{ Title, Body string }
 
 func (l *live) planTool() session.HarnessTool {
 	str := map[string]string{"type": "string"}
-	tool := harness("plan", "계획을 문서로 내고 사람의 승인을 기다린다. title은 120자 이하 한 줄이다. body는 마크다운이고, 고쳐 낼 때도 계획 전체를 쓴다.",
+	tool := harness("plan", lang.Say("계획을 문서로 내고 사람의 승인을 기다린다. title은 120자 이하 한 줄이다. body는 마크다운이고, 고쳐 낼 때도 계획 전체를 쓴다."),
 		map[string]any{"title": str, "body": str}, []string{"title", "body"}, l.offerPlan)
 	tool.Verbatim = true
 	return tool

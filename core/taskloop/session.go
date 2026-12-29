@@ -41,22 +41,25 @@ func (r *run) reviewSession(ctx context.Context, piece string, s session.Session
 			return session.Result{}, err
 		}
 	}
-	s.Role, s.Provider, s.Contract = "reviewer", r.opts.roles.Reviewer, reviewerContract
+	s.Role, s.Provider, s.Contract = "reviewer", r.opts.roles.Reviewer, strings.ReplaceAll(strings.TrimSuffix(reviewerContract.Text(), "\n"), "{{changeRestrictions}}", changeRestrictions())
 	s.AgentsMD, s.ClaudeMD = r.agents, r.claude
 	s.Tools.Review = true
 	checkpoint, err := r.checkpoint("", s.Role)
 	if err != nil {
 		return session.Result{}, err
 	}
-	// A changed specification may require a new verdict on the same snapshot.
-	s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
+	// Use the original rendering of the registered specification for a stable review ID.
+	// A translation or a different heading on the same human words is not a new specification.
+	s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(r.task.briefIn(lang.Korean))), s.ReviewTurn)
 	inbox := make(chan []session.Message, 1)
 	inbox <- []session.Message{{From: "harness", Text: s.ReviewPrompt}}
 	s.Inbox = inbox
 	return r.session(ctx, piece, s, nil, checkpoint)
 }
 
-const taskGuidance = "사고 토큰을 최소화 하고 필요한 만큼만 추론하라. 올바른 아이디어를 재평가 하거나 긴 이론적 논의를 생성하지 말라. 행동과 검증으로 끝없는 숙고를 대체하고 사고와 최종응답을 간결히 하라."
+func taskGuidance() string {
+	return lang.Say("사고 토큰을 최소화 하고 필요한 만큼만 추론하라. 올바른 아이디어를 재평가 하거나 긴 이론적 논의를 생성하지 말라. 행동과 검증으로 끝없는 숙고를 대체하고 사고와 최종응답을 간결히 하라.")
+}
 
 func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
 	var err error
@@ -79,9 +82,9 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	if at := sessionStage(s, piece); at.name != "" {
 		defer r.enterStage(at, checkpoint.ID, "")()
 	}
-	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance
+	s.Contract = strings.TrimSpace(s.Contract) + "\n\n" + taskGuidance()
 	if runtime.GOOS == "windows" && (s.Role == "implementer" || s.Role == "reviewer") {
-		s.Contract += "\n" + sandbox.WindowsShellAdvice
+		s.Contract += "\n" + sandbox.WindowsShellAdvice()
 	}
 	s.Compact, s.Tools.Stall, s.Thoughts = r.opts.compact, r.opts.stall, r.opts.thoughts
 	var delivery taskDelivery

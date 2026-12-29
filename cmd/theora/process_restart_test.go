@@ -22,6 +22,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -760,11 +761,11 @@ func processSessionFolders(t *testing.T, home, profile, repo string, diagnostics
 	result := receive(t, provider, events, "session command results")
 	checkScopeFile(t, extra, "note.txt")
 	out := testdir.ToolOutput(result.input, host.CallID)
-	_, tail, ok := strings.Cut(out, "head and tail in ")
-	if !ok {
+	paths := session.OutputPaths(out)
+	if len(paths) != 1 {
 		t.Fatalf("missing overflow link: %s", out)
 	}
-	hostPath, _, _ = strings.Cut(tail, " ...]")
+	hostPath = paths[0]
 	log, err := os.ReadFile(hostPath)
 	if err != nil || len(log) > 1<<20 || !strings.HasPrefix(string(log), "First note.") || !strings.Contains(string(log[max(0, len(log)-40):]), "Final note.") {
 		t.Fatalf("overflow log %s: %d bytes: %v", hostPath, len(log), err)

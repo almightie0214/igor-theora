@@ -12,7 +12,7 @@ import (
 )
 
 func (a *fixtureAgent) taskShell() {
-	insist(strings.Contains(a.instructions, "theora MCP의 shell"), "missing shell instruction")
+	insist(strings.Contains(a.instructions, "shell"), "missing shell instruction")
 	call := a.codexHost
 	if a.cli != "codex" {
 		call = func(tool string, args wire) string {
@@ -30,7 +30,7 @@ func (a *fixtureAgent) taskShell() {
 	_, err = fmt.Sscanf(start, "id=%d", &id)
 	mustFixture(err)
 	call("shell_stop", wire{"id": id})
-	if _, err := os.Stat("readonly-probe"); err == nil && strings.Contains(a.instructions, "Theora 역할: reviewer") {
+	if _, err := os.Stat("readonly-probe"); err == nil && a.role == "reviewer" {
 		out = call("shell", wire{"command": "echo forbidden > readonly-probe"})
 		insist(!strings.Contains(out, "exit_code=0"), out)
 		out = call("shell", wire{"command": "cat readonly-probe"})
@@ -41,18 +41,18 @@ func (a *fixtureAgent) taskShell() {
 func (a *fixtureAgent) codexTask() {
 	a.codexApproval("commandExecution", "native", "decline", wire{"command": "echo native"})
 	switch {
-	case strings.Contains(a.instructions, "Theora 역할: orchestrator"):
+	case a.role == "orchestrator":
 		a.tools("spawn", "propose_done")
 		out := a.codexHost("spawn", wire{"description": "write edition", "wait": true})
 		insist(strings.Contains(out, "edition complete"), out)
 		a.codexHost("propose_done", wire{"reason": "edition ready"})
-	case strings.Contains(a.instructions, "Theora 역할: implementer"):
+	case a.role == "implementer":
 		a.tools("ask", "report")
 		a.taskShell()
 		out := a.codexHost("shell", wire{"command": "echo approved > edition.txt"})
 		insist(strings.Contains(out, "exit_code=0"), out)
 		a.codexHost("report", wire{"status": "done", "summary": "edition complete"})
-	case strings.Contains(a.instructions, "Theora 역할: reviewer"):
+	case a.role == "reviewer":
 		a.tools("report")
 		a.taskShell()
 		out := a.codexHost("shell", wire{"command": "cat edition.txt"})

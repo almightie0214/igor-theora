@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"slices"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func CodexOptions() Options {
@@ -27,7 +29,7 @@ func subscriptionBody(req Request) ([]byte, error) {
 		// The subscription endpoint does not reuse the instructions field.
 		contract := Item{Kind: "message", Role: "developer", Text: req.Instructions}
 		req.Items = append([]Item{contract}, req.Items...)
-		req.Instructions = "Follow the developer message."
+		req.Instructions = lang.Say("Follow the developer message.")
 	}
 	return responsesBody(req, "chatgpt")
 }

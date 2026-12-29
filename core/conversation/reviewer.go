@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed review.md
-var reviewContract string
+var reviewContract = lang.Load("review.md")
 
 // What a reviewer is given at most: of the patch at the start, and of one file or change that it asks for.
 const (
@@ -61,7 +59,7 @@ func (r *reviewer) run(ctx context.Context, model session.Provider, window int, 
 	if err := r.clear(dir); err != nil { // an earlier console may have left one
 		return err
 	}
-	s := session.Session{Provider: model, Contract: reviewContract, Brief: brief, Tools: session.Tools{Harness: r.tools()}, Record: record}
+	s := session.Session{Provider: model, Contract: reviewContract.Text(), Brief: brief, Tools: session.Tools{Harness: r.tools()}, Record: record}
 	reason, err := isolated(ctx, r.Worker, dir, s)
 	if err == nil {
 		err = reported(reason)
@@ -124,9 +122,9 @@ func (r *reviewer) tools() []session.HarnessTool {
 		})
 	}
 	return []session.HarnessTool{
-		reading("change", "바뀐 파일 하나의 patch를 읽는다.", map[string]any{"path": str}, []string{"path"}, r.change),
-		reading("read_file", "파일을 줄 번호와 함께 읽는다. 바뀐 파일은 바뀐 뒤의 내용이다. 한 번에 600줄까지다.", map[string]any{"path": str, "start_line": num, "end_line": num}, []string{"path"}, r.read),
-		reading("search_files", "프로젝트의 파일에서 정규식을 찾는다. path는 폴더나 파일, glob은 파일 이름 모양이다.", map[string]any{"pattern": str, "path": str, "glob": str, "context_lines": num}, []string{"pattern"}, r.search),
+		reading("change", lang.Say("바뀐 파일 하나의 patch를 읽는다."), map[string]any{"path": str}, []string{"path"}, r.change),
+		reading("read_file", lang.Say("파일을 줄 번호와 함께 읽는다. 바뀐 파일은 바뀐 뒤의 내용이다. 한 번에 600줄까지다."), map[string]any{"path": str, "start_line": num, "end_line": num}, []string{"path"}, r.read),
+		reading("search_files", lang.Say("프로젝트의 파일에서 정규식을 찾는다. path는 폴더나 파일, glob은 파일 이름 모양이다."), map[string]any{"pattern": str, "path": str, "glob": str, "context_lines": num}, []string{"pattern"}, r.search),
 		r.report(),
 	}
 }
@@ -254,7 +252,7 @@ func (r *reviewer) report() session.HarnessTool {
 	file := object(map[string]any{"path": str, "about": str, "mechanical": map[string]string{"type": "boolean"}}, "path", "about", "mechanical")
 	finding := object(map[string]any{"path": str, "line": map[string]string{"type": "integer"}, "level": map[string]any{"type": "string", "enum": findingLevels}, "text": str}, "path", "line", "level", "text")
 	schema, _ := json.Marshal(object(map[string]any{"summary": str, "order": array(str), "files": array(file), "findings": array(finding)}, "summary", "order", "files", "findings"))
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "review", Description: "검토한 것을 보고하고 끝낸다.", Parameters: schema}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "review", Description: lang.Say("검토한 것을 보고하고 끝낸다."), Parameters: schema}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		found, err := r.accept(ctx, raw)
 		if ctx.Err() != nil {
 			return session.ToolResult{}, ctx.Err()

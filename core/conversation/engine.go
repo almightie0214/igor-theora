@@ -5,10 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,9 +27,7 @@ import (
 
 // The speech guidelines in assistant.md come from considerate-speech 0.2.0:
 // skills/considerate-speech/SKILL.md and skills/considerate-speech/references/ko.md.
-//
-//go:embed assistant.md
-var contract string
+var contract = lang.Load("assistant.md")
 
 type Options struct {
 	Report          func(error, error)
@@ -204,9 +202,20 @@ func (e *Engine) judge() session.Provider {
 	return e.judgeModel
 }
 
-const playgroundAdvice = "이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. " +
-	"사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. " +
-	"그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다."
+func playgroundAdvice() string {
+	return lang.Say("이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. 사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. 그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다.")
+}
+
+func (l *live) assistantContract() string {
+	advice := sandbox.ShellAdvice()
+	if l.currentMode() == "full" {
+		advice = lang.Say("전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다.")
+	}
+	if config.IsPlayground(l.Profile, l.c.Project) {
+		advice += "\n" + playgroundAdvice()
+	}
+	return strings.NewReplacer("{{planMark}}", planMark(), "{{other}}", otherOption(lang.Current()), "{{recommended}}", recommended()).Replace(contract.Text()) + "\n" + advice
+}
 
 func (l *live) beginTurn(s *session.Session) error {
 	e := l.Engine
@@ -222,14 +231,6 @@ func (l *live) beginTurn(s *session.Session) error {
 		return lang.Errorf("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
 	}
 	s.Provider, l.reader = chatModel{l}, e.readerModel
-	advice := sandbox.ShellAdvice
-	if l.currentMode() == "full" {
-		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
-	}
-	if config.IsPlayground(e.Profile, l.c.Project) {
-		advice += "\n" + playgroundAdvice
-	}
-	s.Contract = contract + "\n" + advice
 	// The settings screen tells of a file that cannot be read; the first choices stand in for it here.
 	console, _ := config.ReadConsole(e.Home)
 	s.Thoughts = console.Think != "hide"
@@ -612,13 +613,20 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	}
 	s.Compact = settings.Compact
 	s.Tools.OpenExecutor = func() (session.Executor, error) { return worker, nil }
-	s.Tools.Harness, s.Tools.Stall = l.tools(), settings.Stall
+	s.Tools.Stall = settings.Stall
+	scheduled := l.held != nil
+	s.AssistantPrompt = func() (string, []session.HarnessTool) {
+		tools := l.tools()
+		if scheduled {
+			tools = l.toolsAlone(tools)
+		}
+		return l.assistantContract(), tools
+	}
 	if l.c.Side {
 		s.Tools.Missing = l.notOnSide
 		return nil
 	}
-	if l.held != nil { // No servers either.
-		s.Tools.Harness = l.toolsAlone(s.Tools.Harness)
+	if scheduled { // No servers either.
 		return nil
 	}
 	l.openMCP(s)

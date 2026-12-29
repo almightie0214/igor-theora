@@ -72,7 +72,7 @@ func (e *Engine) restoreWorktree(ctx context.Context, c store.Conversation, left
 	if to.Branch != was.Branch {
 		line = lang.Say("%s 브랜치가 그사이 바뀌었거나 다른 폴더에서 쓰여 새 브랜치로 작업 사본을 다시 만들었습니다 · %s", was.Branch, to.Branch)
 	}
-	if err := e.tellFolder(c, line, "치웠던 작업 폴더를 다시 만들었다. 커밋하지 않은 변경은 그대로 있다. "); err != nil {
+	if err := e.tellFolder(c, line, lang.Say("치웠던 작업 폴더를 다시 만들었다. 커밋하지 않은 변경은 그대로 있다. ")); err != nil {
 		return err
 	}
 	if late := left.late(); len(late) > 0 {

@@ -17,6 +17,7 @@ const memoPercent = 75
 
 type conversation struct {
 	Session
+	languageChanged            func() bool
 	endChecked                 bool // BeforeTurnEnd already ran in this assistant turn
 	external, externalRevision string
 	externalTail               int

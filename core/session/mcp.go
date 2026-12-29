@@ -185,13 +185,13 @@ func (c *mcpServer) listTools(s *conversation, e Executor) error {
 			return lang.Errorf("duplicate MCP tool %q", t.Name)
 		}
 		seen[t.Name] = true
-		spec, field, err := c.learn(t)
+		spec, field, schema, err := c.learn(t)
 		if err != nil {
 			return err
 		}
 		c.learned.selected++
 		if s != nil {
-			c.tools = append(c.tools, c.harness(s, e, t.Name, spec, field))
+			c.tools = append(c.tools, c.harness(s, e, t.Name, spec, field, schema))
 		}
 	}
 	return context.Cause(c.ctx)
@@ -201,19 +201,20 @@ func (c *mcpServer) toolName(name string) string { return "mcp__" + c.name + "__
 
 // learn takes down a tool that the model gets, and gives it as the model gets it. A server whose results another model
 // reads first tells nothing of its own; field is then where the question to that reader goes.
-func (c *mcpServer) learn(t *mcp.Tool) (spec codex.ToolSpec, field string, err error) {
+func (c *mcpServer) learn(t *mcp.Tool) (spec codex.ToolSpec, field string, schema func() json.RawMessage, err error) {
 	spec = codex.ToolSpec{Name: c.toolName(t.Name), Description: t.Description}
 	if spec.Parameters, err = json.Marshal(t.InputSchema); err != nil {
-		return spec, "", err
+		return spec, "", nil, err
 	}
 	if c.external {
 		spec.Description = ""
-		if field, spec.Parameters, err = questionSchema(spec.Parameters); err != nil {
-			return spec, "", err
+		if field, schema, err = questionSchema(spec.Parameters); err != nil {
+			return spec, "", nil, err
 		}
+		spec.Parameters = schema()
 	}
 	c.learned.Size += utf8.RuneCountInString(spec.Name + spec.Description + string(spec.Parameters))
-	return spec, field, nil
+	return spec, field, schema, nil
 }
 
 var mcpName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -281,9 +282,11 @@ func (c *mcpServer) exited(err error) string {
 	return "error: " + lang.Say("mcp server %s exited: %v", c.name, err)
 }
 
+func fromServer(t HarnessTool) bool { return strings.HasPrefix(t.Name, "mcp__") }
+
 // Only the session goroutine replaces callbacks and the tools advertised to the model.
 func (s *conversation) bindMCP() {
-	harness := slices.DeleteFunc(slices.Clone(s.Tools.Harness), func(t HarnessTool) bool { return strings.HasPrefix(t.Name, "mcp__") })
+	harness := slices.DeleteFunc(slices.Clone(s.Tools.Harness), fromServer)
 	start := len(harness)
 	for _, c := range s.mcpServers {
 		if c.err == nil {
@@ -337,10 +340,17 @@ func (s *conversation) checkMCP(beforeRequest bool) {
 	}
 	if changed {
 		s.bindMCP()
-		if tools := s.toolSpecs(); !reflect.DeepEqual(tools, s.head.Tools) {
-			s.head.Tools = tools
-			s.log.add("tools", tools, nil)
-		}
+		s.updatePrompt()
+	}
+}
+
+func (s *conversation) updatePrompt() {
+	instructions, tools := s.prompt()
+	s.updateInstructions(instructions)
+	if !reflect.DeepEqual(tools, s.head.Tools) {
+		s.external = ""
+		s.head.Tools = tools
+		s.log.add("tools", tools, nil)
 	}
 }
 

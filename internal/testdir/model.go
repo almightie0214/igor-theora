@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -62,12 +61,12 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 			return
 		}
 		// Like a provider without an effort catalog, accept every measured level.
-		if req.Instructions == codex.ProbeInstructions {
+		if IsProbe(req) {
 			WriteModelResponse(t, w, Text("OK"))
 			return
 		}
 		// A judge model also names a conversation after its first answer, which no test's script counts.
-		if strings.HasPrefix(req.Instructions, naming) {
+		if len(req.Tools) == 0 && len(req.Items) == 1 && titleInput(req.Items[0].Text) {
 			WriteModelResponse(t, w, Text("Named"))
 			return
 		}
@@ -184,8 +183,37 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// naming begins the request for a conversation's name.
-const naming = "대화 하나의 제목을 짓는다."
+// IsProbe identifies the effort measurement by its sole input and lack of tools.
+func IsProbe(req codex.Request) bool {
+	return len(req.Tools) == 0 && len(req.Items) == 1 && req.Items[0].Text == "OK"
+}
+
+func titleInput(text string) bool {
+	var fields map[string]string
+	if json.Unmarshal([]byte(text), &fields) != nil || len(fields) != 2 {
+		return false
+	}
+	_, person := fields["person"]
+	_, answer := fields["answer"]
+	return person && answer
+}
+
+// The same JSON input is carried as a text part in each provider protocol.
+func titleRequest(raw []byte) bool {
+	if !bytes.Contains(raw, []byte(`\"person\"`)) {
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return false
+		}
+		if s, ok := tok.(string); ok && titleInput(s) {
+			return true
+		}
+	}
+}
 
 // ProviderServer serves a provider that a test writes by hand, in any protocol. It turns away the request for a
 // conversation's name, which no test's script counts; the conversation keeps its first name.
@@ -193,7 +221,7 @@ func ProviderServer(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	return Server(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
-		if err != nil || bytes.Contains(raw, []byte(naming)) {
+		if err != nil || titleRequest(raw) {
 			http.Error(w, `{"error":{"message":"no name"}}`, http.StatusBadRequest)
 			return
 		}

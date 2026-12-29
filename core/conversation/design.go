@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -15,8 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed design.md
-var designContract string
+var designContract = lang.Load("design.md")
 
 // reviewDesign has a model look for what the specification leaves open. Its folder is its own, for several are looked at together.
 func (l *live) reviewDesign(ctx context.Context, folder string, a *taskArgs) error {
@@ -45,7 +43,7 @@ func (l *live) reviewDesign(ctx context.Context, folder string, a *taskArgs) err
 		return err
 	}
 	var missing []string
-	s := session.Session{Provider: judge, Contract: designContract, Brief: string(brief), Tools: session.Tools{Harness: []session.HarnessTool{verdictTool(&missing)}}}
+	s := session.Session{Provider: judge, Contract: designContract.Text(), Brief: string(brief), Tools: session.Tools{Harness: []session.HarnessTool{verdictTool(&missing)}}}
 	if err := l.runIsolated(ctx, "design-review", filepath.Join(l.c.Dir, "readers", "judges", folder), s); err != nil {
 		return lang.Errorf("설계 판정 실패: %w", err)
 	}
@@ -76,7 +74,7 @@ func (l *live) designWords(seq []int) ([]store.HumanWord, error) {
 
 func verdictTool(missing *[]string) session.HarnessTool {
 	const schema = `{"type":"object","properties":{"missing":{"type":"array","maxItems":16,"items":{"type":"string","maxLength":300}}},"required":["missing"],"additionalProperties":false}`
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "verdict", Description: "빠진 기준의 번호와 질문을 보고한다. 통과면 missing은 빈 배열이다.", Parameters: json.RawMessage(schema)}, Run: func(_ context.Context, raw json.RawMessage) (session.ToolResult, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "verdict", Description: lang.Say("빠진 기준의 번호와 질문을 보고한다. 통과면 missing은 빈 배열이다."), Parameters: json.RawMessage(schema)}, Run: func(_ context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var args map[string][]string
 		if json.Unmarshal(raw, &args) != nil || len(args) != 1 || args["missing"] == nil || len(args["missing"]) > 16 {
 			return session.ToolResult{Failed: true, Text: "error: " + lang.Say("missing에 최대 16개의 질문을 배열로 보고해야 함")}, nil

@@ -175,6 +175,7 @@ func (a *fixtureAgent) control(tool string, args wire, want string) {
 }
 func (a *fixtureAgent) claudeReply(key, prompt string) string {
 	tools := a.listedTools()
+	a.role = agentRole(tools)
 	require := func(names ...string) {
 		for _, n := range names {
 			insist(slices.Contains(tools, n), "missing "+n+" in "+strings.Join(tools, ","))
@@ -182,10 +183,10 @@ func (a *fixtureAgent) claudeReply(key, prompt string) string {
 	}
 	a.control("Bash", wire{"command": "pwd"}, "deny")
 	switch {
-	case strings.Contains(a.instructions, "Theora 역할: assistant"):
+	case a.role == "assistant":
 		require("read", "write", "search", "edit", "shell", "shell_output", "shell_stop", "recall", "todo", "task_add", "task_stop", "canvas_put", "ask_human", "web_read")
 		return a.claudeAssistant(key, prompt)
-	case strings.Contains(a.instructions, "Theora 역할: orchestrator"), strings.Contains(a.instructions, "Theora 역할: reader"):
+	case a.role == "orchestrator", a.role == "reader":
 		entries, err := os.ReadDir(".")
 		mustFixture(err)
 		insist(len(entries) == 0, entries)
@@ -193,7 +194,7 @@ func (a *fixtureAgent) claudeReply(key, prompt string) string {
 			insist(!slices.Contains(tools, name), tools)
 		}
 		a.control("mcp__theora__read", wire{"path": "CLAUDE.md"}, "deny")
-		if strings.Contains(a.instructions, "Theora 역할: reader") {
+		if a.role == "reader" {
 			require("result")
 			args := wire{"found": true, "title": "Claude evidence"}
 			a.invoke("result", args)
@@ -203,14 +204,14 @@ func (a *fixtureAgent) claudeReply(key, prompt string) string {
 		out := a.invoke("spawn", wire{"description": "write edition", "wait": true})
 		insist(strings.Contains(out, "edition complete"), out)
 		a.invoke("propose_done", wire{"reason": "edition ready"})
-	case strings.Contains(a.instructions, "Theora 역할: implementer"):
+	case a.role == "implementer":
 		require("read", "write", "search", "edit", "shell", "shell_output", "shell_stop", "ask", "report", "recall")
 		a.invoke("write", wire{"path": "edition.txt", "content": "draft"})
 		a.invoke("edit", wire{"path": "edition.txt", "old": "draft", "new": "approved"})
 		out := a.invoke("shell", wire{"command": "echo checked"})
 		insist(strings.Contains(out, "checked"), out)
 		a.invoke("report", wire{"status": "done", "summary": "edition complete"})
-	case strings.Contains(a.instructions, "Theora 역할: reviewer"):
+	case a.role == "reviewer":
 		require("read", "search", "shell", "report", "recall")
 		insist(!slices.Contains(tools, "write") && !slices.Contains(tools, "edit"), tools)
 		a.control("mcp__theora__write", wire{"path": "edition.txt", "content": "no"}, "deny")
@@ -237,10 +238,11 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 	case strings.Contains(prompt, "mid-turn"):
 		// Keep working until a word sent during the turn comes back in a tool result.
 		claudeDelta("waiting")
-		const label = "[작업 중에 사람이 보낸 말]\n"
+
 		for range 1500 {
 			out := a.invoke("todo", wire{"items": []wire{{"body": "wait", "status": "done"}}})
-			if _, word, ok := strings.Cut(out, label); ok {
+			if _, notice, ok := strings.Cut(out, "\n\n"); ok {
+				_, word, _ := strings.Cut(notice, "\n")
 				return "got " + word
 			}
 			time.Sleep(20 * time.Millisecond)

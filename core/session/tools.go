@@ -40,14 +40,29 @@ type tool struct {
 	required, optional []string
 }
 
-var (
-	shell       = tool{"shell", "Run a " + sandbox.ShellName + " command. Pass multi-line scripts or input via stdin (e.g. command \"python -\" with stdin). Use read, search, and edit for files, not shell cat/sed/grep or Python rewrites. Prefer foreground execution for tests and commands. Set timeout_seconds for short diagnostic commands. Run long independent commands with background=true only when you have parallel work; completed jobs arrive on the next request.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background", "stdin"}}
-	shellOutput = tool{"shell_output", "Wait up to 30 seconds for a complete output line or exit, accumulating partial progress output within a bounded byte budget. Server readiness lines return promptly. Do not poll repeatedly in a tight loop; prefer foreground shell unless doing independent parallel work.", []string{"id"}, nil}
-	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
-	writeFile   = tool{"write", "Write text to a file, creating missing parent directories.", []string{"path", "content"}, nil}
-	recall      = tool{"recall", "Use only for earlier items removed by compaction or shortened with [... recall(id=...) ...]. Retrieve an item by id, search transcript excerpts by word, or read an indexed history section by number. Do not use for workspace files or visible conversation items.", nil, []string{"id", "word", "section"}}
-	report      = tool{"report", "Finish the session with a status and brief interpretation.", []string{"status", "summary"}, nil}
-)
+func shell() tool {
+	return tool{"shell", lang.Say("Run a %s command. Pass multi-line scripts or input via stdin (e.g. command \"python -\" with stdin). Use read, search, and edit for files, not shell cat/sed/grep or Python rewrites. Prefer foreground execution for tests and commands. Set timeout_seconds for short diagnostic commands. Run long independent commands with background=true only when you have parallel work; completed jobs arrive on the next request.", sandbox.ShellName), []string{"command"}, []string{"dir", "env", "timeout_seconds", "background", "stdin"}}
+}
+
+func shellOutput() tool {
+	return tool{"shell_output", lang.Say("Wait up to 30 seconds for a complete output line or exit, accumulating partial progress output within a bounded byte budget. Server readiness lines return promptly. Do not poll repeatedly in a tight loop; prefer foreground shell unless doing independent parallel work."), []string{"id"}, nil}
+}
+
+func shellStop() tool {
+	return tool{"shell_stop", lang.Say("Stop a background command."), []string{"id"}, nil}
+}
+
+func writeFile() tool {
+	return tool{"write", lang.Say("Write text to a file, creating missing parent directories."), []string{"path", "content"}, nil}
+}
+
+func recall() tool {
+	return tool{"recall", lang.Say("Use only for earlier items removed by compaction or shortened with [... recall(id=...) ...]. Retrieve an item by id, search transcript excerpts by word, or read an indexed history section by number. Do not use for workspace files or visible conversation items."), nil, []string{"id", "word", "section"}}
+}
+
+func report() tool {
+	return tool{"report", lang.Say("Finish the session with a status and brief interpretation."), []string{"status", "summary"}, nil}
+}
 
 const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
 

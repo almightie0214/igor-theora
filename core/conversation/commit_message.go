@@ -164,7 +164,7 @@ func countLine(f ChangedFile) string {
 		line += " (" + f.Kind + ")"
 	}
 	if f.Added == nil {
-		return line + " (binary or large)"
+		return line + lang.Say(" (binary or large)")
 	}
 	return fmt.Sprintf("%s +%d -%d", line, *f.Added, *f.Deleted)
 }
@@ -199,7 +199,7 @@ func (e *Engine) changeFor(ctx context.Context, c store.Conversation, d differen
 	}
 	text, cut := linediff.Write(lines.lines, hunkLines, limit)
 	if cut {
-		text += "… cut\n"
+		text += lang.Say("… cut\n")
 	}
 	return "--- " + path + "\n" + lines.mode + text, nil
 }

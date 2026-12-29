@@ -139,11 +139,12 @@ func (a *fixtureAgent) codexThread(key string, msg wire) {
 	insist(server["tool_timeout_sec"].(float64) >= 24*60*60, server)
 	a.host.URL = server["url"].(string)
 	a.host.Headers = append(a.host.Headers, struct{ Name, Value string }{"Authorization", server["http_headers"].(wire)["Authorization"].(string)})
-	if strings.Contains(a.instructions, "Theora 역할: reader") {
+	a.role = agentRole(a.listedTools())
+	if a.role == "reader" {
 		entries, err := os.ReadDir(".")
 		mustFixture(err)
 		insist(!a.resumed && len(entries) == 0, entries)
-	} else if strings.Contains(a.instructions, "Theora 역할: assistant") {
+	} else if a.role == "assistant" {
 		a.tools("todo", "recall", "task_add")
 	}
 	rpc(wire{"method": "mcpServer/startupStatus/updated", "params": wire{"name": "other", "status": "failed", "error": "unrelated optional server failed"}})
@@ -167,9 +168,9 @@ func (a *fixtureAgent) codexPrompt(key string) {
 	a.codexNotify("turn/started", wire{"turn": turn})
 	turn["status"] = "completed"
 	var answer string
-	if strings.Contains(a.instructions, "Theora 역할: reader") {
+	if a.role == "reader" {
 		a.codexReader(p["input"].([]any)[0].(wire)["text"].(string))
-	} else if !strings.Contains(a.instructions, "Theora 역할: assistant") {
+	} else if a.role != "assistant" {
 		a.codexTask()
 	} else {
 		answer = a.codexReply(key, prompt, turn)

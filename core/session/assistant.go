@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -38,6 +39,7 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 			if err := s.awaitMessage(ctx); err != nil {
 				return failed(ctx, err)
 			}
+			s.languageChanged = nil // A new turn may have a different permission mode.
 		}
 		result, err := s.assistantTurn(ctx)
 		if result.Reason != TurnEnd || err != nil {
@@ -86,6 +88,44 @@ func (s *conversation) awaitMessage(ctx context.Context) error {
 	}
 }
 
+// configureAssistant leaves the servers' tools as they are. A call to a server the person took away hears so.
+func (s *conversation) configureAssistant() {
+	s.languageChanged = lang.Watch()
+	var servers []HarnessTool
+	if len(s.mcpServers) > 0 {
+		servers = slices.DeleteFunc(slices.Clone(s.Tools.Harness), func(t HarnessTool) bool { return !fromServer(t) })
+	}
+	s.Contract, s.Tools.Harness = s.AssistantPrompt()
+	s.Tools.Harness = append(s.Tools.Harness, servers...)
+}
+
+func (s *conversation) needsPrompt() bool {
+	return s.AssistantPrompt != nil && (s.languageChanged == nil || s.languageChanged())
+}
+
+// Include the external tools' question schemas before checking the language.
+func (s *conversation) prompt() (string, []codex.ToolSpec) {
+	for {
+		if s.needsPrompt() {
+			s.configureAssistant()
+			s.builtins = assistantTools()
+		}
+		s.keepMissing()
+		instructions, tools := s.instructions(), s.toolSpecs()
+		if !s.needsPrompt() {
+			return instructions, tools
+		}
+	}
+}
+
+func (s *conversation) updateInstructions(next string) {
+	if s.Contract != "" && s.head.Instructions != next {
+		s.external = ""
+		s.head.Instructions = next
+		s.log.add("instructions", next, nil)
+	}
+}
+
 func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 	if s.BeginAssistantTurn != nil {
 		// A memo from the previous, now canceled turn may still be using its provider.
@@ -94,10 +134,6 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		}
 		if err := s.BeginAssistantTurn(&s.Session); err != nil {
 			return failed(ctx, err)
-		}
-		if next := s.instructions(); s.Contract != "" && s.head.Instructions != next {
-			s.head.Instructions = next
-			s.log.add("instructions", next, nil)
 		}
 	}
 	s.endChecked, s.cliEnd = false, Result{}
