@@ -142,10 +142,10 @@ func (e *Engine) keepChanged(ctx context.Context, c store.Conversation, folder s
 	var said []string
 	if len(kept) > 0 {
 		e.dropUndos(ctx, c)
-		said = append(said, e.language().Say("훅을 멈춘 뒤 내용이 달라진 파일이 있습니다. 커밋하기 전 내용은 변경 메뉴의 ‘되돌린 것’에서 되살릴 수 있습니다.\n%s", strings.Join(kept, "\n")))
+		said = append(said, lang.Say("훅을 멈춘 뒤 내용이 달라진 파일이 있습니다. 커밋하기 전 내용은 변경 메뉴의 ‘되돌린 것’에서 되살릴 수 있습니다.\n%s", strings.Join(kept, "\n")))
 	}
 	if len(lost) > 0 {
-		said = append(said, e.language().Say("훅을 멈춘 뒤 내용이 달라졌고, 커밋하기 전 내용은 남기지 못한 파일이 있습니다. 확인하세요.\n%s", strings.Join(lost, "\n")))
+		said = append(said, lang.Say("훅을 멈춘 뒤 내용이 달라졌고, 커밋하기 전 내용은 남기지 못한 파일이 있습니다. 확인하세요.\n%s", strings.Join(lost, "\n")))
 	}
 	return strings.Join(said, "\n\n"), nil
 }
@@ -167,7 +167,7 @@ func (e *Engine) dropUndos(ctx context.Context, c store.Conversation) {
 		err = errors.Join(err, readErr, dropUndo(ctx, c.Dir, u, kept, false))
 	}
 	if err != nil {
-		e.Report(lang.Textf("오래된 되돌리기 기록을 지우지 못함"), err)
+		e.Report(lang.Errorf("오래된 되돌리기 기록을 지우지 못함"), err)
 	}
 }
 

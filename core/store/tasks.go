@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Bind JSON as SQLite TEXT. Marshal failures propagate through Exec.
@@ -73,7 +74,7 @@ func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 		if reason != "passed" {
 			d := Decision{Kind: "stop", Choice: reason, RecordedAt: stamp()}
 			if reason != "canceled" {
-				d.Actor, d.Situation, d.Reason = "harness", "Task 끝남", detail
+				d.Actor, d.Situation, d.Reason = "harness", lang.Say("Task 끝남"), detail
 				if providerDetail != "" {
 					d.Actor, d.Situation = "provider", providerDetail
 				}

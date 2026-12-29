@@ -3,14 +3,14 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/snapshot"
 	"os"
 	"path/filepath"
 	"slices"
-
-	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
 // Commit the merged comparison tree privately. Landing uses its real parents,
@@ -177,7 +177,7 @@ func resolvedGate(dir string) (gate.Definition, error) {
 		return gate.Definition{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return gate.Definition{}, fmt.Errorf("%s must be a regular file", filepath.Join(dir, gate.Filename))
+		return gate.Definition{}, lang.Errorf("%s must be a regular file", filepath.Join(dir, gate.Filename))
 	}
 	data, err := root.ReadFile(gate.Filename)
 	if err != nil {

@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
@@ -25,8 +24,13 @@ type apiError struct {
 
 func (e *apiError) Unwrap() error { return e.error }
 
-// language is read at each use, so a change reaches the next answer.
-func (a *consoleAPI) language() lang.Language { return config.Language(a.home) }
+// errorText leaves optional error fields empty on success.
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
 
 func (a *consoleAPI) respond(w http.ResponseWriter, data any, err error) {
 	status := http.StatusOK
@@ -37,7 +41,7 @@ func (a *consoleAPI) respond(w http.ResponseWriter, data any, err error) {
 		} else if errors.Is(err, sql.ErrNoRows) || errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
-		body := map[string]string{"error": a.language().Error(err)}
+		body := map[string]string{"error": err.Error()}
 		if problem, ok := errors.AsType[*provider.SettingError](err); ok {
 			status = http.StatusBadRequest
 			body["role"] = problem.Role
@@ -111,7 +115,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
 		"GET /api/projects":                             a.projects,
 		"GET /api/tasks":                                a.listTasks,
-		"GET /api/tasks/{id}":                           a.visit(func(r *http.Request) (any, error) { return a.conversations.TaskDetail(r.Context(), r.PathValue("id")) }),
+		"GET /api/tasks/{id}":                           a.visit(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
 		"GET /api/tasks/{id}/sessions/{sid}/talk":       a.talk,
@@ -168,7 +172,7 @@ func (a *consoleAPI) routes() http.Handler {
 func (a *consoleAPI) health(*http.Request) (any, error) {
 	data := map[string]any{}
 	if a.portErr != nil {
-		data["port_error"] = a.language().Error(a.portErr)
+		data["port_error"] = a.portErr.Error()
 	}
 	a.mu.Lock()
 	data["cleaning"] = a.conversations.Cleaning()
@@ -179,13 +183,13 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 		cleanErr = errors.Join(cleanErr, a.unarchived[id])
 	}
 	if cleanErr != nil {
-		data["cleanup_error"] = a.language().Error(cleanErr)
+		data["cleanup_error"] = cleanErr.Error()
 		data["grants"] = grants
 	}
 	err := cmp.Or(a.db.NotificationError(), a.watchErr)
 	a.mu.Unlock()
 	if data["ok"] = err == nil; err != nil {
-		data["notification_error"] = a.language().Error(err)
+		data["notification_error"] = err.Error()
 	}
 	return data, nil
 }

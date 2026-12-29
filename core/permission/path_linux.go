@@ -25,7 +25,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 	actual, err := resolveLinuxPath(name)
 	if err != nil {
 		q.actual = q.target
-		q.reason = lang.Textf("경로의 실제 위치를 판정할 수 없음")
+		q.reason = lang.Errorf("경로의 실제 위치를 판정할 수 없음")
 	} else {
 		q.actual = actual
 	}

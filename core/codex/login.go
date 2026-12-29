@@ -32,7 +32,6 @@ type LoginOptions struct {
 	Provider string
 	Client   *http.Client
 	Show     func(url, code string) error
-	Language lang.Language
 }
 
 type loginResult struct {
@@ -78,12 +77,12 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		done = true
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
-			http.Error(w, opts.Language.Say("로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
+			http.Error(w, lang.Say("로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
 		} else if config.SuccessURL != "" {
 			http.Redirect(w, r, config.SuccessURL, http.StatusFound)
 		} else {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprintln(w, opts.Language.Say("로그인 완료, 이 창을 닫으세요"))
+			fmt.Fprintln(w, lang.Say("로그인 완료, 이 창을 닫으세요"))
 		}
 		if flush, ok := w.(http.Flusher); ok {
 			flush.Flush()
@@ -137,7 +136,7 @@ func randomPKCE() string {
 func authorizationURL(config subscription, redirect, verifier, state string) (string, error) {
 	parsed, err := url.Parse(config.AuthorizeURL)
 	if err != nil {
-		return "", errors.New("invalid authorization endpoint")
+		return "", lang.Errorf("invalid authorization endpoint")
 	}
 	digest := sha256.Sum256([]byte(verifier))
 	query := url.Values{

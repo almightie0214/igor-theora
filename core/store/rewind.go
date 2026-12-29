@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -45,8 +44,8 @@ type Rewinding struct {
 	Back        bool // the files are as they were then
 	Files, Undo int  // as in Rewind
 	At          string
-	// Box makes what the message box gets of the words.
-	Box func([]HumanWord) (Draft, error)
+	// Attach copies sent files to the draft and names its images.
+	Attach func([]WordFile) error
 }
 
 var (
@@ -149,12 +148,15 @@ func (s *Store) Rewind(id string, to Rewinding) (event int64, err error) {
 			return err
 		}
 		if !to.Again {
-			words, err := to.Box(box)
-			if err = errors.Join(err, fillAgain(tx, id, words)); err != nil {
+			words := boxOf(box)
+			if err := to.Attach(words.Files); err != nil {
+				return err
+			}
+			if err := fillAgain(tx, id, words); err != nil {
 				return err
 			}
 		}
-		return rest(tx, id, "idle", "기다림", nil)
+		return rest(tx, id, "idle", lang.Say("기다림"), nil)
 	})
 	return event, err
 }
@@ -177,23 +179,23 @@ func (s *Store) describe(tx *sql.Tx, id string, from int64, back bool, r *Rewind
 	if r.Bare, err = nothingCame(tx, id, from); err != nil {
 		return err
 	}
-	r.Text = "사람이 대화를 여기로 되감았다."
+	r.Text = lang.Say("사람이 대화를 여기로 되감았다.")
 	if r.Again {
-		r.Text = "사람이 바로 앞의 말에 답을 다시 받는다. 앞서 한 답은 버렸다."
+		r.Text = lang.Say("사람이 바로 앞의 말에 답을 다시 받는다. 앞서 한 답은 버렸다.")
 	}
 	if back {
-		r.Text += " 파일은 그때로 되돌렸다."
+		r.Text += lang.Say(" 파일은 그때로 되돌렸다.")
 	} else {
-		r.Text += " 파일은 되돌리지 않았으므로 앞에서 읽은 내용과 다를 수 있다."
+		r.Text += lang.Say(" 파일은 되돌리지 않았으므로 앞에서 읽은 내용과 다를 수 있다.")
 	}
 	tasks, err := s.summaries(tx, "WHERE id IN (SELECT data->>'task' FROM events WHERE "+goneOver+" AND role='task' AND kind='turn') ORDER BY created_at,id", id, from)
 	if err != nil {
 		return err
 	}
-	r.Text += tellTasks("되감은 부분에서 등록한 Task는 그대로 있다.", tasks)
+	r.Text += tellTasks(lang.Say("되감은 부분에서 등록한 Task는 그대로 있다."), tasks)
 	notices, err := readRows(tx, "SELECT data->>'text' FROM events WHERE "+goneOver+" AND "+taskNotice+" ORDER BY id", func(r *sql.Rows, t *string) error { return r.Scan(t) }, id, from)
 	if len(notices) > 0 {
-		r.Text += "\n되감은 부분에서 온 Task 통보:\n- " + strings.Join(notices, "\n- ")
+		r.Text += lang.Say("\n되감은 부분에서 온 Task 통보:\n- %s", strings.Join(notices, "\n- "))
 	}
 	return err
 }
@@ -306,6 +308,23 @@ func setApart(tx *sql.Tx, id string, from, event int64) error {
 	return err
 }
 
+// boxOf makes one draft of words that were sent.
+func boxOf(words []HumanWord) Draft {
+	var d Draft
+	var texts []string
+	for _, w := range words {
+		if strings.TrimSpace(w.Body) != "" {
+			texts = append(texts, w.Body)
+		}
+		for _, name := range w.Images {
+			d.Files = append(d.Files, WordFile{Stored: name})
+		}
+		d.Files = append(d.Files, w.Files...)
+	}
+	d.Text = strings.Join(texts, "\n\n")
+	return d
+}
+
 // fillAgain puts words that were sent into the message box, and aside what it held.
 func fillAgain(tx *sql.Tx, id string, words Draft) error {
 	now, err := readDrafts(tx, id, 0)
@@ -356,7 +375,7 @@ func settle(tx *sql.Tx, id string) error {
 	}
 	var failure struct{ Kind string }
 	if role == "error" && json.Unmarshal(data, &failure) == nil && failure.Kind == "rewind" {
-		role, summary, kept = "idle", "기다림", nil // The files that it left halfway are whole again.
+		role, summary, kept = "idle", lang.Say("기다림"), nil // The files that it left halfway are whole again.
 	}
 	return rest(tx, id, role, summary, kept)
 }
@@ -400,7 +419,7 @@ func (s *Store) Fresh(id string) (event int64, err error) {
 		if !answered {
 			return lang.Errorf("비울 맥락이 없습니다")
 		}
-		r := Rewind{Text: "사람이 맥락을 새로 시작했다. 이 대화에서 앞서 오간 말과 한 일은 화면에만 남아 있고 너는 모른다. 파일과 허락한 것은 그대로다."}
+		r := Rewind{Text: lang.Say("사람이 맥락을 새로 시작했다. 이 대화에서 앞서 오간 말과 한 일은 화면에만 남아 있고 너는 모른다. 파일과 허락한 것은 그대로다.")}
 		todos, err := readTodos(tx, id)
 		if err != nil {
 			return err
@@ -410,14 +429,14 @@ func (s *Store) Fresh(id string) (event int64, err error) {
 			if err != nil {
 				return err
 			}
-			r.Text += "\n화면의 할 일 목록: " + string(list)
+			r.Text += lang.Say("\n화면의 할 일 목록: %s", list)
 		}
 		tasks, err := s.summaries(tx, "WHERE origin_conversation=? ORDER BY created_at,id", id)
 		if err != nil {
 			return err
 		}
 		tasks = slices.DeleteFunc(tasks, func(t TaskSummary) bool { return t.Ended != nil })
-		r.Text += tellTasks("이 대화에서 등록한 Task가 끝나지 않았다.", tasks)
+		r.Text += tellTasks(lang.Say("이 대화에서 등록한 Task가 끝나지 않았다."), tasks)
 		if err := conversationEvent(tx, id, "fresh", "turn", "", stamp(), r); err != nil {
 			return err
 		}
@@ -429,9 +448,8 @@ func (s *Store) Fresh(id string) (event int64, err error) {
 	return event, err
 }
 
-// UndoRewind brings back what a person went back over, or had the assistant begin without. The message box is emptied when it still holds what it got then,
-// which box makes again; it gives that, for its files.
-func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) (gone Draft, err error) {
+// UndoRewind restores the conversation and clears only an unedited draft.
+func (s *Store) UndoRewind(id string, event int64) (gone Draft, err error) {
 	err = s.write(func(tx *sql.Tx) error {
 		r, err := openRewind(tx, id)
 		if err != nil {
@@ -461,7 +479,7 @@ func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) 
 		if err := restoreTodos(tx, id, r.Todos, r.TodosHeard); err != nil {
 			return err
 		}
-		if gone, err = r.unfill(tx, id, box); err != nil {
+		if gone, err = r.unfill(tx, id); err != nil {
 			return err
 		}
 		return settle(tx, id)
@@ -469,7 +487,7 @@ func (s *Store) UndoRewind(id string, event int64, box func([]HumanWord) Draft) 
 	return gone, err
 }
 
-func (r *Rewind) unfill(tx *sql.Tx, id string, box func([]HumanWord) Draft) (Draft, error) {
+func (r *Rewind) unfill(tx *sql.Tx, id string) (Draft, error) {
 	var seqs []int
 	for _, w := range r.Taken {
 		if w.Box {
@@ -481,17 +499,12 @@ func (r *Rewind) unfill(tx *sql.Tx, id string, box func([]HumanWord) Draft) (Dra
 		return Draft{}, err
 	}
 	now, err := readDrafts(tx, id, 0)
-	got := box(words)
-	if err != nil || now.Input.Text != got.Text || !slices.Equal(now.Input.Files, got.Files) || !sameJSON(now.Input.Comments, got.Comments) {
+	got := boxOf(words)
+	if err != nil || now.Input.Text != got.Text || string(now.Input.Comments) != "[]" ||
+		!slices.EqualFunc(now.Input.Files, got.Files, func(a, b WordFile) bool { return a.Stored == b.Stored }) {
 		return Draft{}, err
 	}
-	return got, emptyBox(tx, id, 0)
-}
-
-// sameJSON compares what the server wrote with what a screen may have written again since.
-func sameJSON(x, y []byte) bool {
-	var one, other any
-	return json.Unmarshal(x, &one) == nil && json.Unmarshal(y, &other) == nil && reflect.DeepEqual(one, other)
+	return now.Input, emptyBox(tx, id, 0)
 }
 
 // Rewound reads what a person went back over, the last first.

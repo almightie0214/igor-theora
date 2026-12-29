@@ -94,7 +94,7 @@ func recordDeath(db *store.Store, id string, state *store.TaskRun) error {
 		return nil
 	}
 	state.EndReason = cmp.Or(state.EndReason, "interrupted") // It can die after the result was saved.
-	return db.StopTask(id, state.EndReason, "실행 프로세스가 기록을 남기지 못하고 끝남", "")
+	return db.StopTask(id, state.EndReason, lang.Say("실행 프로세스가 기록을 남기지 못하고 끝남"), "")
 }
 
 // Only retry the abandoned workspace names captured under the startup lock.

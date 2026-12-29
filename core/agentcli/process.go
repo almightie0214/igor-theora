@@ -78,16 +78,9 @@ type failure struct {
 	Code    int
 	Message string
 	Data    json.RawMessage
-	text    *lang.Text
 }
 
-func (e failure) Error() string { return e.Unwrap().Error() }
-func (e failure) Unwrap() error {
-	if e.text != nil {
-		return lang.Errorf("CLI 오류 %d: %s", e.Code, e.text)
-	}
-	return lang.Errorf("CLI 오류 %d: %s", e.Code, e.Message)
-}
+func (e failure) Error() string { return lang.Say("CLI 오류 %d: %s", e.Code, e.Message) }
 
 // Only accept a numeric status in an HTTP diagnostic or a status field.
 // Session IDs, request IDs and token counts are not status codes.
@@ -105,9 +98,6 @@ func failureStatus(code int, lower string) int {
 }
 
 func (e *failure) classify() error {
-	if e.text != nil {
-		e.Message = e.text.Error()
-	}
 	msg := strings.ToLower(e.Message + " " + string(e.Data))
 	status := failureStatus(e.Code, msg)
 	includes := func(terms ...string) bool {
@@ -120,14 +110,14 @@ func (e *failure) classify() error {
 	}
 	switch {
 	case status == 403:
-		return &codex.ErrProviderRejected{Status: 403, Body: "CLI 계정 접근이 거부되었습니다"}
+		return &codex.ErrProviderRejected{Status: 403, Body: lang.Say("CLI 계정 접근이 거부되었습니다")}
 	case status == 401:
-		return &codex.ErrProviderRejected{Status: 401, Body: "CLI 로그인이 필요합니다"}
+		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("CLI 로그인이 필요합니다")}
 	case status == 429 || includes("quota", "rate limit", "rate_limit", "resource_exhausted", "usage limit", "usage_limit", "usagelimitexceeded", "ratelimitexceeded", "spendlimitexceeded", "too many requests"):
 		q, _ := parseQuota(e.Data)
-		return &codex.ErrQuotaReached{Body: "CLI 구독 한도 소진", Quota: q}
+		return &codex.ErrQuotaReached{Body: lang.Say("CLI 구독 한도 소진"), Quota: q}
 	case e.Code == -32000 || includes("authentication required", "unauthenticated", "unauthorized", "login required", "not logged in", "invalid token", "token expired"):
-		return &codex.ErrProviderRejected{Status: 401, Body: "CLI 로그인이 필요합니다"}
+		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("CLI 로그인이 필요합니다")}
 	case includes("model not found", "unsupported model", "unknown model", "modelnotfound"):
 		return &codex.ErrModelUnsupported{Body: e.Message}
 	}

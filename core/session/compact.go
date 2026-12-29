@@ -38,8 +38,8 @@ type conversation struct {
 	log                        transcript
 	work                       *WorkFact
 	background                 map[uint64]WorkFact
-	completed                  map[uint64]string // Terminal status only, after automatic delivery.
-	backgroundIDs              map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
+	completed                  map[uint64]ToolResult // Terminal status only, after automatic delivery.
+	backgroundIDs              map[uint64]uint64     // Transcript ID to worker ID; zero means a previous worker.
 	toolImage                  *codex.Item
 	change                     *linediff.Change // what the running file tool changed
 	prepared                   bool             // The interrupted request had already compacted what it could.
@@ -277,6 +277,9 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 	s.external = ""
 	s.tail, s.ids = slices.Clone(s.tail[cut:]), slices.Clone(s.ids[cut:])
 	s.reviewPatches = slices.DeleteFunc(s.reviewPatches, func(p reviewPatch) bool { return p.id <= seg.Last })
+	for i := range s.reviewPatches {
+		s.reviewPatches[i].sent = ""
+	}
 	s.recent = max(0, s.recent-cut)
 	s.input = 0 // Unknown until the next response.
 	s.incoming = slices.DeleteFunc(s.incoming, func(d instruction) bool { return d.ID <= seg.Last })

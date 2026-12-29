@@ -134,10 +134,10 @@ func childEnv(defaults, extra map[string]string) ([]string, error) {
 	env := os.Environ()
 	for key, value := range extra {
 		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
-			return nil, fmt.Errorf("invalid environment variable %q", key)
+			return nil, lang.Errorf("invalid environment variable %q", key)
 		}
 		if _, ok := defaults[envKey(key)]; ok {
-			return nil, fmt.Errorf("worker manages environment variable %s", key)
+			return nil, lang.Errorf("worker manages environment variable %s", key)
 		}
 		env = append(env, key+"="+value)
 	}

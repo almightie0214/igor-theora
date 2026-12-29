@@ -27,7 +27,6 @@ import (
 
 // outgoing puts sign in the place of all that others wrote. folders are Theora's own.
 type outgoing struct {
-	lang    lang.Language
 	sign    string
 	folders []string
 }
@@ -39,8 +38,8 @@ var fixed = []error{context.Canceled, context.DeadlineExceeded, io.EOF, io.ErrUn
 // words of a server, an agent or a program go, and so do the commands and addresses that a sentence names.
 func (o outgoing) error(err error) string {
 	switch e := err.(type) {
-	case *lang.Text:
-		return e.With(o.value).In(o.lang)
+	case *lang.Error:
+		return e.With(o.value)
 	case lang.List:
 		return o.each(e, " · ")
 	case interface{ Unwrap() []error }:

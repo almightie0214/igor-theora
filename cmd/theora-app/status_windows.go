@@ -27,6 +27,10 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		if d.closing.Load() {
 			return
 		}
+		if e.Language != "" {
+			d.post(d.labelMenu)
+			return
+		}
 		if e.Notice != nil {
 			d.post(func() { d.notify(*e.Notice) })
 			return
@@ -50,7 +54,7 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		}
 		text := ""
 		if err != nil {
-			text = d.language().Error(lang.Errorf("콘솔 사건을 다시 연결하는 중 · %w", err))
+			text = lang.Say("콘솔 사건을 다시 연결하는 중 · %w", err)
 		}
 		d.inbox.mu.Lock()
 		d.inbox.connectionError = text
@@ -69,7 +73,7 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			d.window = nil
 			w.Close()
 		}
-		d.problem(d.language().Say("콘솔 연결이 끊겼습니다"), err, d.connect)
+		d.problem(lang.Say("콘솔 연결이 끊겼습니다"), err, d.connect)
 	})
 }
 
@@ -112,16 +116,16 @@ func (d *desktop) problem(title string, err error, retry func()) {
 	if d.failure != nil {
 		d.failure.Close()
 	}
-	l, retryButton := d.language(), ""
+	retryButton := ""
 	if retry != nil {
-		retryButton = `<button onclick="chrome.webview.postMessage('retry')">` + l.Say("다시 시도") + `</button>`
+		retryButton = `<button onclick="chrome.webview.postMessage('retry')">` + lang.Say("다시 시도") + `</button>`
 	}
 	page := fmt.Sprintf(`<!doctype html><html lang="%s"><meta charset="utf-8">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
  <style>:root{color-scheme:light dark;background:Canvas;color:CanvasText;font:15px/1.6 system-ui}main{margin:28px}h1{font-size:20px}p{white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;padding:.4em 1em;border-radius:6px;border:1px solid #888;background:transparent;color:inherit;margin-right:8px}button:first-of-type{background:#365bc5;color:white;border-color:#365bc5}</style>
  <main><h1>%s</h1><p>%s</p>
  %s
- <button onclick="chrome.webview.postMessage('exit')">%s</button></main></html>`, l, html.EscapeString(title), html.EscapeString(l.Error(err)), retryButton, l.Say("끝내기"))
+ <button onclick="chrome.webview.postMessage('exit')">%s</button></main></html>`, lang.Current(), html.EscapeString(title), html.EscapeString(err.Error()), retryButton, lang.Say("끝내기"))
 	w := application.NewWindow(application.WebviewWindowOptions{Title: "Theora", Width: 550, Height: 340, HTML: page})
 	d.failure, d.retry = w, retry
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {

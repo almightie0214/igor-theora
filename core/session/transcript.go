@@ -2,7 +2,6 @@ package session
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
@@ -20,8 +20,8 @@ type transcript struct {
 	historyEnd int64 // End of the history section committed by the last memory record.
 	file       *os.File
 	ends       []int64
-	trail      trail        // The rows the conversation went back over.
-	refusals   []refusalRow // Attachments a provider refused, each from the row that took them out.
+	trail      trail              // The rows the conversation went back over.
+	stripped   map[int]codex.Item // Attachments replaced in the accepted request.
 	err        error
 }
 type entry[T any] struct {
@@ -114,7 +114,7 @@ func (t *transcript) start(id int) int64 {
 func (t *transcript) get(id int) (entry[json.RawMessage], error) {
 	var e entry[json.RawMessage]
 	if id < 1 || id >= len(t.ends) || t.trail.passed(id) {
-		return e, fmt.Errorf("unknown transcript id %d", id)
+		return e, lang.Errorf("unknown transcript id %d", id)
 	}
 	start, end := t.ends[id-1], t.ends[id]
 	data := make([]byte, end-start)
@@ -129,17 +129,17 @@ func (t *transcript) recall(a arguments) (string, error) {
 	term := a.text["word"]
 	if a.section != 0 {
 		if a.id != 0 || term != "" {
-			return "", errors.New("supply exactly one of id, word or section")
+			return "", lang.Errorf("supply exactly one of id, word or section")
 		}
 		return t.readHistorySection(int(a.section))
 	}
 	if (a.id != 0) == (term != "") {
-		return "", errors.New("supply exactly one of id, word or section")
+		return "", lang.Errorf("supply exactly one of id, word or section")
 	}
 	if a.id != 0 {
 		e, err := t.get(int(a.id))
 		if err == nil && e.Item == nil {
-			return "", errors.New("id does not refer to a transcript item")
+			return "", lang.Errorf("id does not refer to a transcript item")
 		}
 		return string(e.Item), err
 	}
@@ -191,9 +191,9 @@ func (t *transcript) searchHistory(term string) (string, error) {
 	}
 	if hits.Len() == 0 {
 		if t.historyEnd == 0 {
-			return "일치하는 기록이 없습니다. 아직 압축한 대화가 없습니다.", nil
+			return lang.Say("일치하는 기록이 없습니다. 아직 압축한 대화가 없습니다."), nil
 		}
-		return "일치하는 기록이 없습니다.", nil
+		return lang.Say("일치하는 기록이 없습니다."), nil
 	}
 	return hits.String(), nil
 }

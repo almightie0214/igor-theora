@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -30,7 +30,7 @@ func (r *run) register(ctx context.Context) error {
 		return err
 	}
 	r.round = r.saved.Round
-	reset := r.newDecision("intervention", "harness", "하네스 다시 시작", "reset", "개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함")
+	reset := r.newDecision("intervention", "harness", lang.Say("하네스 다시 시작"), "reset", lang.Say("개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함"))
 	if err = db.ResumeTask(g.ID, workspace, store.Decision(reset)); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (r *run) startRounds() error {
 		p.addRound(r.round)
 		ids = append(ids, p.ID)
 	}
-	r.notice = fmt.Sprintf("하네스가 다시 시작됐습니다. 작업 영역을 스냅샷 %s로 복원했습니다. 이어 간 조각 %v. 개입 단계를 처음으로 돌렸습니다 (반복 0).", r.current, ids) + r.notice
+	r.notice = lang.Say("하네스가 다시 시작됐습니다. 작업 영역을 스냅샷 %s로 복원했습니다. 이어 간 조각 %v. 개입 단계를 처음으로 돌렸습니다 (반복 0).", r.current, ids) + r.notice
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, p := range active {

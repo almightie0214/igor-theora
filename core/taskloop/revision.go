@@ -2,7 +2,6 @@ package taskloop
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -65,10 +64,7 @@ func (r *run) submission(ctx context.Context, p *piece, report *pieceReport) (se
 func (r *run) checkCauses(ctx context.Context, p *piece, report *pieceReport) error {
 	review := report.latest()
 	fixed := review.fixed()
-	prompt := `# 원인 확인
-아래 fixed 번호마다 원인, 영향 범위, 수정과 검증 근거를 대조한다. 해당 원인이 해결됐는지 확인하고 별개의 지적을 추가하지 않는다.
-checks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결 근거를, false면 남은 문제나 부족한 근거를 적는다.
-` + jsonText(fixed)
+	prompt := lang.Say("# 원인 확인\n아래 fixed 번호마다 원인, 영향 범위, 수정과 검증 근거를 대조한다. 해당 원인이 해결됐는지 확인하고 별개의 지적을 추가하지 않는다.\nchecks에 각 number를 한 번씩 적는다. closed가 true면 reason에 해결 근거를, false면 남은 문제나 부족한 근거를 적는다.\n") + jsonText(fixed)
 	res, err := r.inspectPiece(ctx, p, report, session.Tools{CauseFindings: fixed}, "checks", prompt)
 	if err != nil {
 		return err
@@ -119,15 +115,15 @@ func (review *pieceReview) openFindings() []session.Finding {
 func (report *pieceReport) notice() session.Message {
 	n := len(report.Reviews)
 	rev := report.latest()
-	m := session.Message{From: "harness", Instruction: true, Seq: n, Text: fmt.Sprintf("# 지적 (리뷰 %d)\n%s", n, jsonText(rev.Findings))}
+	m := session.Message{From: "harness", Instruction: true, Seq: n, Text: lang.Say("# 지적 (리뷰 %d)\n%s", n, jsonText(rev.Findings))}
 	if n > 1 && len(report.Reviews[n-2].Checks) > 0 {
-		m.Text += "\n\n# 원인 확인\n" + jsonText(report.Reviews[n-2].Checks)
+		m.Text += lang.Say("\n\n# 원인 확인\n") + jsonText(report.Reviews[n-2].Checks)
 	}
 	if rev.ReplaceSession != 0 {
 		prior := rev.repeatedParent(report.Reviews[:n-1])
-		m.Text += "\n\n# 앞 시도 요약\n" + jsonText(report.Reviews[prior].reviewEvidence) + "\n바뀐 파일 요약\n" + jsonText(report.Changes)
+		m.Text += lang.Say("\n\n# 앞 시도 요약\n") + jsonText(report.Reviews[prior].reviewEvidence) + lang.Say("\n바뀐 파일 요약\n") + jsonText(report.Changes)
 	} else if rev.TrimSession != 0 {
-		m.Text += "\n\n# 직전 구현 보고 (참고 자료)\n" + briefExcerpt(report.Summary, 1200) + "\n바뀐 파일 요약\n" + jsonText(report.Changes)
+		m.Text += lang.Say("\n\n# 직전 구현 보고 (참고 자료)\n") + briefExcerpt(report.Summary, 1200) + lang.Say("\n바뀐 파일 요약\n") + jsonText(report.Changes)
 	}
 	return m
 }

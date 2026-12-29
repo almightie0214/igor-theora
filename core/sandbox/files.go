@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,7 +45,7 @@ func Edited(path string, data []byte, edits []Edit) ([]byte, error) {
 		old := []byte(edit.Old)
 		i := bytes.Index(data, old)
 		if len(old) == 0 || i < 0 || bytes.Contains(data[i+1:], old) {
-			return nil, fmt.Errorf("edit %q, replacement %d: expected exactly one occurrence", path, n+1)
+			return nil, lang.Errorf("edit %q, replacement %d: expected exactly one occurrence", path, n+1)
 		}
 		data = bytes.Replace(data, old, []byte(edit.New), 1)
 	}
@@ -59,12 +59,12 @@ func replaceLines(data []byte, edits []Edit) ([]byte, error) {
 	next := 1
 	for _, edit := range edits {
 		if edit.Line < next {
-			return nil, errors.New("patch ranges must be ordered and disjoint")
+			return nil, lang.Errorf("patch ranges must be ordered and disjoint")
 		}
 		for next < edit.Line {
 			line, rest, ok := bytes.Cut(data, []byte("\n"))
 			if !ok {
-				return nil, errors.New("file changed; read the lines again")
+				return nil, lang.Errorf("file changed; read the lines again")
 			}
 			out.Write(line)
 			out.WriteByte('\n')
@@ -86,7 +86,7 @@ func replaceLines(data []byte, edits []Edit) ([]byte, error) {
 				}
 			}
 			if len(data) == 0 || string(line) != want {
-				return nil, fmt.Errorf("line %d changed; read the lines again", next)
+				return nil, lang.Errorf("line %d changed; read the lines again", next)
 			}
 			next++
 			data = rest
@@ -110,10 +110,10 @@ const (
 	readByteLimit = 48 << 10
 )
 
-func readLines(req request) (string, error) {
+func readLines(req request) (string, bool, error) {
 	file, err := os.Open(req.Path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer file.Close()
 	var out strings.Builder
@@ -125,22 +125,21 @@ func readLines(req request) (string, error) {
 		}
 		line := scan.Bytes()
 		if !utf8.Valid(line) || bytes.IndexByte(line, 0) >= 0 {
-			return "", errors.New("line range requires UTF-8 text")
+			return "", false, lang.Errorf("line range requires UTF-8 text")
 		}
 		if n-req.First >= readLineLimit || out.Len()+len(line)+len(req.Path)+24 > readByteLimit {
-			out.WriteString("[output limit reached; narrow the query]\n")
-			break
+			return out.String(), true, nil
 		}
 		fmt.Fprintf(&out, "%d:%s\n", n, line)
 	}
-	return out.String(), scan.Err()
+	return out.String(), false, scan.Err()
 }
 
 // Search inside the worker so each query uses the Task's filesystem access.
 func searchSource(req request) (*SearchResult, error) {
 	var out SearchResult
 	if req.Pattern == "" {
-		return nil, errors.New("search needs a nonempty pattern")
+		return nil, lang.Errorf("search needs a nonempty pattern")
 	}
 	re, err := regexp.Compile(req.Pattern)
 	if err != nil {
@@ -151,7 +150,7 @@ func searchSource(req request) (*SearchResult, error) {
 	}
 	root := filepath.Clean(req.Path)
 	if !filepath.IsLocal(root) {
-		return nil, errors.New("search path must be relative to the workspace")
+		return nil, lang.Errorf("search path must be relative to the workspace")
 	}
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

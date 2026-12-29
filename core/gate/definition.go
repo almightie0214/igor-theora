@@ -1,13 +1,13 @@
 package gate
 
 import (
-	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -31,15 +31,15 @@ func ParseDefinition(name string, data []byte) (Definition, error) {
 		return d, err
 	}
 	if d.Prepare == nil {
-		return d, fmt.Errorf("%s: prepare must be an array", name)
+		return d, lang.Errorf("%s: prepare must be an array", name)
 	}
 	// The gate's top-level keys are case-sensitive. Go matches struct tags folded.
 	for key := range fileio.JSONMemberOffsets(data) {
 		if key != "checks" && key != "prepare" {
-			return d, fmt.Errorf("%s: unknown gate field %q", name, key)
+			return d, lang.Errorf("%s: unknown gate field %q", name, key)
 		}
 		if key == "checks" && d.Checks == nil {
-			return d, fmt.Errorf("%s: checks must be an array", name)
+			return d, lang.Errorf("%s: checks must be an array", name)
 		}
 	}
 	for i := range d.Checks {
@@ -58,17 +58,17 @@ func ParseDefinition(name string, data []byte) (Definition, error) {
 
 func (d Definition) validate() error {
 	if len(d.Checks) == 0 {
-		return errors.New("gate requires at least one check")
+		return lang.Errorf("gate requires at least one check")
 	}
 	for _, cmd := range d.Commands() {
 		if strings.TrimSpace(cmd) == "" {
-			return errors.New("empty gate command")
+			return lang.Errorf("empty gate command")
 		}
 	}
 	for _, c := range d.Checks {
 		for _, p := range c.Paths {
 			if p == "" || p == ".." || strings.HasPrefix(p, "../") || path.IsAbs(p) || strings.Contains(p, ":") {
-				return fmt.Errorf("check path %q must be relative to the repository root", p)
+				return lang.Errorf("check path %q must be relative to the repository root", p)
 			}
 		}
 	}

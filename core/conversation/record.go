@@ -3,11 +3,11 @@ package conversation
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -78,7 +78,7 @@ func (l *live) recordRequest(thoughts bool) {
 	l.forget()
 	l.thoughts.wanted = thoughts
 	if l.pending == nil {
-		l.status("working", "일하는 중")
+		l.status("working", lang.Say("일하는 중"))
 	}
 }
 
@@ -151,7 +151,7 @@ func (l *live) recordIdle(interrupted bool) {
 		}
 	}
 	if l.pending == nil {
-		l.status("idle", "기다림")
+		l.status("idle", lang.Say("기다림"))
 	}
 	if l.held != nil {
 		l.heldIdle(interrupted)
@@ -202,20 +202,4 @@ func (l *live) recordItem(ev session.Event) error {
 		return l.recordTool(ev)
 	}
 	return nil
-}
-
-func outputPaths(output string) []string {
-	paths := []string{}
-	for line := range strings.SplitSeq(output, "\n") {
-		_, s, ok := strings.Cut(line, "; full output in ")
-		if !ok {
-			_, s, ok = strings.Cut(line, "; head and tail in ")
-		}
-		if ok {
-			if path, ok := strings.CutSuffix(s, " ...]"); ok {
-				paths = append(paths, path)
-			}
-		}
-	}
-	return paths
 }

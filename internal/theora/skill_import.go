@@ -61,7 +61,7 @@ func (a *consoleAPI) externalSkills(*http.Request) (any, error) {
 				continue
 			}
 			seen[real] = true
-			item := externalItemAt(a.language(), h, dir, kind)
+			item := externalItemAt(h, dir, kind)
 			if taken(entries[item.Kind], item.Name) == "" {
 				items = append(items, item)
 			}
@@ -84,19 +84,19 @@ func (a *consoleAPI) externalSkills(*http.Request) (any, error) {
 	}
 	list := map[string]any{"items": items}
 	if err := errors.Join(problems...); err != nil {
-		list["error"] = a.language().Error(err)
+		list["error"] = errorText(err)
 	}
 	return list, nil
 }
 
 // externalItemAt describes the source independently of installed items.
-func externalItemAt(l lang.Language, h, dir string, kind config.ItemKind) externalItem {
+func externalItemAt(h, dir string, kind config.ItemKind) externalItem {
 	item := externalItem{Harness: h, Path: dir, Kind: kind, Name: filepath.Base(dir)}
 	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err == nil {
 		item.Kind = config.SkillKind
 		s, err := config.ReadSkill(dir)
 		item.Name, item.Description = cmp.Or(s.Name, item.Name), s.Description
-		item.Problem = l.Error(err)
+		item.Problem = errorText(err)
 	} else {
 		p, err := config.ReadPlugin(dir)
 		if config.IsPlugin(dir) {
@@ -104,11 +104,11 @@ func externalItemAt(l lang.Language, h, dir string, kind config.ItemKind) extern
 		}
 		item.Name, item.Description = cmp.Or(p.Name, item.Name), p.Description
 		if !p.Usable() {
-			item.Problem = l.Error(err)
+			item.Problem = errorText(err)
 		}
 	}
 	if item.Problem == "" {
-		item.Problem = l.Error(config.ValidItemName(item.Name))
+		item.Problem = errorText(config.ValidItemName(item.Name))
 	}
 	return item
 }

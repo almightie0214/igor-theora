@@ -20,12 +20,12 @@ type Shell struct {
 const wslShell = "wsl:"
 
 // ShellTitle is how a shell is offered, also one this computer no longer has.
-func ShellTitle(id string, l lang.Language) string {
+func ShellTitle(id string) string {
 	if distribution, ok := strings.CutPrefix(id, wslShell); ok {
 		return "WSL · " + distribution
 	}
 	if id == "cmd" {
-		return l.Say("명령 프롬프트")
+		return lang.Say("명령 프롬프트")
 	}
 	if name := map[string]string{"pwsh": "PowerShell 7", "powershell": "Windows PowerShell", "bash": "Git Bash"}[id]; name != "" {
 		return name

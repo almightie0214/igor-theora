@@ -34,7 +34,7 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 				args = []string{id}
 			}
 			var b bytes.Buffer
-			err := status(ctx, lang.Korean, args, a.db, &b) // the model reads it
+			err := status(ctx, args, a.db, &b) // the model reads it
 			return b.String(), err
 		}}
 	var err error
@@ -76,7 +76,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations/defaults": a.conversationDefaults,
 		"GET /api/words": func(r *http.Request) (any, error) {
 			q := r.URL.Query()
-			return a.conversations.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
+			return a.db.PastWords(q.Get("conversation"), q.Get("repo"), q.Get("q"))
 		},
 		"GET /api/conversations":             a.listConversations,
 		"PUT /api/conversations/{id}/model":  a.changeModel,

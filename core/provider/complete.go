@@ -19,10 +19,10 @@ import (
 )
 
 // ErrAllBlocked says that no account can answer this request or the next: none is signed in, or each is blocked.
-var ErrAllBlocked = errors.New("all provider accounts blocked")
+var ErrAllBlocked = lang.Errorf("all provider accounts blocked")
 
 // errWholeTurns is why an agent CLI cannot answer a request beside the turn, as one for notes.
-var errWholeTurns = errors.New("an agent CLI answers whole turns only")
+var errWholeTurns = lang.Errorf("an agent CLI answers whole turns only")
 
 // ErrNoneHeld says that a request that must change nothing had no other account left than those of agents that run
 // commands of their own.
@@ -282,10 +282,11 @@ func accountBlocked(err error) bool {
 
 // A catalog lookup has already tried the provider's available accounts.
 func (pool *accounts) skipTarget(err error) bool {
-	if _, setting := errors.AsType[*codex.ErrTargetSetting](err); !setting {
+	setting, ok := errors.AsType[*codex.ErrTargetSetting](err)
+	if !ok {
 		return errors.Is(err, codex.ErrClientVersion) || accountBlocked(err)
 	}
-	if _, shown := pool.reported.LoadOrStore(err.Error(), true); !shown {
+	if _, shown := pool.reported.LoadOrStore([2]string{setting.Role, setting.Target}, true); !shown {
 		pool.report(err)
 	}
 	return true
@@ -305,7 +306,7 @@ func exhaustedTargets(ctx context.Context, last error, blocked *Blocked) error {
 	case blocked.open && last == nil:
 		return errWholeTurns
 	case last == nil:
-		blocked.last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
+		blocked.last = lang.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
 	case blocked.open || blocked.last == nil:
 		return last
 	}

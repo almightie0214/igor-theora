@@ -76,7 +76,7 @@ func (e *Engine) commitIn(ctx context.Context, c store.Conversation, d *gitChang
 	err = e.carryOut(ctx, index, c.Folder, committing, func(life context.Context, w *gitWork) (gitFailure, error) {
 		did, failed, err := e.runCommit(life, d, index, &commitRun{gitWork: w, c: c}, wish)
 		if err != nil && ctx.Err() != nil {
-			failed = strings.TrimSpace(failed + "\n\n" + e.language().Error(err)) // The one who asked no longer waits.
+			failed = strings.TrimSpace(failed + "\n\n" + err.Error()) // The one who asked no longer waits.
 		}
 		end = did
 		return gitFailure{commit: failed}, err
@@ -146,7 +146,7 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 	stalled := errors.Is(cause, sandbox.ErrStalled)
 	if ctx.Err() != nil || stalled {
 		if failed, err = e.keepChanged(after, run.c, d.dir, run.files); failed != "" && e.ctx.Err() != nil {
-			e.Report(lang.Textf("커밋하는 중에 콘솔을 끝냄: %s", d.dir), errors.New(failed)) // No screen is left to say it.
+			e.Report(lang.Errorf("커밋하는 중에 콘솔을 끝냄: %s", d.dir), errors.New(failed)) // No screen is left to say it.
 		}
 	}
 	// A hook that runs after the commit cannot take it back.
@@ -161,8 +161,8 @@ func (e *Engine) runCommit(ctx context.Context, d *gitChanges, index projectInde
 		return CommitEnd{Stopped: true}, failed, err
 	}
 	said := run.said()
-	if said == "" || stalled {
-		said = strings.TrimSpace(said + "\n\n" + e.language().Error(cause))
+	if cause != nil && (said == "" || stalled) {
+		said = strings.TrimSpace(said + "\n\n" + cause.Error())
 	}
 	return end, strings.TrimSpace(said + "\n\n" + failed), err
 }

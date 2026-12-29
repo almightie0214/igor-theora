@@ -172,7 +172,7 @@ func (a *consoleAPI) movedConsole(file movedSettings) ([]movedLine, error) {
 	line := movedLine{ID: "console", Kind: "console"}
 	now, err := config.ReadConsole(a.home)
 	if err != nil {
-		line.Held = a.language().Error(err)
+		line.Held = err.Error()
 		return []movedLine{line}, nil
 	}
 	into := func(c *config.Console) error {
@@ -198,7 +198,7 @@ func (a *consoleAPI) movedConsole(file movedSettings) ([]movedLine, error) {
 
 func (a *consoleAPI) unchanged(line movedLine) movedLine {
 	if len(line.Changes) == 0 {
-		line.Held = a.language().Say("지금과 같음")
+		line.Held = lang.Say("지금과 같음")
 	}
 	return line
 }
@@ -237,7 +237,7 @@ func (a *consoleAPI) movedProviders(file movedSettings) ([]movedLine, error) {
 		line := movedLine{ID: "provider:" + p.ID, Kind: "provider", Name: p.ID, Runs: cmp.Or(p.BaseURL, commandLine(append([]string{p.Command}, p.Args...)))}
 		line.Incomplete = strings.Contains(line.Runs, mask)
 		if slices.ContainsFunc(have.Custom, func(own config.CustomProvider) bool { return own.ID == p.ID }) {
-			line.Held = a.language().Say("이미 있음")
+			line.Held = lang.Say("이미 있음")
 		}
 		line.take = []way{exchange(nil, &p, func(_ context.Context, change func(**config.CustomProvider) error) error {
 			return a.changeProviders(func(all *config.ProviderSettings) error {
@@ -286,7 +286,7 @@ func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
 	line = a.unchanged(line)
 	// Those that the file brings are among them by then.
 	if err := provider.WithCustom(append(have.Custom, file.Providers...)).CheckRoles(*file.Roles); err != nil {
-		line.Held = a.language().Error(err)
+		line.Held = err.Error()
 	}
 	line.take = []way{exchange(roles, *file.Roles, a.changeRoles)}
 	if other {
@@ -319,9 +319,9 @@ func (a *consoleAPI) movedPrices(file movedSettings) ([]movedLine, error) {
 		price := file.Prices[name]
 		line := movedLine{ID: "price:" + name, Kind: "price", Name: name, Price: &price}
 		if err := price.Check(name); err != nil {
-			line.Held = a.language().Error(err)
+			line.Held = err.Error()
 		} else if _, taken := have[name]; taken || wrong[name] != nil {
-			line.Held = a.language().Say("이미 있음")
+			line.Held = lang.Say("이미 있음")
 		}
 		line.take = []way{exchange(nil, &price, func(_ context.Context, change func(**config.Price) error) error {
 			return a.changePrice(name, change)
@@ -342,7 +342,7 @@ func (a *consoleAPI) movedMCP(file movedSettings) ([]movedLine, error) {
 		line := movedLine{ID: "mcp:" + name, Kind: "mcp", Name: name, Runs: cmp.Or(s.URL, commandLine(s.Command))}
 		line.Incomplete = strings.Contains(line.Runs, mask) || moved.Token != nil && s.Token == "" || slices.Contains(slices.Collect(maps.Values(s.Env)), "")
 		if row := a.mcpImport(name, s, nil); row.Taken {
-			line.Held = a.language().Say("이미 있음")
+			line.Held = lang.Say("이미 있음")
 		} else {
 			line.Held = row.Problem
 		}
@@ -369,7 +369,7 @@ func (a *consoleAPI) movedMemory(file movedSettings) ([]movedLine, error) {
 	}
 	line := movedLine{ID: "memory", Kind: "memory", Size: utf8.RuneCountInString(text)}
 	if strings.Contains(guides[0].Text, text) {
-		line.Held = a.language().Say("이미 있음")
+		line.Held = lang.Say("이미 있음")
 	}
 	was, whole := guides[0].Text, text+"\n"
 	if own := strings.TrimRight(was, "\r\n"); own != "" {
@@ -450,7 +450,7 @@ func (a *consoleAPI) importSettings(r *http.Request) (any, error) {
 		for _, take := range line.take {
 			back, err := take(r.Context())
 			if err != nil {
-				left = append(left, movedLeft{line.Kind, line.Name, a.language().Error(err)})
+				left = append(left, movedLeft{line.Kind, line.Name, err.Error()})
 			}
 			if back != nil {
 				backs = append(backs, movedBack{line, back})
@@ -482,7 +482,7 @@ func (a *consoleAPI) returnSettings(r *http.Request) (any, error) {
 	left := []movedLeft{}
 	for _, b := range slices.Backward(a.moved.backs) {
 		if err := b.back(r.Context()); err != nil {
-			left = append(left, movedLeft{b.line.Kind, b.line.Name, a.language().Error(err)})
+			left = append(left, movedLeft{b.line.Kind, b.line.Name, err.Error()})
 		}
 	}
 	a.moved = movedImport{}

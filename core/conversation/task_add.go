@@ -36,7 +36,7 @@ type Registration struct {
 	leftOut      bool               // by the person
 	contractID   string
 	commit       string
-	pushNote     *lang.Text
+	pushNote     string
 }
 
 func decodeOnly(raw json.RawMessage, v any) error {
@@ -329,7 +329,7 @@ func (l *live) addTasks(ctx context.Context, _ json.RawMessage) (string, error) 
 	added := false
 	for _, r := range tasks {
 		if r.leftOut {
-			lines = append(lines, r.Spec.Title+": 사람이 카드에서 빼서 등록하지 않음")
+			lines = append(lines, lang.Say("%s: 사람이 카드에서 빼서 등록하지 않음", r.Spec.Title))
 			continue
 		}
 		id, err := "", r.refused
@@ -337,16 +337,16 @@ func (l *live) addTasks(ctx context.Context, _ json.RawMessage) (string, error) 
 			id, err = l.addTask(ctx, r)
 		}
 		if err != nil {
-			if r.pushNote != nil {
-				err = errors.Join(err, r.pushNote)
+			if r.pushNote != "" {
+				err = errors.Join(err, errors.New(r.pushNote))
 			}
 			err = r.named(err, len(tasks) > 1)
 			failed, lines = append(failed, err), append(lines, err.Error())
 			continue
 		}
-		added, lines = true, append(lines, id+" 등록, 실행 시작 · "+r.Spec.Title)
-		if r.pushNote != nil {
-			lines = append(lines, r.pushNote.Error())
+		added, lines = true, append(lines, lang.Say("%s 등록, 실행 시작 · %s", id, r.Spec.Title))
+		if r.pushNote != "" {
+			lines = append(lines, r.pushNote)
 		}
 	}
 	if !added {

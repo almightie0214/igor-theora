@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"io"
 	"maps"
 	"net"
@@ -75,6 +75,7 @@ type runningCommand struct {
 	line    string
 	ended   chan struct{}
 	denied  []string
+	blocked map[string]bool
 }
 
 func (c *runningCommand) active() bool {
@@ -104,7 +105,7 @@ func (w *Worker) commandResult(id uint64, result *Result, done bool) {
 	defer w.mu.Unlock()
 	if c := w.commands[id]; c != nil {
 		result.Note = joinNotes(result.Note, c.denied)
-		c.denied = nil
+		c.denied, c.blocked = nil, nil
 		if done {
 			c.end()
 			delete(w.commands, id)
@@ -165,7 +166,7 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 		}
 	}
 	w.mu.Unlock()
-	allow, reason := false, "접속 판정 없음"
+	allow, reason := false, lang.Say("접속 판정 없음")
 	if policy != nil {
 		// The launcher does not say which command connects, so the question stays while any of them can use the answer.
 		asked, close := context.WithCancel(ctx)
@@ -184,9 +185,13 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 	}
 	w.mu.Lock()
 	if !allow {
-		line := fmt.Sprintf("네트워크 막힘: %s — %s", q.Host, strings.Join(strings.Fields(reason), " "))
+		line := lang.Say("네트워크 막힘: %s — %s", q.Host, strings.Join(strings.Fields(reason), " "))
 		for _, c := range active {
-			if !slices.Contains(c.denied, line) {
+			if !c.blocked[q.Host] {
+				if c.blocked == nil {
+					c.blocked = map[string]bool{}
+				}
+				c.blocked[q.Host] = true
 				c.denied = append(c.denied, line)
 			}
 		}

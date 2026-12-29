@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -41,11 +40,11 @@ func printLogin(ctx context.Context, home string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return writeLoginAddresses(out, config.Language(home), pc, strings.TrimPrefix(phone, c.origin))
+	return writeLoginAddresses(out, pc, strings.TrimPrefix(phone, c.origin))
 }
 
-func writeLoginAddresses(out io.Writer, l lang.Language, pc, phone string) error {
-	_, err := io.WriteString(out, l.Say("%s\n이 PC에 Tailscale이 없으면 폰에서 접속할 수 없습니다. Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone))
+func writeLoginAddresses(out io.Writer, pc, phone string) error {
+	_, err := io.WriteString(out, lang.Say("%s\n이 PC에 Tailscale이 없으면 폰에서 접속할 수 없습니다. Tailscale Serve 주소 뒤에 다음 경로를 붙이세요.\n%s\n각 주소는 한 번만 쓸 수 있고 이 PC의 셸 권한을 줍니다. 새 주소는 같은 홈에서 theora console link로 받으세요.\n", pc, phone))
 	return err
 }
 

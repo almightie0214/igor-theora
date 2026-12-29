@@ -22,23 +22,24 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 	if !c.external {
 		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 			if out, err := permit(ctx, args); err != nil || out != "" {
-				return ToolResult{Text: out}, err
+				return ToolResult{Text: out, Failed: out != ""}, err
 			}
-			formatted, err := e.FormatOutput([]byte(c.call(ctx, s, name, args)))
+			output, failed := c.call(ctx, s, name, args)
+			formatted, err := e.FormatOutput([]byte(output))
 			if err != nil {
-				return ToolResult{Text: "error: " + err.Error()}, nil
+				return ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 			}
-			return ToolResult{Text: string(formatted)}, nil
+			return ToolResult{Text: string(formatted), Failed: failed}, nil
 		}}
 	}
 	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
-			return ToolResult{Text: "error: 외부 자료를 읽지 못함: provider: roles.reader 설정 없음"}, nil
+			return ToolResult{Failed: true, Text: "error: " + lang.Say("외부 자료를 읽지 못함: provider: roles.reader 설정 없음")}, nil
 		}
 		var fields map[string]json.RawMessage
 		var question string
 		if json.Unmarshal(args, &fields) != nil || json.Unmarshal(fields[field], &question) != nil || strings.TrimSpace(question) == "" {
-			return ToolResult{Text: "error: " + field + "에 질문이 필요함"}, nil
+			return ToolResult{Failed: true, Text: "error: " + lang.Say("%s에 질문이 필요함", field)}, nil
 		}
 		delete(fields, field)
 		args, err := json.Marshal(fields)
@@ -46,12 +47,12 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 			return ToolResult{}, err
 		}
 		if out, err := permit(ctx, args); err != nil || out != "" {
-			return ToolResult{Text: out}, err
+			return ToolResult{Text: out, Failed: out != ""}, err
 		}
-		output := c.call(ctx, s, name, args)
+		output, _ := c.call(ctx, s, name, args)
 		text, err := s.Tools.ExternalMCP(ctx, question, output)
 		if err != nil {
-			return ToolResult{Text: "error: 외부 자료를 읽지 못함: " + err.Error()}, nil
+			return ToolResult{Failed: true, Text: "error: " + lang.Say("외부 자료를 읽지 못함: %s", err)}, nil
 		}
 		return ToolResult{Text: text}, nil
 	}}
@@ -112,7 +113,7 @@ func externalOutput(r *mcp.CallToolResult) string {
 		text.WriteByte('\n')
 	}
 	if images > 0 {
-		fmt.Fprintf(&text, "이미지 %d개", images)
+		text.WriteString(lang.Say("이미지 %d개", images))
 	}
 	return text.String()
 }

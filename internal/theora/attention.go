@@ -28,7 +28,7 @@ func (a *consoleAPI) attend(id string) { a.attended(a.conversations.Attend(id)) 
 
 func (a *consoleAPI) attended(err error) {
 	if err != nil && a.ctx.Err() == nil {
-		a.output.report(lang.Textf("대화 상태 확인 실패"), err)
+		a.output.report(lang.Errorf("대화 상태 확인 실패"), err)
 	}
 }
 

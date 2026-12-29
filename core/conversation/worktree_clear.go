@@ -128,7 +128,7 @@ func (e *Engine) ClearWorktree(ctx context.Context, id string) (err error) {
 		return err
 	}
 	for _, w := range in {
-		err = errors.Join(err, e.notice(w.ID, lang.Textf("작업 사본을 치웠습니다. 말을 보내면 다시 만듭니다"), nil))
+		err = errors.Join(err, e.notice(w.ID, lang.Say("작업 사본을 치웠습니다. 말을 보내면 다시 만듭니다"), nil))
 	}
 	return err
 }
@@ -152,7 +152,7 @@ func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(arch
 		return nil, 0, err
 	}
 	if _, err := os.Stat(c.Project); errors.Is(err, os.ErrNotExist) {
-		e.Report(lang.Textf("프로젝트 폴더가 없어 작업 사본을 치우지 않고 두었습니다 (%s)", c.Worktree.Folder), nil)
+		e.Report(lang.Errorf("프로젝트 폴더가 없어 작업 사본을 치우지 않고 두었습니다 (%s)", c.Worktree.Folder), nil)
 		return nothing, 0, nil
 	}
 	alone := !slices.ContainsFunc(in, func(w store.HeldWorktree) bool { return w.ID != id && !w.Side })
@@ -168,7 +168,7 @@ func (e *Engine) ArchiveWorktree(ctx context.Context, id string) (done func(arch
 		if _, there := os.Lstat(c.Worktree.Folder); Stays(err) || !errors.Is(there, os.ErrNotExist) {
 			return nil, 0, err
 		}
-		e.Report(lang.Textf("작업 사본의 폴더가 없고 다시 만들지도 못해, 브랜치와 Git의 등록을 치우지 못하고 두었습니다 (%s)", c.Worktree.Folder), err)
+		e.Report(lang.Errorf("작업 사본의 폴더가 없고 다시 만들지도 못해, 브랜치와 Git의 등록을 치우지 못하고 두었습니다 (%s)", c.Worktree.Folder), err)
 		return nothing, 0, e.Store.LeaveWorktree(id, !alone)
 	}
 	if !alone {
@@ -288,7 +288,7 @@ func (e *Engine) putAway(ctx context.Context, c store.Conversation, in []store.H
 		e.decide(w.Trash, true) // Before the removal looks, which passes over what is not decided.
 		e.wg.Go(func() {
 			if err := e.RemoveCleared(e.ctx); err != nil && e.ctx.Err() == nil {
-				e.Report(lang.Textf("치운 작업 사본을 다 지우지 못함 · 하루 안에 다시 지웁니다"), err)
+				e.Report(lang.Errorf("치운 작업 사본을 다 지우지 못함 · 하루 안에 다시 지웁니다"), err)
 			}
 		})
 		return nil

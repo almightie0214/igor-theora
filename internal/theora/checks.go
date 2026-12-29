@@ -55,17 +55,16 @@ func (a *consoleAPI) revealSettings(r *http.Request) (any, error) {
 
 // checks looks at everything at once. Nothing is connected or started for it but the programs that tell their version.
 func (a *consoleAPI) checks(ctx context.Context) []check {
-	l := a.language()
 	list := []check{
-		{Name: "theora", title: "Theora"}, {Name: "files", title: l.Say("설정 파일")}, {Name: "sandbox", title: l.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
-		{Name: "accounts", title: l.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "space", title: l.Say("여유 공간")},
+		{Name: "theora", title: "Theora"}, {Name: "files", title: lang.Say("설정 파일")}, {Name: "sandbox", title: lang.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
+		{Name: "accounts", title: lang.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "space", title: lang.Say("여유 공간")},
 	}
 	look := []func(context.Context, *check) error{a.checkTheora, a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkSpace}
 	var group sync.WaitGroup
 	for i := range list {
 		group.Go(func() {
 			if err := look[i](ctx, &list[i]); err != nil {
-				list[i].Problem, list[i].err = l.Error(err), err
+				list[i].Problem, list[i].err = err.Error(), err
 			}
 		})
 	}
@@ -74,19 +73,19 @@ func (a *consoleAPI) checks(ctx context.Context) []check {
 }
 
 func (a *consoleAPI) checkTheora(_ context.Context, c *check) error {
-	c.Value = ownVersion(a.language())
+	c.Value = ownVersion()
 	return nil
 }
 
 func (a *consoleAPI) checkFiles(_ context.Context, c *check) error {
 	files, unread := a.unreadSettings()
-	c.Value = a.language().Say("%d개", files)
+	c.Value = lang.Say("%d개", files)
 	names := make([]string, len(unread))
 	for i, f := range unread {
 		names[i], c.more = f.Name, append(c.more, f.err)
 	}
 	if len(names) > 0 {
-		c.Problem = a.language().Say("%s · 읽지 못함", strings.Join(names, ", "))
+		c.Problem = lang.Say("%s · 읽지 못함", strings.Join(names, ", "))
 	}
 	return nil
 }
@@ -135,7 +134,7 @@ func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 	if err != nil {
 		return c.noList(err)
 	}
-	l, n, broken := a.language(), 0, []string{}
+	n, broken := 0, []string{}
 	for _, account := range list.Accounts {
 		if account.Account != "" {
 			n++
@@ -152,24 +151,24 @@ func (a *consoleAPI) checkAccounts(ctx context.Context, c *check) error {
 		}
 		switch {
 		case account.AuthError != "" && strings.HasPrefix(account.Provider, "acp:"):
-			broken, c.more = append(broken, name+" "+l.Say("연결 실패")), append(c.more, account.err)
+			broken, c.more = append(broken, name+" "+lang.Say("연결 실패")), append(c.more, account.err)
 		case account.AuthError != "":
-			broken, c.more = append(broken, l.Say("%s 인증 파일 오류", name)), append(c.more, account.err)
+			broken, c.more = append(broken, lang.Say("%s 인증 파일 오류", name)), append(c.more, account.err)
 		case !account.LoggedIn || account.Rejection != nil:
-			broken = append(broken, l.Say("%s 로그인 필요", name))
+			broken = append(broken, lang.Say("%s 로그인 필요", name))
 			if account.Rejection != nil && account.Rejection.Status != 0 {
 				c.more = append(c.more, lang.Errorf("HTTP %d", account.Rejection.Status))
 			}
 		}
 	}
-	c.Value = l.Say("%d개", n)
+	c.Value = lang.Say("%d개", n)
 	c.Problem = strings.Join(broken, ", ")
 	return nil
 }
 
 // checkMCP tells of the last connection to each server that is on.
 func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
-	l, list := a.language(), a.readMCP()
+	list := a.readMCP()
 	if list.Error != "" {
 		return c.noList(list.err)
 	}
@@ -179,14 +178,14 @@ func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 			continue
 		}
 		n++
-		if words := map[string]string{"fail": l.Say("연결 실패"), "err": l.Say("쓸 수 없는 항목"), "login": l.Say("로그인 필요"), "token": l.Say("토큰 필요"), "relogin": l.Say("다시 로그인 필요")}[row.State]; words != "" {
+		if words := map[string]string{"fail": lang.Say("연결 실패"), "err": lang.Say("쓸 수 없는 항목"), "login": lang.Say("로그인 필요"), "token": lang.Say("토큰 필요"), "relogin": lang.Say("다시 로그인 필요")}[row.State]; words != "" {
 			broken = append(broken, row.Name+" "+words)
 			if row.err != nil {
 				c.more = append(c.more, lang.Errorf("%s: %w", ownName(row.Name), row.err))
 			}
 		}
 	}
-	c.Value = l.Say("%d개", n)
+	c.Value = lang.Say("%d개", n)
 	c.Problem = strings.Join(broken, ", ")
 	return nil
 }

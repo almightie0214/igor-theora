@@ -55,7 +55,7 @@ func (a *consoleAPI) excerpts(r *http.Request, ids []string, limit int, read fun
 	}
 	result := map[string]any{"found": found[:min(len(found), limit)]}
 	if len(failed) > 0 {
-		result["error"] = a.language().Error(failed)
+		result["error"] = failed.Error()
 	}
 	return result
 }

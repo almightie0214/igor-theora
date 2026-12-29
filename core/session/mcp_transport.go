@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -51,7 +50,7 @@ func (w *mcpWatch) expire(token string) {
 		wait.timer.Reset(left)
 		return
 	}
-	w.cancel(fmt.Errorf("no MCP progress for %s", w.stall))
+	w.cancel(lang.Errorf("no MCP progress for %s", w.stall))
 }
 
 func (w *mcpWatch) progress(token string) {

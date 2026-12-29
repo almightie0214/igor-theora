@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/unix"
 )
 
@@ -88,18 +89,18 @@ func (s *jobStreams) disconnectWriters() string {
 		// Determine all owners before closing either pipe: a broken
 		// stdout can cause the writer to exit and close stderr too.
 		defer r.Close()
-		stream := []string{"표준 출력", "오류 출력"}[i]
+		stream := []string{lang.Say("표준 출력"), lang.Say("오류 출력")}[i]
 		held = append(held, stream+" ("+pipeWriters(pipe)+")")
 	}
 	if len(held) == 0 {
 		return ""
 	}
-	return "명령의 프로세스 그룹은 끝났지만 그룹 밖에 출력을 쥔 자식 프로세스가 남아 다음 출력을 끊었습니다: " + strings.Join(held, ", ")
+	return lang.Say("명령의 프로세스 그룹은 끝났지만 그룹 밖에 출력을 쥔 자식 프로세스가 남아 다음 출력을 끊었습니다: %s", strings.Join(held, ", "))
 }
 
 func pipeWriters(pipe string) string {
 	if pipe == "" {
-		return "PID 확인 불가"
+		return lang.Say("PID 확인 불가")
 	}
 	entries, _ := os.ReadDir("/proc")
 	var owners []string
@@ -118,7 +119,7 @@ func pipeWriters(pipe string) string {
 		}
 	}
 	if len(owners) == 0 {
-		return "PID 확인 불가"
+		return lang.Say("PID 확인 불가")
 	}
 	return strings.Join(owners, ", ")
 }

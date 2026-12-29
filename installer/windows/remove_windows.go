@@ -105,7 +105,7 @@ func revoke(requested bool) error {
 		reason = lang.Errorf("PC 전체 등록을 제거하지 않았습니다.")
 	}
 	if reason != nil {
-		fmt.Println(strings.Join(strings.Fields(language.Error(reason)), " "))
+		fmt.Println(strings.Join(strings.Fields(reason.Error()), " "))
 	}
 	return revokeUser(s)
 }

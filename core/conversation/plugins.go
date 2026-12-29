@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,14 +21,14 @@ func (l *live) pluginInput(ctx context.Context, x *executor, stall time.Duration
 	_, plugins, _ := config.LoadSkills(l.Home) // skillInput already reports a list that cannot be read
 	var boxes []*shellBox
 	defer func() { x.closeWorkers(boxes...) }()
-	title := "# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 이 대화에 넣은 지시다. 항상 따른다.\n"
+	title := lang.Say("# 켠 플러그인의 규칙\n아래는 사람이 켠 플러그인이 이 대화에 넣은 지시다. 항상 따른다.\n")
 	for _, p := range plugins {
 		if !p.On {
 			continue
 		}
 		var b strings.Builder
 		pluginRules(&b, p, func(path string, err error) {
-			l.pluginNotice(lang.Textf("플러그인 %s 규칙 %s를 읽지 못함: %w", p.Name, filepath.Base(path), err))
+			l.pluginNotice(lang.Say("플러그인 %s 규칙 %s를 읽지 못함: %w", p.Name, filepath.Base(path), err))
 		})
 		boxes = append(boxes, l.runStartHooks(ctx, x, p, stall, &b)...)
 		if b.Len() > 0 {
@@ -46,7 +45,7 @@ func pluginRules(b *strings.Builder, p config.Plugin, failed func(path string, e
 			failed(path, err)
 			continue
 		}
-		fmt.Fprintf(b, "## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text))
+		b.WriteString(lang.Say("## %s 규칙 %s\n%s\n", p.Name, filepath.Base(path), strings.TrimSpace(text)))
 	}
 }
 
@@ -81,11 +80,11 @@ func (l *live) runStartHooks(ctx context.Context, x *executor, p config.Plugin, 
 		out, err := l.startHook(ctx, box.worker, p, line, stall)
 		access.finish()
 		if err != nil {
-			l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 실패 (%s): %w", p.Name, line, err))
+			l.pluginNotice(lang.Say("플러그인 %s 시작 훅 실패 (%s): %w", p.Name, line, err))
 			continue
 		}
 		if out != "" {
-			fmt.Fprintf(b, "## %s 시작 훅\n%s\n", p.Name, out)
+			b.WriteString(lang.Say("## %s 시작 훅\n%s\n", p.Name, out))
 		}
 	}
 	return []*shellBox{box}
@@ -129,12 +128,12 @@ func (l *live) startHook(ctx context.Context, worker *sandbox.Worker, p config.P
 		out = strings.TrimSpace(reply.Hook.Context)
 	}
 	if r := []rune(out); len(r) > 16<<10 {
-		out = string(r[:16<<10]) + "\n… (앞부분만 표시)"
+		out = string(r[:16<<10]) + "\n… " + lang.Say("(앞부분만 표시)")
 	}
 	return out, nil
 }
 
-func (l *live) pluginNotice(line *lang.Text) {
+func (l *live) pluginNotice(line string) {
 	if err := l.notice(l.c.ID, line, nil); err != nil {
 		l.cancel(err)
 	}
@@ -146,7 +145,7 @@ type hookAccess struct {
 	plugin string
 	mu     sync.Mutex
 	active bool
-	denied *lang.Text
+	denied string
 }
 
 func (h *hookAccess) decide(ctx context.Context, host string, port int, commands []string) (bool, string) {
@@ -155,28 +154,28 @@ func (h *hookAccess) decide(ctx context.Context, host string, port int, commands
 		h.mu.Lock()
 		late := !h.active || len(commands) == 0
 		if !late {
-			line := lang.Textf("%s · %s", host, reason)
-			if h.denied == nil {
+			line := lang.Say("%s · %s", host, reason)
+			if h.denied == "" {
 				h.denied = line
 			} else {
-				h.denied = lang.Textf("%s, %s", h.denied, line)
+				h.denied = lang.Say("%s, %s", h.denied, line)
 			}
 		}
 		h.mu.Unlock()
 		if late {
-			h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
+			h.x.l.pluginNotice(lang.Say("플러그인 %s 시작 훅이 남긴 프로세스의 접속 거부: %s · %s", h.plugin, host, reason))
 		}
 	}
-	return allow, reason.Error()
+	return allow, reason
 }
 
 func (h *hookAccess) finish() {
 	h.mu.Lock()
 	h.active = false
 	denied := h.denied
-	h.denied = nil
+	h.denied = ""
 	h.mu.Unlock()
-	if denied != nil {
-		h.x.l.pluginNotice(lang.Textf("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, denied))
+	if denied != "" {
+		h.x.l.pluginNotice(lang.Say("플러그인 %s 시작 훅 네트워크 거부: %s", h.plugin, denied))
 	}
 }

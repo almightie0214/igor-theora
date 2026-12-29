@@ -114,7 +114,7 @@ func (e *Engine) wholeCheckout(ctx context.Context, repo string) (bool, error) {
 // keeps later sessions of the same turn from trying again.
 func (l *live) loseTurn(cause error) error {
 	l.fileTurn = false
-	return l.notice(l.c.ID, lang.Textf("이 턴은 되돌릴 수 없음 · 턴 백업 실패: %w", cause), map[string]any{"lost_turn": l.backedUp})
+	return l.notice(l.c.ID, lang.Say("이 턴은 되돌릴 수 없음 · 턴 백업 실패: %w", cause), map[string]any{"lost_turn": l.backedUp})
 }
 
 // capturing saves the files of a project under a name, and more or less of its Git.

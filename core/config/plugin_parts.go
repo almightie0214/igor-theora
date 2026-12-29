@@ -73,20 +73,28 @@ func pluginHooks(dir string) (start []string, unused []error, err error) {
 		return nil, nil, fmt.Errorf("hooks/hooks.json: %w", err)
 	}
 	for _, event := range slices.Sorted(maps.Keys(file.Hooks)) {
+		var skipped []string
 		for _, group := range file.Hooks[event] {
 			for _, h := range group.Hooks {
 				switch {
 				case event != "SessionStart":
-					unused = append(unused, lang.Errorf("훅 %s", event))
+					skipped = append(skipped, event)
 				case h.Type != "command" || h.Command == "" || len(h.Args) > 0:
-					unused = append(unused, lang.Errorf("훅 SessionStart(%s)", cmpType(h.Type, len(h.Args))))
+					skipped = append(skipped, cmpType(h.Type, len(h.Args)))
 				case startsHere(group.Matcher):
 					start = append(start, h.Command)
 				}
 			}
 		}
+		for _, kind := range slices.Compact(skipped) {
+			if event == "SessionStart" {
+				unused = append(unused, lang.Errorf("훅 SessionStart(%s)", kind))
+			} else {
+				unused = append(unused, lang.Errorf("훅 %s", event))
+			}
+		}
 	}
-	return start, slices.CompactFunc(unused, func(a, b error) bool { return a.Error() == b.Error() }), nil
+	return start, unused, nil
 }
 
 func cmpType(kind string, args int) string {

@@ -1,5 +1,4 @@
-// Package lang gives the text for the person in the chosen language. Korean is the source: it is
-// the key of every table, and what the model and the records read whatever the choice.
+// Package lang formats messages in the language chosen for this process.
 package lang
 
 import (
@@ -12,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 //go:embed */text.json
@@ -62,22 +62,41 @@ func Languages() []Language {
 // Name is what the language calls itself.
 func (l Language) Name() string { return l.Say("한국어") }
 
-// Say writes a Korean fmt format in l, with every error and Text among its values in l too. A sentence
-// without a translation stays Korean.
-func (l Language) Say(format string, args ...any) string {
-	args = slices.Clone(args)
-	for i, arg := range args {
-		if inner, ok := arg.(error); ok {
-			args[i] = l.Error(inner)
-		}
+var chosen atomic.Pointer[Language]
+
+// Set changes the language for subsequent messages in this process.
+func Set(l Language) {
+	if l == "" {
+		l = Korean
 	}
+	if Current() != l {
+		chosen.Store(&l)
+	}
+}
+
+func Current() Language {
+	if p := chosen.Load(); p != nil {
+		return *p
+	}
+	return Korean
+}
+
+func Say(format string, args ...any) string {
+	return Current().Say(format, args...)
+}
+
+func (l Language) Say(format string, args ...any) string {
+	return fmt.Sprintf(strings.ReplaceAll(l.format(format, args), "%w", "%v"), args...)
+}
+
+func (l Language) format(format string, args []any) string {
 	if t, ok := tables()[l][format]; ok {
 		format = t.Other
 		if i := slices.IndexFunc(args, isInt); t.One != "" && i >= 0 && fmt.Sprint(args[i]) == "1" {
 			format = t.One
 		}
 	}
-	return fmt.Sprintf(strings.ReplaceAll(format, "%w", "%v"), args...)
+	return format
 }
 
 func isInt(v any) bool {
@@ -88,40 +107,29 @@ func isInt(v any) bool {
 	return false
 }
 
-// Text is a sentence whose reader is not known yet. The model and the records read its Korean; In puts
-// it in the person's language.
-type Text struct {
+// Error retains the format and arguments for package errors created before startup
+// and for reports that must omit private values.
+type Error struct {
 	format string
 	args   []any
-	korean error
 }
 
-func Textf(format string, args ...any) *Text {
-	return &Text{format, args, fmt.Errorf(format, args...)}
+func Errorf(format string, args ...any) error {
+	return &Error{format, slices.Clone(args)}
 }
 
-// In is empty for no text.
-func (t *Text) In(l Language) string {
-	if t == nil {
-		return ""
-	}
-	return l.Say(t.format, t.args...)
-}
+func (e *Error) Error() string { return e.Unwrap().Error() }
 
-// With is the same sentence with other values in it.
-func (t *Text) With(change func(any) any) *Text {
-	args := make([]any, len(t.args))
-	for i, arg := range t.args {
+// Let fmt handle indexed and multiple %w verbs.
+func (e *Error) Unwrap() error { return fmt.Errorf(Current().format(e.format, e.args), e.args...) }
+
+func (e *Error) With(change func(any) any) string {
+	args := make([]any, len(e.args))
+	for i, arg := range e.args {
 		args[i] = change(arg)
 	}
-	return Textf(t.format, args...)
+	return Say(e.format, args...)
 }
-
-func (t *Text) Error() string { return t.korean.Error() }
-func (t *Text) Unwrap() error { return t.korean }
-
-// Errorf is fmt.Errorf for an error a person reads: it reads in Korean, and Language.Error translates it.
-func Errorf(format string, args ...any) error { return Textf(format, args...) }
 
 // List reads its errors on one line.
 type List []error
@@ -134,30 +142,3 @@ func (list List) Error() string {
 	return strings.Join(texts, " · ")
 }
 func (list List) Unwrap() []error { return list }
-
-// Error reads err in l, with every Text inside it translated.
-func (l Language) Error(err error) string {
-	if err == nil {
-		return ""
-	}
-	if t, ok := err.(*Text); ok {
-		return t.In(l)
-	}
-	text := err.Error()
-	for _, inner := range unwrap(err) {
-		text = strings.Replace(text, inner.Error(), l.Error(inner), 1)
-	}
-	return text
-}
-
-func unwrap(err error) []error {
-	switch e := err.(type) {
-	case interface{ Unwrap() []error }:
-		return e.Unwrap()
-	case interface{ Unwrap() error }:
-		if inner := e.Unwrap(); inner != nil {
-			return []error{inner}
-		}
-	}
-	return nil
-}

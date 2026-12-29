@@ -179,7 +179,7 @@ func (l *live) recordTool(ev session.Event) error {
 		return nil // The turn ended before this call's turn came, so it never ran.
 	}
 	// A question and its answer already occupy a row in the conversation, as a plan does.
-	if (step.Name == "ask_human" || step.Name == "plan") && !strings.HasPrefix(item.Output, "error:") {
+	if (step.Name == "ask_human" || step.Name == "plan") && !ev.ToolFailed {
 		return nil
 	}
 	step.ended(ev)
@@ -192,7 +192,7 @@ func (l *live) recordTool(ev session.Event) error {
 
 // ended takes how the call came out.
 func (s *Step) ended(ev session.Event) {
-	failed := strings.HasPrefix(ev.Item.Output, "error:") && (ev.Work == nil || ev.Work.Exit == nil)
+	failed := ev.ToolFailed && (ev.Work == nil || ev.Work.Exit == nil)
 	if ev.Interrupted {
 		s.Status = "stopped"
 	} else if failed {
@@ -286,7 +286,16 @@ func (e *Engine) Step(ctx context.Context, id string, event int64) (StepDetail, 
 }
 
 func detailOf(call codex.Item, out string, change *linediff.Change) StepDetail {
-	d := StepDetail{Output: strings.TrimPrefix(out, externalLabel), Files: outputPaths(out)}
+	// The transcript has only the labeled JSON, with no separate reader flag.
+	if call.Name == "web_read" || call.Name == "web_search" || call.Name == browserTool || strings.HasPrefix(call.Name, "mcp__") {
+		for _, l := range lang.Languages() {
+			if data, found := strings.CutPrefix(out, externalLabel(l)); found && json.Valid([]byte(data)) {
+				out = data
+				break
+			}
+		}
+	}
+	d := StepDetail{Output: out, Files: session.OutputPaths(out)}
 	if json.Valid([]byte(call.Arguments)) {
 		d.Input = json.RawMessage(call.Arguments)
 	}

@@ -207,15 +207,15 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 					}
 					result.CleanupError = clean.Error()
 					err = errors.Join(err, clean)
-					fmt.Fprintln(opts.Progress, "Task 실행 자료 정리 실패:", clean)
+					fmt.Fprintln(opts.Progress, lang.Say("Task 실행 자료 정리 실패: %v", clean))
 				}
 			}
 			err = errors.Join(err, jsonFile(filepath.Join(result.Dir, "result.json"), result))
 		}
 		if result.Reason == "canceled" {
-			fmt.Fprintln(opts.Progress, "멈춤")
+			fmt.Fprintln(opts.Progress, lang.Say("멈춤"))
 		} else {
-			fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
+			fmt.Fprintf(opts.Progress, "%s (%s)\n", store.StateText(result.Reason), result.Dir)
 		}
 	}()
 	result, err = r.execute(ctx)
@@ -444,7 +444,7 @@ func stopEarly(opts Options, state *store.TaskRun, cause error) error {
 		}
 		err = errors.Join(err, jsonFile(filepath.Join(state.Dir, "result.json"), result))
 	}
-	if result.Detail == cause.Error() {
+	if b.reason == "" {
 		return errors.Join(cause, err)
 	}
 	return errors.Join(cause, err, errors.New(result.Detail))
@@ -478,7 +478,7 @@ func finishAccounting(opts Options, state *store.TaskRun, cause error) error {
 	if err = b.db.StopTask(b.id, result.Reason, result.Detail, ""); err != nil {
 		return err
 	}
-	fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, state.Dir)
+	fmt.Fprintf(opts.Progress, "%s (%s)\n", store.StateText(result.Reason), state.Dir)
 	err = errors.Join(cause, jsonFile(path, result))
 	if finishedRun(result.Reason) {
 		err = errors.Join(err, cleanRunFiles(state.Dir))

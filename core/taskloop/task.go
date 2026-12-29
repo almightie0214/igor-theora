@@ -138,27 +138,27 @@ func Add(ctx context.Context, g *Task, db *store.Store, home string) (msg string
 	if err != nil {
 		return "", err
 	}
-	return g.register(db, config.Language(home), note)
+	return g.register(db, note)
 }
 
-func (g *Task) register(db *store.Store, l lang.Language, note *lang.Text) (msg string, err error) {
+func (g *Task) register(db *store.Store, note string) (msg string, err error) {
 	repo := fileio.NormalizedPath(g.Repo)
 	if g.ID != "" {
 		var changed bool
 		changed, err = db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
 		if changed {
-			msg = l.Say("명세를 바꿈")
+			msg = lang.Say("명세를 바꿈")
 		} else {
-			msg = l.Say("변경 없음")
+			msg = lang.Say("변경 없음")
 		}
 	} else {
-		msg = l.Say("등록함")
+		msg = lang.Say("등록함")
 		g.ID, err = db.AddTask(repo, g.Base, g.StoredSpec())
 	}
-	if err != nil || note == nil {
+	if err != nil || note == "" {
 		return msg, err
 	}
-	return msg + "\n" + note.In(l), RecordBasePush(db, g.ID, note)
+	return msg + "\n" + note, RecordBasePush(db, g.ID, note)
 }
 
 func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), newRepo bool) error {
@@ -221,14 +221,14 @@ func (g Task) validate() error {
 		return lang.Errorf("title에 80자 이내의 한 줄 제목이 필요함")
 	}
 	if strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
-		return errors.New("Task requires nonempty repo, base and outcome")
+		return lang.Errorf("Task requires nonempty repo, base and outcome")
 	}
 	if len(g.Criteria) == 0 {
-		return errors.New("Task requires at least one criterion")
+		return lang.Errorf("Task requires at least one criterion")
 	}
 	for _, c := range g.Criteria {
 		if strings.TrimSpace(c.Text) == "" || (c.Verify != "auto" && c.Verify != "review") {
-			return errors.New("each criterion needs text and verify (auto or review)")
+			return lang.Errorf("each criterion needs text and verify (auto or review)")
 		}
 	}
 	return g.validatePaths()
@@ -241,7 +241,7 @@ func (g Task) validatePaths() error {
 	}
 	for _, p := range g.DenyRead {
 		if !filepath.IsAbs(p) {
-			return fmt.Errorf("deny_read path must be absolute: %q", p)
+			return lang.Errorf("deny_read path must be absolute: %q", p)
 		}
 	}
 	return nil

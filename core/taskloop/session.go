@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -259,27 +260,27 @@ func (r *run) callRound(id string) (int, error) {
 func eventSummary(e session.Event) (kind, summary string) {
 	switch {
 	case e.Request != nil:
-		return "model_request", fmt.Sprintf("%d items, %d tools", len(e.Request.Items), len(e.Request.Tools))
+		return "model_request", lang.Say("%d items, %d tools", len(e.Request.Items), len(e.Request.Tools))
 	case e.Compaction != nil:
-		return "compaction", fmt.Sprintf("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
+		return "compaction", lang.Say("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
 	case e.Refused != nil:
-		return "attachment_refused", e.Refused.Line().Error()
+		return "attachment_refused", e.Refused.Line()
 	case e.Window != nil:
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":
 		summary := e.Work.Command
 		if e.Work.Exit != nil {
-			summary += " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped).Error() + ")"
+			summary += " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped) + ")"
 		}
 		if fault := e.Work.Fault(); fault != "" {
 			summary += " · " + fault
 		}
 		return e.Item.Kind, summary
 	case e.Item.Kind == "function_call_output":
-		if strings.HasPrefix(e.Item.Output, "error:") {
-			return e.Item.Kind, e.Item.Name + " " + e.Item.CallID + " rejected"
+		if e.ToolFailed {
+			return e.Item.Kind, lang.Say("%s %s rejected", e.Item.Name, e.Item.CallID)
 		}
-		return e.Item.Kind, fmt.Sprintf("%s %s (%d bytes)", e.Item.Name, e.Item.CallID, len(e.Item.Output))
+		return e.Item.Kind, lang.Say("%s %s (%d bytes)", e.Item.Name, e.Item.CallID, len(e.Item.Output))
 	default:
 		return e.Item.Kind, e.Item.Name + " " + e.Item.CallID
 	}
@@ -291,8 +292,8 @@ func (r *run) stalled(who, command, stopped string) error {
 	if stopped != "stalled" {
 		return nil
 	}
-	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s · %v %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+	return r.decide("decision", "harness", lang.Say("%s 명령이 진전 없음", who), lang.Say("명령을 멈춤: %s", command),
+		lang.Say("%s · %v %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }
 
 func (r *run) recordWork(piece string, report *pieceReport, work *session.WorkFact, backgrounds map[uint64]int) error {

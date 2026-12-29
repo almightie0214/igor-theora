@@ -33,7 +33,7 @@ func (r *run) destination(ctx context.Context, expected string) (string, error) 
 
 func masked(address string) string {
 	if address == "" {
-		return "로컬만"
+		return lang.Say("로컬만")
 	}
 	return gitops.ShownAddress(address)
 }

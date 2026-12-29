@@ -155,13 +155,13 @@ func (l *live) answerPlan(p *Pending, a Answer) (after func(), err error) {
 	if a.Decision != "approve" || !permission.ValidMode(a.Mode) {
 		return nil, lang.Errorf("계획을 승인하는 답과 권한 모드가 필요함")
 	}
-	output := "사람이 계획을 승인함. 계획 모드가 아니며 이제 파일을 고칠 수 있다. 할 일 목록을 만들고 계획대로 한다."
+	output := lang.Say("사람이 계획을 승인함. 계획 모드가 아니며 이제 파일을 고칠 수 있다. 할 일 목록을 만들고 계획대로 한다.")
 	var word store.HumanWord
 	if len(a.Comments) > 0 {
 		if word, err = prepareWord(a.Comments, "", "", nil); err != nil {
 			return nil, err
 		}
-		output += " 바로 뒤의 사람 말에 계획에 단 댓글이 있다. 그대로 따른다."
+		output += lang.Say(" 바로 뒤의 사람 말에 계획에 단 댓글이 있다. 그대로 따른다.")
 	}
 	if after, err = l.setMode(a.Mode); err != nil {
 		return nil, err
@@ -202,12 +202,12 @@ func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []
 	if err != nil {
 		return c, err
 	}
-	f, err := e.AttachFile(ctx, "", e.language().Say("계획.md"), []byte(plan.Body))
+	f, err := e.AttachFile(ctx, "", lang.Say("계획.md"), []byte(plan.Body))
 	if err != nil {
 		return c, err
 	}
 	files := []store.WordFile{f}
-	c, err = e.Create(ctx, store.Beginning{Project: was.Project, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, comments, e.language().Say("붙인 계획대로 구현해 줘"), files, When{})
+	c, err = e.Create(ctx, store.Beginning{Project: was.Project, Title: p.Name, Mode: mode, Model: was.Model, LeftOut: left}, comments, lang.Say("붙인 계획대로 구현해 줘"), files, When{})
 	if err != nil {
 		e.dropDraftFiles(e.newDrafts(), store.HumanWord{Files: files})
 		return c, err
@@ -216,7 +216,7 @@ func (e *Engine) StartElsewhere(ctx context.Context, id, pid string, comments []
 	defer l.mu.Unlock()
 	if l.pending == p { // The person may have answered it on another screen meanwhile.
 		err = l.finishAsk("elsewhere", map[string]any{"conversation": c.ID},
-			askResult{text: "사람이 이 계획을 새 대화에서 시작함. 구현은 그 대화가 한다. 이 대화는 계획 모드로 남는다."})
+			askResult{text: lang.Say("사람이 이 계획을 새 대화에서 시작함. 구현은 그 대화가 한다. 이 대화는 계획 모드로 남는다.")})
 	}
 	return c, err
 }
@@ -254,6 +254,6 @@ func (l *live) setMode(mode string) (after func(), err error) {
 // fullLeave takes back what the sandboxes of a conversation were let write to: it needs none now.
 func (e *Engine) fullLeave(id string) {
 	if cleanup := e.releaseRepos(id); cleanup != nil {
-		e.recordSandboxNotice(id, lang.Textf("저장소 쓰기 권한 회수 실패: %w", cleanup), e.access.cleanupTickets(cleanup)...)
+		e.recordSandboxNotice(id, lang.Errorf("저장소 쓰기 권한 회수 실패: %w", cleanup), e.access.cleanupTickets(cleanup)...)
 	}
 }

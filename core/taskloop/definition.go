@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (r *run) gateDeps(label string, at stage) gate.Deps {
@@ -21,11 +22,11 @@ func (r *run) gateDeps(label string, at stage) gate.Deps {
 		Start: r.startWorker, Session: r.gateSession, Network: r.networkFacts,
 		EnterCheck: func(command string) func() { return r.enterStage(at, 0, command) },
 		RecordCheck: func(c gate.CheckResult) error {
-			stage := label + " · " + c.Stage
+			stage := label + " · " + store.StateText(c.Stage)
 			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {
 				return err
 			}
-			return r.stalled(stage+" 검사", c.Command, c.Stopped)
+			return r.stalled(lang.Say("%s 검사", stage), c.Command, c.Stopped)
 		},
 	}
 }
@@ -40,7 +41,7 @@ func (r *run) prepareWorkspace() error {
 	if err != nil {
 		return err
 	}
-	d := r.gateDeps(atWorkspace.label, atWorkspace)
+	d := r.gateDeps(atWorkspace.label.Error(), atWorkspace)
 	err = d.PrepareWorkspace(r.ctx, w, r.cache, r.definition)
 	if err = errors.Join(err, w.Close(), fileio.RemoveAll(state)); err != nil {
 		return err
@@ -50,7 +51,7 @@ func (r *run) prepareWorkspace() error {
 	if err := r.store.Restore(r.ctx, r.current); err != nil {
 		return err
 	}
-	r.preparation = "\n\n# 작업 환경\n작업 시작 시 이 폴더에서 다음 준비 명령이 성공했습니다. 준비된 의존성과 캐시를 사용하세요.\n" + strings.Join(r.definition.Prepare, "\n")
+	r.preparation = lang.Say("\n\n# 작업 환경\n작업 시작 시 이 폴더에서 다음 준비 명령이 성공했습니다. 준비된 의존성과 캐시를 사용하세요.\n%s", strings.Join(r.definition.Prepare, "\n"))
 	return nil
 }
 
@@ -100,8 +101,9 @@ func (r *run) verifyDefinition(ctx context.Context, digest string) (err error) {
 	if err != nil || passed {
 		return err
 	}
-	if err := gate.VerifyDefinition(ctx, r.base, r.definition, r.gateDeps(atDefinition.label, atDefinition)); err != nil {
+	if err := gate.VerifyDefinition(ctx, r.base, r.definition, r.gateDeps(atDefinition.label.Error(), atDefinition)); err != nil {
 		return err
 	}
-	return r.decide("decision", "harness", atDefinition.label, "통과 "+digest, "깨끗한 base 사본에서 준비 명령과 모든 검사를 통과함")
+	situation, choice := store.GateDefinitionPass(lang.Current(), digest)
+	return r.decide("decision", "harness", situation, choice, lang.Say("깨끗한 base 사본에서 준비 명령과 모든 검사를 통과함"))
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"time"
 
@@ -162,7 +161,7 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 	v.Review = review
 	v.Reason = review.Reason
 	if len(review.Findings) > 0 {
-		v.Reason = fmt.Sprintf("최종 리뷰 지적 %d건", len(review.Findings))
+		v.Reason = lang.Say("최종 리뷰 지적 %d건", len(review.Findings))
 	}
 	return nil
 }
@@ -231,11 +230,11 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 		switch purpose {
 		case judgeCandidate:
 			if len(c.Keys) > 0 {
-				v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
+				v.Reason = cmp.Or(v.Reason, lang.Say("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
 			}
 		case verifyBase:
 			if v.Reason == "" && (c.Exit != 0 || c.Stopped != "") {
-				v.Reason = fmt.Sprintf("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
+				v.Reason = lang.Say("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
 			}
 		}
 		v.Checks = append(v.Checks, c)

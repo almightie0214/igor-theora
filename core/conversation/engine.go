@@ -32,7 +32,7 @@ import (
 var contract string
 
 type Options struct {
-	Report          func(*lang.Text, error)
+	Report          func(error, error)
 	Home, Worker    string
 	Profile         string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store           *store.Store
@@ -192,7 +192,7 @@ func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, er
 	e.checker = checker
 	e.mu.Unlock()
 	if err := e.reschedule(); err != nil { // Until now nothing could go by itself.
-		e.Report(lang.Textf("예약을 읽지 못함"), err)
+		e.Report(lang.Errorf("예약을 읽지 못함"), err)
 		e.wind()
 	}
 }
@@ -244,7 +244,7 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 	if err := options.Store.EndLeftTurns(func(t store.LeftTurn) (string, any) { return options.leftTurn(ctx, t) }); err != nil {
 		return nil, err
 	}
-	if err := options.Store.EndLeftRuns(config.Language(options.Home).Error(errConsoleOff)); err != nil {
+	if err := options.Store.EndLeftRuns(errConsoleOff.Error()); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -283,7 +283,7 @@ func (e *Engine) Close() {
 	e.boxMu.Lock()
 	for id := range e.retained {
 		if err := e.releaseReposLocked(id); err != nil {
-			e.Report(lang.Textf("저장소 쓰기 권한 회수 실패"), err)
+			e.Report(lang.Errorf("저장소 쓰기 권한 회수 실패"), err)
 		}
 	}
 	e.boxMu.Unlock()
@@ -396,7 +396,7 @@ func (e *Engine) Rest() (goOn func()) {
 		e.wind()
 		for id := range tasks {
 			if err := e.ReportTask(id); err != nil && e.ctx.Err() == nil {
-				e.Report(lang.Textf("%s: Task 결과 보고 시작 실패", id), err)
+				e.Report(lang.Errorf("%s: Task 결과 보고 시작 실패", id), err)
 			}
 		}
 	}
@@ -476,17 +476,17 @@ func (l *live) ended(err error, anew bool) {
 	}
 	// A turn that failed can go on, and then hears of the leave it has not heard of.
 	if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
-		l.Report(lang.Textf("쓰지 않은 허락을 끝내지 못함"), failed)
+		l.Report(lang.Errorf("쓰지 않은 허락을 끝내지 못함"), failed)
 	}
 	if !over && !anew && l.turnEnded(false) {
 		l.wg.Go(func() { l.left(l.ctx, l.c, l.touched()) })
 	}
 	l.pullAfter(l.c.ID, l.turnSeq, false)
 	if (over || anew) && !errors.Is(err, errConsoleOff) {
-		l.status("idle", "기다림")
+		l.status("idle", lang.Say("기다림"))
 		l.runEnds("stopped", "")
 	} else {
-		line, f := why(l.language(), err)
+		line, f := why(err)
 		l.status("error", line, f)
 		l.runEnds("failed", line)
 	}
@@ -517,7 +517,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return err
 	}
 	l.mu.Lock()
-	l.status("preparing", "준비 중")
+	l.status("preparing", lang.Say("준비 중"))
 	l.mu.Unlock()
 	c, err := l.ensureFolder(ctx, l.c.ID)
 	if err != nil {

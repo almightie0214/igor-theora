@@ -323,7 +323,7 @@ func (e *Engine) endReview(ctx context.Context, id string, run *reviewRun, found
 	e.reviews.Lock()
 	delete(e.reviews.runs, id)
 	if err != nil {
-		run.Retry, run.Failed = nil, store.Cut(e.language().Error(err), 2000)
+		run.Retry, run.Failed = nil, store.Cut(err.Error(), 2000)
 		e.reviews.runs[id] = run
 	}
 	e.reviews.Unlock()

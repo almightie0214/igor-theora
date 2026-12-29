@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -89,7 +90,7 @@ func (p *places) reach(ctx context.Context, address string) (protocol, host, pat
 	}
 	out, err := p.git(ctx, "fetch-pack", "--diag-url", address)
 	if err != nil {
-		if notNative.MatchString(err.Error()) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && notNative.Match(exit.Stderr) {
 			err = nil
 		}
 		return "", "", "", err

@@ -50,7 +50,7 @@ func (l *live) addSchedule(ctx context.Context, _ json.RawMessage) (string, erro
 	if _, err := l.SaveSchedule(ctx, *s); err != nil {
 		return "", err
 	}
-	return "예약을 만듦. 사람은 현황의 예약에서 고치거나 멈출 수 있다.", nil
+	return lang.Say("예약을 만듦. 사람은 현황의 예약에서 고치거나 멈출 수 있다."), nil
 }
 
 // permitSchedule has the person look at the whole schedule, whatever the conversation is let do: nobody is there when it runs.

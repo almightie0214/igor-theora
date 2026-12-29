@@ -19,7 +19,7 @@ func (a *consoleAPI) indexUsage(ctx context.Context, ids []string) (map[string]s
 			return nil, err
 		}
 		if err := a.indexItemUsage(id); err != nil {
-			failures[id] = a.language().Error(err)
+			failures[id] = err.Error()
 		}
 	}
 	return failures, ctx.Err()

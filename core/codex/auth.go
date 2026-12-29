@@ -16,11 +16,12 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
-	ErrNotLoggedIn      = errors.New("not logged in; run theora login <provider>")
-	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
+	ErrNotLoggedIn      = lang.Errorf("not logged in; run theora login <provider>")
+	ErrAuthFileInvalid  = lang.Errorf("authentication file is invalid")
 	ErrAccountIDMissing = errors.New("account_id_missing")
 )
 
@@ -53,7 +54,7 @@ func LoadAuth(path string, p Provider) (*Auth, error) {
 		return nil, ErrNotLoggedIn
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read authentication file: %w", err)
+		return nil, lang.Errorf("read authentication file: %w", err)
 	}
 	auth := &Auth{path: path, keyHeader: p.KeyHeader}
 	if json.Unmarshal(data, auth) != nil {

@@ -53,7 +53,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 		case account.AuthError != "":
 			problems[p.ID] = account.AuthError
 		case !account.LoggedIn:
-			problems[p.ID] = a.language().Say("키 없음")
+			problems[p.ID] = lang.Say("키 없음")
 		case account.Rejection != nil:
 			problems[p.ID] = account.Rejection.Reason
 		default:
@@ -64,7 +64,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(a.language(), roles.Judge, problems), "target_problems": targetProblems}, nil
+	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
 }
 
 // skippedTargets names, per role and provider/model, the targets a settings file gives an
@@ -83,7 +83,7 @@ func (a *consoleAPI) skippedTargets(ctx context.Context, roles config.Roles) (ma
 		if skipped[p.Role] == nil {
 			skipped[p.Role] = map[string]string{}
 		}
-		skipped[p.Role][p.Target.Provider+"/"+p.Target.Model] = a.language().Error(p.Problem)
+		skipped[p.Role][p.Target.Provider+"/"+p.Target.Model] = p.Problem.Error()
 	}
 	return skipped, nil
 }

@@ -207,7 +207,7 @@ func RepairRegistration(ctx context.Context, home string, profile bool) error {
 	if _, err = MatchingAdminHelper(runtime); err != nil {
 		return err
 	}
-	code, err := runElevated(admin, []string{"admin", "register", string(config.Language(home))}, filepath.Dir(admin))
+	code, err := runElevated(admin, []string{"admin", "register", string(lang.Current())}, filepath.Dir(admin))
 	if err != nil {
 		return err
 	}

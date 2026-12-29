@@ -187,8 +187,7 @@ func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 	a.mcpMu.Lock()
 	wait := a.mcpStates[q.Get("state")]
 	a.mcpMu.Unlock()
-	l := a.language()
-	status, title, text := http.StatusNotFound, l.Say("로그인 요청 없음"), l.Say("콘솔의 MCP 설정에서 로그인을 다시 누르세요.")
+	status, title, text := http.StatusNotFound, lang.Say("로그인 요청 없음"), lang.Say("콘솔의 MCP 설정에서 로그인을 다시 누르세요.")
 	if wait != nil {
 		select {
 		case wait.answer <- q:
@@ -199,15 +198,15 @@ func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		}
-		status, title, text = http.StatusOK, l.Say("로그인됨"), l.Say("이 탭을 닫고 콘솔로 돌아가세요.")
+		status, title, text = http.StatusOK, lang.Say("로그인됨"), lang.Say("이 탭을 닫고 콘솔로 돌아가세요.")
 		if wait.err != nil {
-			status, title, text = http.StatusBadGateway, l.Say("로그인 실패"), l.Error(wait.err)
+			status, title, text = http.StatusBadGateway, lang.Say("로그인 실패"), wait.err.Error()
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	io.WriteString(w, `<!doctype html><html lang="`+string(l)+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP `+
-		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p><p><a href="/settings/mcp">`+l.Say("MCP 설정으로")+`</a></p></main></html>`)
+	io.WriteString(w, `<!doctype html><html lang="`+string(lang.Current())+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP `+
+		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p><p><a href="/settings/mcp">`+lang.Say("MCP 설정으로")+`</a></p></main></html>`)
 }

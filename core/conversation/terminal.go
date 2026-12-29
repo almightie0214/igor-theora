@@ -214,7 +214,7 @@ func (e *Engine) OpenTerminal(ctx context.Context, id, shell string, cols, rows 
 	shells := sandbox.Shells()
 	i := slices.IndexFunc(shells, func(s sandbox.Shell) bool { return shell == "" || s.ID == shell })
 	if i < 0 {
-		return nil, fmt.Errorf("%w: %s", ErrNoShell, sandbox.ShellTitle(shell, ""))
+		return nil, fmt.Errorf("%w: %s", ErrNoShell, sandbox.ShellTitle(shell))
 	}
 	term, err := sandbox.StartTerminal(e.Worker, shells[i], c.Folder, cols, rows)
 	if err != nil {
@@ -359,8 +359,8 @@ func (e *Engine) CloseTerminals(id string) {
 	}
 	wg.Wait()
 	for c, errs := range failed {
-		line, err := lang.Textf("터미널 셸 정리 실패"), errors.Join(errs...)
-		e.Report(lang.Textf("%s %w", c, line), errors.Join(err, e.notice(c, lang.Textf("%w: %w", line, err), nil)))
+		line, err := lang.Errorf("터미널 셸 정리 실패"), errors.Join(errs...)
+		e.Report(lang.Errorf("%s %w", c, line), errors.Join(err, e.notice(c, lang.Say("%w: %w", line, err), nil)))
 	}
 }
 

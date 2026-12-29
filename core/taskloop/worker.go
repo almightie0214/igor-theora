@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -94,14 +95,14 @@ func (w taskWorker) EditMany(path string, edits []sandbox.Edit) error {
 func (w taskWorker) Close() error {
 	err, release := w.Worker.CloseAndRelease()
 	if release != nil {
-		err = errors.Join(err, w.run.recordCleanupFailure("샌드박스 권한 회수", release))
+		err = errors.Join(err, w.run.recordCleanupFailure(lang.Say("샌드박스 권한 회수"), release))
 	}
 	return err
 }
 
 func (r *run) recordCleanupFailure(operation string, err error) error {
 	r.mu.Lock()
-	d := r.newDecision("decision", "harness", operation, operation+" 실패", err.Error())
+	d := r.newDecision("decision", "harness", operation, lang.Say("%s 실패", operation), err.Error())
 	r.mu.Unlock()
 	r.notifyDecision(d)
 	return r.opts.Store.Decision(r.task.ID, store.Decision(d))

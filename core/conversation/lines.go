@@ -52,7 +52,7 @@ type compactedAt struct {
 func (l *live) compacted(ev session.Event) {
 	var err error
 	if ev.Err != nil {
-		err = l.notice(l.c.ID, lang.Textf("컨텍스트를 압축하지 못함: %v", ev.Err), nil)
+		err = l.notice(l.c.ID, lang.Say("컨텍스트를 압축하지 못함: %v", ev.Err), nil)
 	} else {
 		l.fills(session.ContextSize{}) // Unknown until the next answer.
 		err = l.Store.ConversationEvent(l.c.ID, "compact", "turn", "", compactedAt{Sizes{From: ev.Compaction.InputTokens}, ev.Offset})
@@ -120,7 +120,7 @@ func (l *live) switched(resp codex.Response) error {
 	if left == nil {
 		return nil
 	}
-	return l.Store.ConversationEvent(l.c.ID, "switch", "turn", "", Switch{place(left.Destination), place(now), left.Kind, left.Window})
+	return l.Store.ConversationEvent(l.c.ID, "switch", "turn", "", Switch{place(left.Destination), place(now), left.Kind, codex.WindowLabel(left.Window)})
 }
 
 // errConsoleOff ends the turns the console left unfinished when it stopped or died.
@@ -136,9 +136,9 @@ type failure struct {
 }
 
 // why tells in a line why a session ended, for the lists, the notices and the schedules, with what there is to do about it.
-func why(language lang.Language, err error) (string, failure) {
-	f, raw := failureOf(err), language.Error(err)
-	if line := blockedLine(language, f.Accounts); line != "" {
+func why(err error) (string, failure) {
+	f, raw := failureOf(err), err.Error()
+	if line := blockedLine(f.Accounts); line != "" {
 		f.Raw = raw
 		return line, f
 	}
@@ -146,7 +146,7 @@ func why(language lang.Language, err error) (string, failure) {
 }
 
 // blockedLine tells what keeps the accounts from answering. What passes by itself comes first.
-func blockedLine(language lang.Language, accounts []provider.BlockedAccount) string {
+func blockedLine(accounts []provider.BlockedAccount) string {
 	var opens time.Time
 	kinds := map[string]bool{}
 	for _, a := range accounts {
@@ -159,19 +159,19 @@ func blockedLine(language lang.Language, accounts []provider.BlockedAccount) str
 	case len(accounts) == 0:
 		return ""
 	case kinds["quota"] && opens.IsZero():
-		return language.Say("계정의 한도가 찼습니다")
+		return lang.Say("계정의 한도가 찼습니다")
 	case kinds["quota"]:
 		layout := "15:04"
 		if opens.Local().YearDay() != time.Now().YearDay() {
 			layout = "01-02 15:04"
 		}
-		return language.Say("계정의 한도가 찼습니다 · %s에 풀림", opens.Local().Format(layout))
+		return lang.Say("계정의 한도가 찼습니다 · %s에 풀림", opens.Local().Format(layout))
 	case kinds["credit"]:
-		return language.Say("계정의 잔액이 부족합니다")
+		return lang.Say("계정의 잔액이 부족합니다")
 	case kinds["access"]:
-		return language.Say("이 모델을 쓸 권한이 있는 계정이 없습니다")
+		return lang.Say("이 모델을 쓸 권한이 있는 계정이 없습니다")
 	}
-	return language.Say("답할 수 있는 계정이 없습니다. 다시 로그인하세요")
+	return lang.Say("답할 수 있는 계정이 없습니다. 다시 로그인하세요")
 }
 
 func failureOf(err error) (f failure) {

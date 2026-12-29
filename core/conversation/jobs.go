@@ -81,7 +81,7 @@ func (x *executor) watchJobs(w *sandbox.Worker) {
 	w.OnFinish(func(id uint64, end sandbox.Result) {
 		x.endJobs(w, id, end)
 		if end.Stopped != "" && end.Note != "" {
-			x.l.sandboxNotice(lang.Textf("%s", end.Note))
+			x.l.sandboxNotice(lang.Errorf("%s", end.Note))
 		}
 	})
 	w.OnOutput(func(id uint64, data []byte) {
@@ -254,7 +254,7 @@ func (x *executor) saveOutputs(w *sandbox.Worker) {
 				}
 			}
 			if res.Truncated {
-				res.Note += "\n샌드박스가 닫혀 긴 출력의 임시 파일은 지워짐"
+				res.Note += "\n" + lang.Say("샌드박스가 닫혀 긴 출력의 임시 파일은 지워짐")
 			}
 			u.saved, u.err = &res, err
 		}

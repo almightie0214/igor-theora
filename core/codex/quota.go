@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Quota struct {
@@ -42,6 +45,32 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 		into.Credits = q.Credits
 	}
 	return into
+}
+
+// WindowLabel translates the stored quota units only for display.
+func WindowLabel(label string) string {
+	parts := strings.Split(label, " · ")
+	for i, part := range parts {
+		switch part {
+		case "기본":
+			parts[i] = lang.Say("기본")
+		case "추가":
+			parts[i] = lang.Say("추가")
+		case "1주":
+			parts[i] = lang.Say("1주")
+		case "구독":
+			parts[i] = lang.Say("구독")
+		case "모델":
+			parts[i] = lang.Say("모델")
+		case "요청":
+			parts[i] = lang.Say("요청")
+		case "토큰":
+			parts[i] = lang.Say("토큰")
+		default:
+			parts[i] = windowDuration(part)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 type QuotaWindow struct {
@@ -118,4 +147,20 @@ func coralQuota(data []byte) (Quota, error) {
 		return Quota{}, ErrQuotaFormat
 	}
 	return Quota{Credits: "$" + strconv.FormatFloat(*body.Balance, 'f', 2, 64)}, nil
+}
+
+func windowDuration(part string) string {
+	for _, unit := range []string{"일", "시간", "분"} {
+		if n, err := strconv.Atoi(strings.TrimSuffix(part, unit)); err == nil && strings.HasSuffix(part, unit) {
+			switch unit {
+			case "일":
+				return lang.Say("%d일", n)
+			case "시간":
+				return lang.Say("%d시간", n)
+			case "분":
+				return lang.Say("%d분", n)
+			}
+		}
+	}
+	return part
 }

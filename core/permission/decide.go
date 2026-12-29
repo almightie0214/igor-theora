@@ -35,7 +35,7 @@ type request struct {
 	action, target, actual string
 	// names are what a rule that lets a file through goes by, and shown what one that holds it back also does.
 	names, shown []string
-	reason       *lang.Text
+	reason       error
 }
 
 func (r *Rules) request(at Place, action, target string) (request, bool) {
@@ -99,7 +99,7 @@ func (r *Rules) Decide(at Place, mode, action, target string) Decision {
 			d.Effect = "ask"
 		}
 		if d.Reason == nil {
-			d.Reason = lang.Textf("저장소 밖 쓰기")
+			d.Reason = lang.Errorf("저장소 밖 쓰기")
 		}
 	}
 	return d

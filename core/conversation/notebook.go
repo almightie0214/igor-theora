@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -88,7 +87,7 @@ func (w *notebookWords) read(raw []byte) error {
 		if w.markdown && cell.Type == "markdown" {
 			w.line(source)
 		} else {
-			w.part(fmt.Sprintf("[셀 %d · %s]", n+1, cell.Type), cmp.Or(notebook.Metadata.Language.Name, "python"), source)
+			w.part(lang.Say("[셀 %d · %s]", n+1, cell.Type), cmp.Or(notebook.Metadata.Language.Name, "python"), source)
 		}
 		for _, out := range cell.Outputs {
 			w.output(out)
@@ -126,14 +125,14 @@ func (w *notebookWords) part(head, language, words string) {
 func (w *notebookWords) output(out notebookOutput) {
 	switch out.Type {
 	case "stream":
-		w.part("[출력]", "", out.Text.trimmed())
+		w.part(lang.Say("[출력]"), "", out.Text.trimmed())
 	case "error":
-		w.part("[오류] "+out.Name+": "+out.Value, "", terminalColor.ReplaceAllString(strings.Join(out.Traceback, "\n"), ""))
+		w.part(lang.Say("[오류]")+" "+out.Name+": "+out.Value, "", terminalColor.ReplaceAllString(strings.Join(out.Traceback, "\n"), ""))
 	case "execute_result", "display_data":
 		// A picture's plain text only names its object.
 		var text notebookText
 		if !w.picture(out.Data) && json.Unmarshal(out.Data["text/plain"], &text) == nil && text != "" {
-			w.part("[출력]", "", text.trimmed())
+			w.part(lang.Say("[출력]"), "", text.trimmed())
 		}
 	}
 }
@@ -149,11 +148,11 @@ func (w *notebookWords) picture(forms map[string]json.RawMessage) bool {
 		pictured = true
 		data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(encoded)), ""))
 		if err != nil || len(data) > MaxAttachment || http.DetectContentType(data) != mime {
-			w.line("[출력 그림: 읽지 못함]")
+			w.line(lang.Say("[출력 그림: 읽지 못함]"))
 			continue
 		}
 		w.pictures = append(w.pictures, codex.Image{Mime: mime, Data: data})
-		name := fmt.Sprintf("[출력 그림 %d]", len(w.pictures))
+		name := lang.Say("[출력 그림 %d]", len(w.pictures))
 		if w.markdown {
 			name = "!" + name + "(data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data) + ")"
 		}

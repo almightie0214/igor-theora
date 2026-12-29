@@ -53,7 +53,7 @@ type Session struct {
 	IndexedThrough            int64            // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan []Message // Messages sent together enter the record together.
 	Interrupt                 <-chan struct{}
-	Permit                    func(context.Context, []Ask) ([]string, error)
+	Permit                    func(context.Context, []Ask) ([]ToolResult, error)
 	BeforeReceive             func() ([]Message, error)
 	Thoughts                  bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
@@ -77,6 +77,7 @@ type Event struct {
 	Idle    bool
 	// Interrupted marks an Idle that follows a turn the human stopped, and the output of a call that never ended.
 	Interrupted bool
+	ToolFailed  bool
 	Delta       *codex.StreamEvent
 	// RunningTools brackets an assistant tool batch, from authorization through execution.
 	// A non-nil empty slice marks its end, even on interruption.
@@ -127,7 +128,10 @@ type Result struct {
 var ErrSandboxStart = lang.Errorf("샌드박스 시작 실패")
 
 const noProgressLimit = 3
-const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
+
+func continuePrompt() string {
+	return lang.Say("사용할 수 있는 도구로 작업을 이어가세요.")
+}
 
 func (s Session) validateInput() error {
 	if s.Provider == nil || (!s.Resume && strings.TrimSpace(s.Contract) == "") {
@@ -508,7 +512,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		return nil, NoProgress, nil
 	}
 	if s.idle > 0 {
-		s.appendItem("harness", message(continuePrompt))
+		s.appendItem("harness", message(continuePrompt()))
 	}
 	return nil, "", nil
 }
@@ -614,7 +618,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 		return nil, Failed, s.log.err
 	}
 	s.appendTail(id, withUsage(out, line), row.Instruction)
-	s.record(Event{Item: &out, Offset: s.log.start(id), Work: s.work, Timing: completed.timing, Change: completed.change, Interrupted: completed.cut})
+	s.record(Event{Item: &out, Offset: s.log.start(id), Work: s.work, Timing: completed.timing, Change: completed.change, Interrupted: completed.cut, ToolFailed: result.Failed})
 	s.work = nil
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))

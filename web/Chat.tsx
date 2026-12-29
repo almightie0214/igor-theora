@@ -76,20 +76,21 @@ function taskStatus(t: Task) {
 }
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task && !task.archived ? taskEndpoint(task.id)+'?refresh=1' : '', task?.last_event_at || 0)
-  const landing = task && item.text?.startsWith(task.id) && /^\S+ 착륙/.test(item.text) && detail?.data?.landing
+  const applied = task?.end_reason === 'passed' && detail?.data?.decisions.findLast(d => d.kind === 'landing')
+  // The notice stores the decision's choice and reason on one line, before any exception labels.
+  const landing = applied && item.text?.includes((': ' + applied.choice + ' · ' + applied.reason).replace(/\s+/g, ' ')) && detail?.data?.landing
   const failed = detail?.data?.rounds.findLast(r => r.verdict?.Checks?.some(c => c.failure_keys?.length))
   const keys = failed?.verdict?.Checks?.flatMap(c => c.failure_keys || [])
-  const summary = task?.unchanged ? [task.id + ' ' + nothingToChange, exceptionText(task.exceptions)].filter(Boolean).join(' · ')
-    : landing ? [say('{id} 착륙', {id: task!.id}), exceptionText(task?.exceptions), landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,say('회차 {n}', {n: landing.round})].filter(Boolean).join(' · ') : item.text
+  const summary = item.text
   const grants = item.grants
   if (grants?.length) return <div className="notice source-text">{summary}
     {grants.map(g => <div key={g.ticket}><code>{g.path}</code><GrantAccess {...g}/></div>)}
   </div>
-  const head = <><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</>
+  const head = <><i className={'dot '+(landing ? 'ok' : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</>
   // The line already says the notice; it opens only when there is more to show.
   if (!landing && !keys?.length && !task) return <div className="notice">{head}</div>
   return <details className="notice"><summary>{head}</summary>
-    {landing && <div>{item.text} · {landing.worktree_action}</div>}
+    {landing && <div>{[landing.base_branch, landing.commit_hash.slice(0,7), landing.worktree_action, say('회차 {n}', {n: landing.round})].filter(Boolean).join(' · ')}</div>}
     {!!keys?.length && <div>{say('마지막 검사에서 실패한 항목 · {list}', {list: Array.from(new Set(keys), failureName).join(' · ')})}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>{say('패널에서 보기')}</button>}</details>
 }
@@ -370,7 +371,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         <i className={'dot '+(t ? taskDot(t) : 'ring neu')}/><b>{it.task}</b><span className="tt"><span>{t?.title}</span>{t && t.repo !== view.project && <span className="task-project"> · <span className="priv">{t.repo.split(/[\\/]/).pop()}</span></span>}</span>
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button></TaskCard>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
-      case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
+      case 'notice': return <Notice item={it} task={t} open={open}/>
       case 'compact': return <Packed item={it}><Kept path={conversationEndpoint(view.id)+'/compactions/'+it.id}/></Packed>
       case 'switch': return <Switched item={it} accounts={accounts}/>
       case 'chapter': return <div className="chapter">{hideSecrets(it.text ?? '')}</div>

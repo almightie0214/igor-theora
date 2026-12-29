@@ -42,7 +42,7 @@ func untime(tx *sql.Tx, id string, seq int, goes bool) (int, error) {
 	if err := tx.QueryRow("SELECT max(seq) FROM human_words WHERE conversation_id=?", id).Scan(&last); err != nil || last == seq {
 		return seq, err
 	}
-	for _, table := range []string{"human_words", "looking", "word_comments"} {
+	for _, table := range []string{"human_words", "looking"} {
 		if _, err := tx.Exec("UPDATE "+table+" SET seq=? WHERE conversation_id=? AND seq=?", last+1, id, seq); err != nil {
 			return seq, err
 		}

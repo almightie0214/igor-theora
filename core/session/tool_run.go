@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
@@ -73,7 +74,7 @@ func readBatchSize(calls []codex.Item) int {
 // independent per-call state, then publish outputs and callbacks in order.
 func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomplete bool) []toolRun {
 	if incomplete {
-		return []toolRun{{result: ToolResult{Text: "error: model output was truncated; retry the tool call"}}}
+		return []toolRun{{result: ToolResult{Failed: true, Text: "error: " + lang.Say("model output was truncated; retry the tool call")}}}
 	}
 	n := readBatchSize(calls)
 	if s.Role == "assistant" {
@@ -85,8 +86,8 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 		return []toolRun{{err: err}}
 	}
 	batch := make([]toolRun, len(refused))
-	for i, text := range refused {
-		batch[i].result.Text = text
+	for i, result := range refused {
+		batch[i].result = result
 	}
 	if len(batch) == 1 {
 		batch[0].run(ctx, s, calls[0])

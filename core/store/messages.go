@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -37,13 +36,13 @@ func (s *Store) tell(conversation, task, body string) (string, int64, error) {
 		if err != nil {
 			return err
 		}
-		if err := harnessEvent(tx, task, 0, "", "message", "메시지 등록"); err != nil {
+		if err := harnessEvent(tx, task, 0, "", "message", lang.Say("메시지 등록")); err != nil {
 			return err
 		}
 		if conversation == "" {
 			return nil
 		}
-		return conversationEvent(tx, conversation, "tell", "turn", fmt.Sprintf("%s 메시지 %d", task, mid), stamp(), map[string]any{"task": task, "message_id": mid})
+		return conversationEvent(tx, conversation, "tell", "turn", lang.Say("%s 메시지 %d", task, mid), stamp(), map[string]any{"task": task, "message_id": mid})
 	})
 	if err != nil {
 		return "", 0, err
@@ -78,7 +77,7 @@ func (s *Store) Withdraw(task string, mid int64) error {
 		if _, err := tx.Exec("DELETE FROM messages WHERE id=?", mid); err != nil {
 			return err
 		}
-		return harnessEvent(tx, task, 0, "", "message", "메시지 거둠")
+		return harnessEvent(tx, task, 0, "", "message", lang.Say("메시지 거둠"))
 	})
 }
 
@@ -105,7 +104,7 @@ func (s *Store) BeginDelivery(ctx context.Context, task string) ([]Message, func
 		return nil, nil, errors.Join(err, tx.Rollback())
 	}
 	if _, err = tx.Exec("UPDATE messages SET delivered_at=? WHERE task_id=? AND delivered_at IS NULL", stamp(), task); err == nil {
-		err = harnessEvent(tx, task, 0, "", "message", "메시지 전달")
+		err = harnessEvent(tx, task, 0, "", "message", lang.Say("메시지 전달"))
 	}
 	if err != nil {
 		return nil, nil, errors.Join(err, tx.Rollback())

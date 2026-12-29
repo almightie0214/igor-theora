@@ -3,22 +3,23 @@ package taskloop
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
 type toolResult struct {
 	text        string
+	rejected    bool
 	instruction string
 	end         session.Reason
 	err         error
 }
 
-func reject(reason string) toolResult          { return toolResult{text: "error: " + reason} }
+func reject(reason string) toolResult          { return toolResult{text: "error: " + reason, rejected: true} }
 func output(text string, err error) toolResult { return toolResult{text: text, err: err} }
 
 type toolArgs struct {
@@ -43,50 +44,50 @@ func harnessTool(name, description string, required, optional []string, fn func(
 	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: json.RawMessage(schema)}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		args, err := parseArgs(raw, props, required)
 		if err != nil {
-			return session.ToolResult{Text: "error: " + err.Error()}, nil
+			return session.ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 		}
 		res := fn(ctx, args)
-		return session.ToolResult{Text: res.text, End: res.end, InstructionFrom: res.instruction}, res.err
+		return session.ToolResult{Text: res.text, Failed: res.rejected, End: res.end, InstructionFrom: res.instruction}, res.err
 	}}
 }
 func parseArgs(raw json.RawMessage, props map[string]any, required []string) (toolArgs, error) {
 	a := toolArgs{values: map[string]string{}}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
-		return a, fmt.Errorf("expected an argument object")
+		return a, lang.Errorf("expected an argument object")
 	}
 	for k, v := range fields {
 		if _, ok := props[k]; !ok {
-			return a, fmt.Errorf("unknown argument %q", k)
+			return a, lang.Errorf("unknown argument %q", k)
 		}
 		switch k {
 		case "findings":
 			if err := json.Unmarshal(v, &a.findings); err != nil || len(a.findings) == 0 {
-				return a, fmt.Errorf("findings must be a nonempty list of gate finding numbers")
+				return a, lang.Errorf("findings must be a nonempty list of gate finding numbers")
 			}
 			continue
 		case "wait":
 			if string(v) == "null" || json.Unmarshal(v, &a.wait) != nil {
-				return a, fmt.Errorf("%s must be a boolean", k)
+				return a, lang.Errorf("%s must be a boolean", k)
 			}
 			continue
 		}
 		var value string
 		if json.Unmarshal(v, &value) != nil || strings.TrimSpace(value) == "" {
-			return a, fmt.Errorf("%s must be nonempty text", k)
+			return a, lang.Errorf("%s must be nonempty text", k)
 		}
 		a.values[k] = value
 	}
 	for _, k := range required {
 		if fields[k] == nil {
-			return a, fmt.Errorf("missing argument %q", k)
+			return a, lang.Errorf("missing argument %q", k)
 		}
 	}
 	return a, nil
 }
 
 func (r *run) waitAfterStart(ctx context.Context, wait bool, res toolResult) toolResult {
-	if wait && res.err == nil && !strings.HasPrefix(res.text, "error: ") {
+	if wait && res.err == nil && !res.rejected {
 		return r.wait(ctx, "")
 	}
 	return res

@@ -89,7 +89,7 @@ func (a *consoleAPI) readMCP() mcpList {
 	servers, invalid := config.LoadMCP(a.profile)
 	on, unread := config.IsTurnedOn(a.home, config.MCPKind)
 	wrong := cmp.Or(invalid["mcp.json"], unread)
-	list := mcpList{Servers: []mcpRow{}, Error: a.language().Error(wrong), err: wrong}
+	list := mcpList{Servers: []mcpRow{}, Error: errorText(wrong), err: wrong}
 	a.mcpMu.Lock()
 	defer a.mcpMu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -101,7 +101,7 @@ func (a *consoleAPI) readMCP() mcpList {
 	dir, _ := config.SecretsDir(a.profile)
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		if name != "mcp.json" {
-			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", err: invalid[name], Detail: strings.Replace(a.language().Error(invalid[name]), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
+			list.Servers = append(list.Servers, mcpRow{Name: name, On: on(name), State: "err", err: invalid[name], Detail: strings.Replace(invalid[name].Error(), filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
 	return list
@@ -167,7 +167,7 @@ func (a *consoleAPI) probeState(p session.MCPProbe) (string, string) {
 	case errors.Is(p.Err, config.ErrMCPToken):
 		return "token", ""
 	}
-	return "fail", strings.Join(append([]string{a.language().Error(p.Err)}, p.Stderr...), "\n")
+	return "fail", strings.Join(append([]string{errorText(p.Err)}, p.Stderr...), "\n")
 }
 
 // mcpEdit is a server from the console form. From names the saved entry it replaces, which stays on or off. A new one is on
@@ -420,7 +420,7 @@ func (a *consoleAPI) testMCP(r *http.Request) (any, error) {
 	res := mcpTestResult{mcpGitHub: githubSettings(s), Tools: p.Tools, Stderr: p.Stderr}
 	res.State, _ = a.probeState(p)
 	if p.Err != nil {
-		res.Error = a.language().Error(p.Err)
+		res.Error = errorText(p.Err)
 	}
 	return res, nil
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
@@ -76,6 +78,7 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	w.pending[req.ID] = ch
 	w.mu.Unlock()
 	w.writeMu.Lock()
+	req.Language = lang.Current()
 	err := json.NewEncoder(w.input).Encode(req)
 	w.writeMu.Unlock()
 	if err != nil {
@@ -207,7 +210,7 @@ func (w *Worker) Search(path, pattern, glob string, around int) (*SearchResult, 
 	return res.Search, err
 }
 
-func (w *Worker) ReadLines(path string, first, last int) (string, error) {
+func (w *Worker) ReadLines(path string, first, last int) (string, bool, error) {
 	res, err := w.call(request{Op: "lines", Path: path, First: first, Last: last})
-	return string(res.Data), err
+	return string(res.Data), res.Truncated, err
 }

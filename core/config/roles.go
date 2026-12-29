@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"iter"
 	"os"
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Target struct {
@@ -99,7 +99,7 @@ func saveSetting(home, key string, value any) error {
 	_, err := fileio.ReadJSON(path, &raw, false)
 	if err == nil {
 		if raw == nil {
-			return fmt.Errorf("%s: theora.json must be a JSON object", path)
+			return lang.Errorf("%s: theora.json must be a JSON object", path)
 		}
 		for k, v := range raw {
 			doc[k] = v

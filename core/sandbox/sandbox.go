@@ -68,12 +68,12 @@ func StopText(stopped string) error {
 }
 
 // Outcome is an exit code, with the reason the worker stopped the command.
-func Outcome(exit int, stopped string) *lang.Text {
-	code := lang.Textf("exit %d", exit)
+func Outcome(exit int, stopped string) string {
+	code := lang.Say("exit %d", exit)
 	if stopped == "" {
 		return code
 	}
-	return lang.Textf("%s, %v", code, StopText(stopped))
+	return lang.Say("%s, %v", code, StopText(stopped))
 }
 
 type Result struct {
@@ -85,6 +85,7 @@ type Result struct {
 }
 
 type request struct {
+	Language                lang.Language
 	ID, Target              uint64
 	Limit                   int64
 	Op, Path, Pattern, Glob string
@@ -388,7 +389,7 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 		}
 	}
 	if !filepath.IsAbs(home) {
-		return nil, fmt.Errorf("user profile must be absolute: %q", home)
+		return nil, lang.Errorf("user profile must be absolute: %q", home)
 	}
 	secrets := append([]string{}, policy.DenyRead...)
 	for _, name := range append(append(profileSecrets, ".codex", ".claude"), config.ProfileSecrets...) {

@@ -132,7 +132,7 @@ func (m *room) worktrees(a *consoleAPI) error {
 				var stays error
 				w.Unsaved, stays = a.conversations.Unsaved(m.ctx, c.Worktree.Folder)
 				if stays = cmp.Or(a.conversations.MayClear(m.ctx, *c.Worktree), stays); stays != nil {
-					w.Stays = a.language().Error(stays)
+					w.Stays = stays.Error()
 				}
 			}
 		}

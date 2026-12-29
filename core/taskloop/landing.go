@@ -61,13 +61,13 @@ func (r *run) proposalLoop(ctx context.Context, p proposal, passed bool) toolRes
 			if errors.Is(err, errStale) {
 				return toolResult{text: err.Error(), end: "review_stale"}
 			}
-			if logErr := r.decide("landing", "harness", "착륙 실패", "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
+			if logErr := r.decide("landing", "harness", lang.Say("착륙 실패"), "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
 				return output("", logErr)
 			}
 			return toolResult{text: err.Error(), end: "landing_failed"}
 		}
 		if r.ready {
-			return toolResult{text: "검토 후 반영 또는 폐기", end: "review_ready"}
+			return toolResult{text: lang.Say("검토 후 반영 또는 폐기"), end: "review_ready"}
 		}
 		if !again {
 			return toolResult{text: jsonText(r.landing), end: "passed"}
@@ -93,18 +93,18 @@ func (r *run) catchAndJudge(ctx context.Context, p proposal) toolResult {
 			return output("", err)
 		}
 		if len(paths) > 0 {
-			return output("base 병합 충돌: "+strings.Join(paths, ", "), nil)
+			return output(lang.Say("base 병합 충돌: %s", strings.Join(paths, ", ")), nil)
 		}
 	}
 	if len(r.conflicts) > 0 {
 		if err := checkConflictFiles(r.work, r.conflicts); err != nil {
-			return reject("base 병합 충돌: " + err.Error())
+			return reject(lang.Say("base 병합 충돌: %s", err))
 		}
 	}
 	if r.gateConflict {
 		data, err := resolvedGate(r.work)
 		if err != nil {
-			return reject("base 병합 충돌: " + gate.Filename + " " + err.Error())
+			return reject(lang.Say("base 병합 충돌: %s %s", gate.Filename, err))
 		}
 		r.definition = data
 		r.resolvedGate = &data
@@ -205,7 +205,7 @@ func (r *run) recoverLanding(ctx context.Context, t targetBase) error {
 
 func (r *run) rejectLanding(cause error) error {
 	r.landing.Push = "rejected"
-	r.landing.Worktree = "미갱신"
+	r.landing.Worktree = lang.Say("미갱신")
 	return errors.Join(cause, r.saveLanding())
 }
 
@@ -296,15 +296,15 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 		err = r.opts.budget.allowed()
 	}
 	if err != nil {
-		r.landing.Worktree = "상한 도달로 로컬 갱신 보류"
+		r.landing.Worktree = lang.Say("상한 도달로 로컬 갱신 보류")
 	} else if localDone {
 		if r.landing.Worktree == "" {
-			r.landing.Worktree = "이미 갱신됨"
+			r.landing.Worktree = lang.Say("이미 갱신됨")
 		}
 	} else {
 		r.landing.Worktree, err = r.updateLocal(ctx, t.local)
 		if err != nil {
-			r.landing.Worktree = "로컬 갱신 보류: " + err.Error()
+			r.landing.Worktree = lang.Say("로컬 갱신 보류: %s", err)
 		}
 	}
 	if _, e := os.Stat(r.folder("").journal()); !errors.Is(e, os.ErrNotExist) {
@@ -315,12 +315,12 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	}
 	note := r.landing.Summary()
 	if len(r.skippedHooks) > 0 {
-		note += ", 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 " + strings.Join(r.skippedHooks, ", ") + ")"
+		note = lang.Say("%s, 저장소 훅은 돌리지 않음(모델이 고치거나 정했을 수 있는 폴더 %s)", note, strings.Join(r.skippedHooks, ", "))
 	}
 	if r.recovering() && t.origin {
-		note += ", push는 앞서 멈춘 실행이 해서 그때 훅을 돌렸는지는 모름"
+		note = lang.Say("%s, push는 앞서 멈춘 실행이 해서 그때 훅을 돌렸는지는 모름", note)
 	}
-	if recordErr := r.landed(note, "착륙 단계별 처리 결과"); recordErr != nil {
+	if recordErr := r.landed(note, lang.Say("착륙 단계별 처리 결과")); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
 	if t.origin {
@@ -335,7 +335,7 @@ func (r *run) landed(note, reason string) error {
 	complete.Complete = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := r.newDecision("landing", "harness", "착륙", note, reason)
+	d := r.newDecision("landing", "harness", lang.Say("착륙"), note, reason)
 	if err := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, complete, new(store.Decision(d))); err != nil {
 		return err
 	}

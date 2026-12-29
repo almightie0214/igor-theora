@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -46,7 +46,11 @@ func (r *run) recordMCP(piece, role, path string, status session.MCPStatus) erro
 	if !first {
 		return nil
 	}
-	return r.decide("decision", "harness", strings.TrimSpace(piece+" MCP 설정"), "MCP "+status.Name+" 제외 후 계속", status.Detail())
+	situation := lang.Say("MCP 설정")
+	if piece != "" {
+		situation = lang.Say("%s MCP 설정", piece)
+	}
+	return r.decide("decision", "harness", situation, lang.Say("MCP %s 제외 후 계속", status.Name), status.Detail())
 }
 
 func (r *run) checkMCP(name string, opened config.MCPServer) error {

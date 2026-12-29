@@ -71,7 +71,7 @@ func (a *consoleAPI) tell(ctx context.Context, id string, at conversation.Attent
 	}
 	n, err := a.noticeOf(id, at)
 	if err != nil {
-		a.output.report(lang.Textf("%s 알림 만들기 실패", id), err)
+		a.output.report(lang.Errorf("%s 알림 만들기 실패", id), err)
 	}
 	n, phones := a.announce(n, at.Ask != "")
 	if !phones {
@@ -120,13 +120,13 @@ func (a *consoleAPI) noticeOf(id string, at conversation.Attention) (Notice, err
 // as the person wants to read it, and whether they want one at all.
 func (a *consoleAPI) announce(n Notice, ask bool) (Notice, bool) {
 	choices, _ := config.ReadConsole(a.home)
-	l, kind, ways, wordless := a.language(), "done", choices.Notify.Done, lang.Textf("끝난 일이 있습니다")
+	kind, ways, wordless := "done", choices.Notify.Done, lang.Say("끝난 일이 있습니다")
 	if ask {
-		kind, ways, wordless = "ask", choices.Notify.Ask, lang.Textf("답을 기다리는 대화가 있습니다")
-		n.Title = l.Say("답을 기다림 · %s", n.Title)
+		kind, ways, wordless = "ask", choices.Notify.Ask, lang.Say("답을 기다리는 대화가 있습니다")
+		n.Title = lang.Say("답을 기다림 · %s", n.Title)
 	}
 	if !choices.NotifyWords {
-		n.Title, n.Body = wordless.In(l), ""
+		n.Title, n.Body = wordless, ""
 	}
 	if ways.Sound {
 		data, _ := json.Marshal(map[string]any{"kind": kind, "at": time.Now()})
@@ -142,8 +142,7 @@ func (a *consoleAPI) announce(n Notice, ask bool) (Notice, bool) {
 
 // testNotice shows the person what notices look like, on this PC and on the phones, even with the console in front.
 func (a *consoleAPI) testNotice(*http.Request) (any, error) {
-	l := a.language()
-	n, _ := a.announce(Notice{ID: testNoticeID, Path: "/now", Title: l.Say("시험 알림"), Body: l.Say("대화가 끝나면 답의 앞부분이 여기에 보입니다."), Always: true, news: true}, false)
+	n, _ := a.announce(Notice{ID: testNoticeID, Path: "/now", Title: lang.Say("시험 알림"), Body: lang.Say("대화가 끝나면 답의 앞부분이 여기에 보입니다."), Always: true, news: true}, false)
 	a.wg.Go(func() { a.push(n) })
 	return okResult(nil)
 }
@@ -162,12 +161,12 @@ func (a *consoleAPI) digest() error {
 	if err != nil {
 		return err
 	}
-	l, waiting := a.language(), a.conversations.Waiting()
+	waiting := a.conversations.Waiting()
 	var said []string
 	for _, count := range []struct {
 		n    int
 		text string
-	}{{waiting, l.Say("확인 필요 %d", waiting)}, {landed, l.Say("끝난 Task %d", landed)}, {stopped, l.Say("멈춘 Task %d", stopped)}, {failed, l.Say("예약 실패 %d", failed)}} {
+	}{{waiting, lang.Say("확인 필요 %d", waiting)}, {landed, lang.Say("끝난 Task %d", landed)}, {stopped, lang.Say("멈춘 Task %d", stopped)}, {failed, lang.Say("예약 실패 %d", failed)}} {
 		if count.n > 0 {
 			said = append(said, count.text)
 		}
@@ -175,7 +174,7 @@ func (a *consoleAPI) digest() error {
 	if len(said) == 0 {
 		return nil
 	}
-	n := Notice{ID: digestNoticeID, Path: "/now", Title: l.Say("하루 정리"), Body: strings.Join(said, " · "), Always: true, news: true}
+	n := Notice{ID: digestNoticeID, Path: "/now", Title: lang.Say("하루 정리"), Body: strings.Join(said, " · "), Always: true, news: true}
 	a.output.publish(DesktopEvent{Notice: &n})
 	a.push(n)
 	return nil

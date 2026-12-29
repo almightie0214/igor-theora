@@ -143,7 +143,7 @@ func (e *Engine) shareAlike(ctx context.Context, from string, late []string) {
 		}
 	}
 	if err != nil {
-		e.Report(lang.Textf("작업 사본과 프로젝트 폴더가 언제 같았는지 옮겨 적지 못함 (%s)", strings.Join(late, ", ")), err)
+		e.Report(lang.Errorf("작업 사본과 프로젝트 폴더가 언제 같았는지 옮겨 적지 못함 (%s)", strings.Join(late, ", ")), err)
 	}
 }
 

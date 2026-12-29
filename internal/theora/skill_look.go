@@ -65,7 +65,7 @@ func (a *consoleAPI) describe(stage string, seen *looked) error {
 		return err
 	}
 	p, problem := config.ReadPlugin(dir)
-	seen.Description, seen.StartHooks, seen.Error = p.Description, p.StartHooks, a.language().Error(problem)
+	seen.Description, seen.StartHooks, seen.Error = p.Description, p.StartHooks, errorText(problem)
 	for _, s := range p.Skills {
 		seen.Skills = append(seen.Skills, s.Name)
 	}
@@ -73,7 +73,7 @@ func (a *consoleAPI) describe(stage string, seen *looked) error {
 		seen.Rules = append(seen.Rules, filepath.Base(path))
 	}
 	for _, part := range p.Unused {
-		seen.Unused = append(seen.Unused, a.language().Error(part))
+		seen.Unused = append(seen.Unused, part.Error())
 	}
 	return nil
 }

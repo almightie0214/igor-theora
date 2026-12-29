@@ -31,14 +31,14 @@ func (a *consoleAPI) keepAwake(ctx context.Context) {
 			look, want = time.After(powerCheck), pluggedIn()
 		}
 		if want && release == nil {
-			release, err = stayAwake(ctx, a.language().Say("작업 중인 대화나 Task가 있음"))
+			release, err = stayAwake(ctx, lang.Say("작업 중인 대화나 Task가 있음"))
 		} else if !want && release != nil {
 			release()
 			release = nil
 		}
 		if err != nil {
 			if ctx.Err() == nil {
-				a.output.report(lang.Textf("작업 중 PC가 잠들지 않게 하지 못함"), err)
+				a.output.report(lang.Errorf("작업 중 PC가 잠들지 않게 하지 못함"), err)
 			}
 			return
 		}

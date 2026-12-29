@@ -2,10 +2,10 @@ package conversation
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -21,7 +21,7 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	for _, w := range words {
 		m := session.Message{From: "human", Instruction: true, Text: w.Body, Seq: w.Seq}
 		if w.Looking != "" {
-			m.Text = strings.TrimSpace(w.Body + "\n\n[보고 있는 것] " + codeSpan(w.Looking))
+			m.Text = strings.TrimSpace(w.Body + "\n\n" + lang.Say("[보고 있는 것]") + " " + codeSpan(w.Looking))
 		}
 		if only := l.readsLocked(); only != nil {
 			m.Text = strings.TrimSpace(m.Text + "\n\n" + only.mark)
@@ -127,7 +127,7 @@ func (l *live) unfinishedTodos() (string, error) {
 	if len(open) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("할 일 %d개가 끝나지 않은 채 응답이 끝나려 한다.\n%s\n끝난 항목은 todo 도구로 done으로 바꾼다. 아직 남은 일이면 그대로 두고 남은 이유를 사람에게 한 줄로 알린다. 앞에서 한 답을 되풀이하지 않는다.", len(open), strings.Join(open, "\n")), nil
+	return lang.Say("할 일 %d개가 끝나지 않은 채 응답이 끝나려 한다.\n%s\n끝난 항목은 todo 도구로 done으로 바꾼다. 아직 남은 일이면 그대로 두고 남은 이유를 사람에게 한 줄로 알린다. 앞에서 한 답을 되풀이하지 않는다.", len(open), strings.Join(open, "\n")), nil
 }
 
 func (l *live) beforeReceive() ([]session.Message, error) {

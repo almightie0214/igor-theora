@@ -71,15 +71,15 @@ func exceptionCodes(codes string, unchanged bool) (out []string) {
 	return out
 }
 
-func ExceptionLabels(l lang.Language, codes []string) (labels []string) {
+func ExceptionLabels(codes []string) (labels []string) {
 	for _, code := range codes {
 		switch code {
 		case "check_conflict":
-			labels = append(labels, l.Say("실패한 검사를 예외로 인정함"))
+			labels = append(labels, lang.Say("실패한 검사를 예외로 인정함"))
 		case "no_checks":
-			labels = append(labels, l.Say("실행된 검사 없음"))
+			labels = append(labels, lang.Say("실행된 검사 없음"))
 		case "own_definition":
-			labels = append(labels, l.Say("기준과 다른 검사 정의로 판정함"))
+			labels = append(labels, lang.Say("기준과 다른 검사 정의로 판정함"))
 		}
 	}
 	return labels
@@ -90,10 +90,11 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0),
-		(SELECT json_object('ID',id,'Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0,'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1)
+		(SELECT json_object('ID',id,'Kind',kind,'Choice',choice,'Reason',reason,'RecordedAt',recorded_at,'Unseen',json(iif(notified=0,'true','false'))) FROM decisions WHERE task_id=t.id AND kind IN ('landing','stop') ORDER BY id DESC LIMIT 1),
+ EXISTS(SELECT 1 FROM landings WHERE task_id=t.id AND complete AND push_result='unchanged')
 		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
- (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
+ (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' ORDER BY id LIMIT 1),
  (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
@@ -107,14 +108,14 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
 		var end []byte
 		var codes string
-		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince, &codes); err != nil {
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Unchanged, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince, &codes); err != nil {
 			return err
 		}
 		if end != nil {
 			if err := json.Unmarshal(end, &t.End); err != nil {
 				return err
 			}
-			t.Unchanged = t.End.Choice == NothingToChange
+			t.Unchanged = t.Unchanged && t.End.Kind == "landing"
 		}
 		if t.NeedsApproval || t.End != nil && t.End.Kind == "landing" {
 			t.Exceptions = exceptionCodes(codes, t.Unchanged)

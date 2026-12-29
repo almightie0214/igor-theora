@@ -153,7 +153,7 @@ func countLines(files []ChangedFile) (lines []string) {
 		lines = append(lines, countLine(f))
 	}
 	if more := len(files) - messageFiles; more > 0 {
-		lines = append(lines, fmt.Sprintf("… %d more files", more))
+		lines = append(lines, lang.Say("… %d more files", more))
 	}
 	return lines
 }

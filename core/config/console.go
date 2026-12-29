@@ -116,7 +116,7 @@ func ReadConsole(home string) (Console, error) {
 		err = c.check()
 	}
 	if err != nil {
-		return firstConsole(Language(home)), err
+		return firstConsole(readLanguage(home)), err
 	}
 	return c, nil
 }

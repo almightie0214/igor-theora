@@ -60,7 +60,7 @@ func (e *Engine) ProjectTree(ctx context.Context, repo string, dirs []string) (m
 		tree[dir] = folder
 	}
 	if err := markIgnored(ctx, real, tree); err != nil {
-		e.Report(lang.Textf("Git이 무시하는 파일을 확인하지 못함: %s", repo), err)
+		e.Report(lang.Errorf("Git이 무시하는 파일을 확인하지 못함: %s", repo), err)
 	}
 	return tree, nil
 }

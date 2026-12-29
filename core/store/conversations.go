@@ -81,7 +81,6 @@ type HumanWord struct {
 	Images     []string   `json:"images"`
 	Files      []WordFile `json:"files"`
 	Looking    string     `json:"looking,omitempty"` // what was in front of the person: a file and the lines in sight
-	Comments   []byte     `json:"-"`                 // those that Body begins with, as they were made
 	Delivery   string     `json:"delivery"`
 	RecordedAt string     `json:"recorded_at"`
 	// At is when it goes, if the person chose a time. Missed: that passed without it.
@@ -203,7 +202,7 @@ func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conver
 		return c, err
 	}
 	if first.At != "" { // It rests until then.
-		if err := conversationEvent(tx, c.ID, "idle", "status", "기다림", c.CreatedAt, nil); err != nil {
+		if err := conversationEvent(tx, c.ID, "idle", "status", lang.Say("기다림"), c.CreatedAt, nil); err != nil {
 			return c, err
 		}
 	}
@@ -373,7 +372,7 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,files,delivery,recorded_at)
  SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4,?5,?6 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, jsonText{files}, cmp.Or(word.Delivery, "now"), at).Scan(&seq)
 	if err == nil {
-		err = putBeside(tx, id, seq, word)
+		err = putLooking(tx, id, seq, word.Looking)
 	}
 	if err == nil && word.At != "" {
 		err = setTime(tx, id, seq, word.At)
@@ -381,28 +380,22 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 	return seq, errors.Join(err, afterAlone(tx, id, seq))
 }
 
-// putBeside keeps what goes with a word and most words do not have.
-func putBeside(tx *sql.Tx, id string, seq int, word HumanWord) error {
-	for table, body := range map[string]string{"looking": word.Looking, "word_comments": string(word.Comments)} {
-		if body == "" {
-			continue
-		}
-		if _, err := tx.Exec("INSERT INTO "+table+"(conversation_id,seq,body) VALUES(?,?,?)", id, seq, body); err != nil {
-			return err
-		}
+func putLooking(tx *sql.Tx, id string, seq int, body string) error {
+	if body == "" {
+		return nil
 	}
-	return nil
+	_, err := tx.Exec("INSERT INTO looking(conversation_id,seq,body) VALUES(?,?,?)", id, seq, body)
+	return err
 }
 
 const wordColumns = `SELECT seq,body,images,files,delivery,recorded_at,
- coalesce((SELECT k.body FROM word_comments k WHERE k.conversation_id=human_words.conversation_id AND k.seq=human_words.seq),''),
  coalesce((SELECT l.body FROM looking l WHERE l.conversation_id=human_words.conversation_id AND l.seq=human_words.seq),''),
  coalesce((SELECT t.at FROM timed t WHERE t.conversation_id=human_words.conversation_id AND t.seq=human_words.seq),''),
  coalesce((SELECT t.missed FROM timed t WHERE t.conversation_id=human_words.conversation_id AND t.seq=human_words.seq),0) FROM human_words `
 
 func readWord(r *sql.Rows, w *HumanWord) error {
 	var images, files []byte
-	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt, &w.Comments, &w.Looking, &w.At, &w.Missed); err != nil {
+	if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.Delivery, &w.RecordedAt, &w.Looking, &w.At, &w.Missed); err != nil {
 		return err
 	}
 	return w.readAttachments(images, files)
@@ -457,24 +450,22 @@ type PastWord struct {
 	Conversation string `json:"conversation"`
 	Title        string `json:"title"`
 	Text         string `json:"text"`
-	Comments     []byte `json:"-"` // as in HumanWord
 }
 
 // PastWords lists what the person sent, the latest first and the same words once. An empty
 // conversation or repo takes all of them.
 func (s *Store) PastWords(conversation, repo, query string) ([]PastWord, error) {
-	return readRows(s.db, `SELECT c.id, c.title, w.body, coalesce(k.body,'') FROM human_words w JOIN conversations c ON c.id=w.conversation_id
- LEFT JOIN word_comments k ON k.conversation_id=w.conversation_id AND k.seq=w.seq
+	return readRows(s.db, `SELECT c.id, c.title, w.body FROM human_words w JOIN conversations c ON c.id=w.conversation_id
+
  WHERE trim(w.body)!='' AND c.id`+notOnSide+` AND (?1='' OR c.id=?1) AND (?2='' OR c.repo=?2) AND instr(lower(w.body),lower(?3))
  GROUP BY w.body ORDER BY max(w.recorded_at) DESC, w.seq DESC LIMIT 200`, func(r *sql.Rows, w *PastWord) error {
-		return r.Scan(&w.Conversation, &w.Title, &w.Text, &w.Comments)
+		return r.Scan(&w.Conversation, &w.Title, &w.Text)
 	}, conversation, repo, query)
 }
 
 type HumanWordOutline struct {
 	Seq        int    `json:"seq"`
 	Body       string `json:"-"`
-	Comments   []byte `json:"-"` // as in HumanWord
 	Summary    string `json:"summary"`
 	Answer     string `json:"answer"` // how the answer to it starts
 	RecordedAt string `json:"recorded_at"`
@@ -495,14 +486,14 @@ type Chapter struct {
 func (s *Store) ConversationWords(id string) ([]HumanWordOutline, error) {
 	return readRows(s.db, `WITH said AS (SELECT data->>'seq' AS seq, id, lead(id,1,9223372036854775807) OVER (ORDER BY id) AS next,
 			`+beginsTurn+` AS starts FROM events h WHERE conversation_id = ?1 AND role = 'human')
-		SELECT w.seq, w.body, coalesce(k.body, ''), images, files, recorded_at, coalesce(starts, 0), coalesce((SELECT summary FROM events e WHERE e.conversation_id = ?1
+		SELECT w.seq, w.body, images, files, recorded_at, coalesce(starts, 0), coalesce((SELECT summary FROM events e WHERE e.conversation_id = ?1
 			AND e.role = 'assistant' AND e.kind = 'turn' AND e.id > said.id AND e.id < said.next ORDER BY e.id DESC LIMIT 1), ''),
 			(SELECT json_group_array(json_object('event', id, 'title', summary)) FROM (SELECT e.id, summary FROM events e WHERE e.conversation_id = ?1
 			AND e.role = 'chapter' AND e.id > said.id AND e.id < said.next ORDER BY e.id))
-		FROM human_words w LEFT JOIN said ON said.seq = w.seq LEFT JOIN word_comments k ON k.conversation_id = w.conversation_id AND k.seq = w.seq
+		FROM human_words w LEFT JOIN said ON said.seq = w.seq
 		WHERE w.conversation_id = ?1 AND delivery = 'delivered' ORDER BY w.seq`, func(r *sql.Rows, w *HumanWordOutline) error {
 		var images, files, chapters []byte
-		if err := r.Scan(&w.Seq, &w.Body, &w.Comments, &images, &files, &w.RecordedAt, &w.Starts, &w.Answer, &chapters); err != nil {
+		if err := r.Scan(&w.Seq, &w.Body, &images, &files, &w.RecordedAt, &w.Starts, &w.Answer, &chapters); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(chapters, &w.Chapters); err != nil {

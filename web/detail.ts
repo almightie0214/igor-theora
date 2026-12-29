@@ -185,7 +185,7 @@ export function soon(at: string) {
   return date.toDateString() === tomorrow.toDateString() ? say('내일 {time}', {time: timeOf(at)}) : date.toLocaleDateString(locale, {month: 'long', day: 'numeric'}) + ' ' + timeOf(at)
 }
 
-export const stageNames: Record<string, string> = {feedback: say('피드백 강화'), new_session: say('새 세션'), piece_fix: say('담당 조각 재수정'), split: say('분할'), stop: say('멈춤')}
+export const stageNames: Record<string, string> = {reset: say('초기화'), feedback: say('피드백 강화'), new_session: say('새 세션'), piece_fix: say('담당 조각 재수정'), split: say('분할'), stop: say('멈춤')}
 
 export function dayLabel(at: string) {
   const date = new Date(at), today = new Date(), yesterday = new Date()

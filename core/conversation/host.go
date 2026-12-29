@@ -75,9 +75,9 @@ func (x *executor) FormatOutput(data []byte) ([]byte, error) {
 	return x.host.FormatOutput(data)
 }
 
-func (x *executor) ReadLines(path string, first, last int) (string, error) {
+func (x *executor) ReadLines(path string, first, last int) (string, bool, error) {
 	if err := x.ensureHost(x.callCtx); err != nil {
-		return "", err
+		return "", false, err
 	}
 	return x.host.ReadLines(path, first, last)
 }

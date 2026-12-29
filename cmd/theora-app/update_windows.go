@@ -125,7 +125,10 @@ func (d *desktop) setupFailed() {
 	if err == nil {
 		err = os.Remove(path)
 	}
-	d.endUpdate(strings.TrimSpace(string(why) + "\n" + d.language().Error(err)))
+	if err != nil {
+		why = append(why, ("\n" + err.Error())...)
+	}
+	d.endUpdate(strings.TrimSpace(string(why)))
 }
 
 func (d *desktop) endUpdate(why string) {
@@ -135,7 +138,7 @@ func (d *desktop) endUpdate(why string) {
 }
 
 func (d *desktop) noUpdate(err error) {
-	d.endUpdate(d.language().Error(lang.Errorf("업데이트하지 못했습니다 · %w", err)))
+	d.endUpdate(lang.Say("업데이트하지 못했습니다 · %w", err))
 }
 
 // updateAsked does what the person chose in the window.
@@ -172,8 +175,10 @@ func (d *desktop) lookForUpdate() {
 	go func() {
 		newest, err := newestRelease(d.app.Context())
 		d.post(func() {
-			u.Step, u.Unchecked = "", d.language().Error(err)
-			if err == nil {
+			u.Step, u.Unchecked = "", ""
+			if err != nil {
+				u.Unchecked = err.Error()
+			} else {
 				u.looked = time.Now().Round(0) // The clock on the wall also counts while the computer sleeps.
 				u.Hidden = u.Hidden && newest == u.newest
 				u.newest, u.Latest = newest, newest.Version
@@ -332,7 +337,7 @@ func (d *desktop) startSetup() {
 	}
 	u.Step, u.Work = "start", nil
 	d.render()
-	if err := theora.StartSetup(u.setup, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG="+string(d.language())); err != nil {
+	if err := theora.StartSetup(u.setup, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG="+string(lang.Current())); err != nil {
 		d.noUpdate(err)
 		return
 	}

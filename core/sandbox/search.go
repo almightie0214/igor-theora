@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"io/fs"
 	"os"
 	"regexp"
@@ -41,10 +42,10 @@ func (out *SearchResult) String() string {
 		fmt.Fprintf(&b, "%s:%d%s%s\n", line.Path, line.Number, sep, line.Text)
 	}
 	if out.Truncated {
-		b.WriteString("[output limit reached; narrow the query]\n")
+		fmt.Fprintln(&b, lang.Say("[output limit reached; narrow the query]"))
 	}
 	if out.Skipped > 0 {
-		fmt.Fprintf(&b, "[%d binary, oversized or long-line files skipped]\n", out.Skipped)
+		fmt.Fprintln(&b, lang.Say("[%d binary, oversized or long-line files skipped]", out.Skipped))
 	}
 	return b.String()
 }

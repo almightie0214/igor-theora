@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,12 +9,13 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func HomeDir() (string, error) {
 	if home, ok := os.LookupEnv("THEORA_HOME"); ok {
 		if !filepath.IsAbs(home) {
-			return "", fmt.Errorf("THEORA_HOME must be absolute: %q", home)
+			return "", lang.Errorf("THEORA_HOME must be absolute: %q", home)
 		}
 		return filepath.Clean(home), nil
 	}
@@ -28,7 +28,7 @@ func InstalledHome() (string, error) {
 	if err == nil && strings.EqualFold(filepath.Base(filepath.Dir(exe)), "bin") {
 		return filepath.Dir(filepath.Dir(exe)), nil
 	}
-	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
+	return "", lang.Errorf("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
 // Folders that Theora clears when it starts.
@@ -69,7 +69,7 @@ func Profile() (string, error) {
 
 func checkProfile(profile string) error {
 	if !filepath.IsAbs(profile) {
-		return fmt.Errorf("user profile must be absolute: %q", profile)
+		return lang.Errorf("user profile must be absolute: %q", profile)
 	}
 	return nil
 }
@@ -127,14 +127,14 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	s := first
 	if file.Compact != nil {
 		if *file.Compact < 1 || *file.Compact > 100 {
-			return first, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
+			return first, lang.Errorf("%s: compaction_percent must be between 1 and 100", path)
 		}
 		s.Compact = *file.Compact
 	}
 	if n := file.Minutes; n != nil && *n != 0 {
 		stall := *n * float64(time.Minute)
 		if *n < 0 || stall >= math.MaxInt64 || stall < float64(time.Millisecond) {
-			return first, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
+			return first, lang.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
 		}
 		s.Stall = time.Duration(stall)
 	}

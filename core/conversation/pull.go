@@ -160,7 +160,7 @@ func (e *Engine) Pull(ctx context.Context, id, sum string) (*Pulled, error) {
 		return nil, err
 	}
 	if hooks.Len() > 0 {
-		e.Report(lang.Textf("가져온 뒤 저장소의 post-merge 훅이 실패함 (%s)", p.Into), errors.New(strings.TrimSpace(hooks.String())))
+		e.Report(lang.Errorf("가져온 뒤 저장소의 post-merge 훅이 실패함 (%s)", p.Into), errors.New(strings.TrimSpace(hooks.String())))
 	}
 	e.forgetPull(id)
 	e.FilesChanged(c.Project)
@@ -183,7 +183,7 @@ func (e *Engine) LastPull(ctx context.Context, id string) (*Pulled, error) {
 	}
 	done := &Pulled{At: last.At, Files: last.Files}
 	if why := p.Left(ctx, last); why != nil {
-		done.Stays = e.language().Error(why)
+		done.Stays = why.Error()
 	}
 	return done, nil
 }
@@ -246,7 +246,7 @@ func (e *Engine) MergeThenPull(ctx context.Context, id, sum, message string) err
 	if w := e.pulls.waiting[id]; w != nil && w.Failed == "" {
 		return errAtWork
 	}
-	seq, err := e.say(id, e.language().Say("작업 사본의 변경을 커밋하고, `%s`의 새 커밋을 합친 뒤 겹친 곳을 풀고 커밋해 줘. 겹친 파일: %s", plan.Into.Branch, "`"+strings.Join(overlaps, "`, `")+"`"))
+	seq, err := e.say(id, lang.Say("작업 사본의 변경을 커밋하고, `%s`의 새 커밋을 합친 뒤 겹친 곳을 풀고 커밋해 줘. 겹친 파일: %s", plan.Into.Branch, "`"+strings.Join(overlaps, "`, `")+"`"))
 	if err != nil {
 		return err
 	}
@@ -356,9 +356,9 @@ func (e *Engine) pullAfter(id string, seq int, answered bool) {
 			case errors.Is(err, taskloop.ErrPulled):
 				delete(e.pulls.waiting, id)
 			case still:
-				w.Failed = e.language().Say("아직 겹칩니다 · %s", strings.Join(overlap.Paths, ", "))
+				w.Failed = lang.Say("아직 겹칩니다 · %s", strings.Join(overlap.Paths, ", "))
 			default:
-				w.Failed = e.language().Error(err)
+				w.Failed = err.Error()
 			}
 		}
 		e.pulls.Unlock()
@@ -370,7 +370,7 @@ func (e *Engine) pullAfter(id string, seq int, answered bool) {
 func (e *Engine) resumePulls(ctx context.Context) {
 	all, err := e.Store.Worktrees()
 	if err != nil {
-		e.Report(lang.Textf("가져오다 멈춘 것이 있는지 보지 못함"), err)
+		e.Report(lang.Errorf("가져오다 멈춘 것이 있는지 보지 못함"), err)
 	}
 	for _, w := range all {
 		c, err := e.Store.Conversation(w.ID)
@@ -384,8 +384,8 @@ func (e *Engine) resumePulls(ctx context.Context) {
 			}
 		}
 		if err != nil && ctx.Err() == nil {
-			line := lang.Textf("프로젝트 폴더로 가져오다 멈춘 것을 되돌리지 못했습니다: %w", err)
-			if failed := e.notice(w.ID, line, nil); failed != nil {
+			line := lang.Errorf("프로젝트 폴더로 가져오다 멈춘 것을 되돌리지 못했습니다: %w", err)
+			if failed := e.notice(w.ID, line.Error(), nil); failed != nil {
 				e.Report(line, failed)
 			}
 		}

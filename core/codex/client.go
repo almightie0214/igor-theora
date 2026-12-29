@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Options struct {
@@ -217,7 +219,7 @@ func (c *Client) send(ctx context.Context, model Request, body []byte) (*http.Re
 	sent := c.auth.credentials()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sent.endpoint(c.opts.URL, model.Model), bytes.NewReader(body))
 	if err != nil {
-		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
+		return nil, authValues{}, lang.Errorf("invalid model endpoint")
 	}
 	c.setHeaders(req, model.cacheID())
 	if c.opts.RouteHeader != "" && model.Route.Token != "" {

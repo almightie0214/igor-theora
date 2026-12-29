@@ -2,11 +2,11 @@ package session
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -88,7 +88,7 @@ func (a arguments) report(tools Tools) (*Report, error) {
 	r := &a.reportRows
 	if tools.CauseFindings != nil {
 		if r.Checks == nil || r.Findings != nil {
-			return nil, errors.New("this cause check requires checks only")
+			return nil, lang.Errorf("this cause check requires checks only")
 		}
 		return r, r.validateChecks(tools.CauseFindings)
 	}
@@ -97,10 +97,10 @@ func (a arguments) report(tools Tools) (*Report, error) {
 	}
 	r.Status, r.Summary = a.text["status"], a.text["summary"]
 	if r.Status != "done" && r.Status != "blocked" {
-		return nil, errors.New("status must be done or blocked")
+		return nil, lang.Errorf("status must be done or blocked")
 	}
 	if strings.TrimSpace(r.Summary) == "" {
-		return nil, errors.New("summary must contain a brief interpretation")
+		return nil, lang.Errorf("summary must contain a brief interpretation")
 	}
 	return r, r.validateDispositions(tools.Findings)
 }
@@ -115,20 +115,20 @@ func findingNumbers(findings []Finding) map[int]bool {
 
 func (r *Report) validateFindings(previous []Finding) error {
 	if r.Findings == nil || r.Checks != nil {
-		return errors.New("this review requires findings")
+		return lang.Errorf("this review requires findings")
 	}
 	prior := findingNumbers(previous)
 	seen := make(map[int]bool)
 	for _, f := range r.Findings {
 		if seen[f.Number] {
-			return fmt.Errorf("duplicate finding number %d", f.Number)
+			return lang.Errorf("duplicate finding number %d", f.Number)
 		}
 		seen[f.Number] = true
 		if f.Reraises != 0 && !prior[f.Reraises] {
-			return fmt.Errorf("reraises %d is not a previous finding", f.Reraises)
+			return lang.Errorf("reraises %d is not a previous finding", f.Reraises)
 		}
 		if strings.TrimSpace(f.Location) == "" || strings.TrimSpace(f.Observation) == "" || strings.TrimSpace(f.Expected) == "" {
-			return fmt.Errorf("finding %d requires nonempty location, observation and expected", f.Number)
+			return lang.Errorf("finding %d requires nonempty location, observation and expected", f.Number)
 		}
 	}
 	return nil
@@ -138,18 +138,18 @@ func (r *Report) validateDispositions(findings []Finding) error {
 	remaining := findingNumbers(findings)
 	for _, d := range r.Dispositions {
 		if !remaining[d.Number] {
-			return fmt.Errorf("unknown or duplicate disposition number %d", d.Number)
+			return lang.Errorf("unknown or duplicate disposition number %d", d.Number)
 		}
 		delete(remaining, d.Number)
 		if strings.TrimSpace(d.Reason) == "" {
-			return fmt.Errorf("disposition %d requires a reason", d.Number)
+			return lang.Errorf("disposition %d requires a reason", d.Number)
 		}
 		if d.Action == "fixed" && strings.TrimSpace(d.Cause) == "" {
-			return fmt.Errorf("fixed disposition %d requires a cause", d.Number)
+			return lang.Errorf("fixed disposition %d requires a cause", d.Number)
 		}
 	}
 	if len(remaining) > 0 {
-		return errors.New("dispositions must cover every assigned finding exactly once")
+		return lang.Errorf("dispositions must cover every assigned finding exactly once")
 	}
 	return nil
 }
@@ -158,15 +158,15 @@ func (r *Report) validateChecks(findings []Finding) error {
 	remaining := findingNumbers(findings)
 	for _, c := range r.Checks {
 		if !remaining[c.Number] {
-			return fmt.Errorf("unknown or duplicate cause check number %d", c.Number)
+			return lang.Errorf("unknown or duplicate cause check number %d", c.Number)
 		}
 		delete(remaining, c.Number)
 		if strings.TrimSpace(c.Reason) == "" {
-			return fmt.Errorf("cause check %d requires a reason", c.Number)
+			return lang.Errorf("cause check %d requires a reason", c.Number)
 		}
 	}
 	if len(remaining) > 0 {
-		return errors.New("checks must cover every fixed finding exactly once")
+		return lang.Errorf("checks must cover every fixed finding exactly once")
 	}
 	return nil
 }

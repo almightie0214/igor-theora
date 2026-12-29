@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -203,7 +204,8 @@ func (d *AccessDenied) Grant() error {
 }
 
 func runGrant(program string, args []string, system, path string) error {
-	nonce := rand.Text()
+	// Keep the five arguments understood by installed helpers.
+	nonce := rand.Text()[:26] + strings.ToUpper(string(lang.Current()))
 	pipe, err := newGrantPipe(nonce)
 	if err != nil {
 		return lang.Errorf("권한 변경 결과 통로 준비 실패: %w", err)
@@ -287,6 +289,7 @@ func GrantExit(args []string) int {
 			return grantReplyFailed
 		}
 	}
+	lang.Set(lang.Language(strings.ToLower(args[4][26:])))
 	pipe, err := windows.CreateFile(windows.StringToUTF16Ptr(grantPrefix+args[4]), windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
 	if err != nil {
 		return grantReplyFailed

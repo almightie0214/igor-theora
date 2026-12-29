@@ -17,9 +17,8 @@ import (
 // console told of. Of an error it has only what outgoing lets through. It goes nowhere by itself, and the person reads and
 // changes it first.
 func (a *consoleAPI) report(r *http.Request) (any, error) {
-	l := a.language()
 	hide := func(what string) string { return "‹" + what + "›" }
-	out := outgoing{l, hide(l.Say("가림")), []string{a.home, filepath.Join(a.profile, ".theora")}}
+	out := outgoing{hide(lang.Say("가림")), []string{a.home, filepath.Join(a.profile, ".theora")}}
 	lines := []string{systemVersion() + " " + runtime.GOARCH, r.UserAgent(), ""}
 	var names []string
 	for _, c := range a.checks(r.Context()) {
@@ -33,28 +32,28 @@ func (a *consoleAPI) report(r *http.Request) (any, error) {
 			lines = append(lines, "  "+out.error(more))
 		}
 	}
-	lines = append(lines, "", l.Say("마지막 오류"))
+	lines = append(lines, "", lang.Say("마지막 오류"))
 	errors := a.output.lastErrors()
 	for _, e := range errors {
 		lines = append(lines, e.At.Format("01-02 15:04:05 ")+out.error(e.err))
 	}
 	if len(errors) == 0 {
-		lines = append(lines, l.Say("콘솔을 켠 뒤로 없습니다"))
+		lines = append(lines, lang.Say("콘솔을 켠 뒤로 없습니다"))
 	}
 	text := strings.Join(lines, "\n") + "\n"
-	text = regexp.MustCompile(`(?i)([\\/])`+regexp.QuoteMeta(filepath.Base(a.profile))+`\b`).ReplaceAllString(text, "${1}"+hide(l.Say("이름")))
+	text = regexp.MustCompile(`(?i)([\\/])`+regexp.QuoteMeta(filepath.Base(a.profile))+`\b`).ReplaceAllString(text, "${1}"+hide(lang.Say("이름")))
 	for _, name := range names {
-		text = strings.ReplaceAll(text, name, hide(l.Say("이름")))
+		text = strings.ReplaceAll(text, name, hide(lang.Say("이름")))
 	}
-	return map[string]string{"text": mailAddress.ReplaceAllString(text, hide(l.Say("이메일")))}, nil
+	return map[string]string{"text": mailAddress.ReplaceAllString(text, hide(lang.Say("이메일")))}, nil
 }
 
 // Version is the release that this program came in. The build of the setup sets it, and one from source has none.
 var Version string
 
 // ownVersion tells the release and the commit it was built from.
-func ownVersion(l lang.Language) string {
-	text := cmp.Or(Version, l.Say("소스에서 빌드함"))
+func ownVersion() string {
+	text := cmp.Or(Version, lang.Say("소스에서 빌드함"))
 	info, _ := debug.ReadBuildInfo()
 	if info == nil {
 		return text
@@ -67,7 +66,7 @@ func ownVersion(l lang.Language) string {
 		text += fmt.Sprintf(" (%.7s)", revision)
 	}
 	if Version == "" && built["vcs.modified"] == "true" {
-		text += " · " + l.Say("커밋하지 않은 변경 있음")
+		text += " · " + lang.Say("커밋하지 않은 변경 있음")
 	}
 	return text
 }

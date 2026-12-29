@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/binary"
-	"encoding/json"
+
 	"errors"
 	"fmt"
 	"io"
@@ -40,15 +40,9 @@ const (
 
 // prepareWord makes a word of comments with text after them, what the person looked at and files attached before.
 func prepareWord(comments []Comment, text, looking string, files []store.WordFile) (store.HumanWord, error) {
-	w := store.HumanWord{Body: withComments(lang.Korean, comments, text), Looking: strings.TrimSpace(looking), Images: []string{}, Files: []store.WordFile{}}
+	w := store.HumanWord{Body: withComments(comments, text), Looking: strings.TrimSpace(looking), Images: []string{}, Files: []store.WordFile{}}
 	if slices.ContainsFunc(comments, func(c Comment) bool { return !c.Valid() }) {
 		return w, lang.Errorf("댓글에는 파일과 줄 또는 캔버스 화면과 내용이 필요하고, 인용에는 고른 글이 필요함")
-	}
-	if len(comments) > 0 {
-		var err error
-		if w.Comments, err = json.Marshal(comments); err != nil {
-			return w, err
-		}
 	}
 	if strings.TrimSpace(w.Body) == "" && len(files) == 0 {
 		return w, lang.Errorf("메시지가 비어 있음")
@@ -129,7 +123,7 @@ func fileName(name string) string {
 	if runes := []rune(name); len(runes) > 120 {
 		name = string(runes[:120])
 	}
-	return cmp.Or(name, "이름 없는 파일")
+	return cmp.Or(name, lang.Say("이름 없는 파일"))
 }
 
 // decodeText reads UTF-8, or UTF-16 that starts with a byte order mark, and drops the mark.

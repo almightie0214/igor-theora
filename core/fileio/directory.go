@@ -2,10 +2,11 @@ package fileio
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Remote tells that a path which a folder's file names leads to another computer than the folder is on.
@@ -42,7 +43,7 @@ func ensurePrivateDirectory(dir string, workspace bool) error {
 		return err
 	}
 	if info.Mode().Type() != os.ModeDir {
-		return fmt.Errorf("expected directory: %s", dir)
+		return lang.Errorf("expected directory: %s", dir)
 	}
 	return nil
 }

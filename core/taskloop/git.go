@@ -156,7 +156,7 @@ func (r *run) restoreGate(ctx context.Context, pinned checkout) error {
 		}
 	}
 	if len(r.conflicts) > 0 {
-		r.notice += "\nbase 병합 충돌: " + strings.Join(r.conflicts, ", ")
+		r.notice += "\n" + lang.Say("base 병합 충돌: %s", strings.Join(r.conflicts, ", "))
 	}
 	if r.gateConflict {
 		return nil

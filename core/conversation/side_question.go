@@ -75,8 +75,8 @@ func (e *Engine) workingSince(id string) time.Time {
 
 // notOnSide answers for the tools of MCP servers, which are not started for a question on the side.
 func (l *live) notOnSide(context.Context, json.RawMessage) (session.ToolResult, error) {
-	out, err := l.step.blocked(onSide.refusal, nil)
-	return session.ToolResult{Text: out}, err
+	out, err := l.step.blocked("error: "+onSide.refusal.Error(), nil)
+	return session.ToolResult{Text: out, Failed: true}, err
 }
 
 // CloseSide stops a question on the side and has it go after a while, or keeps it after all. It tells the conversation that
@@ -179,7 +179,7 @@ func (e *Engine) HoldSides(id string, automatic bool) (open int, release func(bo
 // here. What cannot be removed is told of and goes when the console starts next.
 func (e *Engine) RemoveSides() {
 	if err := e.removeSides(time.Now().Add(-sideStays)); err != nil && e.ctx.Err() == nil {
-		e.Report(lang.Textf("곁질문을 지우지 못함"), err)
+		e.Report(lang.Errorf("곁질문을 지우지 못함"), err)
 	}
 }
 

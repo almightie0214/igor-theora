@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
@@ -30,7 +31,7 @@ func (d Deps) reviewFacts(in Input, v Verdict) ([]byte, error) {
 	times := struct {
 		Current  CheckTimes `json:"current_check_times"`
 		Previous any        `json:"previous_pass_check_times"`
-	}{v.Times, "이전 통과 없음"}
+	}{v.Times, lang.Say("이전 통과 없음")}
 	if in.PreviousTimes != nil {
 		times.Previous = in.PreviousTimes
 	}
@@ -80,7 +81,7 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		return ReviewResult{}, err
 	}
 	if res.Report == nil {
-		return ReviewResult{Reason: fmt.Sprintf("reviewer returned no verdict (%s)", res.Reason)}, nil
+		return ReviewResult{Reason: lang.Say("reviewer returned no verdict (%s)", res.Reason)}, nil
 	}
 	return ReviewResult{Findings: res.Report.Findings}, nil
 }

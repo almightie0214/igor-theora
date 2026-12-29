@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"io"
 	"os"
 	"path/filepath"
@@ -103,10 +104,10 @@ func (t *transcript) readHistorySection(id int) (string, error) {
 	}
 	seg := e.Segment
 	if e.Source != "memory" || seg == nil {
-		return "", fmt.Errorf("transcript id %d is not a history section", id)
+		return "", lang.Errorf("transcript id %d is not a history section", id)
 	}
 	if seg.HistoryStart < 0 || seg.HistoryEnd <= seg.HistoryStart || seg.HistoryEnd > t.historyEnd {
-		return "", fmt.Errorf("invalid history range for section %d", id)
+		return "", lang.Errorf("invalid history range for section %d", id)
 	}
 	f, err := t.openHistory(os.O_RDONLY)
 	if err != nil {

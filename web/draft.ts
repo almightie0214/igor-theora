@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { errorText, request, conversationEndpoint, startPath } from './api'
 import type { Target } from './ChatModel'
 import type { PanelComment } from './Code'
-import type { Again, Mode } from './conversation'
+import type { Mode } from './conversation'
 import { renamed } from './page'
 import { say } from './text'
 import { toast } from './Toast'
@@ -173,11 +173,6 @@ class Draft {
       const file = await this.attach(about)
       this.change({files: [...this.state.words.files, file]})
     })
-  }
-  /** Adds words that were sent before, to send them again. */
-  bring = ({text, comments}: Again) => {
-    this.add(text)
-    if (comments.length) this.change({comments: [...this.comments(), ...comments]})
   }
   /** Adds what the person picked in a drawing, in place of what they picked there before. Nothing takes it out again. */
   pick = (picture: string, event: number, text: string) => {

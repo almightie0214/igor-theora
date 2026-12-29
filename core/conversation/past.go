@@ -46,7 +46,7 @@ func (l *live) past(ctx context.Context, raw json.RawMessage) (string, error) {
 	}
 	list = slices.DeleteFunc(list, func(c store.Conversation) bool { return c.ID == l.c.ID || !others && !l.together(c.Project) })
 	var out strings.Builder
-	fmt.Fprintf(&out, "오늘은 %s. 최근에 쓴 대화부터.\n", time.Now().Format(time.DateOnly))
+	fmt.Fprintln(&out, lang.Say("오늘은 %s. 최근에 쓴 대화부터.", time.Now().Format(time.DateOnly)))
 	shown := 0
 	for _, c := range list {
 		found, err := l.remembered(ctx, c, s)
@@ -57,13 +57,13 @@ func (l *live) past(ctx context.Context, raw json.RawMessage) (string, error) {
 			continue
 		}
 		if shown++; shown > pastMost {
-			out.WriteString("\n더 있다. 낱말을 좁히거나 날짜를 준다.\n")
+			out.WriteString("\n" + lang.Say("더 있다. 낱말을 좁히거나 날짜를 준다.") + "\n")
 			break
 		}
 		l.writePast(&out, c, found, err)
 	}
 	if shown == 0 {
-		out.WriteString("찾은 대화가 없다.\n")
+		fmt.Fprintln(&out, lang.Say("찾은 대화가 없다."))
 	}
 	return out.String(), nil
 }
@@ -122,19 +122,19 @@ func (l *live) writePast(out *strings.Builder, c store.Conversation, found []Exc
 	name := strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`).Replace(store.Line(c.Title, 120))
 	fmt.Fprintf(out, "\n[%s](theora://c/%s)", name, c.ID)
 	if !l.together(c.Project) {
-		fmt.Fprintf(out, " · 프로젝트 %s", c.Project)
+		out.WriteString(lang.Say("%s · 프로젝트 %s", "", c.Project))
 	}
 	if c.Archived {
-		out.WriteString(" · 보관함")
+		out.WriteString(lang.Say("%s · 보관함", ""))
 	}
 	out.WriteByte('\n')
 	if failed != nil {
-		fmt.Fprintf(out, "- 읽지 못했다: %v\n", failed)
+		fmt.Fprintln(out, lang.Say("- 읽지 못했다: %v", failed))
 	}
 	for _, x := range found {
-		who, at := "사람", x.At
+		who, at := lang.Say("사람"), x.At
 		if x.Role == "assistant" {
-			who = "답"
+			who = lang.Say("답")
 		}
 		if t, err := time.Parse(time.RFC3339, x.At); err == nil {
 			at = t.Local().Format("2006-01-02 15:04")

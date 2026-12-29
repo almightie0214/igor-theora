@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -97,7 +98,7 @@ func (r *run) newDecision(kind, actor, situation, choice, reason string) gate.De
 }
 
 func (r *run) notifyDecision(d gate.Decision) {
-	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", d.Actor, d.Choice, d.Reason)
+	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", store.StateText(d.Actor), store.ChoiceText(d.Kind, d.Choice), d.Reason)
 }
 
 func (r *run) originBrief() (string, error) {
@@ -106,7 +107,7 @@ func (r *run) originBrief() (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
+	b.WriteString(lang.Say("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)"))
 	for _, word := range origin.Words {
 		fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
 	}
@@ -150,8 +151,8 @@ func (r *run) coordinate() (string, error) {
 		case session.NoProgress:
 			// A proposal can advance the round without ending the session.
 			if replacedRound == r.round {
-				r.noProgressDetail = fmt.Sprintf("%d회차에서 조율자 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
-				if err := r.decide("decision", "harness", string(res.Reason), "조율자 무진전으로 종료", r.noProgressDetail); err != nil {
+				r.noProgressDetail = lang.Say("%d회차에서 조율자 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
+				if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("조율자 무진전으로 종료"), r.noProgressDetail); err != nil {
 					return "", err
 				}
 				return "no_progress", nil
@@ -159,11 +160,11 @@ func (r *run) coordinate() (string, error) {
 			replacedRound = r.round
 			fallthrough
 		case session.ContextFull:
-			if err := r.decide("decision", "harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함"); err != nil {
+			if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("조율자 세션 교체"), lang.Say("진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함")); err != nil {
 				return "", err
 			}
 		default:
-			return "", fmt.Errorf("orchestrator stopped: %s", res.Reason)
+			return "", lang.Errorf("orchestrator stopped: %s", res.Reason)
 		}
 	}
 }
@@ -177,7 +178,7 @@ func (r *run) propose(ctx context.Context, p proposal) toolResult {
 	active := r.activeLocked()
 	r.mu.Unlock()
 	if active {
-		return reject("pieces are still running or waiting for answers")
+		return reject(lang.Say("pieces are still running or waiting for answers"))
 	}
 	return r.proposalLoop(ctx, p, false)
 }
@@ -219,7 +220,7 @@ func (r *run) evaluate(ctx context.Context, p proposal) toolResult {
 			v.OwnDefinition = ownDefinition
 			return r.recordVerdict(h, v)
 		}
-		if err := r.decide("decision", "orchestrator", fmt.Sprintf("%d회차와 같은 작업본", previous.Round), "검사 재실행", p.retry); err != nil {
+		if err := r.decide("decision", "orchestrator", lang.Say("%d회차와 같은 작업본", previous.Round), lang.Say("검사 재실행"), p.retry); err != nil {
 			return output("", err)
 		}
 	}
@@ -301,7 +302,7 @@ func (r *run) runGate(ctx context.Context, candidate, conflict string) (gate.Ver
 		}
 		in.PreviousTimes = &times.Times
 	}
-	return gate.Run(ctx, in, r.gateDeps("후보 판정", atChecks))
+	return gate.Run(ctx, in, r.gateDeps(lang.Say("후보 판정"), atChecks))
 }
 
 // Retain batches from the preceding gate and final review and the latest local
@@ -364,7 +365,7 @@ func (r *run) recordVerdict(h roundVerdict, v gate.Verdict) toolResult {
 	if decision != nil {
 		r.notifyDecision(*decision)
 	}
-	if err := r.event("", "harness", "gate_verdict", fmt.Sprintf("pass=%t %s", v.Pass, v.Reason), ""); err != nil {
+	if err := r.event("", "harness", "gate_verdict", lang.Say("pass=%t %s", v.Pass, v.Reason), ""); err != nil {
 		return output("", err)
 	}
 	r.current = v.Snapshot

@@ -112,7 +112,7 @@ func (r *run) preflight(ctx context.Context, t targetBase) (bool, error) {
 	}
 	if a.Tree == held {
 		r.landing = store.Landing{Target: a.Target, Push: store.Unchanged}
-		return false, r.landed(store.NothingToChange, "커밋하거나 push하지 않음")
+		return false, r.landed(r.landing.Summary(), lang.Say("커밋하거나 push하지 않음"))
 	}
 	if r.needsReview() {
 		if r.opts.Approval == "" {
@@ -120,6 +120,10 @@ func (r *run) preflight(ctx context.Context, t targetBase) (bool, error) {
 			return true, r.opts.Store.SaveReview(r.task.ID, a)
 		}
 		a.ID = r.opts.Approval
+		// The target binds the branch and address. A local label is not approval evidence.
+		if a.Target.AddressHash == "" {
+			a.Destination = r.candidateReview.Destination
+		}
 		if jsonText(a) != jsonText(r.candidateReview) {
 			return false, r.invalidate()
 		}
@@ -163,7 +167,7 @@ func Discard(db *store.Store, id, number string) (err error) {
 	if state == nil || state.Pending || state.Finished(id) != nil || number == "" || json.Unmarshal(state.Review, &a) != nil || a.ID != number {
 		return lang.Errorf("폐기할 수 없습니다. 검토 번호와 반영 상태를 확인하세요")
 	}
-	if err = db.StopTask(id, "discarded", "검토 후보를 폐기함", ""); err != nil {
+	if err = db.StopTask(id, "discarded", lang.Say("검토 후보를 폐기함"), ""); err != nil {
 		return err
 	}
 	result := Result{Reason: "discarded", Dir: state.Dir, Round: a.Verdict.Round}
@@ -204,7 +208,7 @@ func (r *run) reviewPatches(ctx context.Context) (map[string]any, error) {
 			change["patch"] = string(patch)
 		} else {
 			change["patch_base64"] = base64.StdEncoding.EncodeToString(patch)
-			change["warning"] = "UTF-8로 읽을 수 없는 패치입니다. Base64 원본을 풀어 확인하세요."
+			change["warning"] = lang.Say("UTF-8로 읽을 수 없는 패치입니다. Base64 원본을 풀어 확인하세요.")
 		}
 		diffs = append(diffs, change)
 	}

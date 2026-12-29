@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. " + WindowsShellAdvice
@@ -56,7 +56,7 @@ func (p *Policy) profilePrograms(profile string, secrets []string) (string, erro
 		}
 	}
 	if len(skipped) > 0 {
-		return fmt.Sprintf("샌드박스 읽기 허락에서 제외한 프로필 폴더: %s", strings.Join(skipped, ", ")), nil
+		return lang.Say("샌드박스 읽기 허락에서 제외한 프로필 폴더: %s", strings.Join(skipped, ", ")), nil
 	}
 	return "", nil
 }

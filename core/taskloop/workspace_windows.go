@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -25,7 +26,7 @@ func (r *run) cleanupWorkspace(ctx context.Context, workspace string) error {
 	}
 	err := sandbox.ForgetUnder(ctx, r.opts.stall, workspace)
 	if err != nil {
-		err = errors.Join(err, r.recordCleanupFailure("srt 기록 정리", err))
+		err = errors.Join(err, r.recordCleanupFailure(lang.Say("srt 기록 정리"), err))
 	}
 	return errors.Join(err, removeWorkspace(workspace, err))
 }

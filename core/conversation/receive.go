@@ -144,7 +144,7 @@ func (e *Engine) forward(ctx context.Context, x projectIndex, w *gitWork, branch
 	ctx = context.WithoutCancel(ctx)
 	cmd, err := gitops.ProjectCommand(ctx, x.top, slices.Concat(quietly, []string{"merge", "--ff-only", "--no-squash", "--no-overwrite-ignore", "--no-autostash", theirs + branch})...)
 	if err != nil {
-		return &Refusal{Said: e.language().Error(err)}
+		return &Refusal{Said: err.Error()}
 	}
 	err = w.run(ctx, cmd)
 	if err == nil {
@@ -160,7 +160,7 @@ func (e *Engine) forward(ctx context.Context, x projectIndex, w *gitWork, branch
 	if len(covered) > 0 {
 		return &Refusal{Why: "covered", Said: strings.Join(covered, "\n")}
 	}
-	return &Refusal{Said: strings.TrimSpace(said + "\n\n" + e.language().Error(lang.Errorf("원격에서 받지 못했습니다: %w", err)))}
+	return &Refusal{Said: strings.TrimSpace(said + "\n\n" + lang.Say("원격에서 받지 못했습니다: %w", err))}
 }
 
 // unfetched reads why Git could not read origin.
@@ -171,7 +171,7 @@ func (e *Engine) unfetched(place, said string, err error) *Refusal {
 		}
 	}
 	if said == "" {
-		said = e.language().Error(err)
+		said = err.Error()
 	}
 	return &Refusal{Said: said}
 }

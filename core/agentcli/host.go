@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +25,7 @@ import (
 type object = map[string]any
 
 type ToolResult struct {
+	Failed bool
 	Text   string
 	Images []codex.Image
 	// Files are attachments of words that arrived during the turn.
@@ -44,7 +44,7 @@ func (r ToolResult) mcp() object {
 			content = append(content, object{"type": "resource", "resource": object{"uri": "file:///" + url.PathEscape(f.Name), "mimeType": f.Mime, "blob": f.Data}})
 		}
 	}
-	return object{"content": content, "isError": strings.HasPrefix(r.Text, "error:")}
+	return object{"content": content, "isError": r.Failed}
 }
 
 type host struct {
@@ -64,7 +64,7 @@ func (c *client) host(call func(context.Context, string, string) (ToolResult, er
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
 		if !c.active || c.ctx.Err() != nil {
-			return ToolResult{Text: "error: 실행 중인 턴 없음"}, nil
+			return ToolResult{Failed: true, Text: "error: " + lang.Say("실행 중인 턴 없음")}, nil
 		}
 		if err := c.flush(); err != nil {
 			return ToolResult{}, err
@@ -99,7 +99,10 @@ func (h *host) descriptor(worker string, httpMCP bool) object {
 	if httpMCP {
 		return object{"name": "theora", "type": "http", "url": h.address, "headers": []object{{"name": "Authorization", "value": h.authorization}}}
 	}
-	return object{"name": "theora", "command": worker, "args": []string{"mcp-bridge"}, "env": []object{{"name": "THEORA_MCP_URL", "value": h.address}, {"name": "THEORA_MCP_AUTH", "value": h.authorization}}}
+	return object{"name": "theora", "command": worker, "args": []string{"mcp-bridge"}, "env": []object{
+		{"name": "THEORA_MCP_URL", "value": h.address}, {"name": "THEORA_MCP_AUTH", "value": h.authorization},
+		{"name": "THEORA_WORKER_LANGUAGE", "value": string(lang.Current())},
+	}}
 }
 
 func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -181,7 +184,7 @@ func (h *host) dispatch(ctx context.Context, req packet) (any, int) {
 			Arguments json.RawMessage
 		}
 		if json.Unmarshal(req.Params, &p) != nil {
-			return "잘못된 도구 인자", -32602
+			return lang.Say("잘못된 도구 인자"), -32602
 		}
 		for _, t := range h.tools {
 			if t.Name == p.Name {
@@ -190,14 +193,14 @@ func (h *host) dispatch(ctx context.Context, req packet) (any, int) {
 				}
 				result, err := h.invoke(ctx, t.Name, string(p.Arguments))
 				if err != nil {
-					result = ToolResult{Text: "error: 도구 실행 중단"}
+					result = ToolResult{Failed: true, Text: "error: " + lang.Say("도구 실행 중단")}
 				}
 				return result.mcp(), 0
 			}
 		}
-		return "허용되지 않은 도구", -32602
+		return lang.Say("허용되지 않은 도구"), -32602
 	}
-	return "지원하지 않는 메서드", -32601
+	return lang.Say("지원하지 않는 메서드"), -32601
 }
 
 // Bridge passes newline-framed stdio MCP packets only to the owning loopback
