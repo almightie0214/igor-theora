@@ -138,7 +138,7 @@ func TestTaskSharedReviewAfterParallelRepairs(t *testing.T) {
 		}))
 	f.finish()
 	if f.git("show", "main:one.txt") != "# One" || f.git("show", "main:two.txt") != "# Two" {
-		t.Fatal("parallel repairs did not land together")
+		t.Fatal("parallel repairs were not applied together")
 	}
 }
 

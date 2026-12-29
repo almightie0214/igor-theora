@@ -139,7 +139,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	resume()
 	checkResult()
 	deferred := receive(t, provider, events, "deferred Task report")
-	if !testdir.ContainsText(deferred.input, j.id+" 착륙") {
+	if !testdir.ContainsText(deferred.input, j.id+" 반영됨") {
 		t.Fatal("lost notice after archive conflict")
 	}
 	deferred.reply <- testdir.CallReply("shell", "command", "echo ready")

@@ -118,7 +118,7 @@ func (e *Engine) haltLocked(id string) (ended func()) {
 	return func() { <-l.done }
 }
 
-// mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task that lands.
+// mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task applying changes.
 func (e *Engine) mayGoBack(c store.Conversation) error {
 	folder := folderOf(c)
 	index, git, err := e.freeIndex(folder)

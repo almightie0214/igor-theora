@@ -629,7 +629,7 @@ func checkInterruptedPush(t *testing.T, hook string) {
 	var view store.ConsoleDetail
 	c.get(path, &view)
 	if !view.Pending {
-		t.Fatal("missing landing protection")
+		t.Fatal("missing protection for pending changes")
 	}
 	var landing struct {
 		Commit string `json:"commit_hash"`

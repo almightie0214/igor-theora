@@ -296,7 +296,7 @@ func TestACPAssistantFallback(t *testing.T) {
 
 func TestACPTask(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"land", "tamper"} {
+	for _, scenario := range []string{"apply", "tamper"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			home, profile := testdir.Home(t)
@@ -315,7 +315,7 @@ func TestACPTask(t *testing.T) {
 				return
 			}
 			if err != nil || string(b) != "approved" {
-				t.Fatalf("landing: %v, %s (%v)", err, b, readErr)
+				t.Fatalf("applying changes: %v, %s (%v)", err, b, readErr)
 			}
 		})
 	}

@@ -9,7 +9,7 @@ type Spec = NonNullable<Schedule['spec']>
 export const Specified = ({spec}: {spec: Spec}) => <><b>{spec.title}</b> <code>{spec.base}</code><br/>{withSecrets(spec.outcome)}</>
 
 /** What the assistant asks to have run by itself: when, and all that it does each time, for nobody is asked then. */
-export function Planned({s, spec, review}: {s: Schedule; spec?: Spec; /** The person looks at what the Task made before it lands. */ review: boolean}) {
+export function Planned({s, spec, review}: {s: Schedule; spec?: Spec; /** The person looks at what the Task made before it is applied. */ review: boolean}) {
   const rows: [string, ReactNode][] = [[say('이름#열'), s.name], [say('언제'), [inWords(s.every), thenNext(s.every, s.next)].filter(Boolean).join(' ')],
     ...spec ? [['Task', <Specified spec={spec}/>] as [string, ReactNode]] : [[say('보낼 말'), withSecrets(s.body)], [say('모델#하나'), modelLabel(s.model.model, s.model.provider)]] as [string, ReactNode][]]
   return <><dl className="planned">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>

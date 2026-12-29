@@ -13,7 +13,7 @@ import (
 	"slices"
 )
 
-// Commit the merged comparison tree privately. Landing uses its real parents,
+// Commit the merged comparison tree privately. The result commit uses its real parents,
 // so this intermediate commit never appears in the target history.
 func (r *run) comparison(ctx context.Context, h baseHeads) (string, []string, error) {
 	dir := r.exportDir()

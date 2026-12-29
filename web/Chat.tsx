@@ -70,9 +70,9 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
 function taskStatus(t: Task) {
   if (t.archived) return say('보관됨')
   if (isStopped(t)) return [exceptionText(t.exceptions), endReason(t.end_reason || t.display_status), t.stop_reason, say('회차 {n}', {n: t.round})].filter(Boolean).join(' · ')
-  if (t.end_reason === 'passed') return [exceptionText(t.exceptions), t.unchanged ? nothingToChange : say('착륙 · 회차 {n}', {n: t.round})].filter(Boolean).join(' · ')
+  if (t.end_reason === 'passed') return [exceptionText(t.exceptions), t.unchanged ? nothingToChange : say('반영됨 · 회차 {n}', {n: t.round})].filter(Boolean).join(' · ')
   if (!isRunning(t)) return say('대기')
-  return [say('진행 중'),say('회차 {n}', {n: t.round}), stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
+  return [t.display_status === 'landing' ? say('반영 중') : say('진행 중'),say('회차 {n}', {n: t.round}), stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
 }
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task && !task.archived ? taskEndpoint(task.id)+'?refresh=1' : '', task?.last_event_at || 0)

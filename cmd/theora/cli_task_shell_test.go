@@ -96,7 +96,7 @@ func cliShellTask(t *testing.T, codex, srt bool) {
 		role := []config.Target{asCodex("astra")}
 		writeSettings(t, home, config.Roles{Orchestrator: role, Implementer: role, Reviewer: role})
 	} else {
-		entry := agentConfig(t, "land")
+		entry := agentConfig(t, "apply")
 		testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), wire{"roles": allRoles(modelTarget(entry.ID, "chat")), "custom_providers": []config.CustomProvider{entry}})
 	}
 	id := registerTask(t, home, profile, repo, "write edition.txt", "edition is approved")
@@ -108,6 +108,6 @@ func cliShellTask(t *testing.T, codex, srt bool) {
 		t.Fatalf("%v\n%s", err, opts.Progress)
 	}
 	if b, err := os.ReadFile(filepath.Join(repo, "edition.txt")); err != nil || strings.TrimSpace(string(b)) != "approved" {
-		t.Fatalf("landing: %s %v", b, err)
+		t.Fatalf("applying changes: %s %v", b, err)
 	}
 }

@@ -46,7 +46,7 @@ func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
 	return false, nil
 }
 
-// insert records the decision. A landing or a stop is news for the conversations of its Task to report. Without any it waits
+// insert records the decision. Applying changes or stopping is news for the conversations of its Task to report. Without any it waits
 // for the person to look, unless the person stopped the Task and knows.
 func (d Decision) insert(tx *sql.Tx, task string) error {
 	canceled, ends := d.Kind == "stop" && d.Choice == "canceled", d.Kind == "landing" || d.Kind == "stop"
@@ -68,7 +68,7 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt, notified)); err != nil {
 		return err
 	}
-	summary := d.Situation + " → " + ChoiceText(d.Kind, d.Choice)
+	summary := d.Situation + " → " + d.ChoiceAfterSituation()
 	if canceled {
 		summary = lang.Say("멈춤")
 	} else if d.Actor == "provider" {

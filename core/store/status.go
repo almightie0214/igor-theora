@@ -45,7 +45,7 @@ type TaskSummary struct {
 	Unchanged bool `json:"unchanged,omitzero"`
 }
 
-// TaskEnd is the last landing or stop of a Task. Unseen says that nobody has looked at it and no conversation reports it.
+// TaskEnd is the last decision to apply changes or stop a Task. Unseen says that nobody has looked at it and no conversation reports it.
 type TaskEnd struct {
 	ID                               int64
 	Kind, Choice, Reason, RecordedAt string

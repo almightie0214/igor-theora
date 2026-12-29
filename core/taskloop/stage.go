@@ -28,7 +28,7 @@ var (
 	atReview      = stage{"review", lang.Errorf("최종 리뷰")}
 	atChecks      = stage{"checks", lang.Errorf("검사")}
 	atCatchUp     = stage{"catch_up", lang.Errorf("따라잡기")}
-	atLanding     = stage{"landing", lang.Errorf("착륙")}
+	atLanding     = stage{"landing", lang.Errorf("반영")}
 )
 
 type activeStage struct {

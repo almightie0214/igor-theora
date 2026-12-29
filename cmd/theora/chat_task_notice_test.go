@@ -144,7 +144,7 @@ func (c commissioned) report(t *testing.T, s *testConsole, events consoleEvents)
 	})
 }
 
-// Behavior 18: a Task's landing or stop notice appears in the conversation that commissioned it,
+// Behavior 18: a notice that a Task's changes were applied or the Task stopped appears in the conversation that commissioned it,
 // and the assistant reports it as soon as its turn ends, without waiting for the person's next word.
 func TestSRTChatTaskNotice(t *testing.T) {
 	t.Parallel()

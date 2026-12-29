@@ -263,7 +263,7 @@ func taskAttention(t store.TaskSummary) Attention {
 	}
 	a := Attention{State: "seen", Since: t.End.RecordedAt, Line: t.End.Reason, news: t.End.ID}
 	if t.End.Kind == "landing" {
-		a.Line = t.End.Choice
+		a.Line = store.ChoiceText(t.End.Kind, t.End.Choice)
 	}
 	a.Line = store.Line(strings.Join(append(store.ExceptionLabels(t.Exceptions), a.Line), " · "), 300)
 	if t.End.Unseen {

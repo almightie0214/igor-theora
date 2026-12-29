@@ -152,7 +152,7 @@ func (l *live) notices() ([]session.Message, error) {
 	return result, err
 }
 
-// news starts a turn without a human word: a commissioned Task has landed or stopped, so the assistant reports the
+// news starts a turn without a human word: a commissioned Task has finished or stopped, so the assistant reports the
 // result as soon as it is known, or the person let a blocked call pass, so the assistant goes on. Callers hold l.mu.
 func (l *live) news() ([]session.Message, error) {
 	due, err := l.Store.NewsAfter(l.c.ID, l.noticeThrough)
