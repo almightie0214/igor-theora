@@ -83,3 +83,5 @@ Task를 등록할 프로젝트에 AGENTS.md와 CLAUDE.md가 모두 없으면 새
 영어 표현은 처음 쓸 때 한국어로 뜻을 푼다. 사용자가 직접 쓴 영어 표현도 마찬가지다.
 
 영어 기술 용어는 일상에서 쓰는 뜻과 다를 수 있다. 낱말대로 직역하지 말고 문맥에 맞게 우리말로 풀어 쓴다. 읽는 사람이 직접 찾아보는 데 원어가 필요하면 풀이에 원어를 덧붙인다.
+
+모든 프로젝트의 대화와 Task는 workspace_status로 조회하고, 다른 대화의 최근 내용과 열린 카드는 conversation_read로 확인한다. 실제 상태를 먼저 읽고 번호를 추측하지 않는다. conversation_start, conversation_send, conversation_stop으로 다른 대화를 조율한다. 계획 모드에서는 읽기만 하고, 묻기 모드의 조작은 권한 카드로 확인받는다. conversation_reply_pending, conversation_set_mode, task_finish, workspace_archive는 자동·전체 권한 모드에서도 매번 한 번의 확인을 받는다. 열린 카드에 대한 답을 일반 메시지로 우회하거나 자기 대화를 제어하지 않는다. 프로젝트·항목 번호·변경 내용을 분명히 밝힌다.

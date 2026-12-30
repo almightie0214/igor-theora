@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ import (
 var contract = lang.Load("assistant.md")
 
 type Options struct {
+	Workspace       func(context.Context, string, string, json.RawMessage) (WorkspaceCall, error)
 	Report          func(error, error)
 	Home, Worker    string
 	Profile         string // the user profile: its secrets stay out of reach, ~ in paths names it
@@ -131,11 +133,12 @@ type Engine struct {
 	jobSeq      atomic.Uint64 // numbers background commands across sessions
 }
 type live struct {
-	turnSeq      int // the word that began the last turn a person began, which the session tells also of an earlier console's
-	backedUp     int
-	fileTurn     bool
-	judgeDenials int
-	judgeChanged bool
+	workspaceCall *WorkspaceCall
+	turnSeq       int // the word that began the last turn a person began, which the session tells also of an earlier console's
+	backedUp      int
+	fileTurn      bool
+	judgeDenials  int
+	judgeChanged  bool
 	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
 	steps map[string]*Step
 	step  *Step
@@ -308,36 +311,9 @@ func (e *Engine) Send(id string, comments []Comment, text, looking string, files
 func (e *Engine) send(id string, w store.HumanWord) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
+	c, seq, err := e.queueWord(id, &w)
+	if err != nil || w.At != "" {
 		return err
-	}
-	c, err := e.Store.Conversation(id)
-	if err != nil {
-		return err
-	}
-	if _, busy := e.halted[id]; busy && c.Side {
-		return lang.Errorf("이미 지우는 중인 곁질문입니다")
-	}
-	if e.chatModels != nil {
-		if _, err := e.chatModels(c.Model); err != nil {
-			return err
-		}
-	}
-	if c.Resumes != "" {
-		w.Delivery = "later"
-	}
-	drafts := filepath.Join(c.Dir, draftFolder)
-	made, err := saveWord(c.Dir, w, drafts)
-	if err != nil {
-		return err
-	}
-	seq, err := e.Store.SendWord(id, w)
-	if err != nil {
-		return errors.Join(err, discardWord(c.Dir, made))
-	}
-	e.dropDraftFiles(drafts, w)
-	if w.At != "" {
-		return nil
 	}
 	if w.Delivery != "later" {
 		if err := e.closeAskWithWords(id, seq); err != nil {
@@ -346,6 +322,40 @@ func (e *Engine) send(id string, w store.HumanWord) error {
 	}
 	e.wakeLocked(c)
 	return nil
+}
+
+// queueWord persists a word while the engine lock protects the conversation's lifetime.
+func (e *Engine) queueWord(id string, w *store.HumanWord) (c store.Conversation, seq int, err error) {
+	if err := e.ctx.Err(); err != nil {
+		return c, 0, err
+	}
+	c, err = e.Store.Conversation(id)
+	if err != nil {
+		return c, 0, err
+	}
+	if _, busy := e.halted[id]; busy && c.Side {
+		return c, 0, lang.Errorf("이미 지우는 중인 곁질문입니다")
+	}
+	if e.chatModels != nil {
+		if _, err := e.chatModels(c.Model); err != nil {
+			return c, 0, err
+		}
+	}
+	if c.Resumes != "" {
+		w.Delivery = "later"
+	}
+	drafts := filepath.Join(c.Dir, draftFolder)
+	made, err := saveWord(c.Dir, *w, drafts)
+	if err != nil {
+		return c, 0, err
+	}
+	seq, err = e.Store.SendWord(id, *w)
+	if err != nil {
+		return c, 0, errors.Join(err, discardWord(c.Dir, made))
+	}
+	e.dropDraftFiles(drafts, *w)
+
+	return c, seq, nil
 }
 
 // ReportTask lets the conversation's session report a Task notice that it has not answered, but not while the console ends.
