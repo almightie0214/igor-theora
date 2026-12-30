@@ -5,6 +5,7 @@ import { Icon, IconButton } from './icons'
 import { soon } from './detail'
 import { firstWords, oneLine } from './Secret'
 import { OrderHandle, reordered } from './SettingsControls'
+import { DraftArea } from './DraftArea'
 import { say } from './text'
 import { toast } from './Toast'
 import { PickTime } from './When'
@@ -122,7 +123,7 @@ function WordEdit({word, change, keep, fail, end}: {
   }
   const button = (name: 'check' | 'close', label: string, save: boolean) => <IconButton name={name} label={label} onClick={() => void finish(save)}/>
   return <>
-    <textarea ref={box} rows={1} aria-label={say('기다리는 말 고치기')} value={text} onKeyDown={press}
+    <DraftArea ref={box} rows={1} aria-label={say('기다리는 말 고치기')} value={text} onKeyDown={press}
       onChange={e => { setText(typed.current = e.target.value); stay() }}
       // Another window of the computer in front leaves this one as it is.
       onBlur={e => { if (document.activeElement !== e.currentTarget) void finish(true) }}/>

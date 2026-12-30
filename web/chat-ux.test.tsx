@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, sendEvent, stamp, visible } from './console_fixture'
+import { button, conversation, element, open, reply, sendEvent, stamp, visible, write } from './console_fixture'
 
 const human = (id: number, seq: number, text: string) => ({id, seq, text, recorded_at:stamp, kind:'human'})
 const answer = (id: number, text: string) => ({id, text, recorded_at:stamp, kind:'assistant'})
@@ -110,6 +110,23 @@ it('답변 바로 뒤에서 턴의 변경 합계를 보고 턴 전체 또는 파
   await visible('.panel .dn[aria-expanded=true]','배.txt')
   await visible('.panel .code .l.a','배')
   expect(location.search).toBe('?range=turn%3A4&path='+query)
+})
+
+it('본 대화와 곁질문의 답이 함께 들어와도 각 입력창의 초안과 답이 섞이지 않는다', async () => {
+  conversation({id:'aside', side:true, status:'working'})
+  const path = conversation({status:'working', sides:[{id:'aside', title:'따로 묻기', at:stamp}]})
+  await open(path + '/panel/side?chat=aside')
+  const main = await element('.cbox textarea') as HTMLTextAreaElement
+  const side = await element('.side-box textarea') as HTMLTextAreaElement
+  write(main, '본 대화 초안')
+  sendEvent('delta', {conversation:'aside', text:'별도'})
+  sendEvent('delta', {conversation:'spring', text:'본 대화 답변'})
+  write(side, '곁질문 초안')
+  sendEvent('delta', {conversation:'aside', text:' 답변'})
+  await element('.side-words p', '별도 답변')
+  await element('.chat p', '본 대화 답변')
+  expect([main.value, side.value]).toEqual(['본 대화 초안', '곁질문 초안'])
+  expect(document.activeElement).toBe(side)
 })
 
 it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따라간다', async () => {

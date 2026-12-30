@@ -10,6 +10,7 @@ import type { View } from './conversation'
 import { Clock, compact, duration } from './detail'
 import { send as tellApp } from './Desktop'
 import { draftOf, hasWords, useDraft } from './draft'
+import { DraftArea } from './DraftArea'
 import { Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
@@ -71,7 +72,7 @@ function Reply({conversation, sent}: {conversation: string; sent: () => void}) {
     void send()
   }
   return <><div className="reply">
-    <textarea rows={1} value={words.text} readOnly={sending} placeholder={say('이어서 말하기')} aria-label={say('이어서 말하기')} onChange={e => draft.type(e.target.value)} onBlur={draft.save} onKeyDown={type}/>
+    <DraftArea rows={1} value={words.text} readOnly={sending} placeholder={say('이어서 말하기')} aria-label={say('이어서 말하기')} onChange={e => draft.type(e.target.value)} onBlur={draft.save} onKeyDown={type}/>
     {attached > 0 && <span className="dim">{say('붙인 것 {n}개', {n: attached})}</span>}
     <IconButton name="send" className="send" label={say('보내기')} title={tip(say('보내기'), 'send', keyFor('send', key))} onClick={() => void send()}/></div>
     {(error || unsaved) && <div role="alert">{error || unsaved}</div>}</>

@@ -49,7 +49,8 @@
 .page-hole > i { position: absolute; inset: 6px; pointer-events: none }
 .page-hole.open, :is(html, body, .frame, .panel):has(.page-hole.open) { background: none }
 .panel:has(.page-hole.open) { --line: color-mix(in oklab, var(--ink) var(--line-mix), var(--bg)) }
-.frame:has(.page-hole.open) > .mid, .panel:has(.page-hole.open) :is(.openrow, .underhead, .own > :not(.page-hole), .half:not(:has(.page-hole.open))) { background-color: var(--bg) }
+/* Keep a positive class on each target: a universal descendant here makes unrelated :has changes restyle the entire frame. */
+.frame:has(.page-hole.open) > .mid, .panel:has(.page-hole.open) :is(.openrow, .underhead, .own > :is(.pagebar, .pageload, .pagesay, .pbody), .half:not(:has(.page-hole.open))) { background-color: var(--bg) }
 /* A narrow window has the panel over the conversation: its handle paints around itself, and of what is under it only the strip above is to be seen. */
 .sheet:has(.page-hole.open) { background: linear-gradient(var(--bg), var(--bg)) top / 100% 16px no-repeat }
 .frame:has(> .sheet .page-hole.open) > .mid { clip-path: inset(0 0 calc(100% - 60px)) }

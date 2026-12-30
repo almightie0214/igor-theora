@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, type ComponentProps, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { conversationEndpoint, request } from './api'
 import { languageOf, painted, useColours } from './colours'
+import { DraftArea } from './DraftArea'
 import { fileNamed } from './looking'
 import { fromHtml } from './paste'
 import { hideSecrets } from './Secret'
@@ -69,7 +70,7 @@ export function WordBox({value, skills, command, conversation, attach, pasteWord
   }
   return <div className="edit">
     <div className="mirror" ref={painted} aria-hidden="true">{command ? value + '\n' : value.split('\n').map((line, i) => <Line key={i} line={line} skills={skills}/>)}</div>
-    <textarea {...props} ref={ref} value={value} onScroll={follow} onPointerMove={hover} onPointerLeave={leave} onPaste={e => {
+    <DraftArea {...props} ref={ref} value={value} onScroll={follow} onPointerMove={hover} onPointerLeave={leave} onPaste={e => {
       if (props.readOnly) return
       const text = e.clipboardData.getData('text/plain'), html = fromHtml(e.clipboardData.getData('text/html'))
       const files = [...e.clipboardData.files]
