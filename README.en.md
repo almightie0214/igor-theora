@@ -17,7 +17,7 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 
 ### Install on Windows
 
-1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.4.4` is `Theora-0.4.4-x64.exe`. It is unsigned, so Windows may display a warning.
+1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.4.5` is `Theora-0.4.5-x64.exe`. It is unsigned, so Windows may display a warning.
 2. Run the installer as a regular user. Registering the sandbox for model commands requires administrator approval. **On shared PCs, turn off access to development tools and settings in your profile.** Other users’ sandboxes could read credentials in your configuration files.
 3. Open **Theora** from the Start menu. See [Windows setup and removal](#windows-setup-and-removal) for permissions and troubleshooting.
 
