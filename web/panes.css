@@ -4,7 +4,8 @@
 .panes > [hidden] { display: none }
 .panes.two > .main:first-child { flex: 0 0 clamp(400px, var(--split), 100% - 400px) }
 /* The line between two parts, and the room around it that takes the pointer. */
-.cut-line { --l: var(--line); --w: 1px; flex: none; width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none; outline: 0; background: linear-gradient(var(--l), var(--l)) center / var(--w) 100% no-repeat }
+.cut-line { --l: var(--line); --w: 1px; flex: none; width: 9px; margin: 0 -4px; z-index: 3; cursor: col-resize; touch-action: none; outline: 0; background: linear-gradient(var(--l), var(--l)) center / var(--w) 100% no-repeat; animation: cut-in var(--t-base) ease-out }
+@keyframes cut-in { from { opacity: 0; transform: scaleY(.35) } }
 .cut-line:is(:hover, :focus-visible, .held) { --l: var(--accent-fg); --w: 2px }
 .cut-line[aria-orientation=horizontal] { width: auto; height: 9px; margin: -4px 0; cursor: row-resize; background-size: 100% var(--w) }
 .pane-head { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; padding: 0 4px 0 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); white-space: nowrap }
@@ -17,15 +18,17 @@
 .main:not(.on) > .pane-head b { font-weight: 500 }
 /* The keys answer the card of the side in use. */
 .main:not(.on) kbd.num { opacity: .35 }
-.dropzone { position: absolute; inset-block: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 6px solid transparent; font-weight: 600; color: var(--ink) }
+.dropzone { position: absolute; inset-block: 0; z-index: 5; pointer-events: none; display: grid; place-items: center; border: 6px solid transparent; font-weight: 600; color: var(--ink); animation: dropzone-in var(--t-base) cubic-bezier(.22, 1, .36, 1); transition: left var(--t-base) cubic-bezier(.22, 1, .36, 1), width var(--t-base) cubic-bezier(.22, 1, .36, 1) }
+@keyframes dropzone-in { from { opacity: 0; transform: scale(.97) } }
 .dropzone::before { content: ""; position: absolute; inset: 0; border-radius: 10px; background: var(--sel); outline: 2px solid var(--accent-fg); outline-offset: -2px }
 .dropzone span { z-index: 1; padding: 4px 12px; border-radius: 8px; background: var(--raised); font-size: 13px }
 
 /* The panel over the whole width. The message box is the same one, under it. */
-.frame.big { grid-template-columns: var(--sw) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
-.big > .side-wrap { grid-row: 1 / 3 }
-.frame.big > .panel { grid-column: 2; grid-row: 1; border-left: 0 }
-.big > .mid { grid-row: 2; border-top: 1px solid var(--line); padding-top: 8px }
+.frame.big { grid-template-columns: var(--sw) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto }
+.frame.big:not(.voice-docked) { grid-template-rows: 0 minmax(0, 1fr) auto }
+.big > .side-wrap { grid-row: 1 / -1 }
+.frame.big > .panel { grid-column: 2; grid-row: 2; border-left: 0 }
+.big > .mid { grid-column: 2; grid-row: 3; border-top: 1px solid var(--line); padding-top: 8px }
 .big > .mid > .head, .big > .mid :is(.chat-stage, .err-col), .big .empty :is(h2, .lead, .ctx, .steps, .ideas, .recents) { display: none }
 .big .empty { padding: 0 24px 14px }
 .big .ask-card { max-height: 42vh; overflow: auto }

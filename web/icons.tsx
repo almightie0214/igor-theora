@@ -2,6 +2,7 @@ import { useEffect, useState, type ButtonHTMLAttributes, type ComponentProps, ty
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 import {
+	Mic, MicOff, Volume2, VolumeX, Pause,
   Plus, Terminal, Network, Folder, File, FileDown, Pin, PinOff, Folders, ListChecks, ListPlus, Pencil, GripVertical,
   Eye, EyeOff, Code, SquareDashedMousePointer, Expand, Download, LayoutDashboard, SquarePlus, Minus, Scan,
   MessageSquare, Save, ArrowUp, SquarePen, ArrowRight, Undo2, History, Paperclip, Square,
@@ -19,6 +20,7 @@ const PanelRightOn = (props: ComponentProps<typeof PanelRight>) => <PanelRight {
 const PanelLeftOn = (props: ComponentProps<typeof PanelLeft>) => <PanelLeft {...props}><path fill="currentColor" stroke="none" d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4z"/></PanelLeft>
 
 const shapes = {
+	mic: Mic, micOff: MicOff, volume: Volume2, volumeOff: VolumeX, pause: Pause,
   plus: Plus, term: Terminal, graph: Network, folder: Folder, file: File, pin: Pin, unpin: PinOff, folders: Folders,
   todo: ListChecks, pencil: Pencil, grip: GripVertical, eye: Eye, eyeOff: EyeOff, code: Code, pick: SquareDashedMousePointer,
   expand: Expand, dl: Download, canvas: LayoutDashboard, tocanvas: SquarePlus, minus: Minus,

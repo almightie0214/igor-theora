@@ -81,6 +81,9 @@ type desktop struct {
 	repairing         string
 	hotkey            string
 	hotkeyError       string
+	voiceHotkey       string
+	voiceHotkeyError  string
+	voiceToggle       bool
 	badgeFailed       bool
 	finished          atomic.Bool
 	closing           atomic.Bool
@@ -222,6 +225,7 @@ func (d *desktop) connect() {
 		d.report(err)
 	} else {
 		d.startHotkey()
+		d.startVoiceHotkey()
 	}
 	go d.listen(session)
 	d.open()

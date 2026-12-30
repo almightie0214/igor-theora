@@ -134,7 +134,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const {phone, now, tasks: allTasks, attention, rows} = around, used = !useContext(Under)
   const conv = route.conversation
   const root = useRef<HTMLElement>(null)
-  const {view, error, live, commandOutput, refresh: refreshChat, version, agentsVersion, terminalsVersion, pagesVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.folder ?? '')
+  const {view, error, live, refresh: refreshChat, version, agentsVersion, terminalsVersion, pagesVersion, reviewVersion} = useChat(conv), filesChanged = useFilesChanged(view?.folder ?? '')
   const {front, low, choosing} = panel, openTask = front?.id ?? '', lowTask = low?.id ?? ''
   const detail = useDetail(openTask, around), lowDetail = useDetail(lowTask, around)
   // Without a conversation the side itself is a Task.
@@ -293,7 +293,7 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
     {compared > 0 && <button type="button" className="forked-off" onClick={() => navigate(comparePath(view!.worktree!.compared!))}><Icon name="cols"/><span>{say('같은 말을 모델 {n}개에 보냄', {n: compared + 1})} · {say('비교 보기')}</span></button>}
     {view && <Chat view={view} shown={!pane.hidden && !around.big} news={attention[conv]?.state === 'wait'} finding={finding} setFinding={setFinding} accounts={around.accounts} tasks={tasks} current={panel.card ? '' : openTask} visual={visualActions} open={id => navigate(taskPath(id, conv))}
       filesVersion={filesVersion} navigate={navigate} jumpTo={jumpTo}
-      commandOutput={commandOutput} stream={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={take}/>}
+      live={live} refresh={refresh} anchor={route.hash} jump={jump} addComment={addComment} asking={asking} take={take}/>}
     {view?.status === 'error' && <div className="ccol err-col"><div><ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/></div></div>}
     {(!conv || view) && (!route.id || selected && !selected.archived || view) && <Composer runInShell={panel.runCommand} version={around.version} listVersion={around.listVersion} key={view ? conv : selected?.id || draft.key} view={view} cli={view ? undefined : selected}
       conversations={around.conversations} live={attention} listed={around.listed} accounts={around.accounts} models={models} draft={draft} openComment={openComment}

@@ -1,6 +1,6 @@
 import { GrantAccess } from './Sandbox'
 import type { Target } from './ChatModel'
-import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, exceptionText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, taskPath, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
@@ -9,7 +9,7 @@ import { Blocked, Fresh, Kept, Packed, Refused, ScheduledBy, Switched } from './
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
-import { Working } from './Working'
+import { ReplyDot, ReplyTail } from './ReplyTail'
 import { Sources, SpentLine } from './AnswerFoot'
 import { act, keyOf, useActions, useOffers } from './actions'
 import { CopyButton, Icon, IconButton } from './icons'
@@ -17,7 +17,7 @@ import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
 import { Link } from './Link'
 import { seenAs } from './looking'
-import { LiveMarkdown, Markdown, ReadAloud } from './Markdown'
+import { Markdown } from './Markdown'
 import { toHtml } from './marks'
 import { useOwnWords } from './OwnWords'
 import { Leads } from './open'
@@ -38,7 +38,7 @@ import { ChatOutline } from './ChatOutline'
 import { NextWords } from './NextWords'
 import { McpLogins } from './McpLogins'
 import type { AddComment } from './Code'
-import type { StreamPart } from './events'
+import type { LiveReply } from './useChat'
 import { usePreferences, workLevels } from './preferences'
 import { copyLink } from './address'
 import { copyAndSay, toast, toastFailure } from './Toast'
@@ -129,12 +129,11 @@ const AnswerMenu = ({text,last,address,starred,star,again,on,note}: {text: strin
     ...last === undefined ? [] : [{name: say('마지막 답만 복사'), icon: 'copy', run: () => copyAndSay(last)} satisfies Line],
     {name: say('메시지 주소 복사'), icon: 'link', run: () => copyLink(address)}]], note)}/>
 
-export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,stream,commandOutput,refresh,anchor,jump,jumpTo,navigate,filesVersion,addComment,asking,take}: {
+export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,open,visual,live,refresh,anchor,jump,jumpTo,navigate,filesVersion,addComment,asking,take}: {
   /** Whether it is in sight, and whether something in it waits for the person. */
   shown: boolean; news: boolean
   addComment: AddComment; asking: Asking; take: (word: NextWord) => void; finding?: Finding; setFinding: (finding?: Finding) => void
-  commandOutput: string
-  visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; stream: StreamPart[]; refresh: () => void; anchor: string; jump: number
+  visual?: VisualActions; view: View; accounts?: AccountList; tasks: Task[]; current: string; open: (id:string) => void; live: LiveReply; refresh: () => void; anchor: string; jump: number
   jumpTo: (place: string) => void; navigate: (path: string) => void; filesVersion: string
 }) {
   const {go} = useContext(Leads)
@@ -154,6 +153,9 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   const [away,setAway] = useState(false)
   const loading = useRef(false)
   const position = useRef<{id:number; top:number} | undefined>(undefined)
+  const followReply = useCallback(() => {
+    if (chat.current && bottom.current && !position.current) toEnd()
+  }, [])
   const abort = useRef(new AbortController())
   useEffect(() => () => abort.current.abort(),[])
   const items = useMemo(() => [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items], [older,view.items])
@@ -220,7 +222,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
     } else if (bottom.current) toEnd()
-  },[view,stream,older])
+  },[view,older])
   const held = usePlace(view.id, {chat, bottom, shown, first: items[0]?.id ?? 0, free: !anchor && !finding && !news, load: () => void previous(200),
     last: items.findLast(it => ['human','assistant','question','permission','plan'].includes(it.kind))?.id ?? 0})
   // A late change card or a resized composer can move the bottom without a scroll event.
@@ -465,10 +467,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
           {drawn}
           {next && <NextWords words={next} take={take}/>}
           {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,undefined,true)}</div>)}
-          {/* Each message the agent writes between tool calls is its own paragraph, with when it began. */}
-          {stream.map((p,i) => <div className="msg" key={i}><LiveMarkdown text={p.text}/><ReadAloud text={p.text} ended={p.ended !== undefined}/><span className="message-meta">
-            <time dateTime={p.at}>{timeOf(p.at)}</time><CopyButton text={p.text} label={say('답변 복사')}/></span></div>)}
-          {working && <Working view={view} last={commandOutput} navigate={navigate}/>}
+          <ReplyTail live={live} view={view} working={working} navigate={navigate} follow={followReply}/>
           <McpLogins servers={view.logins} go={navigate}/>
         </div>
       </div>
@@ -487,7 +486,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         box.scrollTop += place.top-top-height/3
       }}/>}
       {away && <button className="chat-bottom" aria-label={say('맨 아래로')} title={say('맨 아래로')} onClick={follow}>
-        <Icon name="down"/>{(working || stream.length > 0) && <i className="dot run"/>}
+        <Icon name="down"/><ReplyDot live={live} working={working}/>
       </button>}
     </div>
     {todo && <div className="ccol todo-strip"><div><button onClick={() => navigate(panelPath(view.id,'todos'))}>

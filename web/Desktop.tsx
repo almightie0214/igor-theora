@@ -16,6 +16,8 @@ export interface Desktop {
   repairing: string
   /** The key that opens a new conversation from any program, empty when it is off, and why it does not work. */
   hotkey: string
+  voiceHotkey?: string
+  voiceHotkeyError?: string
   hotkeyError?: string
   /** Missing for an app from source. */
   update?: Update

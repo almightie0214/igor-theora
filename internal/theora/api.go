@@ -95,6 +95,8 @@ func (a *consoleAPI) routes() http.Handler {
 	a.memoryRoutes(mux)
 	a.skillRoutes(mux)
 	a.stateRoutes(mux)
+	a.voiceSpeechRoutes(mux)
+	a.voiceManagedRoutes(mux)
 	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{

@@ -3,12 +3,17 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -43,10 +48,78 @@ type Console struct {
 	Shell   string `json:"shell"`   // what a new terminal starts, by its id; empty for the first there is
 	Looking bool   `json:"looking"` // words carry the name of the file in front in the panel and the lines in sight, or the address of the page there
 
-	AfterAnswer  string `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
-	ArchiveAfter int    `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
-	DeleteAfter  int    `json:"delete_after"`  // days archived until it is deleted; 0 never
-	Awake        string `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
+	AfterAnswer  string        `json:"after_answer"`  // once a card is answered in its conversation: stay there or go to the next
+	ArchiveAfter int           `json:"archive_after"` // days unopened until a conversation or Task is archived; 0 never
+	DeleteAfter  int           `json:"delete_after"`  // days archived until it is deleted; 0 never
+	Awake        string        `json:"awake"`         // while something is at work the PC does not fall asleep: on power, always or never
+	Voice        VoiceSettings `json:"voice,omitzero"`
+}
+
+// VoiceSettings holds the local speech server connection and hands-free timing choices for this PC.
+type VoiceSettings struct {
+	Source        string `json:"source,omitempty"`
+	ManagedModel  string `json:"managed_model,omitempty"`
+	SpeakReply    *bool  `json:"speak_reply,omitempty"`
+	WakeWord      string `json:"wake_word,omitempty"`
+	URL           string `json:"url,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Language      string `json:"language,omitempty"`
+	SilenceMS     int    `json:"silence_ms,omitempty"`
+	AnnounceAlert *bool  `json:"announce_alert,omitempty"`
+}
+
+// ValidateVoiceURL checks that a speech server address is either loopback HTTP or HTTPS.
+func ValidateVoiceURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", lang.Errorf("음성 서버 주소 형식이 올바르지 않습니다")
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+	case "http":
+		if !isLoopbackHost(u.Hostname()) {
+			return "", lang.Errorf("http 음성 서버 주소는 이 PC(127.0.0.1, localhost)만 허용합니다")
+		}
+	default:
+		return "", lang.Errorf("음성 서버 주소는 http 또는 https만 사용할 수 있습니다")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+var voiceLangShape = regexp.MustCompile(`^[A-Za-z0-9_-]{0,16}$`)
+
+func (v VoiceSettings) check() error {
+	if !slices.Contains([]string{"", "managed", "custom"}, v.Source) {
+		return lang.Errorf("알 수 없는 화면 설정: %q", v.Source)
+	}
+	if !slices.Contains([]string{"", "base.en", "small.en", "large-v3-turbo-q5_0", "large-v3-turbo"}, v.ManagedModel) {
+		return lang.Errorf("알 수 없는 화면 설정: %q", v.ManagedModel)
+	}
+	if utf8.RuneCountInString(v.WakeWord) > 80 || strings.ContainsFunc(v.WakeWord, unicode.IsControl) {
+		return lang.Errorf("호출어는 제어 문자 없이 80자 이내로 입력하세요")
+	}
+	if _, err := ValidateVoiceURL(v.URL); err != nil {
+		return err
+	}
+	if v.SilenceMS != 0 && (v.SilenceMS < 500 || v.SilenceMS > 5000) {
+		return lang.Errorf("무음 대기 시간은 500에서 5000 밀리초 사이여야 합니다")
+	}
+	if !voiceLangShape.MatchString(strings.TrimSpace(v.Language)) {
+		return lang.Errorf("음성 인식 언어 코드가 올바르지 않습니다")
+	}
+	return nil
 }
 
 // DailyClock is how Console.Daily is written.
@@ -152,7 +225,7 @@ func (c Console) check() error {
 			}
 		}
 	}
-	return nil
+	return c.Voice.check()
 }
 
 // SaveConsole also drops the favorites whose folder is gone.

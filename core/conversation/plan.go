@@ -152,6 +152,9 @@ func (e *Engine) StartPlanning(id string) error {
 
 // answerPlan lets the plan begin in a mode. What the person said of its parts follows as their next words.
 func (l *live) answerPlan(p *Pending, a Answer) (after func(), err error) {
+	if a.Decision == "deny" {
+		return nil, l.finishAsk(a.Decision, map[string]any{"reason": a.Reason}, askResult{text: "error: " + lang.Say("사람이 거부함: %s", a.Reason)})
+	}
 	if a.Decision != "approve" || !permission.ValidMode(a.Mode) {
 		return nil, lang.Errorf("계획을 승인하는 답과 권한 모드가 필요함")
 	}

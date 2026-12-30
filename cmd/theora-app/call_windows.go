@@ -67,6 +67,11 @@ func (d *desktop) changeHotkey(key string) {
 	}
 	p := d.settings
 	p.Hotkey = key
+	if hotkeyOf(p) != "" && hotkeyOf(p) == voiceHotkeyOf(p) {
+		d.hotkeyError = lang.Say("이미 다른 전역 단축키에 지정된 키입니다")
+		d.render()
+		return
+	}
 	if d.bindHotkey(hotkeyOf(p)) != nil {
 		d.hotkeyTaken(key)
 	} else {
@@ -82,6 +87,9 @@ func (d *desktop) hotkeyTaken(key string) {
 
 // bindHotkey takes the new key before it lets the old one go, so a key that is taken leaves things as they were.
 func (d *desktop) bindHotkey(key string) error {
+	if key != "" && key == d.voiceHotkey {
+		return lang.Errorf("이미 다른 전역 단축키에 지정된 키입니다")
+	}
 	old := d.hotkey
 	if key == old {
 		return nil

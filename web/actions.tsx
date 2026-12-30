@@ -30,6 +30,8 @@ export interface Action {
 /** Every act a person can start with a key or by name. The keys, their list, the find window, the slash menu and the
  * buttons' tooltips all read it. An act runs while the part of the screen that does it is there: see useActions. */
 const table = {
+  voice: {name: say('음성 모드'), group: 'screen', key: 'Alt+V', icon: 'mic'},
+  dictate: {name: say('받아쓰기'), group: 'box', key: 'Ctrl+Shift+Space', icon: 'mic'},
   find: {name: say('찾기'), group: 'move', key: 'Ctrl+K', icon: 'search', window: true},
   findFile: {name: say('파일 찾기'), group: 'move', key: 'Ctrl+P', icon: 'file', window: true},
   findAction: {name: say('동작 찾기'), group: 'move', key: 'Ctrl+Shift+P', window: true},

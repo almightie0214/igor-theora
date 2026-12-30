@@ -73,6 +73,10 @@ interface Controls {
   /** Something in it, closed as it is, waits for the person. */
   panelNews: boolean
   panelButton: Ref<HTMLButtonElement>
+  voiceBarOpen?: boolean
+  toggleVoiceBar?: () => void
+  voiceBarLabel?: string
+  voiceBarNews?: boolean
   title?: string
   /** The box the title is being changed in, or the open tabs, which take its place. */
   rename?: ReactNode; tabs?: ReactNode
@@ -130,6 +134,8 @@ export function TitleBar({controls}: {controls?: Controls}) {
     </div>
     {controls && <>
       <NextButton {...controls}/>
+      {controls.toggleVoiceBar && <TitleButton className={controls.voiceBarNews ? 'ib voice-toggle news' : 'ib voice-toggle'} label={controls.voiceBarLabel!}
+        aria-expanded={controls.voiceBarOpen} onClick={controls.toggleVoiceBar}><Icon name="mic"/></TitleButton>}
       <TitleButton label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={controls.find}><Icon name="search"/></TitleButton>
       {controls.togglePanel && <TitleButton ref={controls.panelButton} className={controls.panelNews ? 'ib news' : 'ib'} label={controls.panelLabel}
         title={tip(controls.panelLabel, 'panel')} aria-expanded={controls.panelOpen} onClick={controls.togglePanel}><Icon name={controls.panelOpen ? 'panelOn' : 'panel'}/></TitleButton>}

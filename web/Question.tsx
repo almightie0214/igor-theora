@@ -10,6 +10,7 @@ import type { CardPanelProps } from './Chat'
 import { attachAll, draftOf, type DraftFile } from './draft'
 import { IconButton } from './icons'
 import { withSecrets } from './Secret'
+import { DraftArea } from './DraftArea'
 import { say } from './text'
 
 /** The answer to one question so far. Words and files of the person's own stay when an option is picked instead. */
@@ -82,7 +83,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, keys,
       {q.options.map(row)}
       <div className={'question-row own' + (reply.own ? ' selected' : '')} {...takesFiles(attach)}>
         <label className="question-choice">{q.options.length > 0 && <Num n={q.options.length+1}/>}
-          <textarea ref={own} rows={1} placeholder={say('직접 쓰기')} aria-label={say('직접 쓰기')} value={text} onChange={e => write({text: e.target.value})}
+          <DraftArea ref={own} rows={1} placeholder={say('직접 쓰기')} aria-label={say('직접 쓰기')} value={text} onChange={e => write({text: e.target.value})}
             onFocus={() => {if (!reply.own) write({})}} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); attach([...e.clipboardData.files])}}}
             onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); if (reply.own) next()}}}/>
         </label>

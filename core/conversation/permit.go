@@ -43,7 +43,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	case "shell":
 		p.Dir, p.Stdin, p.Env, p.writes = a.Dir, a.Stdin, a.Env, a.Writes
 		return "shell", a.Command, nil
-	case "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
+	case "workspace_status", "conversation_read", "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {
@@ -150,6 +150,9 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 }
 
 func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, only bool) (string, error) {
+	if workspaceControl(p.Tool) {
+		return l.permitWorkspace(ctx, p, args)
+	}
 	switch p.Tool {
 	case "task_add":
 		return l.permitTasks(ctx, p, args)
@@ -196,6 +199,9 @@ var askTools = map[string]func() string{
 
 // An MCP call is named by its action.
 func (p *Pending) toolName() string {
+	if name := workspaceName(p.Tool); name != "" {
+		return name
+	}
 	if name := askTools[p.Tool]; name != nil {
 		return name()
 	}
@@ -427,7 +433,17 @@ func (l *live) decision(p Pending, mode string) (permission.Decision, error) {
 	if err != nil {
 		return permission.Decision{}, err
 	}
-	return rules.Decide(placeOf(l.c), mode, p.Action, p.ruled()), nil
+	d := rules.Decide(placeOf(l.c), mode, p.Action, p.ruled())
+	if workspaceControl(p.Tool) && d.Effect != "deny" {
+		if p.once {
+			d.Effect, d.Fixed = "ask", true
+		} else if mode == "default" {
+			d.Effect = "ask"
+		} else {
+			d.Effect = "allow"
+		}
+	}
+	return d, nil
 }
 
 // ruled is what a rule names the call by: a tool of Theora's, whatever it works on, and otherwise the target.

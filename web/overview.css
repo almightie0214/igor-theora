@@ -1,5 +1,5 @@
 /* The overview lies over the conversation and the panel, which stay as they were under it. */
-.frame > .overview { grid-column: 2 / 4; grid-row: 1; outline: 0 }
+.frame > .overview { grid-column: 2 / -1; grid-row: 2; outline: 0 }
 .nowbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex: none }
 .nowbody { flex: 1; min-height: 0; display: flex }
 .nonow { padding: 16px; margin: 0 }

@@ -1,5 +1,5 @@
 /* The row over the panel: what is open in it, the page that opens more, and the panel itself. */
-.openrow { display: flex; align-items: center; gap: 2px; flex: none; height: 40px; padding: 0 6px; border-bottom: 1px solid var(--line) }
+.openrow { display: flex; align-items: center; gap: 2px; flex: none; height: 44px; padding: 0 6px; border-bottom: 1px solid var(--line) }
 .openrow .gap { flex: 1 }
 .otabs { display: flex; align-items: center; gap: 2px; height: 100%; min-width: 0; overflow-x: auto; scroll-padding-right: 32px; scrollbar-width: none }
 .otabs::-webkit-scrollbar { display: none }

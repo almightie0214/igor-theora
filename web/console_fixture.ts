@@ -186,6 +186,7 @@ const browser = (window as unknown as {happyDOM: {setViewport(size: {width: numb
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
+    ['/api/voice/engine', {mode:'none',models:[],supported:true}], ['/api/voice/ready', {ok:true}],
     ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', (options: RequestInit) => {
       if (options.method === 'PUT') settings = {...settings, ...JSON.parse(String(options.body))}
       return Response.json(settings)

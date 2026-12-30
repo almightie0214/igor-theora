@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { Under } from './actions'
 import { SpentLine } from './AnswerFoot'
 import { conversationEndpoint, conversationPath, errorText, panelPath, request } from './api'
@@ -8,10 +8,11 @@ import type { PanelComment } from './Code'
 import { commentLine, commentWords } from './comments'
 import type { Item, Spent, View } from './conversation'
 import { timeOf } from './detail'
-import { draftOf, hasWords, useDraft } from './draft'
+import { draftOf, hasWords, useDraft, type Draft } from './draft'
+import { DraftArea } from './DraftArea'
 import { CopyButton, Icon, IconButton } from './icons'
 import { Loading } from './Loading'
-import { LiveMarkdown, Markdown } from './Markdown'
+import { Markdown } from './Markdown'
 import { modelLabel } from './models'
 import { Leads } from './open'
 import { readPage, settle } from './page'
@@ -25,7 +26,7 @@ import { swapItem } from './tabs'
 import { say } from './text'
 import { toastFailure } from './Toast'
 import { useChat } from './useChat'
-import { Working } from './Working'
+import { ReplyTail } from './ReplyTail'
 import './side-question.css'
 
 /** What the person wrote of a question that is not asked yet. This window alone keeps it, one for each conversation. */
@@ -78,7 +79,7 @@ function Box({text, comments, change, ask, stop, model, pick, chosen, note, arou
   return <div className="side-box">
     {comments.length > 0 && <div className="cchips">{comments.map((c, i) => <span className="cchip" key={i}><span className="go" title={firstWords(commentWords(c))}><Icon name="quote"/><b>{commentLine(c)}</b><span>· {oneLine(c.text || c.quote)}</span></span>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
-    <textarea ref={field} rows={1} value={text} readOnly={busy} aria-label={say('곁질문')} placeholder={say('하던 일은 그대로 두고 따로 묻기')} onChange={e => change({text: e.target.value})} onKeyDown={type}/>
+    <DraftArea ref={field} rows={1} value={text} readOnly={busy} aria-label={say('곁질문')} placeholder={say('하던 일은 그대로 두고 따로 묻기')} onChange={e => change({text: e.target.value})} onKeyDown={type}/>
     <div className="row"><Pick label={say('곁질문의 모델')} value={name} title={say('모델 고르기')} className="models" disabled={busy} open={open} setOpen={setOpen}><ModelList groups={groups} recent={recent} limits={limits}/></Pick>
       {note && <span className="dim" title={note}>{note}</span>}<span className="gap"/>
       {stop ? <IconButton name="stop" label={say('응답 멈춤')} onClick={stop}/>
@@ -118,13 +119,22 @@ function Foot({text, spent, join, grow}: {text: string; spent: Spent; join: () =
     <button type="button" className="btn" onClick={join}>{say('입력창에 붙이기')}</button><button type="button" className="btn" disabled={!grow} onClick={grow}>{say('대화로 키우기')}</button></div>
 }
 
+/** Only this box needs to see the draft change while the person writes. */
+function FollowUp({draft, view, around, models, error, ask, stop, pick}: Omit<Asking, 'home'> & {
+  draft: Draft; view: View; error: string; ask: () => void; stop?: () => void; pick: (model: Target) => void
+}) {
+  const {words, error: unsaved, sending} = useDraft(draft, view.rewind)
+  return <Box text={words.text} comments={words.comments} change={words => draft.change(words)} ask={ask} stop={stop}
+    model={view.model} pick={pick} around={around} models={models} busy={sending} error={error || unsaved}/>
+}
+
 /** A question that was asked, with its answers and what was asked after them. */
 function Asked({home, id, around, models, add}: Asking & {id: string; add: (c: PanelComment) => void}) {
-  const {view, error: unread, live, commandOutput, refresh} = useChat(id), draft = draftOf(id), {go} = useContext(Leads)
-  const {words: {text, comments}, error: unsaved, sending} = useDraft(draft, view?.rewind)
+  const {view, error: unread, live, refresh} = useChat(id), draft = draftOf(id), {go} = useContext(Leads)
   const [error, setError] = useState(''), [older, setOlder] = useState<Item[]>([]), [folded, setFolded] = useState('')
   const list = useRef<HTMLDivElement>(null), atEnd = useRef(true)
-  useLayoutEffect(() => { if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight }, [view, live])
+  const follow = useCallback(() => { if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight }, [])
+  useLayoutEffect(follow, [view, follow])
   const last = useRef(view)
   useLayoutEffect(() => {
     const was = last.current?.items ?? [], back = last.current?.rewind !== view?.rewind, first = view?.items[0]?.id ?? 0
@@ -140,7 +150,7 @@ function Asked({home, id, around, models, add}: Asking & {id: string; add: (c: P
   const working = view.status === 'working' || view.status === 'asking' || view.status === 'preparing'
   const attempt = (work: () => Promise<unknown>) => { setError(''); work().then(refresh, e => setError(errorText(e))) }
   const ask = () => {
-    if (sending || !hasWords(draft.read().words)) return
+    if (draft.read().sending || !hasWords(draft.read().words)) return
     atEnd.current = true
     attempt(() => draft.send(({text, comments}) => request(at + '/messages', {text, files: [], ...comments.length ? {comments} : {}, later: false})))
   }
@@ -166,14 +176,13 @@ function Asked({home, id, around, models, add}: Asking & {id: string; add: (c: P
         setOlder([...page.items, ...items.filter(it => it.id < first)])
       })}>{say('앞의 말 보기')}</button>}
       {rows}{view.sent.map(it => mine(it, 'sent' + it.seq))}
-      {live.map((part, i) => <div className="msg" key={'live' + i}><LiveMarkdown text={part.text}/></div>)}
-      {working && !pending && <Working view={view} last={commandOutput}/>}
+      <ReplyTail live={live} view={view} working={working && !pending} follow={follow}/>
       {view.status === 'error' && <ChatError view={view} accounts={around.accounts} version={around.version} refresh={refresh}/>}</div>
     {/* The keys that answer a card belong to the message box of the conversation. */}
     {pending && <Under value={true}><Permission key={pending.id} p={pending} conversation={id} view={view} refresh={refresh} setCard={() => {}} openCard={() => {}} back={() => {}}
       folded={folded === pending.id} fold={() => setFolded(folded ? '' : pending.id)}/></Under>}
-    <Box text={text} comments={comments} change={words => draft.change(words)} ask={ask} stop={working ? () => attempt(() => request(at + '/interrupt', {})) : undefined}
-      model={view.model} pick={model => attempt(() => request(at + '/model', model, undefined, 'PUT'))} around={around} models={models} busy={sending} error={error || unsaved}/>
+    <FollowUp draft={draft} view={view} ask={ask} stop={working ? () => attempt(() => request(at + '/interrupt', {})) : undefined}
+      pick={model => attempt(() => request(at + '/model', model, undefined, 'PUT'))} around={around} models={models} error={error}/>
   </div>
 }
 

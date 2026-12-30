@@ -35,13 +35,14 @@ type movedSettings struct {
 	Memory    string                  `json:"memory,omitempty"`
 }
 
-// movedConsole leaves out what holds for one computer alone: its folders and programs, and when archives go for good.
+// movedConsole leaves out what holds for one computer alone: its folders, local speech server and programs, and when archives go for good.
 type movedConsole struct {
 	config.Console
 	Favorites   *int `json:"favorites,omitempty"`
 	Editor      *int `json:"editor,omitempty"`
 	Shell       *int `json:"shell,omitempty"`
 	DeleteAfter *int `json:"delete_after,omitempty"`
+	Voice       *int `json:"voice,omitempty"`
 }
 
 // movedServer has its keys empty, and a mask for what else may hold one. The person writes them in the file or in the console.

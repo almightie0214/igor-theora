@@ -106,7 +106,7 @@ export function Sidebar(props: Props) {
   const section = ({key, name, items, repo, label}: Pick<Section, 'key' | 'name' | 'repo' | 'label'> & {items: unknown[]}, rows: ReactNode) => items.length > 0 && <section key={key} data-part={key} className={drag.takes(key) ? 'takes' : undefined}>
     <div className="shead section"><button type="button" className="sfold" aria-expanded={!closed[key]} onClick={() => setClosed({...closed, [key]: !closed[key]})}>
       <span>{label && <LabelMark id={label}/>}<span className={repo || label ? 'priv' : undefined}>{name}</span></span>{closed[key] && <span className="n">{items.length}</span>}<Icon name={closed[key] ? 'chev' : 'down'}/></button>
-      {repo !== undefined && <IconButton name="plus" label={say('{name}에서 새 대화', {name})} onClick={() => props.start(repo)}/>}</div>
+      {(repo !== undefined || key === 'all') && <IconButton name="plus" label={repo !== undefined ? say('{name}에서 새 대화', {name}) : say('새 대화')} onClick={() => props.start(repo ?? '')}/>}</div>
     {!closed[key] && rows}</section>
   const hiding = useLook().hide
   return <nav className="side" aria-label={say('옆 막대')} {...files.handlers}>

@@ -185,6 +185,7 @@ func (d *desktop) open() {
 			}
 			maximised = w.IsMaximised()
 			d.loaded = true
+			d.dispatchVoiceToggle()
 			d.render()
 			d.navigate()
 			if measuring {
@@ -267,6 +268,7 @@ func (d *desktop) render() {
 	state := map[string]any{"maximised": d.window.IsMaximised(), "connectionError": d.connectionError, "quit": d.settings.QuitOnClose, "startup": auto, "errors": d.errors, "helper": helper, "repairing": d.repairing}
 	state["portNotice"] = d.portNotice
 	state["hotkey"], state["hotkeyError"] = hotkeyOf(d.settings), d.hotkeyError
+	state["voiceHotkey"], state["voiceHotkeyError"] = voiceHotkeyOf(d.settings), d.voiceHotkeyError
 	if err != nil {
 		state["error"] = err.Error()
 	}
@@ -373,6 +375,8 @@ func (d *desktop) argument(msg string) {
 		d.pickFolder(start)
 	} else if raw, ok := strings.CutPrefix(msg, "seen-error "); ok {
 		d.seenError(raw)
+	} else if key, ok := strings.CutPrefix(msg, "voice-hotkey "); ok {
+		d.changeVoiceHotkey(key)
 	} else if key, ok := strings.CutPrefix(msg, "hotkey "); ok {
 		d.changeHotkey(key)
 	} else if step, ok := strings.CutPrefix(msg, "zoom "); ok {

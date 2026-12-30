@@ -46,6 +46,8 @@ import { DesktopStatus, inApp, useDesktop } from './Desktop'
 import { useOwnPages } from './ownPages'
 import { NextButton, TitleBar } from './TitleBar'
 import { GeneralSettings } from './GeneralSettings'
+import { VoiceBar } from './VoiceBar'
+import { useVoice } from './useVoice'
 import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
@@ -112,6 +114,22 @@ const sideKey = (route: Screen) => route.conversation || route.id || (route.arch
 
 function App({desktop}: {desktop: boolean}) {
   const {layout, now, schedules, settings: settingsPage, hash} = usePage()
+  const [voicePinned, setVoicePinned] = useState(false)
+  const toggleVoice = useEffectEvent(async () => {
+    const result = await voice.toggle()
+    if (result === 'started' || result === 'failed') setVoicePinned(true)
+    else if (result === 'stopped') setVoicePinned(false)
+    else if (result === 'setup') navigate('/settings/general#voice')
+  })
+  useEffect(() => {
+    const toggle = () => {void toggleVoice()}
+    const host = window as Window & {theoraVoiceReady?: boolean; theoraVoiceTogglePending?: boolean}
+    window.addEventListener('theora-voice-toggle', toggle)
+    host.theoraVoiceReady = true
+    if (host.theoraVoiceTogglePending) {host.theoraVoiceTogglePending = false; toggle()}
+    return () => {host.theoraVoiceReady = false; window.removeEventListener('theora-voice-toggle', toggle)}
+  }, [])
+
   const tab = shownTab(layout ?? blank), routes = tab.sides.map((side, j) => ({...readScreen(side), hash: j === tab.on ? hash : ''})), route = routes[tab.on]
   const [project, setProject] = useState('')
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
@@ -129,7 +147,7 @@ function App({desktop}: {desktop: boolean}) {
   const preferences = useSavedPreferences(settingsVersion)
   useKeys(preferences.keys)
   const mode = preferences.theme
-  const panel = usePanel({layout: layout ?? blank, now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
+  const panel = usePanel({layout: layout ?? blank, now: now, phone, zen, plain, unhide: () => setAlone(false), stances, preferences, move: next => move(next), remember: (...closed) => tabs.remember(...closed)})
   useOwnPages(layout, panel, desktop)
   const panelOpen = panel.open, cardOpen = !!panel.card, fronts = tab.sides.map((_, j) => frontOf(panel.tab, j)), lows = tab.sides.map((_, j) => partOf(panel.tab, panel.low, j))
   useEffect(() => { if (!panelOpen) setWide(false) }, [panelOpen])
@@ -278,6 +296,10 @@ function App({desktop}: {desktop: boolean}) {
   // The overview lies over the screen that is open, which comes back as it was when the overview is closed.
   const before = useRef<Element | null>(null)
   const uncover = () => { const {layout} = readPage(); if (layout) visit(layout) }
+  function endVoice() {
+    setVoicePinned(false)
+    voice.pause()
+  }
   function toggleNow() {
     if (now && phone && columns.drawer) return columns.setDrawer(false)
     if (!now) {
@@ -332,6 +354,8 @@ function App({desktop}: {desktop: boolean}) {
   const connectionError = disconnected ? say('다시 연결 중… (놓친 사건만 받음)') : ''
   const error = tasks?.error || projects?.error || accounts?.error || conversations?.error || unsent?.error || last?.error || seenError || preferences.error
   const newRepo = project || (draftRepo ?? projects?.data?.[0]?.repo ?? '')
+  const voice = useVoice({conversation: !now && !route.archive && !chat?.archived ? conv : '', project:!now && starting ? (start.project ?? newRepo) : newRepo, model:!now && starting ? start.model : undefined, mode:!now && starting ? start.mode : undefined, planning:!now && starting ? start.planning : undefined, version:version + listVersion, settingsVersion, navigate, refresh:refreshAll, attention})
+  const voiceDocked = voicePinned || voice.active || voice.phase !== 'idle'
   const compared = comparedIn(convList, route.compare)[0], repo = (chat ?? compared)?.project || task?.repo || (start.project ?? newRepo)
   const selectRepo = (chosen: string) => {chooseRepo(chosen); if (project) setProject(chosen)}
   const repoName = living(chat)?.playground ? say('플레이그라운드') : projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
@@ -381,6 +405,8 @@ function App({desktop}: {desktop: boolean}) {
     if (to) navigate(conversationPath(to.id))
   }
   const togglePanel = !now && (conv || route.id || panelOpen) ? () => act('panel') : undefined
+  const voiceBarLabel = voiceDocked ? say('음성 바 닫기') : say('음성 바 열기')
+  const toggleVoiceBar = () => { if (voiceDocked) endVoice(); else setVoicePinned(true) }
   // What a question on the side came to is told where the way to it is.
   const sideNews = !panelShown && panel.items.some(item => attention[readScreen(item).chat]?.state === 'wait')
   const panelLabel = panelShown ? say('패널 닫기') : say('패널 열기') + (sideNews ? ' · ' + say('확인할 곁질문이 있습니다') : '')
@@ -391,6 +417,7 @@ function App({desktop}: {desktop: boolean}) {
     if (!panelOpen) act('panel')
   }
   useActions({
+    voice: toggleVoiceBar,
     find, findAction: () => toggle('actions'), stars: () => toggle('stars'), findFile: !!chat && !now && (() => toggle('files')),
     project: () => toggle('projects'),
     newChat: () => void openNew(), now: toggleNow,
@@ -415,7 +442,7 @@ function App({desktop}: {desktop: boolean}) {
     setWide(false)
     navigate(conversationPath(id) + (query ? '' : '#item-' + event))
   }
-  const around: Around = {desktop, phone, drawer, visible, now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
+  const around: Around = {desktop, phone, drawer, visible, now: now, zen, big, plain, widen, items, conversations: convList, tasks: allTasks, projects: projects?.data || [], accounts: accounts?.data, attention,
     listed: !!conversations?.data && !!tasks?.data && !!projects?.data, version, listVersion, detailVersion, connectionError, rows, refresh: refreshAll, seenError: setSeenError, archive, answered, openNew}
   const [slot, setSlot] = useState<HTMLElement | null>(null), [lowSlot, setLowSlot] = useState<HTMLElement | null>(null)
   const cardClose = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement>(null)
@@ -479,10 +506,10 @@ function App({desktop}: {desktop: boolean}) {
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen: panelShown, togglePanel, panelLabel, panelNews: sideNews,
-      panelButton:cardClose, tabs:tabBar, drop:tabDrop,
-      ...!tabBar && (now || !pair) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
+      panelButton:cardClose, voiceBarOpen: voiceDocked, toggleVoiceBar, voiceBarLabel, voiceBarNews: voice.active, tabs:tabBar, drop:tabDrop,
+      ...(!tabBar && (now || !pair)) && {title:now ? say('현황') : route.archive ? say('보관함') : titleTask?.title ?? title, rename:renaming, standing}, waiting:queue.length, next,
     }}/>}
-    <div className={['frame', panelShown ? '' : 'closed', big ? 'big' : '', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
+    <div className={['frame', panelShown ? '' : 'closed', big ? 'big' : '', sideVisible ? '' : 'side-hidden', now ? 'covered' : '', voiceDocked ? 'voice-docked' : '', columns.overlay ? 'overlay-side' : '', columns.dragging ? 'dragging' : ''].join(' ')}
       style={columns.style}
       onDragStart={e => e.dataTransfer.setData(pageDragType, '')}>
       {drawer && <div className="drawer-shade" onClick={collapse}/>}
@@ -502,6 +529,7 @@ function App({desktop}: {desktop: boolean}) {
           {!pair && cleaning}
           <div className="meta">{chat && !phone && !pair && <>{taskCount > 0 && <span>{say('Task {n}개', {n: taskCount})}</span>}{!chat.archived && <TokenUsage usage={chat.usage}/>}</>}
             {(!desktop || phone) && <NextButton waiting={queue.length} next={next}/>}
+            {!desktop && toggleVoiceBar && <IconButton name="mic" className={voice.active ? 'voice-toggle news' : 'voice-toggle'} label={voiceBarLabel} title={voiceBarLabel} aria-expanded={voiceDocked} onClick={toggleVoiceBar}/>}
             {!desktop && phone && <IconButton name="search" label={say('찾기')} title={tip(say('찾기'), 'find')} onClick={find}/>}
             {!desktop && !plainPage && (phone || route.id || conv) && <IconButton name={panelShown ? 'panelOn' : 'panel'} className={sideNews ? 'news' : ''} label={panelLabel} title={tip(panelLabel, 'panel')} aria-expanded={panelShown} onClick={() => act('panel')}/>}</div>
         </header>}
@@ -519,7 +547,7 @@ function App({desktop}: {desktop: boolean}) {
         settle={list => void rows.settleAll(list).catch(toastFailure)} archive={list => void rows.archiveAll(list).catch(toastFailure)}
         schedules={schedules && <Schedules project={project} repo={newRepo} projects={projects?.data || []} version={scheduleVersion + settingsVersion + resetVersion} navigate={navigate}/>}
         accounts={accounts?.data} version={version} navigate={navigate} refresh={refreshAll}>
-        {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1></header>}
+        {!desktop && (phone || !sideVisible || headTabs) && <header className={phone ? 'ptop' : 'head'} {...tabDrop}>{sideButton}{headTabs}<h1 className={headTabs ? 'visually-hidden' : 'ttl'}>{say('현황')}</h1>{toggleVoiceBar && <div className="meta"><IconButton name="mic" className={voice.active ? 'voice-toggle news' : 'voice-toggle'} label={voiceBarLabel} title={voiceBarLabel} aria-expanded={voiceDocked} onClick={toggleVoiceBar}/></div>}</header>}
         {notices}
         {errors}
       </Overview></Guard>}
@@ -540,6 +568,7 @@ function App({desktop}: {desktop: boolean}) {
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :
         <Find start={over} conversations={convList} live={attention} here={living(chat)?.playground ? '' : repo} openAt={openAt} tasks={scoped} every={allTasks} projects={projects?.data || []} repo={living(chat)?.folder ?? chat?.project ?? ''} openFile={path => navigate(panelPath(conv, 'file', {path}))} close={() => setOver('')} navigate={navigate}/>}</Suspense></Guard>}
       {!phone && layout && <Guard name={say('최근에 본 대화')}><Recent here={now ? '' : route.side} exists={exists} about={about} project={projectOf} go={navigate}/></Guard>}
+      {voiceDocked && <VoiceBar navigate={navigate} voice={voice} end={endVoice} inert={drawer}/> }
       <Tips/>
       {rows.over}
       <PointMenu/>

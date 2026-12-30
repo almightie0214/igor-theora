@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, sendEvent, stamp, visible } from './console_fixture'
+import { button, conversation, element, open, reply, sendEvent, stamp, visible, write } from './console_fixture'
 
 const human = (id: number, seq: number, text: string) => ({id, seq, text, recorded_at:stamp, kind:'human'})
 const answer = (id: number, text: string) => ({id, text, recorded_at:stamp, kind:'assistant'})
@@ -112,6 +112,23 @@ it('답변 바로 뒤에서 턴의 변경 합계를 보고 턴 전체 또는 파
   expect(location.search).toBe('?range=turn%3A4&path='+query)
 })
 
+it('본 대화와 곁질문의 답이 함께 들어와도 각 입력창의 초안과 답이 섞이지 않는다', async () => {
+  conversation({id:'aside', side:true, status:'working'})
+  const path = conversation({status:'working', sides:[{id:'aside', title:'따로 묻기', at:stamp}]})
+  await open(path + '/panel/side?chat=aside')
+  const main = await element('.cbox textarea') as HTMLTextAreaElement
+  const side = await element('.side-box textarea') as HTMLTextAreaElement
+  write(main, '본 대화 초안')
+  sendEvent('delta', {conversation:'aside', text:'별도'})
+  sendEvent('delta', {conversation:'spring', text:'본 대화 답변'})
+  write(side, '곁질문 초안')
+  sendEvent('delta', {conversation:'aside', text:' 답변'})
+  await element('.side-words p', '별도 답변')
+  await element('.chat p', '본 대화 답변')
+  expect([main.value, side.value]).toEqual(['본 대화 초안', '곁질문 초안'])
+  expect(document.activeElement).toBe(side)
+})
+
 it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따라간다', async () => {
   await open(conversation({status:'working',items:[human(1,1,'계획을 보여 줘'),human(3,2,'계절별로 알려 줘')]}))
   const chat = await element('.chat')
@@ -149,4 +166,45 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   expect(next.closest('.msg')!.querySelector('time')!.getAttribute('datetime')).toBe(later)
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   expect(Array.from(document.querySelectorAll('.chat .msg:not(.me) p'),p => p.textContent).slice(-2)).toEqual(['봄에는 씨앗을 심어요.','여름에는 물을 줘요.'])
+})
+
+it('새 탭 생성과 대화 드래그 분할에 애니메이션을 적용하고 동작 줄이기 설정을 따른다', async () => {
+  const animated: HTMLElement[] = []
+  const origAnimate = HTMLElement.prototype.animate
+  HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement) { animated.push(this); return {} as Animation })
+  try {
+    const first = conversation({id: 'spring', title: '봄'})
+    const second = conversation({id: 'autumn', title: '가을'})
+    const third = conversation({id: 'winter', title: '겨울'})
+    await open(first)
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 't', code: 'KeyT', altKey: true, bubbles: true, cancelable: true}))
+    await element('.tabs')
+    const autumnRow = await element('[data-place="' + second + '"]')
+    autumnRow.dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}))
+    await vi.waitFor(() => expect(document.querySelectorAll('.tabs > .tab')).toHaveLength(3))
+    expect(animated.some(el => el.classList.contains('tab'))).toBe(true)
+    const panes = await element('.panes')
+    vi.spyOn(panes, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 600))
+    const data = {types: ['application/x-theora-place'], dropEffect: 'none', getData: () => first}
+    const dragOver = new Event('dragover', {bubbles: true, cancelable: true})
+    Object.defineProperties(dragOver, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
+    panes.dispatchEvent(dragOver)
+    await element('.dropzone', '오른쪽에 열기')
+    animated.length = 0
+    const drop = new Event('drop', {bubbles: true, cancelable: true})
+    Object.defineProperties(drop, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
+    panes.dispatchEvent(drop)
+    await element('.panes.two')
+    expect(animated.some(el => el.classList.contains('main'))).toBe(true)
+    // With prefers-reduced-motion, new tabs skip script animations.
+    const match = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation(q => q === '(prefers-reduced-motion: reduce)' ? {...match(q), matches: true} as MediaQueryList : match(q))
+    animated.length = 0
+    const winterRow = await element('[data-place="' + third + '"]')
+    winterRow.dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}))
+    await vi.waitFor(() => expect(document.querySelectorAll('.tabs > .tab')).toHaveLength(3))
+    expect(animated).toHaveLength(0)
+  } finally {
+    HTMLElement.prototype.animate = origAnimate
+  }
 })

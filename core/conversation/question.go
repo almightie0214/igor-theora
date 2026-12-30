@@ -133,6 +133,9 @@ func (e *Engine) AttachToAsk(ctx context.Context, id, pid, name string, data []b
 // answerQuestion hands the answers to the model. Attached files follow as the person's next words: a tool's output
 // carries only text to some providers, and words stay when the context is compacted.
 func (l *live) answerQuestion(p *Pending, a Answer) error {
+	if a.Decision == "deny" {
+		return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason}, askResult{text: "error: " + lang.Say("사람이 거부함: %s", a.Reason)})
+	}
 	if a.Decision != "answer" {
 		return lang.Errorf("질문에 대한 답이 필요함")
 	}
