@@ -106,7 +106,7 @@ export function FileView({view, conversation, path, line, to, low, version, comm
       <div className="fcont" onWheel={stay} onTouchMove={stay} onPointerDown={stay}>
         {!path && <div className="pbody"><div className="instead"><Icon name="file"/><span className="dim">{say('나무에서 파일을 고르세요')}</span></div></div>}
         {path && !read && <Loading/>}
-        {read?.error && <div role="alert" className="interp">{read.error}</div>}
+        {read?.error && <div className="pbody"><div role="alert" className="interp">{read.error}</div></div>}
         {file && <Contents key={path + (drawn && !source)} conversation={conversation} path={path} file={file} drawn={drawn && !source} changes={changes}>
           <CodeLines path={named} text={text} language={languageOf(path)} hit={{line, to}} commented={commented} add={add} mention={mention} label={path}/>
         </Contents>}

@@ -58,7 +58,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   useScrolled(box, front?.path ?? '')
   const shown = () => {
     if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} live={around.attention} asking={asking} tasks={tasks} shells={shells} pages={pages} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
-    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes' || front.view === 'pr')) return <Cleared id={view.id}/>
+    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes' || front.view === 'pr')) return <div className="pbody"><Cleared id={view.id}/></div>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
