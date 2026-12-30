@@ -8,7 +8,7 @@ import type { Mode } from './theme'
 import { useRead } from './useRead'
 
 export type Accent = 'blue' | 'teal' | 'green' | 'violet' | 'pink' | 'orange'
-export interface VoiceSettings { speak_reply?: boolean; wake_word?: string; url?: string; model?: string; language?: string; silence_ms?: number; announce_alert?: boolean }
+export interface VoiceSettings { source?: '' | 'managed' | 'custom'; managed_model?: string; speak_reply?: boolean; wake_word?: string; url?: string; model?: string; language?: string; silence_ms?: number; announce_alert?: boolean }
 /** What the person chose for the screens, the same on every device. */
 export interface Preferences {
   voice?: VoiceSettings

@@ -12,8 +12,8 @@ import { voiceAnswer } from './voiceAnswer'
 
 export interface VoiceSettings {configured: boolean; wake_word: string; silence_ms: number; speak_reply: boolean; announce_alert: boolean}
 export interface VoiceContext {conversation: string; project: string; model?: Target | null; mode?: string; planning?: boolean; version: number; settingsVersion: number; refresh: () => void; navigate: (path: string) => void; attention: Record<string, Attention>}
-type Phase = 'standby' | 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'confirm'
-export const voicePhases: Record<Phase, string> = {standby: say('호출어 대기'), idle: say('대기'), listening: say('듣는 중'), transcribing: say('변환 중'), thinking: say('생각 중'), speaking: say('말하는 중'), confirm: say('확인 대기')}
+type Phase = 'starting' | 'standby' | 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'confirm'
+export const voicePhases: Record<Phase, string> = {starting: say('음성 엔진 시작 중…'), standby: say('호출어 대기'), idle: say('대기'), listening: say('듣는 중'), transcribing: say('변환 중'), thinking: say('생각 중'), speaking: say('말하는 중'), confirm: say('확인 대기')}
 
 export type VoiceController = ReturnType<typeof useVoice>
 
@@ -79,17 +79,22 @@ export function useVoice(context: VoiceContext) {
     if (state.current.active) { if (!operation.current && state.current.phase !== 'speaking') rest(); return }
     if (starting.current) return
     speech.current.unlock()
-    if (!state.current.data?.configured) {setStandbyMode(false); setError(say('설정에서 음성 서버 주소를 입력하세요.')); return}
+    if (!state.current.data?.configured) {setStandbyMode(false); setError(say('음성 엔진을 설치하거나 외부 서버를 연결하세요.')); return}
     seenReply.current = {conversation:'',id:0}
     starting.current = true; setError(''); setNotice('')
     state.current.active = true; setActive(true)
     const capture = new VoiceCapture(blob => void audio(blob), message => {pause(); setError(message)}, recording => {if (recording) captureContext()})
     mic.current = capture
+    const ready = new AbortController(); operation.current = ready
+    move('starting')
     try {
+      await request('/api/voice/ready', {}, ready.signal)
+      if (ready.signal.aborted || !state.current.active || !alive.current) return
+      operation.current = undefined
       await capture.open(state.current.data!.silence_ms || 1400)
       if (!state.current.active || !alive.current) {capture.close(); return}
       starting.current = false; rest(); void wake()
-    } catch (e) { pause(); setError(errorText(e)) }
+    } catch (e) { if (!ready.signal.aborted) {pause(); setError(errorText(e))} }
   }
   function captureContext() {
     captureRead.current?.abort()
@@ -206,8 +211,8 @@ export function useVoice(context: VoiceContext) {
       state.current.data = value; setData(value)
       if (!value.configured) return 'setup'
       await start()
-      return state.current.active ? 'started' : 'setup'
-    } catch (e) {setError(errorText(e)); return 'setup'}
+      return state.current.active ? 'started' : 'failed'
+    } catch (e) {setError(errorText(e)); return 'failed'}
   }
   useEffect(() => {if (data?.speak_reply === false) {speech.current.cancel(); if (state.current.phase === 'speaking') rest()}}, [data?.speak_reply])
   const callbacks = useRef({refresh, speak, wake, pause, rest})
@@ -257,8 +262,8 @@ export function useVoice(context: VoiceContext) {
 }
 
 async function readSettings(): Promise<VoiceSettings> {
-  const {voice = {}} = await request<{voice?: import('./preferences').VoiceSettings}>('/api/settings/console')
-  return {configured:!!voice.url?.trim(),wake_word:voice.wake_word || say('테오라'),silence_ms:voice.silence_ms || 1400,speak_reply:voice.speak_reply !== false,announce_alert:voice.announce_alert === true}
+  const [{voice = {}}, engine] = await Promise.all([request<{voice?: import('./preferences').VoiceSettings}>('/api/settings/console'), request<{mode: string}>('/api/voice/engine')])
+  return {configured:engine.mode === 'managed' || engine.mode === 'custom' && !!voice.url?.trim(),wake_word:voice.wake_word || say('테오라'),silence_ms:voice.silence_ms || 1400,speak_reply:voice.speak_reply !== false,announce_alert:voice.announce_alert === true}
 }
 function latestReply(view: View) {return Math.max(0,...view.items.filter(it => it.kind === 'assistant').map(it => it.id))}
 

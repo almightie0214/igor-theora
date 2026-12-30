@@ -20,10 +20,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/speech"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type consoleAPI struct {
+	voiceEngine            *speech.Engine
+	voiceEngineMu          sync.Mutex
 	loginMu                sync.Mutex
 	login                  *accountLogin
 	inApp                  bool
@@ -213,6 +216,12 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
+	api.voiceEngine, err = speech.NewEngine(ctx, home, api.client, api.settingsChanged)
+	if err != nil {
+		cancel()
+		api.conversations.Close()
+		return nil, "", nil, err
+	}
 	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
@@ -224,6 +233,9 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()
+		if err := api.voiceEngine.Close(); err != nil {
+			api.output.failureNotice(err)
+		}
 		api.stopLogin()
 		api.conversations.Close()
 		api.wg.Wait()

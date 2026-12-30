@@ -10,3 +10,8 @@
 @media(max-width:759.98px){.frame>.voice-bar{grid-column:2;padding:4px 6px}.voice-bar-main{grid-template-columns:minmax(0,1fr) auto auto;gap:4px}.voice-bar-main>.voice-status{grid-column:1;grid-row:1}.voice-bar-main .voice-power{grid-column:2;grid-row:1;min-height:44px}.voice-end{grid-column:3;grid-row:1}.voice-bar-main .voice-wake-switch{grid-column:1;grid-row:2;min-height:44px}.voice-bar-notice{grid-column:2 / 4;grid-row:2}.voice-bar-notice .btn{font-size:11px}.frame .voice-bar .ib{min-width:44px;min-height:44px}.voice-bar .voice-switch-label small{display:none}}
 
 .frame .ib.voice-toggle[aria-expanded=true]{color:var(--accent-fg);background:var(--sel)}
+.voice-engine{padding:16px;border:1px solid var(--line);border-radius:10px;margin-bottom:20px;background:var(--raised)}
+.voice-engine h3{margin:0 0 10px}.voice-engine label{display:flex;flex-direction:column;gap:6px}.voice-engine select{width:100%;max-width:100%}
+.voice-engine-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.voice-engine-actions p{flex-basis:100%;margin:0 0 4px}
+.voice-engine-warning{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:6px}.voice-engine-warning button{margin-top:8px}
+.voice-engine progress{width:100%;margin:8px 0}.voice-engine [role=alert]{overflow-wrap:anywhere}.voice-advanced{margin-top:16px}

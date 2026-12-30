@@ -7,7 +7,7 @@ import { toast } from './Toast'
 import { transcribe, VoiceCapture } from './voiceAudio'
 
 export function Dictation({insert, disabled}: {insert: (text: string) => void; disabled: boolean}) {
-  const [state, setState] = useState<'idle' | 'recording' | 'working'>('idle')
+  const [state, setState] = useState<'idle' | 'recording' | 'working' | 'preparing'>('idle')
   const covered = useContext(Under)
   const capture = useRef<VoiceCapture>(undefined), operation = useRef<AbortController>(undefined), add = useRef(insert)
   add.current = insert
@@ -21,14 +21,13 @@ export function Dictation({insert, disabled}: {insert: (text: string) => void; d
     if (operation.current) return
     const abort = new AbortController()
     operation.current = abort
-    setState('working')
+    setState('preparing')
     const fail = (message: string) => {
       if (abort.signal.aborted) return
       capture.current?.close(); operation.current = undefined; setState('idle'); toast(message)
     }
     try {
-      const session = await request<{voice?: {url?: string}}>('/api/settings/console', undefined, abort.signal)
-      if (!session.voice?.url?.trim()) throw new Error(say('설정에서 음성 서버 주소를 입력하세요.'))
+      await request('/api/voice/ready', {}, abort.signal)
       if (abort.signal.aborted) return
       const mic = new VoiceCapture(blob => {
         mic.close(); setState('working')
@@ -41,6 +40,6 @@ export function Dictation({insert, disabled}: {insert: (text: string) => void; d
     } catch (e) { fail(errorText(e)) }
   }
   useActions({dictate: !disabled && (() => void toggle())})
-  const label = state === 'recording' ? say('받아쓰기 끝내기') : state === 'working' ? say('변환 중') : say('받아쓰기')
-  return <IconButton name={state === 'recording' ? 'micOff' : 'mic'} label={label} aria-pressed={state === 'recording'} disabled={disabled || state === 'working'} onClick={() => void toggle()}/>
+  const label = state === 'recording' ? say('받아쓰기 끝내기') : state === 'preparing' ? say('음성 엔진 시작 중…') : state === 'working' ? say('변환 중') : say('받아쓰기')
+  return <IconButton name={state === 'recording' ? 'micOff' : 'mic'} label={label} aria-pressed={state === 'recording'} disabled={disabled || state === 'working' || state === 'preparing'} onClick={() => void toggle()}/>
 }

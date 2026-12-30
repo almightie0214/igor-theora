@@ -26,7 +26,11 @@ func (a *consoleAPI) transcribeVoice(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := speech.Transcribe(r.Context(), a.client, console.Voice, console.Language, filename, contentType, audio)
+	cfg, err := a.speechConfig(r.Context(), console.Voice, console.Language)
+	if err != nil {
+		return nil, &apiError{http.StatusBadGateway, err}
+	}
+	text, err := speech.Transcribe(r.Context(), a.client, cfg, console.Language, filename, contentType, audio)
 	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
@@ -50,6 +54,7 @@ func (a *consoleAPI) testVoice(r *http.Request) (any, error) {
 		}
 		if body.URL != nil {
 			cfg.URL = *body.URL
+			cfg.Source = "custom"
 		}
 		if body.Model != nil {
 			cfg.Model = *body.Model
@@ -60,6 +65,10 @@ func (a *consoleAPI) testVoice(r *http.Request) (any, error) {
 	}
 	if _, err := config.ValidateVoiceURL(cfg.URL); err != nil {
 		return nil, &apiError{http.StatusBadRequest, err}
+	}
+	cfg, err = a.speechConfig(r.Context(), cfg, console.Language)
+	if err != nil {
+		return nil, &apiError{http.StatusBadGateway, err}
 	}
 	if err := speech.Test(r.Context(), a.client, cfg, console.Language); err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}

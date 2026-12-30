@@ -117,7 +117,7 @@ function App({desktop}: {desktop: boolean}) {
   const [voicePinned, setVoicePinned] = useState(false)
   const toggleVoice = useEffectEvent(async () => {
     const result = await voice.toggle()
-    if (result === 'started') setVoicePinned(true)
+    if (result === 'started' || result === 'failed') setVoicePinned(true)
     else if (result === 'stopped') setVoicePinned(false)
     else if (result === 'setup') navigate('/settings/general#voice')
   })

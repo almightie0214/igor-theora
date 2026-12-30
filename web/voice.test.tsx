@@ -38,6 +38,7 @@ async function voiceSettings(speak = true) {
     if(r.method==='PUT') settings.voice = {...settings.voice,...JSON.parse(String(r.body)).voice}
     return Response.json(settings)
   })
+  reply('/api/voice/engine',{mode:'custom',models:[],supported:true})
   return settings
 }
 async function utter(mic: ReturnType<typeof microphone>, text: string) {

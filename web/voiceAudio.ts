@@ -41,12 +41,13 @@ export class VoiceCapture {
       if (!this.closed) { this.close(); this.failed(say('마이크 연결이 끊겼습니다. 다시 시작하세요.')) }
     }))
     this.automatic = silence !== undefined
-    if (silence === undefined) { this.record(); return }
+    if (typeof AudioContext === 'undefined') { this.record(); return }
     this.context = new AudioContext()
     await this.context.resume()
     if (this.closed) return
     const source = this.context.createMediaStreamSource(stream)
-    if (this.openPCM(source, silence)) return
+    if (this.openPCM(source, silence)) {if (silence === undefined) this.record(); return}
+    if (silence === undefined) {this.record(); return}
     const analyser = this.context.createAnalyser()
     analyser.fftSize = 2048
     source.connect(analyser)
@@ -59,7 +60,7 @@ export class VoiceCapture {
   }
 
   private recording() {return !!this.recorder || !!this.pcm?.recording}
-  private openPCM(source: MediaStreamAudioSourceNode, silence: number) {
+  private openPCM(source: MediaStreamAudioSourceNode, silence?: number) {
     const context = this.context!
     if (typeof context.createScriptProcessor !== 'function') return false
     try {
@@ -69,7 +70,7 @@ export class VoiceCapture {
       processor.onaudioprocess = event => {
         if (this.held || this.closed) return
         const samples = event.inputBuffer.getChannelData(0)
-        this.pcm?.feed(samples, () => this.detect(samples, samples.length / context.sampleRate * 1000, silence))
+        this.pcm?.feed(samples, () => {if (silence !== undefined) this.detect(samples, samples.length / context.sampleRate * 1000, silence)})
       }
       source.connect(processor); processor.connect(gain); gain.connect(context.destination)
       return true
@@ -107,7 +108,7 @@ export class VoiceCapture {
     if (this.pcm) {
       this.voiced = 0; this.peak = 0
       this.pcm.start()
-      this.limit = setTimeout(() => this.stop(this.speech()), 60000)
+      this.limit = setTimeout(() => this.stop(!this.automatic || this.speech()), 60000)
       this.listening(true)
       return
     }

@@ -197,6 +197,9 @@ func (a *consoleAPI) checkVoice(ctx context.Context, c *check) error {
 	if err != nil {
 		return nil
 	}
+	if !customVoice(console.Voice) {
+		return a.checkManagedVoice(console, c)
+	}
 	if strings.TrimSpace(console.Voice.URL) == "" {
 		c.Value = lang.Say("설정 안 함")
 		return nil

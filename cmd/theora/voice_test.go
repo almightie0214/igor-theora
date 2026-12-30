@@ -44,6 +44,12 @@ func TestVoiceSpeechAndLocalSettings(t *testing.T) {
 	c := startConsole(t, home, profile, server.URL)
 	settings := map[string]any{"url": server.URL, "model": "local-whisper", "language": "ko", "silence_ms": 1400, "announce_alert": true}
 	c.call("PUT", "/api/settings/console", map[string]any{"voice": settings}, 200)
+	c.call("POST", "/api/voice/ready", nil, 200)
+	var engine struct{ Mode string }
+	c.get("/api/voice/engine", &engine)
+	if engine.Mode != "custom" {
+		t.Fatalf("legacy URL did not select custom speech: %+v", engine)
+	}
 	if text := string(c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)); !strings.Contains(text, "현재 상태") {
 		t.Fatal(text)
 	}
@@ -67,6 +73,7 @@ func TestVoiceSpeechAndLocalSettings(t *testing.T) {
 	}
 	voiceNoAudioFiles(t, home, profile)
 	server.Close()
+	c.call("POST", "/api/voice/ready", nil, 409)
 	c.call("POST", "/api/voice/transcribe", []byte("audio"), 502)
 	c.call("POST", "/api/voice/test", nil, 502)
 }
