@@ -143,7 +143,7 @@ function Faults({conversation, id, n, add, close}: {conversation: string; id: st
 
 /** What stands in the place of a page. */
 export const Blank = ({words, about, children}: {words: string; about?: string; children?: React.ReactNode}) =>
-  <div className="pageblank"><Icon name="globe"/><b>{words}</b>{about && <span className="priv">{about}</span>}{children}</div>
+  <div className="pbody"><div className="instead"><Icon name="globe"/><b>{words}</b>{about && <span className="priv">{about}</span>}{children}</div></div>
 
 /** What a page asks, which it waits for. */
 function Asks({kind, text, first = '', answer}: {kind: string; text: string; first?: string; answer: (yes: boolean, words: string) => void}) {

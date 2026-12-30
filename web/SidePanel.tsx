@@ -58,7 +58,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
   useScrolled(box, front?.path ?? '')
   const shown = () => {
     if (!front) return view && <NewTab view={view} changed={living(around.conversations.find(c => c.id === conv))?.changed} live={around.attention} asking={asking} tasks={tasks} shells={shells} pages={pages} navigate={navigate} openFile={openFile} shellLines={shellLines}/>
-    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes' || front.view === 'pr')) return <Cleared id={view.id}/>
+    if (view?.worktree?.state === 'cleared' && (front.view === 'file' || front.view === 'changes' || front.view === 'pr')) return <div className="pbody"><Cleared id={view.id}/></div>
     switch (front.view) {
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
@@ -75,7 +75,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       case 'web': return front.own ? <OwnPage conversation={front.conversation} id={front.own} address={front.url} phone={phone} shown={around.visible && !around.now && !around.zen && !card} low={low} navigate={navigate} attach={attach}/>
         : view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} low={low} put={put} navigate={navigate} add={addComment} attach={attach}/>
       case 'pr': return view && <PullRequest view={view} archive={archiveChat}/>
-      case 'time': return <Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/>
+      case 'time': return <div className="pbody"><Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/></div>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>
     }

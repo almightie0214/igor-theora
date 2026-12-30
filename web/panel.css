@@ -154,9 +154,9 @@ summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-ov
 .fpicture button { max-width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .fpicture img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
 .fpicture figcaption { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.instead { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-height: 100%; padding: 24px; color: var(--soft); font-size: 13px; text-align: center; }
+.instead { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-height: 100%; padding: 24px; color: var(--soft); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .instead > svg { width: 22px; height: 22px; color: var(--muted); }
-.instead b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.instead b { color: var(--ink); font-weight: 600; }
 .instead audio { width: min(420px, 100%); } .instead video { max-width: 100%; max-height: 100%; border-radius: 8px; }
 .cchips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
 .cchip { display: inline-flex; align-items: center; height: 28px; padding: 0 2px 0 0; border-radius: 6px; background: var(--sel); font-size: 12px; color: var(--ink); max-width: 100%; min-width: 0; }

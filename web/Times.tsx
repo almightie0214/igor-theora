@@ -63,9 +63,12 @@ function axisOf(spans: Stretch[]) {
 }
 
 const many = 100
+/** How the rows of each were left, as long as this page lives: the panel comes back to where it was scrolled, which may be among rows that were opened. */
+const left = new Map<string, {all: boolean; open: boolean}>()
 /** Where the time went: a row of bars for each kind of thing that took time, what they come to, and the same in words below. */
 export function Times({address, version, detail, fold}: {address: string; version: string | number; detail?: Detail; /** Keeps the words folded, where more stands below. */ fold?: boolean}) {
-  const read = useRead<Spans>(address, version), [picked, pick] = useState<{n: number}>(), [all, setAll] = useState(false), [open, setOpen] = useState(!fold)
+  const read = useRead<Spans>(address, version), [picked, pick] = useState<{n: number}>(), [{all, open}, setShown] = useState(() => left.get(address) ?? {all: false, open: !fold})
+  const show = (more: {all?: boolean; open?: boolean}) => { const now = {all, open, ...more}; left.set(address, now); setShown(now) }
   const rows = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const row = picked && rows.current?.querySelector<HTMLElement>(`[data-n="${picked.n}"]`)
@@ -82,18 +85,18 @@ export function Times({address, version, detail, fold}: {address: string; versio
   })
   const names = Object.fromEntries(kinds), hidden = all ? 0 : Math.max(0, spans.length - many)
   const list = <div className="time-rows" ref={rows}>
-    {hidden > 0 && <button type="button" className="btn" onClick={() => setAll(true)}>{say('앞선 {n}개 보기', {n: hidden.toLocaleString()})}</button>}
+    {hidden > 0 && <button type="button" className="btn" onClick={() => show({all: true})}>{say('앞선 {n}개 보기', {n: hidden.toLocaleString()})}</button>}
     {spans.slice(hidden).map((s, i) => <div key={hidden + i} data-n={hidden + i} className={picked?.n === hidden + i ? 'on' : undefined}>
       <time dateTime={s.start}>{stamp(s.start)}</time><span className="ell" title={s.label}>{s.label}</span><small>{names[s.kind]} · {short(s.to - s.from)}</small></div>)}</div>
   return <div className="times">
     <div className="lanes">{lanes.map(({kind, name, own}) => <Lane key={kind} name={name} kind={kind}>
       {own.map(s => <button type="button" key={s.n} tabIndex={-1} className={picked?.n === s.n ? 'on' : undefined} aria-label={s.label}
         style={{left: axis.at(s.from) + '%', width: axis.at(s.to) - axis.at(s.from) + '%'}} title={[stamp(s.start), s.label, short(s.to - s.from)].join(' · ')}
-        onClick={() => { setAll(true); setOpen(true); pick({n: s.n}) }}/>)}</Lane>)}
+        onClick={() => { show({all: true, open: true}); pick({n: s.n}) }}/>)}</Lane>)}
       <div className="scale" aria-hidden="true">{(axis.days ? [0, .5, 1] : [0, .25, .5, .75, 1]).map(part => <span key={part}>{stamp(axis.when(part))}</span>)}</div></div>
     <p>{lanes.map(({name, took}) => name + ' ' + short(took)).join(' · ')}{axis.less && <small>{say('아무것도 돌지 않은 시간은 줄여 그림')}</small>}</p>
     {!!read.data.fill && read.data.fill.length > 1 && <Fill fill={read.data.fill} at={axis.at} stamp={stamp}/>}
-    {fold ? <details className="blk" open={open} onToggle={e => setOpen(e.currentTarget.open)}><summary>{say('시간 순서 · {n}개', {n: spans.length.toLocaleString()})}</summary>{open && list}</details> : list}
+    {fold ? <details className="blk" open={open} onToggle={e => e.currentTarget.open !== open && show({open: e.currentTarget.open})}><summary>{say('시간 순서 · {n}개', {n: spans.length.toLocaleString()})}</summary>{open && list}</details> : list}
   </div>
 }
 

@@ -30,10 +30,6 @@
 .pagesay:has(> input) { flex-wrap: wrap; padding-bottom: 6px }
 .pagesay:has(> input) > span { flex-basis: 100%; padding-bottom: 0 }
 .pagesay > input { flex: 1; min-width: 80px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--recess); color: var(--ink); font: 13px var(--sans) }
-.pageblank { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: var(--soft); font-size: 13px; text-align: center }
-.pageblank > svg { width: 22px; height: 22px; color: var(--muted) }
-.pageblank > b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere }
-.pageblank > span { overflow-wrap: anywhere }
 /* The page waits for the answer and could not be drawn in a smaller room. */
 .pagesay.over { position: absolute; top: 0; right: 0; left: 0; z-index: 1; background: var(--raised) }
 .pagebody { position: relative; display: flex; flex: 1; min-height: 0 }

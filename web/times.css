@@ -1,5 +1,4 @@
-.times { padding:10px 14px 4px }
-.pbody .times { padding:0 0 10px }
+.times { padding:0 0 10px }
 .times .lanes { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; align-items:center; font-size:12px; color:var(--soft) }
 .times .lane { position:relative; height:20px; border-radius:4px; background:var(--bar-track); overflow:hidden }
 .times .lane button { position:absolute; top:3px; bottom:3px; min-width:3px; padding:0; border:0; border-radius:3px; background:var(--mark); cursor:pointer }
