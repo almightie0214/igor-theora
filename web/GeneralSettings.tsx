@@ -12,6 +12,7 @@ import { CheckSetting, ChoiceSetting, Setting } from './Setting'
 import { settingRows } from './settingRows'
 import { useViewWidth } from './useColumns'
 import { language, say } from './text'
+import { VoiceSettings } from './VoiceSettings'
 
 /** The screen, the conversations, and what is put away or deleted by itself. */
 export function GeneralSettings() {
@@ -27,6 +28,7 @@ export function GeneralSettings() {
       <Font of="font"/><Font of="mono"/>
     </section>
     <ChatSettings/>
+    <VoiceSettings/>
     <DesktopSettings/>
     <Cleanup/>
   </>

@@ -394,7 +394,7 @@ Copy-Item "$appHome\bin\theora-app.exe","$appHome\bin\theora-worker.exe" $bin
 $env:USERPROFILE = $env:HOME = Join-Path $root 'profile'
 New-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null
 New-Item -ItemType Directory -Force "$root\home\config" | Out-Null
-Set-Content "$root\home\config\desktop.json" '{"Hotkey":"off"}'
+Set-Content "$root\home\config\desktop.json" '{"Hotkey":"off","VoiceHotkey":"off"}'
 Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -RedirectStandardError "$root\measure.log"
 ```
 
@@ -403,3 +403,7 @@ Start-Process -FilePath $program -ArgumentList '--port 0 --measure 3' -Wait -Red
 </details>
 
 [![자동 검사](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
+
+### 대화의 음성 입력
+
+상단 마이크 단추 또는 Windows의 Ctrl+Alt+V로 현재 대화에 말할 수 있습니다. 음성 서버는 일반 설정에서 연결합니다. 호출어 대기와 낭독은 기기에서 동작하며, 메시지·권한 확인·기록은 일반 대화와 같은 경로를 사용합니다. 다른 프로젝트의 현황과 대화도 일반 대화의 작업 공간 도구로 조회·조율할 수 있습니다.

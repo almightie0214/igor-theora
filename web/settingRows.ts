@@ -17,6 +17,7 @@ export interface SettingRow {
 
 /** Every line of the settings. The sections draw their lines by these names, and finding a setting reads the same. */
 const table = {
+  voice: {section: 'general', name: say('음성 서버'), words: say('음성 받아쓰기 마이크')},
   accounts: {section: 'accounts', name: say('계정'), words: say('로그인 구독 키 api')},
   roles: {section: 'models', name: say('역할마다 쓸 모델'), words: say('구현 검토 판정 대화 대체')},
   used: {section: 'models', name: say('사용 모델'), words: say('목록 끄기 고르기')},
@@ -54,6 +55,7 @@ const table = {
   update: {section: 'general', name: say('업데이트'), words: say('새 판 버전 최신 설치'), here: inApp},
   quit: {section: 'general', name: say('창을 닫으면 끝내기'), words: say('트레이 종료'), here: inApp},
   startup: {section: 'general', name: say('로그인할 때 켜기'), words: say('자동 시작 부팅'), here: inApp},
+  voiceHotkey: {section: 'keys', name: say('어디서나 음성 모드 켜고 끄기'), words: say('음성 모드'), here: inApp},
   hotkey: {section: 'keys', name: say('어디서나 새 대화 부르기'), words: say('전역 핫키 단축키 hotkey'), here: inApp},
   pages: {section: 'general', name: say('패널 브라우저의 로그인과 저장된 자료'), words: say('쿠키 캐시 로그아웃 지우기'), here: inApp},
   browser: {section: 'general', name: say('브라우저로 열기'), words: say('크롬 엣지'), here: inApp},

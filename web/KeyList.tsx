@@ -25,16 +25,16 @@ const taker = (done: (key?: string) => void) => (e: KeyboardEvent) => {
 }
 
 /** The key that opens a new conversation from any program. Windows knows whether another one has it. */
-function Hotkey({hotkey, hotkeyError}: Desktop) {
+function Hotkey({hotkey, hotkeyError, voice = false}: Pick<Desktop, 'hotkey' | 'hotkeyError'> & {voice?: boolean}) {
   const [taking, setTaking] = useState(false), [refused, setRefused] = useState(false)
   useHeldKeys(taking ? taker(key => {
     setTaking(false)
     if (key === undefined) return
     setRefused(!!key && !reachable.test(key))
-    if (!key || reachable.test(key)) send('hotkey ' + (key || 'off'))
+    if (!key || reachable.test(key)) send((voice ? 'voice-hotkey ' : 'hotkey ') + (key || 'off'))
   }) : undefined)
   const problem = refused ? say('Ctrl, Alt, Shift 가운데 둘 이상과 글자, 숫자, F1~F12 가운데 하나를 함께 누르세요') : hotkeyError
-  return <Line name={settingRows.hotkey.name} note={problem && !taking && <small role="alert">{problem}</small>} taking={taking} value={hotkey} press={() => setTaking(true)} stop={() => setTaking(false)}/>
+  return <Line name={voice ? settingRows.voiceHotkey.name : settingRows.hotkey.name} note={problem && !taking && <small role="alert">{problem}</small>} taking={taking} value={hotkey} press={() => setTaking(true)} stop={() => setTaking(false)}/>
 }
 
 /** Every act with its key, each of which the person can change where there is a keyboard. */
@@ -63,9 +63,11 @@ export function KeyList({query}: {query: string}) {
       press={() => {setClash(undefined); setTaking(id)}} stop={() => setTaking(undefined)}/>
   }
   const sections = [...Object.entries(groups).map(([group, name]) => [name, listed.filter(id => actions[id].group === group && !isBare(id))] as const), [say('그 밖'), phone ? [] : listed.filter(isBare)] as const]
-  const anywhere = app && found(settingRows.hotkey.name, app.hotkey)
+  const chatKey = app && found(settingRows.hotkey.name, app.hotkey)
+  const voiceKey = app && found(settingRows.voiceHotkey.name, app.voiceHotkey ?? 'Ctrl+Alt+V')
+  const anywhere = chatKey || voiceKey
   return <div className="key-list"><div className="key-groups">
-    {anywhere && <section><h3>{say('어디서나')}</h3><Hotkey {...app}/></section>}
+    {anywhere && <section><h3>{say('어디서나')}</h3>{chatKey && app && <Hotkey {...app}/>} {voiceKey && app && <Hotkey voice hotkey={app.voiceHotkey ?? 'Ctrl+Alt+V'} hotkeyError={app.voiceHotkeyError}/>} </section>}
     {sections.map(([name, ids]) => ids.length > 0 && <section key={name}><h3>{name}</h3>{ids.map(line)}</section>)}
     {!anywhere && !listed.length && <p role="status">{say('찾은 것이 없습니다')}</p>}
   </div></div>

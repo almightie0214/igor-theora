@@ -8,23 +8,23 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .frame {
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
-  grid-template-rows: minmax(0, 1fr); /* All of the height, whatever else is put in the frame: a menu, a notice. */
+  grid-template-rows: auto minmax(0, 1fr); /* All of the height, whatever else is put in the frame: a menu, a notice. */
   overflow: clip; /* Not to be scrolled either, as it would be for a box that gets the focus in a panel still sliding in. */
   transition: grid-template-columns var(--t-slow) ease-out;
 }
 .frame.closed { grid-template-columns: var(--sw) minmax(0, 1fr) 0px }
 .frame.dragging { transition: none; cursor: col-resize; user-select: none }
-.side-wrap { grid-column: 1; grid-row: 1; min-height: 0; overflow: hidden }
+.side-wrap { grid-column: 1; grid-row: 1 / -1; min-height: 0; overflow: hidden }
 .side { width: var(--side-w); max-width: 100%; height: 100% }
 /* the footer menu reaches past a narrow sidebar */
 .side-wrap:has(.menu-pop) { overflow: visible; position: relative; z-index: 6 }
 .side-grip { position: absolute; top: 0; bottom: 0; left: calc(var(--sw) - 4px); width: 8px; cursor: col-resize; z-index: 3; touch-action: none; outline: 0 }
 .side-grip:hover, .side-grip:focus-visible, .dragging .side-grip { background: linear-gradient(var(--accent-fg), var(--accent-fg)) center / 2px 100% no-repeat }
 .side-hidden .side-wrap { visibility: hidden }
-.mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; grid-column: 2; grid-row: 1 }
+.mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; grid-column: 2; grid-row: 2 }
 /* While it slides open or shut its parts are as wide as they will be, so that no line breaks anew and no place in them moves. */
 .frame:not(.big) > .panel:not(.sheet) > :is(.openrow, .halves) { min-width: calc(var(--pw) - 1px) }
-.frame > .panel { grid-column: 3; grid-row: 1 }
+.frame > .panel { grid-column: 3; grid-row: 2 }
 /* What the overview lies over keeps its place and its scroll, and paints nothing. */
 .frame.covered > :is(.mid, .panel) { visibility: hidden }
 .closed .panel { visibility: hidden; transition: visibility 0s var(--t-slow) }
@@ -257,3 +257,8 @@ object.pdf { flex: 1; width: 100%; min-height: 0; border: 0 }
 .peek b { color: var(--ink) }
 .tip.code-tip { font: 11.5px/1.6 var(--mono); max-width: 420px; white-space: pre; overflow: hidden }
 .tip b { display: block; font: 600 12px var(--sans); margin-bottom: 4px }
+
+.frame:not(.voice-docked){grid-template-rows:0 minmax(0,1fr)}
+@media(max-width:759.98px){.frame.voice-docked>.panel.sheet{position:relative;inset:auto;grid-column:2;grid-row:2;min-height:0;height:100%}}
+
+@media(max-width:759.98px){.titlebar+.frame.voice-docked>.panel.sheet{top:auto}}

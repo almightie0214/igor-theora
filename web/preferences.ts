@@ -8,8 +8,10 @@ import type { Mode } from './theme'
 import { useRead } from './useRead'
 
 export type Accent = 'blue' | 'teal' | 'green' | 'violet' | 'pink' | 'orange'
+export interface VoiceSettings { speak_reply?: boolean; wake_word?: string; url?: string; model?: string; language?: string; silence_ms?: number; announce_alert?: boolean }
 /** What the person chose for the screens, the same on every device. */
 export interface Preferences {
+  voice?: VoiceSettings
   theme: Mode; language: string; favorites: string[]
   /** The colour of what is chosen or can be pressed, and the pair that marks added and removed lines. */
   accent: Accent; diff: 'green' | 'blue'

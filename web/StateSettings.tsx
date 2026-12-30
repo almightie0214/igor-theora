@@ -17,7 +17,7 @@ import { useRead } from './useRead'
 
 /** value: what there is. problem: why the person should mend it, and mend what the Windows app can do for the sandbox. */
 interface Check { name: string; value?: string; problem?: string; mend?: Repair }
-const names = {theora: 'Theora', files: say('설정 파일'), sandbox: say('샌드박스'), git: 'Git', node: 'Node.js', accounts: say('계정'), mcp: 'MCP', space: say('여유 공간')}
+const names = {theora: 'Theora', files: say('설정 파일'), sandbox: say('샌드박스'), git: 'Git', node: 'Node.js', accounts: say('계정'), mcp: 'MCP', voice: say('음성 서버'), space: say('여유 공간')}
 
 export function StateSettings({projects, problems, archive, go}: {projects: Project[]; problems?: Problems; archive: (kind: 'task' | 'conversation', id: string) => Promise<void>; go: (address: string) => void}) {
   const [round, setRound] = useState(0), [repair, setRepair] = useState<Repair>(), [report, setReport] = useState(false)
@@ -36,6 +36,7 @@ export function StateSettings({projects, problems, archive, go}: {projects: Proj
         problem && mend && <button type="button" className="s-text" onClick={() => setRepair(mend)}>{mend === 'register' ? say('다시 등록') : say('허용')}</button>}
       <IconButton name="more" label={say('샌드박스 메뉴')} disabled={!!repairing} onClick={e => openUnder(e.currentTarget, say('샌드박스'), [[
         {name: say('다시 등록'), icon: 'refresh', run: () => setRepair('register')}, {name: say('프로필 읽기 허용'), icon: 'eye', run: () => setRepair('profile')}]])}/></>
+    if (name === 'voice') return to(say('설정'), '/settings/general#voice')
     if (!problem) return null
     if (name === 'accounts') return to(say('로그인'), '/settings/accounts')
     if (name === 'mcp') return to(say('보기'), '/settings/mcp')

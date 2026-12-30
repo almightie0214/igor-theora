@@ -45,6 +45,7 @@ import { PullRow, PullWindow, canPull } from './Pull'
 import { WaitingWords } from './WaitingWords'
 import { WordBox } from './WordBox'
 import { toast } from './Toast'
+import { Dictation } from './Dictation'
 
 const PastWords = lazy(() => import('./PastWords'))
 const Allowed = lazy(() => import('./Allowed'))
@@ -306,6 +307,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       {view && <ContextRing view={view}/>}
       <IconButton name={wide ? 'min' : 'max'} label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={() => {setWide(!wide); back()}}/>
       <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
+      <Dictation disabled={locked} insert={words => { const before = draft.read().words.text; draft.type(before + (before && !/\s$/.test(before) ? ' ' : '') + words); back() }}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
       {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
       {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={unready} onClick={() => void send('stay')}/>}
