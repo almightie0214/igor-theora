@@ -167,3 +167,44 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   expect(Array.from(document.querySelectorAll('.chat .msg:not(.me) p'),p => p.textContent).slice(-2)).toEqual(['봄에는 씨앗을 심어요.','여름에는 물을 줘요.'])
 })
+
+it('새 탭 생성과 대화 드래그 분할에 애니메이션을 적용하고 동작 줄이기 설정을 따른다', async () => {
+  const animated: HTMLElement[] = []
+  const origAnimate = HTMLElement.prototype.animate
+  HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement) { animated.push(this); return {} as Animation })
+  try {
+    const first = conversation({id: 'spring', title: '봄'})
+    const second = conversation({id: 'autumn', title: '가을'})
+    const third = conversation({id: 'winter', title: '겨울'})
+    await open(first)
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 't', code: 'KeyT', altKey: true, bubbles: true, cancelable: true}))
+    await element('.tabs')
+    const autumnRow = await element('[data-place="' + second + '"]')
+    autumnRow.dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}))
+    await vi.waitFor(() => expect(document.querySelectorAll('.tabs > .tab')).toHaveLength(3))
+    expect(animated.some(el => el.classList.contains('tab'))).toBe(true)
+    const panes = await element('.panes')
+    vi.spyOn(panes, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 600))
+    const data = {types: ['application/x-theora-place'], dropEffect: 'none', getData: () => first}
+    const dragOver = new Event('dragover', {bubbles: true, cancelable: true})
+    Object.defineProperties(dragOver, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
+    panes.dispatchEvent(dragOver)
+    await element('.dropzone', '오른쪽에 열기')
+    animated.length = 0
+    const drop = new Event('drop', {bubbles: true, cancelable: true})
+    Object.defineProperties(drop, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
+    panes.dispatchEvent(drop)
+    await element('.panes.two')
+    expect(animated.some(el => el.classList.contains('main'))).toBe(true)
+    // With prefers-reduced-motion, new tabs skip script animations.
+    const match = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation(q => q === '(prefers-reduced-motion: reduce)' ? {...match(q), matches: true} as MediaQueryList : match(q))
+    animated.length = 0
+    const winterRow = await element('[data-place="' + third + '"]')
+    winterRow.dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}))
+    await vi.waitFor(() => expect(document.querySelectorAll('.tabs > .tab')).toHaveLength(3))
+    expect(animated).toHaveLength(0)
+  } finally {
+    HTMLElement.prototype.animate = origAnimate
+  }
+})

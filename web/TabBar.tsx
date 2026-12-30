@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react'
 import { tip } from './actions'
 import { pageDragType, placeType } from './Attachments'
 import { Dot, type Attention } from './attention'
@@ -46,6 +46,27 @@ export function useTabDrop(count: number, move: (held: string, to: number) => vo
   }}
 }
 
+/** Animates newly added tabs and FLIP-glides sibling tabs when the tab order or count changes. */
+function useTabMotion(box: RefObject<HTMLDivElement | null>, order: string) {
+  const prev = useRef<Map<string, DOMRect>>(undefined)
+  useLayoutEffect(() => {
+    const list = box.current
+    if (!list) return
+    const items = [...list.querySelectorAll<HTMLElement>(':scope > .tab[data-tab-id]')]
+    const next = new Map(items.map(el => [el.dataset.tabId!, el.getBoundingClientRect()]))
+    if (prev.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const opts = {duration: 180, easing: 'cubic-bezier(.22, 1, .36, 1)'}
+      for (const el of items) {
+        if (typeof el.animate !== 'function') continue
+        const id = el.dataset.tabId!, was = prev.current.get(id), curr = next.get(id)!
+        if (!was) el.animate([{opacity: 0, transform: 'translateX(-10px) scale(.94)'}, {opacity: 1, transform: 'none'}], opts)
+        else if (Math.abs(was.left - curr.left) > 1) el.animate([{transform: `translateX(${was.left - curr.left}px)`}, {transform: 'none'}], opts)
+      }
+    }
+    prev.current = next
+  }, [box, order])
+}
+
 /** The open tabs, in the place of the name of the one conversation. */
 export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, hold, spot}, pick, close, add}: {
   layout: Layout; /** The overview lies over what they show. */ covered: boolean
@@ -55,6 +76,7 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
 }) {
   const box = useRef<HTMLDivElement>(null)
   const {open, renaming, menu} = useContext(Rows)
+  useTabMotion(box, tabs.map(({sides}) => about(sides[0]).id).join('\0'))
   // The first size it tells is the one it has now.
   useLayoutEffect(() => {
     const resize = new ResizeObserver(() => { box.current!.querySelector('.tab.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'}) })
@@ -78,7 +100,7 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
     <div className="tabs" role="tablist" aria-label={say('열어 둔 대화')} ref={box} onWheel={e => { box.current!.scrollLeft += e.deltaY || e.deltaX }}>
       {tabs.map(({sides, on}, i) => {
         const here = i === at && !covered, name = about(sides[0]).id
-        return <div key={name} role="presentation" draggable={!renaming}
+        return <div key={name} data-tab-id={name} role="presentation" draggable={!renaming}
           className={['tab', here && 'on', sides.length > 1 && 'duo', held === name && 'drag', spot === i ? 'before' : spot === tabs.length && i === spot - 1 && 'after'].filter(Boolean).join(' ')}
           onMouseDown={e => { if (e.button === 1) e.preventDefault() }} onAuxClick={e => { if (e.button === 1) close(i) }}
           onDragStart={e => {
