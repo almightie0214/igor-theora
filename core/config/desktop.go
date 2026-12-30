@@ -13,7 +13,8 @@ type Desktop struct {
 	X, Y, Width, Height    int
 	Maximised, QuitOnClose bool
 	// Empty for the usual key, or off.
-	Hotkey string
+	Hotkey      string
+	VoiceHotkey string
 	// How large the window shows the console; 0 for the size it has by itself.
 	Zoom float64
 }

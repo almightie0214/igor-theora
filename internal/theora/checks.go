@@ -12,10 +12,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/speech"
 )
 
 // check is one thing that Theora needs. Value is what there is, and Problem why the person should mend it.
@@ -57,9 +59,9 @@ func (a *consoleAPI) revealSettings(r *http.Request) (any, error) {
 func (a *consoleAPI) checks(ctx context.Context) []check {
 	list := []check{
 		{Name: "theora", title: "Theora"}, {Name: "files", title: lang.Say("설정 파일")}, {Name: "sandbox", title: lang.Say("샌드박스")}, {Name: "git", title: "Git"}, {Name: "node", title: "Node.js"},
-		{Name: "accounts", title: lang.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "space", title: lang.Say("여유 공간")},
+		{Name: "accounts", title: lang.Say("계정")}, {Name: "mcp", title: "MCP"}, {Name: "voice", title: lang.Say("음성 서버")}, {Name: "space", title: lang.Say("여유 공간")},
 	}
-	look := []func(context.Context, *check) error{a.checkTheora, a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkSpace}
+	look := []func(context.Context, *check) error{a.checkTheora, a.checkFiles, checkSandbox, checkGit, checkNode, a.checkAccounts, a.checkMCP, a.checkVoice, a.checkSpace}
 	var group sync.WaitGroup
 	for i := range list {
 		group.Go(func() {
@@ -187,6 +189,26 @@ func (a *consoleAPI) checkMCP(_ context.Context, c *check) error {
 	}
 	c.Value = lang.Say("%d개", n)
 	c.Problem = strings.Join(broken, ", ")
+	return nil
+}
+
+func (a *consoleAPI) checkVoice(ctx context.Context, c *check) error {
+	console, err := config.ReadConsole(a.home)
+	if err != nil {
+		return nil
+	}
+	if strings.TrimSpace(console.Voice.URL) == "" {
+		c.Value = lang.Say("설정 안 함")
+		return nil
+	}
+	if !speech.IsLoopback(console.Voice.URL) {
+		c.Value = lang.Say("설정됨")
+		return nil
+	}
+	if err := speech.Probe(ctx, console.Voice.URL); err != nil {
+		return err
+	}
+	c.Value = lang.Say("연결됨")
 	return nil
 }
 
