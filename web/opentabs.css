@@ -68,8 +68,6 @@
 /* A file and the tree of its project. A narrow panel has the tree over the file. */
 .fmain { display: flex; flex: 1; min-width: 0; min-height: 0 }
 .fcont { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
-/* Why a file could not be read stands over what was read before, which keeps the one place that is scrolled. */
-.fcont > .interp { min-height: 0; margin: 10px 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 .fmain.over > .fcont { display: none }
 .tree { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0 }
 .fmain.beside > .tree { flex: 0 0 220px; border-right: 1px solid var(--line) }
