@@ -17,8 +17,8 @@
 .times .fill path { fill:none; stroke:var(--accent-fg); stroke-width:2; stroke-linejoin:round; vector-effect:non-scaling-stroke }
 .times .fill .floor { stroke:var(--line); stroke-width:1 }
 .times .fill i { position:absolute; top:0; bottom:0 }
-.times .fill b { position:absolute; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:var(--accent-fg); box-shadow:0 0 0 2px var(--bg); visibility:hidden }
-.times .fill i:is(:hover,:last-of-type) b { visibility:visible }
+.times .fill b { position:absolute; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:var(--accent-fg); box-shadow:0 0 0 2px var(--bg); opacity:0 }
+.times .fill i:is(:hover,:last-of-type) b { opacity:1 }
 .time-rows { border-top:1px solid var(--line); font-size:13px }
 .blk .time-rows { padding:0 10px }
 .time-rows>.btn { margin:6px 0 }

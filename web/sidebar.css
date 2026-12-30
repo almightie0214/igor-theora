@@ -1,6 +1,6 @@
 /* The list of conversations and Tasks beside every screen. */
 .task-scroll { padding-bottom: 12px }
-.shead.section { min-height: 24px }
+.shead.section { min-height: 24px; padding-right: 2px }
 .sfold { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; min-width: 0 }
 .sfold > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .sfold svg.i { width: 12px; height: 12px; opacity: 0; color: var(--muted) }
@@ -22,7 +22,7 @@
 .srow .l2 .sep { padding: 0 4px }
 .srow .l2 .branch svg.i { color: inherit }
 /* starts a conversation in the project a part of the list is about */
-.frame .shead .ib { width: 22px; min-width: 22px; height: 22px; margin: -2px 0 }
+.frame .shead .ib { width: 24px; min-width: 24px; height: 24px; margin: -2px 0 }
 @media (hover: hover) { .frame section:not(:hover, :focus-within) > .shead .ib { opacity: 0 } }
 @media (max-width: 759.98px) { .frame .shead .ib { width: 44px; height: 32px; min-height: 32px } }
 /* how the list looks */
