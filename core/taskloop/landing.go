@@ -210,20 +210,17 @@ func (r *run) rejectLanding(cause error) error {
 }
 
 func (r *run) publish(ctx context.Context, t targetBase) (bool, error) {
-	latest, err := r.target(ctx)
-	if err != nil {
-		return false, r.rejectLanding(err)
-	}
-	if latest.binding(r.task.Base) != r.landing.Target {
+	err := r.unmoved(ctx, t)
+	if errors.Is(err, errStale) {
 		if err = r.rejectLanding(nil); err != nil {
 			return false, err
 		}
-		if latest.address != t.address {
-			return false, errDestination
-		}
 		return r.moved()
 	}
-	if err = r.opts.budget.allowed(); err != nil {
+	if err == nil {
+		err = r.opts.budget.allowed()
+	}
+	if err != nil {
 		return false, r.rejectLanding(err)
 	}
 	if t.origin {
@@ -241,6 +238,29 @@ func (r *run) publish(ctx context.Context, t targetBase) (bool, error) {
 	}
 	return r.finishPublished(ctx, t)
 }
+
+// unmoved looks once more, just before the push, at what the push itself does not check: the local base and the address.
+// Whether the remote branch moved is for the push to tell, which names the commit that it expects there.
+func (r *run) unmoved(ctx context.Context, t targetBase) error {
+	local, err := userValue(ctx, r.task.Repo, "rev-parse", "--verify", "refs/heads/"+r.task.Base)
+	if err != nil {
+		return err
+	}
+	if t.origin {
+		address, _, err := gitops.PushAddress(ctx, r.task.Repo)
+		if err != nil {
+			return err
+		}
+		if address != t.address {
+			return errDestination
+		}
+	}
+	if local != t.local {
+		return errStale
+	}
+	return nil
+}
+
 func (r *run) finishPublished(ctx context.Context, t targetBase) (bool, error) {
 	err := r.finishLanding(context.WithoutCancel(ctx), t, false)
 	if !t.origin && err != nil && r.landing.Push == "rejected" {
@@ -353,7 +373,7 @@ func (r *run) makeLanding(ctx context.Context, a approval) error {
 	oid := r.landing.Commit
 	if oid == "" || r.landing.Target != a.Target {
 		var err error
-		oid, err = r.store.Land(ctx, r.current, r.parent, "Theora: "+r.task.ID, r.ident, r.heads.parents()...)
+		oid, err = r.store.Land(ctx, a.Tree, "Theora: "+r.task.ID, r.ident, a.Parents...)
 		if err != nil {
 			return err
 		}

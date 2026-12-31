@@ -8,6 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -164,13 +165,7 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 	if err != nil || !t.origin {
 		return t, err
 	}
-	if err := fetchBase(ctx, repo, r.task.Base); err != nil {
-		return t, lang.Errorf("origin의 대상 브랜치를 가져올 수 없습니다")
-	}
-	t.remote, err = userValue(ctx, repo, "rev-parse", "--verify", originRef+r.task.Base)
-	if err == nil {
-		t.address, err = r.destination(ctx, t.remote)
-	}
+	t.address, t.remote, err = r.remoteBase(ctx)
 	if err != nil || t.local == t.remote {
 		return t, err
 	}
@@ -185,6 +180,40 @@ func (r *run) target(ctx context.Context) (targetBase, error) {
 		t.heads.Remote = t.remote
 	}
 	return t, err
+}
+
+// remoteBase gives where a push goes and the commit of the base branch there, which the repository then holds. Nothing is
+// fetched when it already does. An origin that is fetched from elsewhere has to be at the same commit.
+func (r *run) remoteBase(ctx context.Context) (address, commit string, err error) {
+	repo, tracking := r.task.Repo, originRef+r.task.Base
+	address, _, err = gitops.PushAddress(ctx, repo)
+	if err != nil {
+		return "", "", err
+	}
+	commit, err = r.readRemote(ctx, address)
+	if err != nil {
+		return "", "", err
+	}
+	source, err := userValue(ctx, repo, "remote", "get-url", "--all", "origin")
+	if err != nil {
+		return "", "", err
+	}
+	if filepath.Clean(source) == filepath.Clean(address) { // The address of a folder is as this disk writes it.
+		if held, err := userValue(ctx, repo, "rev-parse", "--verify", "--quiet", tracking); err == nil && held == commit {
+			return address, commit, nil
+		}
+	}
+	if err := fetchBase(ctx, repo, r.task.Base); err != nil {
+		return "", "", lang.Errorf("origin의 대상 브랜치를 가져올 수 없습니다")
+	}
+	fetched, err := userValue(ctx, repo, "rev-parse", "--verify", tracking)
+	if err != nil {
+		return "", "", err
+	}
+	if fetched != commit {
+		return "", "", lang.Errorf("전송 대상의 브랜치를 확인할 수 없거나 가져온 커밋과 다릅니다")
+	}
+	return address, commit, nil
 }
 
 // A conflicted merge still produces a complete tree, including marker blobs.
@@ -229,7 +258,7 @@ func (r *run) checkParents(ctx context.Context, commits ...string) error {
 	if len(r.task.Exclude) == 0 {
 		return nil
 	}
-	for _, oid := range commits {
+	for _, oid := range slices.Compact(slices.Sorted(slices.Values(commits))) {
 		paths, err := r.git.run(ctx, r.exportDir(), nil, "ls-tree", "-rz", "--name-only", oid)
 		if err != nil {
 			return err

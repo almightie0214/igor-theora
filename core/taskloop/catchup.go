@@ -95,15 +95,15 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	old, err := r.store.CommitExport(ctx, r.base, r.parent, "Theora: 이전 기준")
+	old, _, err := r.store.CommitExport(ctx, r.base, r.parent, "Theora: 이전 기준")
 	if err != nil {
 		return nil, err
 	}
-	ours, err := r.store.CommitExport(ctx, candidate, r.parent, "Theora: 후보")
+	ours, _, err := r.store.CommitExport(ctx, candidate, r.parent, "Theora: 후보")
 	if err != nil {
 		return nil, err
 	}
-	theirs, err := r.store.CommitExport(ctx, base, parent, "Theora: 새 기준")
+	theirs, _, err := r.store.CommitExport(ctx, base, parent, "Theora: 새 기준")
 	if err != nil {
 		return nil, err
 	}

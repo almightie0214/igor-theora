@@ -40,11 +40,7 @@ func (r *run) invalidate() error {
 }
 func (r *run) preview(ctx context.Context, t targetBase) (approval, error) {
 	var a approval
-	oid, err := r.store.CommitExport(ctx, r.current, r.parent, "Theora: 검토")
-	if err != nil {
-		return a, err
-	}
-	tree, err := r.git.value(ctx, r.exportDir(), "rev-parse", oid+"^{tree}")
+	_, tree, err := r.store.CommitExport(ctx, r.current, r.parent, "Theora: 검토")
 	if err != nil {
 		return a, err
 	}
