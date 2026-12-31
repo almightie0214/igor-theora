@@ -148,7 +148,14 @@ func (a *fixtureAgent) start() bool {
 		case "logout":
 			mustFixture(os.Remove(marker))
 		case "usage --json":
-			fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"},{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56}]},{"name":"Claude and GPT models","buckets":[{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1},{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1}]}]}}}`)
+			// The answer waits for the address the test left, as the real command takes seconds.
+			if held, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "usage-held")); err == nil {
+				resp, err := http.Get(string(held))
+				mustFixture(err)
+				resp.Body.Close()
+			}
+			// The weekly window comes first, as agy writes it.
+			fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1}]}]}}}`)
 		case "acp --disable-telemetry":
 			return true
 		default:

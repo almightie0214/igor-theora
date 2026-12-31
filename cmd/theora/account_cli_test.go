@@ -191,6 +191,9 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	}
 	var unavailable atomic.Bool
 	started, release := make(chan struct{}, 1), make(chan struct{})
+	// Both accounts are asked at once: neither gets an answer before the other has asked.
+	var asked atomic.Int32
+	both := make(chan struct{})
 	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
 			if !holdProvider(t, r, started, release) {
@@ -201,6 +204,14 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		}
 		if r.Host+r.URL.Path != "inference.coralbricks.ai/v1/quota" {
 			http.NotFound(w, r)
+			return
+		}
+		if asked.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+		case <-r.Context().Done():
 			return
 		}
 		balance := "19.50"

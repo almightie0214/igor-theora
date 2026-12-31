@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -70,23 +71,27 @@ func (f accountFile) cliInfo(p codex.Provider) AccountInfo {
 	return info
 }
 
-// Probe official commands only on user status requests. Custom agents authenticate externally.
+// Probe official commands only on user status requests, all at once. Custom agents authenticate externally.
 func (registry Registry) AccountStatus(ctx context.Context, dir string) (rows []AccountInfo, warning, err error) {
 	rows, warning, err = registry.Accounts(dir)
+	var wg sync.WaitGroup
 	for i, v := range rows {
 		if v.Kind != "cli" || strings.HasPrefix(v.Provider, "acp:") || v.AuthError != nil {
 			continue
 		}
 		p, _ := registry.Find(v.Provider)
 		cmd := agentcli.Command{Provider: p, Home: cliHome(dir, p.ID, v.Key)}
-		if e := withCLIAccount(ctx, cmd, func() error {
-			var err error
-			rows[i].Email, err = cmd.Status(ctx)
-			return err
-		}); e != nil {
-			rows[i].AuthError = lang.Errorf("%s 로그인 상태 확인 실패: %w", p.ID, e)
-		}
+		wg.Go(func() {
+			if e := withCLIAccount(ctx, cmd, func() error {
+				var err error
+				rows[i].Email, err = cmd.Status(ctx)
+				return err
+			}); e != nil {
+				rows[i].AuthError = lang.Errorf("%s 로그인 상태 확인 실패: %w", p.ID, e)
+			}
+		})
 	}
+	wg.Wait()
 	return rows, warning, err
 }
 
