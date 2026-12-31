@@ -181,7 +181,8 @@ const timer = setInterval(() => {
 	provider := make(chatProvider)
 	s := chatControlled(t, repo, provider)
 	s.sendMessage(s.path, "Print the book.")
-	press, late := testdir.Call("shell", "command", "node press.cjs"), testdir.Call("write", "path", "late.txt", "content", "late")
+	// Some versions of Node warn of the proxy of the sandbox, which would be the last line instead.
+	press, late := testdir.Call("shell", "command", "node --no-warnings press.cjs"), testdir.Call("write", "path", "late.txt", "content", "late")
 	receive(t, provider, s.events, "the command").reply <- testdir.Reply(press, late)
 	s.call("POST", s.chatAskPath("shell"), conversation.Answer{Decision: "allow_once"}, 200)
 	waitConsole(t, s.events, "output of the command", func() bool {
