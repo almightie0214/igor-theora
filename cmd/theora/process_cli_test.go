@@ -260,6 +260,22 @@ func TestProcessConsoleLogin(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("cross-origin change: %s", responseDetail(resp))
 	}
+	// The cookie now belongs to this console, but the open page was editing on another one.
+	change, err := http.NewRequestWithContext(t.Context(), http.MethodPut, c.base+"/api/drafts", strings.NewReader(`{"input":{"text":"private"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.Header.Set("Content-Type", "application/json")
+	change.Header.Set("Origin", c.base)
+	change.Header.Set("Theora-Console", "previous")
+	result, err := c.client.Do(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Body.Close()
+	if result.StatusCode != http.StatusUnauthorized {
+		t.Errorf("draft from a different console: %s", result.Status)
+	}
 	checkOtherSites(t, c)
 	checkUnusedLogin(t, c, profile)
 }
@@ -317,6 +333,10 @@ func checkLoginReason(t *testing.T, c *testConsole, address, cookie, want string
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || !bytes.Contains(body, []byte(want)) || !bytes.Contains(body, []byte("개발용")) || !bytes.Contains(body, []byte("theora console link")) {
 		t.Errorf("login instructions without %q: %s", want, body)
+	}
+	page := address == c.base+"/" || address == c.base+"/c/spring"
+	if bytes.Contains(body, []byte("다시 확인")) != page || bytes.Contains(body, []byte("<script")) != page || bytes.Contains(body, []byte(`id="root"`)) {
+		t.Error("only a console page should offer to check again, without serving the console")
 	}
 }
 
@@ -407,6 +427,7 @@ func checkAdditionalLogin(t *testing.T, c *testConsole, profile string) {
 		t.Error("a signed-in browser could not open its used address again")
 	}
 	checkLoginReason(t, c, c.base+"/", "", "이 브라우저에 로그인 정보가 없습니다")
+	checkLoginReason(t, c, c.base+"/c/spring", "", "이 브라우저에 로그인 정보가 없습니다")
 	checkLoginReason(t, c, c.base+"/api/health", "other", "이 콘솔과 맞지 않습니다")
 	out, err := childCLI(t, c.home, profile, "", "console", "link").Output()
 	if err != nil {

@@ -6,6 +6,7 @@ import type { Mode } from './conversation'
 import { renamed } from './page'
 import { say } from './text'
 import { toast } from './Toast'
+import { afterLogin, LoginRefused, unsaved } from './login'
 
 /** A file attached to words not sent yet. It went to the server when it was attached. */
 export interface DraftFile { name: string; stored: string }
@@ -101,7 +102,8 @@ class Draft {
   }
 
   /** Reads what another device or an earlier visit left. Words typed here and not saved yet stay, and the others wait aside. */
-  load = () => this.run(async () => {
+  load = () => this.run(() => this.readLatest())
+  private async readLatest() {
     const {input, stash, start} = await request<Kept>(this.path + (this.task ? '?task=' + encodeURIComponent(this.task) : this.number ? '?box=' + this.number : ''))
     this.numbered(input.id)
     if (start && JSON.stringify(this.state.start) === this.chosen) {
@@ -115,7 +117,7 @@ class Draft {
       else if (theirs !== this.kept && hasWords(words)) return this.put({stash: words})
     }
     this.kept = theirs
-  })
+  }
 
   private saveSoon() {
     clearTimeout(this.timer)
@@ -134,11 +136,22 @@ class Draft {
   /** Forgets what was chosen in an empty box. */
   restart = (project?: string) => this.set({start: project === undefined ? {} : {project}})
 
+  dirty() {
+    const {words, start} = this.state
+    return JSON.stringify(words) !== this.kept || hasWords(words) && JSON.stringify(start) !== this.chosen
+  }
   save = () => {
     clearTimeout(this.timer)
     this.run(async () => {
-      const {words, start} = this.state
-      if (JSON.stringify(words) !== this.kept || hasWords(words) && JSON.stringify(start) !== this.chosen) await this.put()
+      if (!this.dirty()) return
+      try { await this.put() }
+      catch (err) {
+        if (!(err instanceof LoginRefused)) throw err
+        this.set({error:unsaved})
+        await afterLogin()
+        await this.readLatest()
+        if (this.dirty()) await this.put()
+      }
     })
   }
   /** Saves and waits until the server has the words, or could not take them. */
@@ -254,6 +267,7 @@ export function draftOf(conversation: string) {
 }
 
 const starts: Draft[] = []
+export const hasUnsavedDraft = () => [...starts, ...drafts.values()].some(d => d.dirty())
 /** The words for a new conversation by their number, or by the Task it is about. Zero is the one box the server has not
  * numbered yet: an empty one, or one whose words it does not have. */
 export function startOf(number: number, task = '') {

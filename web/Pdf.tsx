@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { errorText } from './api'
+import { consoleFetch } from './login'
 import { Loading } from './Loading'
 import { say } from './text'
 
@@ -11,7 +12,7 @@ export function Pdf({url, name}: {url: string; name: string}) {
     if (!able) return
     const leaving = new AbortController()
     let mine = ''
-    fetch(url, {signal: leaving.signal}).then(async r => {
+    consoleFetch(url, {signal: leaving.signal}).then(async r => {
       if (!r.ok) throw new Error(await r.text())
       const blob = await r.blob()
       if (!leaving.signal.aborted) setMade({url: mine = URL.createObjectURL(blob)})

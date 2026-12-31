@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText } from './api'
+import { consoleFetch } from './login'
 import { IconButton } from './icons'
 import { Pdf } from './Pdf'
 import { withSecrets } from './Secret'
@@ -31,7 +32,7 @@ export function TextWindow({file, close, unfold}: {file: Attached; close: () => 
   const [error, setError] = useState('')
   useEffect(() => {
     const leaving = new AbortController()
-    fetch(file.url, {signal: leaving.signal}).then(async r => {
+    consoleFetch(file.url, {signal: leaving.signal}).then(async r => {
       const body = await r.text()
       if (!r.ok) throw new Error(body)
       setText(body)

@@ -20,7 +20,8 @@ import { living, type Conversation } from './conversation'
 import { readOver, readScreen, type Screen } from './route'
 import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
 import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
-import { loginNotice, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
+import { loginNotice, onLoginChange, checkLogin, unsaved } from './login'
+import { type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { useZoom } from './useZoom'
 import { Tips } from './Tips'
@@ -49,7 +50,7 @@ import { GeneralSettings } from './GeneralSettings'
 import { VoiceBar } from './VoiceBar'
 import { useVoice } from './useVoice'
 import { PreferencesContext, useSavedPreferences } from './preferences'
-import { draftOf, emptyStart, hasWords, startOf, type Unsent } from './draft'
+import { draftOf, emptyStart, hasUnsavedDraft, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
 import { ProblemBanners, type Problems } from './Problems'
 import { rereadPulls } from './pulls'
@@ -579,11 +580,25 @@ function App({desktop}: {desktop: boolean}) {
   </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>
 }
 
+function LoginCheck() {
+  const notice = useSyncExternalStore(onLoginChange, loginNotice)
+  const box = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = box.current
+    if (!dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [!!notice])
+  if (!notice) return null
+  return <dialog className="login-required" ref={box} aria-label={say('연결#상태')} onCancel={event => event.preventDefault()}>
+    <div className="banner" role="alert"><b>{say('연결#상태')}</b><span className="bt">{notice.message}</span></div>
+    {!notice.checking && <>{hasUnsavedDraft() && <p>{unsaved}</p>}<button className="btn primary" onClick={() => void checkLogin()}>{say('다시 확인')}</button></>}
+  </dialog>
+}
+
 function Console() {
-  const loginMessage = useSyncExternalStore(onLoginRequired, loginNotice)
   useDesktop()
   const desktop = inApp()
-  if (loginMessage) return <>{desktop && <TitleBar/>}<main className="login-required"><div className="banner" role="alert"><b>{say('연결#상태')}</b><span>{loginMessage}</span></div></main></>
-  return <Guard name="Theora" page={words => <>{desktop && <TitleBar/>}<main className="login-required">{words}</main></>}><App desktop={desktop}/></Guard>
+  return <><Guard name="Theora" page={words => <>{desktop && <TitleBar/>}<main className="login-required">{words}</main></>}><App desktop={desktop}/></Guard><LoginCheck/></>
 }
 createRoot(document.getElementById('root')!).render(<Console/>)

@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { errorText } from './api'
+import { consoleFetch } from './login'
 import type { DiagramReply, DiagramRequest } from './drawing'
 import { CopyButton, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
@@ -11,7 +12,7 @@ let page: Promise<Window> | undefined
 /** The page that draws. It is made with the first diagram and stays: loading it is the slow part. */
 function drawingPage() {
   // The console lets no frame go to an address, so that a drawing cannot take its own elsewhere: this one gets its words.
-  return page ??= fetch('/diagram.html').then(async answer => {
+  return page ??= consoleFetch('/diagram.html').then(async answer => {
     if (!answer.ok) throw new Error('HTTP ' + answer.status)
     return answer.text()
   }).then(words => new Promise<Window>((resolve, reject) => {

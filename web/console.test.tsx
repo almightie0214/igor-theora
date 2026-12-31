@@ -1738,12 +1738,54 @@ it('시작 정리에서 실패한 폴더마다 승인 단추를 보이고 처리
   await vi.waitFor(() => expect(document.querySelector('.cleanup-grant')).toBeNull())
 })
 
+it('대화를 한 번 읽지 못해도 로그인 확인 뒤 같은 창에서 최신 답을 표시한다', async () => {
+  await open(conversation({}))
+  const path = '/api/conversations/spring?refresh=1'
+  let checks = 0
+  reply('/api/health', () => { checks++; return Response.json({ok:true}) })
+  const latest = await (await fetch('/api/conversations/spring')).json()
+  reply(path, () => {
+    reply(path, {...latest, stream:[{text:'이어지는 답변',at:stamp}]})
+    return Response.json({error:'QR 로그인'}, {status:401})
+  })
+  sendEvent('list',{conversation:'spring'})
+  await visible('main p', '이어지는 답변')
+  expect(checks).toBeLessThanOrEqual(1)
+  expect(document.querySelector('.login-required')).toBeNull()
+})
+
+it('복귀 중 함께 거절된 조회는 한 번만 확인하고 통신 장애 때는 로그인 대신 다시 확인한다', async () => {
+  await open(conversation({}))
+  const denied = () => Response.json({error:'QR 로그인'}, {status:401})
+  let checks = 0
+  reply('/api/health', () => { checks++; throw new TypeError('offline') })
+  reply('/api/unsent', denied)
+  reply('/api/conversations', denied)
+  sendEvent('list', {})
+  await visible('.login-required', '연결 실패')
+  expect(document.body.textContent).not.toContain('QR 로그인')
+  expect(checks).toBe(1)
+  reply('/api/health', {ok:true})
+  reply('/api/unsent', [])
+  reply('/api/conversations', [])
+  conversation({stream:[{text:'연결이 돌아왔다',at:stamp}]})
+  ;(await button('다시 확인')).click()
+  await visible('main p', '연결이 돌아왔다')
+  expect(document.querySelector('.login-required')).toBeNull()
+})
+
 it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시한다', async () => {
   await open(conversation({items:[]}))
   const message = '시험 콘솔의 새 주소를 받으세요. 폰용 코드도 새로 발급됩니다.'
   reply('/api/health', () => Response.json({error:message}, {status:401}))
   sendEvent('settings', {})
   await visible('.login-required [role="alert"]', message)
+  reply('/api/health',{ok:true})
+  ;(await button('다시 확인')).click()
+  await vi.waitFor(() => expect(document.querySelector('.login-required')).toBeNull())
+  conversation({stream:[{text:'새 소식',at:stamp}]})
+  sendEvent('list',{conversation:'spring'})
+  await visible('main p','새 소식')
 })
 
 it('업데이트는 단추를 눌러야 시작하고, 하던 일이 있으면 무엇인지 보이고 묻는다', async () => {

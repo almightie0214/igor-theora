@@ -1,8 +1,15 @@
 import { useSyncExternalStore } from 'react'
 import { request } from './api'
+import { afterLogin, LoginRefused } from './login'
 import { readOver, readScreen } from './route'
 import { addressOf, blank, go, inUse, isLayout, lookOf, narrow, rename, shownTab, shut, type Layout, type Look } from './tabs'
 import { toastFailure } from './Toast'
+
+// A successful load ends the login page's single automatic reload for this history entry.
+if (history.state?.checkedLogin) {
+  const {checkedLogin, ...rest} = history.state
+  history.replaceState(Object.keys(rest).length ? rest : null, '')
+}
 
 // The window: its layout once that is known, what lies over it, and the place in the conversation the address names.
 interface Page { layout?: Layout; now: boolean; schedules: boolean; settings?: ReturnType<typeof readOver>['settings']; hash: string }
@@ -39,12 +46,19 @@ export function look(layout = page.layout) {
 
 // What the server has, as far as this window knows, and the save that waits for the person to stop going from one to another.
 let saved = '', waiting = 0
-function save() {
+async function save(retry = true) {
   clearTimeout(waiting)
   waiting = 0
   const body = JSON.stringify(page.layout)
   if (!page.layout || body === saved) return
-  request('/api/layouts/' + screen, page.layout, undefined, 'PUT', true).then(() => { saved = body }, toastFailure)
+  try {
+    await request('/api/layouts/' + screen, page.layout, undefined, 'PUT', true)
+    saved = body
+  } catch (err) {
+    if (!retry || !(err instanceof LoginRefused)) return toastFailure(err)
+    await afterLogin()
+    if (JSON.stringify(page.layout) === body) void save(false)
+  }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && waiting) save() })
 

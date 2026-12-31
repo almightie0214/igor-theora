@@ -1,4 +1,5 @@
 import { errorText } from './api'
+import { consoleFetch } from './login'
 import { VoicePCM } from './voicePCM'
 import { say } from './text'
 
@@ -171,7 +172,7 @@ export class VoiceCapture {
 export async function transcribe(blob: Blob, signal?: AbortSignal) {
   const body = new FormData(), extension = blob.type.includes('wav') ? 'wav' : blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'
   body.append('audio', new File([blob], 'voice.' + extension, {type: blob.type}))
-  const response = await fetch('/api/voice/transcribe', {method: 'POST', body, signal})
+  const response = await consoleFetch('/api/voice/transcribe', {method: 'POST', body, signal})
   const data = await response.json()
   if (!response.ok) throw new Error(data.error || say('음성 변환에 실패했습니다'))
   return String(data.text ?? '').trim()
