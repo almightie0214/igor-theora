@@ -41,38 +41,53 @@ type RequestPart struct {
 	Card, Answer json.RawMessage
 }
 
+// Of the rows r, chosen are what the person answered to a question or the plans they accepted, and cardOf joins the card q
+// of such an answer. A card they turned down or let go says nothing of what they want.
+const (
+	chosen = `r.role='answer' AND ((r.kind='question' AND r.data->>'decision'='answer') OR (r.kind='plan' AND r.data->>'decision'='approve'))`
+	cardOf = ` LEFT JOIN events q ON r.role='answer' AND q.id=(SELECT max(a.id) FROM events a WHERE a.conversation_id=?1 AND a.role='ask' AND a.kind=r.kind AND a.id<r.id AND a.data->>'id'=r.data->>'id')`
+)
+
 // RequestContext reads only the current conversation's own history. Copied events
 // predate its creation. Waiting words, tool output and notices are not user intent.
 func (s *Store) RequestContext(id string, first int) ([]RequestPart, error) {
 	return readRows(s.db, `WITH start AS (
  SELECT max(id) AS at FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2
 ), recent AS (
- SELECT e.id,e.id>=start.at AS current,e.role,e.kind,e.data FROM events e JOIN conversations c ON c.id=e.conversation_id CROSS JOIN start
- WHERE e.conversation_id=?1 AND start.at IS NOT NULL AND e.recorded_at>=c.created_at AND (
- (e.role='human' AND e.kind='turn' AND e.id<start.at) OR
- (e.role='answer' AND ((e.kind='question' AND e.data->>'decision'='answer') OR (e.kind='plan' AND e.data->>'decision'='approve'))))
- ORDER BY e.id DESC LIMIT 6
+ SELECT r.id,r.id>=start.at AS current,r.role,r.kind,r.data FROM events r JOIN conversations c ON c.id=r.conversation_id CROSS JOIN start
+ WHERE r.conversation_id=?1 AND start.at IS NOT NULL AND r.recorded_at>=c.created_at AND (
+ (r.role='human' AND r.kind='turn' AND r.id<start.at) OR `+chosen+`)
+ ORDER BY r.id DESC LIMIT 6
 ) SELECT coalesce(w.body,''), r.current, cast(q.data AS blob),cast(r.data AS blob)
- FROM recent r LEFT JOIN human_words w ON r.role='human' AND w.conversation_id=?1 AND w.seq=r.data->>'seq'
- LEFT JOIN events q ON r.role='answer' AND q.id=(SELECT max(a.id) FROM events a WHERE a.conversation_id=?1 AND a.role='ask' AND a.kind=r.kind AND a.id<r.id AND a.data->>'id'=r.data->>'id')
+ FROM recent r LEFT JOIN human_words w ON r.role='human' AND w.conversation_id=?1 AND w.seq=r.data->>'seq'`+cardOf+`
  ORDER BY r.id`, func(r *sql.Rows, p *RequestPart) error {
 		return r.Scan(&p.Earlier, &p.ThisTurn, (*[]byte)(&p.Card), (*[]byte)(&p.Answer))
 	}, id, first)
 }
 
-// Keep the last five human words and the final visible reply between each pair.
-func (s *Store) RecentConversationWords(id string) ([]Event, error) {
-	return s.events(`id IN (
-		WITH humans AS (
-			SELECT id FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' ORDER BY id DESC LIMIT 5
-		), pairs AS (
-			SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM humans
-		)
-		SELECT id FROM humans UNION ALL
-		SELECT (SELECT max(e.id) FROM events e WHERE e.conversation_id=?1 AND e.kind='turn'
-			AND e.role='assistant' AND e.id>pairs.id AND e.id<pairs.next_id)
-		FROM pairs WHERE next_id IS NOT NULL
-	) ORDER BY id`, id)
+// RecentWord is where a message of the person or the assistant is, or with a card what the person said to it.
+type RecentWord struct {
+	Role       string
+	Data, Card json.RawMessage
+}
+
+// RecentConversationWords keeps the last five human words, the final visible reply between each pair, and the last six
+// cards that the person answered among them or since.
+func (s *Store) RecentConversationWords(id string) ([]RecentWord, error) {
+	return readRows(s.db, `WITH humans AS (
+ SELECT id FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' ORDER BY id DESC LIMIT 5
+), pairs AS (
+ SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM humans
+), cards AS (
+ SELECT r.id FROM events r WHERE r.conversation_id=?1 AND r.id>(SELECT min(id) FROM humans) AND `+chosen+` ORDER BY r.id DESC LIMIT 6
+), picked AS (
+ SELECT id FROM humans UNION ALL SELECT id FROM cards UNION ALL
+ SELECT (SELECT max(e.id) FROM events e WHERE e.conversation_id=?1 AND e.kind='turn' AND e.role='assistant' AND e.id>pairs.id AND e.id<pairs.next_id)
+ FROM pairs WHERE next_id IS NOT NULL
+) SELECT r.role, cast(r.data AS blob), cast(q.data AS blob) FROM events r`+cardOf+`
+ WHERE r.id IN (SELECT id FROM picked) ORDER BY r.id`, func(r *sql.Rows, w *RecentWord) error {
+		return r.Scan(&w.Role, (*[]byte)(&w.Data), (*[]byte)(&w.Card))
+	}, id)
 }
 
 // Allowance is something a person let a conversation do when it asked, or a call they let through after the judge blocked it.

@@ -17,11 +17,16 @@ type Call struct {
 	Arguments  json.RawMessage `json:"arguments"`
 }
 
-// Each part is a previous message, an answered question, or the title of a plan
-// the person accepted. Neither a question nor an option description is a command.
+// RequestPart is a previous message or what the person said to a card.
 type RequestPart struct {
-	Earlier      string            `json:"earlier_request,omitempty"`
-	ThisTurn     bool              `json:"this_turn,omitempty"`
+	Earlier  string `json:"earlier_request,omitempty"`
+	ThisTurn bool   `json:"this_turn,omitempty"`
+	Choice
+}
+
+// Choice is an answered question, or the title of a plan the person accepted.
+// Neither a question nor an option description is a command.
+type Choice struct {
 	Question     string            `json:"question,omitempty"`
 	Answers      []string          `json:"answers,omitempty"`
 	Descriptions map[string]string `json:"selected_option_descriptions,omitempty"`
