@@ -277,3 +277,8 @@ func (l *live) optionalText(path string) (text string, missing, barred bool, err
 	b, err := fileio.ReadFile(path)
 	return string(b), false, false, err
 }
+
+// playgroundAdvice tells the model of a folder that is no project.
+func playgroundAdvice() string {
+	return lang.Say("이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. 사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. 그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다.")
+}

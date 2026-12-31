@@ -22,7 +22,7 @@ type RuleCheck struct {
 }
 
 // checkedTools does each action that can be checked. A command is judged by all that it touches, and cannot.
-var checkedTools = map[string]string{"read": "read", "write": "write", "web": "web_read", "mcp": "mcp"}
+var checkedTools = map[string]string{"read": "read", "write": "write", "web": "web_read", "mcp": "mcp", "computer": computerTool}
 
 // CheckRules tells what a call of the assistant would meet in a project, by the same decisions as a real one. What the
 // person let one conversation do counts for nothing here.

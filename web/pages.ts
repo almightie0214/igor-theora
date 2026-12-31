@@ -4,10 +4,10 @@ import { hideSecrets } from './Secret'
 import { say } from './text'
 import { useRead } from './useRead'
 
-/** What the model did with the browser. */
-export type Deed = 'open' | 'look' | 'click' | 'type' | 'key' | 'scroll' | 'size' | 'errors' | 'handover'
+/** What the model did with the browser, or with the windows of a program. */
+export type Deed = 'apps' | 'open' | 'look' | 'click' | 'type' | 'key' | 'scroll' | 'size' | 'errors' | 'handover'
 export const deed: Record<Deed, (target: string) => string> = {
-  open: at => say('{at} 열기', {at}), click: name => say('‘{name}’ 누름', {name}), type: name => say('‘{name}’에 씀', {name}), key: key => say('{key} 누름', {key}),
+  apps: () => say('열린 앱 봄'), open: at => say('{at} 열기', {at}), click: name => say('‘{name}’ 누름', {name}), type: name => say('‘{name}’에 씀', {name}), key: key => say('{key} 누름', {key}),
   look: () => say('화면 봄'), scroll: () => say('굴림'), size: () => say('화면 크기 바꿈'), errors: () => say('오류 봄'), handover: () => say('사람에게 넘김'),
 }
 

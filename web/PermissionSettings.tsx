@@ -13,7 +13,7 @@ import { say } from './text'
 type Settings = {rules: Rule[]; invalid?: {entry:number;raw:unknown;reason:string}[]}
 
 function allowedEffects(action: string) {
-  return Object.entries(ruleEffects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
+  return Object.entries(ruleEffects).filter(([effect]) => action === 'mcp' || action === 'computer' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
 }
 
 /** What a rule about MCP does not reach. */

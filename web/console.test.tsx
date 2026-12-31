@@ -1528,7 +1528,7 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   const dialog = await element('.s-dialog','규칙 추가')
   await vi.waitFor(() => expect(document.activeElement).toBe(dialog.querySelector('input')))
   const choices = (group: string) => Array.from(dialog.querySelectorAll(`[aria-label="${group}"] button`), b => b.textContent)
-  expect(choices('동작')).toEqual(['파일 읽기','파일 쓰기','웹','MCP','Theora'])
+  expect(choices('동작')).toEqual(['파일 읽기','파일 쓰기','웹','MCP','PC의 앱','Theora'])
   const pick = (group: string, name: string) => Array.from(dialog.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)).find(b => b.textContent === name)!.click()
   pick('동작', 'MCP')
   await vi.waitFor(() => expect(choices('결과')).toEqual(['거부']))

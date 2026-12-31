@@ -81,6 +81,9 @@ func (e *Engine) TakeBack(id, ask string) error {
 	if list[i].Action == "web" || list[i].Action == browserTool {
 		defer e.Browser.Withdraw(id, list[i].Target) // when nothing remembers what it allowed any more
 	}
+	if list[i].Action == computerTool {
+		e.Desk.Withdraw(id, list[i].Target)
+	}
 	e.mu.Lock()
 	l := e.active[id]
 	e.mu.Unlock()
@@ -108,7 +111,7 @@ func (p *Pending) keeping() string {
 	switch {
 	case p.fixed, p.once:
 		return ""
-	case p.Request != "", p.Action == "mcp", p.Action == browserTool, p.Action == "write", p.Rule != nil && !p.Rule.Default:
+	case p.Request != "", p.Action == "mcp", p.Action == browserTool, p.Action == computerTool, p.Action == "write", p.Rule != nil && !p.Rule.Default:
 		// None is saved as a rule, and a saved one would not win over the person's own rule to ask.
 		return keepConversation
 	}
@@ -121,7 +124,7 @@ func (l *live) allowLonger(p *Pending, a *Answer) error {
 	if p.Keep == "" || a.Decision == "rule" && p.Keep != keepAlways {
 		return needed
 	}
-	if p.Request != "" || p.Action == "mcp" || p.Action == browserTool { // The same command or push, the same tool, or the same place.
+	if p.Request != "" || p.Action == "mcp" || p.Action == browserTool || p.Action == computerTool { // The same command or push, the same tool, or the same place or program.
 		a.Rule = nil
 		return nil
 	}
@@ -181,7 +184,7 @@ func (e *Engine) kept(c store.Conversation, p Pending) (*store.Allowance, error)
 		switch {
 		case p.Request != "", a.Request != "":
 			covers = a.Request == p.Request
-		case p.Action == "mcp", p.Action == browserTool:
+		case p.Action == "mcp", p.Action == browserTool, p.Action == computerTool:
 			covers = a.Target == p.Target
 		default:
 			var rule permission.Rule

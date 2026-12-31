@@ -60,6 +60,7 @@ export const ruleActions: Record<string, [string, string]> = {
   write: [say('파일 쓰기'), say('경로 예 · I:\\project\\x\\**')],
   web: [say('웹'), say('도메인 예 · github.com')],
   mcp: ['MCP', say('서버/도구 예 · github/search')],
+  computer: [say('PC의 앱'), say('프로그램 파일 이름 예 · kakaotalk.exe')],
   theora: ['Theora', say('Theora 도구 이름 예 · task_status')],
 }
 export const ruleEffects: Record<string, [string, string]> = {allow: [say('허용'), 'ok'], ask: [say('묻기'), 'warn'], deny: [say('거부'), 'err']}
@@ -104,7 +105,7 @@ export const decisions: Record<string,string> = {allow_once:say('이번만 허�
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
-  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'mcp' | 'other' | 'think'; name: string; target: string
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'computer' | 'mcp' | 'other' | 'think'; name: string; target: string
   /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. taken: a person took the browser over. running: one of a Task that still goes on. */
   status?: 'running' | 'blocked' | 'stopped' | 'taken' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
@@ -117,8 +118,8 @@ export interface ToolCall {
   visual?: string
   /** Of a push. */
   commits?: number
-  /** What was done in the browser, and the page. */
-  did?: Deed; page?: string
+  /** What was done in the browser or in a program, and the page or the program. */
+  did?: Deed; page?: string; app?: string
   /** What the judge decided, with a score from 0 to 1 for each question. */
   judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
   /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */

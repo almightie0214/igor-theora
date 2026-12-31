@@ -13,7 +13,7 @@ interface Check {
 /** Where a person stands when they open this: the project, and what its conversation may do. A plan has a mode under it. */
 export interface Standing { repo: string; mode?: Mode | ''; planning?: boolean }
 
-const examples: Record<string, string> = {read: 'src/config.ts', write: 'deploy/prod.yml', web: 'docs.example.com', mcp: 'github/delete_repo'}
+const examples: Record<string, string> = {read: 'src/config.ts', write: 'deploy/prod.yml', web: 'docs.example.com', mcp: 'github/delete_repo', computer: 'kakaotalk.exe'}
 const effects: Record<string, [string, string]> = {...ruleEffects, judge: [say('판정 모델이 정함'), 'info']}
 const commands: Record<string, string> = {
   allow: say('명령이 연결할 때는 허용'), ask: say('명령이 연결할 때는 묻기'), deny: say('명령이 연결할 때는 거부'),

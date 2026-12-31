@@ -81,7 +81,7 @@ func (l *live) tools() []session.HarnessTool {
 		}))
 	}
 	ts = append(ts, l.workspaceTools()...)
-	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), l.browseTools()...)
+	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), append(l.browseTools(), l.computerTools()...)...)
 	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 자료를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
 }
 
