@@ -56,8 +56,12 @@ func dispatch() error {
 	if len(os.Args) < 2 {
 		return os.ErrInvalid
 	}
-	if os.Args[1] == "admin" {
+	switch os.Args[1] {
+	case "admin":
 		return machine(os.Args[2:])
+	case "code":
+		fmt.Println(adminCode)
+		return nil
 	}
 	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
@@ -204,6 +208,20 @@ func inspect() error {
 	if p.Tools.SRT == "" {
 		flags = append(flags, "npm")
 	}
+	flags = append(flags, registrationFlags(before)...)
+	if err = write(filepath.Join(payload, "plan.json"), p); err != nil {
+		return err
+	}
+	fmt.Println("ok", strings.Join(flags, " "))
+	return nil
+}
+
+// registrationFlags tells what is left to do for the sandbox and the administrator copies.
+func registrationFlags(before sandbox.Registration) []string {
+	var flags []string
+	if !adminCurrent() {
+		flags = append(flags, "admin")
+	}
 	if !before.Current() && before.CheckVersion() == nil {
 		flags = append(flags, "register")
 	}
@@ -213,11 +231,7 @@ func inspect() error {
 	if before.User.Profile.State == "none" {
 		flags = append(flags, "profile")
 	}
-	if err = write(filepath.Join(payload, "plan.json"), p); err != nil {
-		return err
-	}
-	fmt.Println("ok", strings.Join(flags, " "))
-	return nil
+	return flags
 }
 
 func apply(grant, attempted bool) error {

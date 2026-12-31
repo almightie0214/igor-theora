@@ -9,6 +9,9 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
 PrivilegesRequired=lowest
+; Everything started here inherits this guard, the app that an update opens too. Programs could then not pass a folder
+; link that a person without administrator rights made, as uv and Scoop do. Setup itself has only the rights of that person.
+RedirectionGuard=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
@@ -243,6 +246,7 @@ var
   Helper, Plan, AdminArgs, Sid, ProtectedDir, LastStep, Problems, Refusal: String;
   Profile: TNewCheckBox;
   NeedWeb, NeedCopies, Installed: Boolean;
+  Unseen: Cardinal;
 
 function Has(Item: String): Boolean;
 begin
@@ -276,13 +280,6 @@ begin
   Result := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
 end;
 
-function ProtectedCopies: Boolean;
-begin
-  Result := FileExists(ProtectedDir + '\srt-win.exe') and FileExists(ProtectedDir + '\theora-admin.exe') and
-    (CompareText(GetSHA256OfFile(ProtectedDir + '\srt-win.exe'), '{#HelperHash}') = 0) and
-    (CompareText(GetSHA256OfFile(ProtectedDir + '\theora-admin.exe'), '{#AdminHash}') = 0);
-end;
-
 procedure Problem(S: String);
 begin
   Log(S);
@@ -293,6 +290,25 @@ function SetTimer(Wnd, Id: Cardinal; Interval: Cardinal; Callback: Cardinal): Ca
   external 'SetTimer@user32.dll stdcall';
 function KillTimer(Wnd, Id: Cardinal): Boolean;
   external 'KillTimer@user32.dll stdcall';
+
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+// An update runs without a window. This one appears when there is something to wait for or to approve.
+procedure ShowWizard;
+begin
+  if Unseen <> 0 then KillTimer(0, Unseen);
+  Unseen := 0;
+  WizardForm.Show;
+  WizardForm.BringToFront;
+end;
+
+procedure ShowSlow(Wnd: Cardinal; Msg: Cardinal; Id: Cardinal; Tick: Cardinal);
+begin
+  ShowWizard;
+end;
 
 procedure DownloadProgress(Wnd: Cardinal; Msg: Cardinal; Id: Cardinal; Tick: Cardinal);
 var
@@ -325,6 +341,7 @@ begin
   if AdminArgs <> '' then Actions := AdminArgs + ' ' + ActiveLanguage;
   Params := '-NoProfile -NonInteractive -Command "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''{#Bootstrap}'')))) ''' +
     Source + ''' ''' + Sid + ''' ''' + Actions + '''"';
+  if Updating then ShowWizard;
   Timer := 0;
   if Has('node') or Has('git') then
     Timer := SetTimer(0, 0, 250, CreateCallback(@DownloadProgress));
@@ -366,11 +383,6 @@ begin
   if Code <> 0 then RaiseException(FmtMessage(CustomMessage('QuitFailed'), [App, LastStep]));
 end;
 
-function Updating: Boolean;
-begin
-  Result := ExpandConstant('{param:UPDATE|0}') = '1';
-end;
-
 // An update has nobody to ask about a program that is in use. It finds out before it replaces the first one, so that no
 // two releases mix.
 procedure RequireFree(Path: String);
@@ -400,7 +412,7 @@ begin
   Result := FmtMessage(CustomMessage('Place'), [ExpandConstant('{localappdata}\Programs\Theora')]) + NL;
   if FileExists(ExpandConstant('{localappdata}\Programs\Theora\bin\theora-app.exe')) then
     Result := Result + CustomMessage('StopFirst') + NL;
-  NeedCopies := not ProtectedCopies;
+  NeedCopies := Has('admin');
   if NeedCopies then begin
     Result := Result + NL + CustomMessage('Copies') + NL + ProtectedDir;
   end;
@@ -475,6 +487,7 @@ begin
     end;
     StopApp;
     if Updating then begin
+      Unseen := SetTimer(0, 0, 15000, CreateCallback(@ShowSlow));
       RequireFree(ExpandConstant('{app}\bin\theora-app.exe'));
       RequireFree(ExpandConstant('{app}\bin\theora-worker.exe'));
     end;
@@ -520,6 +533,7 @@ var
   Code: Integer;
 begin
   if not Updating then exit;
+  if Unseen <> 0 then KillTimer(0, Unseen);
   if not Installed then Why := CustomMessage('NotUpdated') + NL + Refusal
   else if Problems <> '' then Why := CustomMessage('InstalledWithProblems') + NL + Problems;
   if Why <> '' then begin

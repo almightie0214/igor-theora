@@ -23,7 +23,7 @@ const barredText = (version: string) => say('새 판({version})은 지금 자료
 /** What goes on now, empty while nothing does. */
 function doing({step, latest = '', percent}: Update) {
   if (step === 'load') return say('새 판 {version} 받는 중 · {percent}%', {version: latest, percent})
-  if (step === 'start') return say('설치 프로그램을 시작하는 중입니다. 앱이 꺼졌다가 새 판으로 다시 켜집니다.')
+  if (step === 'start') return say('새 판을 설치합니다. 앱이 꺼졌다가 잠시 뒤 새 판으로 다시 켜집니다.')
   return ''
 }
 
