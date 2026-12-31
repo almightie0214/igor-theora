@@ -9,6 +9,8 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 | Understand a project and make changes one step at a time | [Start a chat](#first-chat). Select **Plan** to see an approach before editing. |
 | Try several solutions to the same problem | [Compare models](#worktrees-and-model-comparison) in separate working copies and bring back the result you want. |
 | Have Theora implement, check, and apply changes | Give a [Task](#tasks) a goal and acceptance criteria. **By default, passing changes are pushed to `origin` if configured.** |
+| Speak your requests and hear the answers | Turn on [voice mode](#talk-to-theora). Speech is recognized on your computer, and the text goes to the chat you have open. |
+| Look after chats across projects from one place | From any chat, ask about [other chats and Tasks](#other-chats-and-tasks) or have a message passed on. |
 | Run a check or make a change at a set time | [Schedule](#schedules) a read-only chat or a Task. |
 
 ## Get started
@@ -62,6 +64,7 @@ Open **Choose model → Compare several models…**, select two to four models, 
 | Show chats side by side / open a new panel tab | `Ctrl+\` / `Alt+P` |
 | Ask a read-only **Side question** without interrupting the main chat | `Alt+Q` |
 | Open the relationship graph, changes, canvas, terminal, to-dos, files, or browser | `Alt+1` through `Alt+7`, respectively |
+| Turn voice mode on or off (Windows app, even while you use another window) | `Ctrl+Alt+V` |
 | Expand work steps / rewind to an earlier message | `Ctrl+D` / `Alt+U` |
 | Open the overview / see shortcuts and the guide | `Alt+0` / `Ctrl+/` |
 
@@ -69,6 +72,32 @@ Open **Choose model → Compare several models…**, select two to four models, 
 - **Browser:** Theora uses Edge, Chrome, or Chromium installed on the host. Open a development server, try phone, tablet, and desktop widths, and use **Pick from page** to point out a problem. Select **Take over** to interact with a page the model is using.
 - **GitHub:** In the PR tab, select **Connect** to configure the GitHub MCP server. Create a pull request, check test results and review threads, or merge if authorized. Rules for model calls to MCP tools do not govern actions you take directly in the UI. If chat cannot create a PR, click the GitHub connection status in **Settings → MCP**. For available but unselected tools, use **Choose chat tools → Select PR write tools → Save**. If the server does not offer them, check read-only settings and repository permissions, then reconnect. Switching to Full access does not grant GitHub permissions.
 - **Settings → Memory and instructions:** Keep preferences for all projects separate from notes for one project. They take effect in new chats. Use skills, plugins, and MCP to configure reusable instructions and external tools.
+
+### Talk to Theora
+
+1. In **Settings → General → Speech server**, click **Install automatically**. Theora downloads the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech recognizer and a model suited to this computer and your spoken language. Models range from about 150 MB to 1.6 GB. Recognition uses an NVIDIA graphics card on Windows if there is one, and the CPU otherwise.
+2. Click the microphone at the top of the window to open the voice bar, then click **Start voice mode**. In the Windows app, `Ctrl+Alt+V` turns it on or off directly.
+3. When you stop speaking, the recognized text is sent to the open chat. New answers are read aloud without code or tables. Click **Speaking** in the voice bar to stop the reading.
+
+- **Answer a card:** When a card asks about a permission or a plan, say something short and clear such as “approve” or “cancel”. Pick a choice by its number or name. Anything ambiguous approves nothing, and Theora asks you to choose on screen.
+- **Use a wake word:** With **Waiting for wake word** on, only speech that starts with “Theora” is sent. If the name is misheard, click **Add to wake words** next to what was heard. You can also say “standby” or “stop voice mode”.
+- **Dictate:** The microphone in the message box only turns speech into text there. Edit it, then send it yourself.
+
+Recordings are not saved to disk. The automatically installed recognizer accepts connections only from this computer. It stops after 15 minutes without use or when the console closes. To use your own OpenAI-compatible speech server, enter its address under **Advanced settings**. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
+
+### Other chats and Tasks
+
+From any chat, you can ask about and manage the chats and Tasks of every project. Theora can read another chat, start a new one, pass on a message, or stop a chat that is running.
+
+> Find the chats in all my projects that are waiting for my answer and tell me what they ask.
+
+| Action | Plan | Ask | Auto and Full access |
+|---|---|---|---|
+| Read the overall status or another chat | Yes | Yes | Yes |
+| Start, message, or stop a chat | No | Asks first | Yes, but **Auto** asks before starting a chat with Full access |
+| Answer another chat’s card, change its permission mode, apply or discard a Task, archive or delete | No | Asks every time | Asks every time |
+
+The card names the project, the chat, and the action. If the target changes before you approve, nothing is done.
 
 ## Connect models
 
