@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -184,10 +185,24 @@ const timer = setInterval(() => {
 	press, late := testdir.Call("shell", "command", "node press.cjs"), testdir.Call("write", "path", "late.txt", "content", "late")
 	receive(t, provider, s.events, "the command").reply <- testdir.Reply(press, late)
 	s.call("POST", s.chatAskPath("shell"), conversation.Answer{Decision: "allow_once"}, 200)
-	waitConsole(t, s.events, "output of the command", func() bool {
-		c := s.view(s.path).Progress.Command
-		return c != nil && c.Last == "Press started"
-	})
+	for i := 0; ; i++ {
+		v := s.view(s.path)
+		if c := v.Progress.Command; c != nil && c.Last == "Press started" {
+			t.Logf("seen after %d", i)
+			break
+		}
+		if i%20 == 10 || i > 200 {
+			data, _ := json.Marshal(v.Progress)
+			n := len(v.Items)
+			tail, _ := json.Marshal(v.Items[max(0, n-4):])
+			ps, _ := exec.Command("powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'node|bash|sh.exe|theora|srt' } | ForEach-Object { '{0} <- {1} {2} | {3}' -f $_.ProcessId,$_.ParentProcessId,$_.Name,$_.CommandLine }").Output()
+			t.Logf("%d status=%s pending=%v progress=%s jobs=%+v\nitems=%s\n%s", i, v.Status, v.Pending != nil, data, v.Jobs, tail, ps)
+		}
+		if i > 200 {
+			t.Fatal("no output")
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 	const now = "Use the thick paper."
 	s.chatQueue(now, false)
 	next := receive(t, provider, s.events, "request with the word")

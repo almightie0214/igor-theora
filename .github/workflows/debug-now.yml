@@ -1,0 +1,32 @@
+name: debug-now
+on:
+  push:
+    branches: ['debug/**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install srt
+        run: |
+          $version = (Get-Content -Raw core/sandbox/srt-version.txt).Trim()
+          $file = "almightie0214-sandbox-runtime-$version.tgz"
+          $archive = Join-Path $env:RUNNER_TEMP $file
+          Invoke-WebRequest -Uri "https://github.com/almightie0214/sandbox-runtime/releases/download/v$version/$file" -OutFile $archive
+          npm.cmd install -g $archive
+      - name: Set up the Windows sandbox
+        run: |
+          $npmPrefix = npm.cmd prefix -g
+          $npmPrefix >> $env:GITHUB_PATH
+          & (Join-Path $npmPrefix 'theora-srt.cmd') windows-install --allow-loopback
+      - name: Go tests
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: go test -count=4 -v -timeout=12m -run 'TestSRTChatNowDuringCommand' ./cmd/theora
