@@ -14,10 +14,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// quiet is for how long the person has to leave the keyboard and the mouse before anything is done. A program may come to the front by
-// what is done, and would get what they type until they have theirs back.
-const quiet, patience = 700 * time.Millisecond, 30 * time.Second
-
 // ours is the last input that came from here and not from the person.
 var ours uint32
 
@@ -33,68 +29,20 @@ func pressed(key uintptr) bool {
 	return state&0x8000 != 0
 }
 
-// untilQuiet waits until the person does nothing.
-func untilQuiet(ctx context.Context) error {
-	now := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount")
-	for began := time.Now(); time.Since(began) < patience; {
-		at := lastInput()
-		tick, _, _ := now.Call()
-		held := slices.ContainsFunc([]uintptr{1, 2, 4, 0x10, 0x11, 0x12, 0x5b, 0x5c}, pressed) // the buttons, and Shift, Ctrl, Alt and Windows
-		if !held && (at == ours || time.Duration(uint32(tick)-at)*time.Millisecond >= quiet) {
-			return nil
-		}
-		select {
-		case <-time.After(50 * time.Millisecond):
-		case <-ctx.Done():
-			return context.Cause(ctx)
-		}
-	}
-	return ErrTyping
+func (a *automation) lastInput() uint32 { return lastInput() }
+
+// usedSince tells whether the person used the keyboard or the mouse after a time.
+func (a *automation) usedSince(when uint32) bool {
+	input := lastInput()
+	return input != when && input != ours
 }
 
-// act does something at a place of what a conversation saw, if that is still so. at is nil for what has no place, and do gets the
-// window then.
-func (d *Desk) act(ctx context.Context, conversation string, s *Sight, at *Thing, do func(*automation, *element) error) error {
-	if err := d.hold(conversation); err != nil {
-		return err
-	}
-	return d.do(ctx, func(a *automation) error {
-		if err := untilQuiet(ctx); err != nil {
-			return err
-		}
-		w, err := find(s.ID)
-		if err != nil {
-			return err
-		}
-		if w.pid != s.pid || w.App != s.App || w.Reach != s.Reach {
-			return ErrMoved
-		}
-		h := uintptr(s.ID)
-		if input := lastInput(); front() == h && input != s.when && input != ours {
-			return ErrPerson
-		}
-		all, err := a.read(h)
-		if err != nil {
-			return refusedBy(err, w)
-		}
-		defer letGo(all)
-		on := all[0]
-		if at != nil {
-			i := slices.IndexFunc(all, func(e *element) bool { // The title of a window may tell the time.
-				return e.id == at.id && e.Kind == at.Kind && (e.Name == at.Name || e.parent == nil)
-			})
-			if now := boundsOf(h); i < 0 || int(now.right-now.left) != s.width || int(now.bottom-now.top) != s.height {
-				return ErrMoved
-			}
-			on = all[i]
-		}
-		there := front()
-		err = do(a, on)
-		if kept := giveBack(w, there); err == nil {
-			err = kept
-		}
-		return err
-	})
+// rests tells whether the person does nothing now.
+func (a *automation) rests() bool {
+	at := lastInput()
+	tick, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetTickCount").Call()
+	held := slices.ContainsFunc([]uintptr{1, 2, 4, 0x10, 0x11, 0x12, 0x5b, 0x5c}, pressed) // the buttons, and Shift, Ctrl, Alt and Windows
+	return !held && (at == ours || time.Duration(uint32(tick)-at)*time.Millisecond >= quiet)
 }
 
 // Press presses a place. inFront has it done with the mouse, with the window brought to the front for that long. Otherwise that is done only
@@ -120,14 +68,14 @@ func (d *Desk) Press(ctx context.Context, conversation string, s *Sight, at Thin
 			if e.chosen && e.deaf() {
 				settle(s.own(e))
 			}
-			s.pressByMessage(s.on(x, y), twice, hears.web)
+			s.pressByMessage(a.on(s, x, y), twice, hears.web)
 			return nil
 		}
 		return s.inFront(func() error {
 			if twice {
-				return s.mouse(x, y, 2)
+				return s.mouse(a, x, y, 2)
 			}
-			return s.mouse(x, y, 1)
+			return s.mouse(a, x, y, 1)
 		})
 	})
 }
@@ -139,11 +87,11 @@ func (d *Desk) Write(ctx context.Context, conversation string, s *Sight, at Thin
 		all := []uint16{keyNames["ctrl"], 'A'}
 		switch {
 		case e.Picks:
-			return e.pick(a, uintptr(s.ID), words)
+			return e.pick(a, s.Window, words)
 		case e.Writes && !inFront:
 			return e.write(words)
 		case !inFront && s.hearing(e).keys && s.hearing(e).press:
-			s.pressByMessage(s.on(x, y), false, s.hearing(e).web)
+			s.pressByMessage(a.on(s, x, y), false, s.hearing(e).web)
 			h := s.listener(e)
 			if e.Text && !(keysByMessage(h, all) && (words != "" || keysByMessage(h, []uint16{Delete}))) {
 				break
@@ -153,7 +101,7 @@ func (d *Desk) Write(ctx context.Context, conversation string, s *Sight, at Thin
 			}
 		}
 		return s.inFront(func() error {
-			if err := s.mouse(x, y, 1); err != nil {
+			if err := s.mouse(a, x, y, 1); err != nil {
 				return err
 			}
 			if e.Text {
@@ -242,7 +190,8 @@ func take(h uintptr) bool {
 
 // giveBack watches for a while whether the program comes to the front, and gives the person back what they had there. If they went
 // to the program themselves it stays.
-func giveBack(w Window, there uintptr) error {
+func (a *automation) giveBack(w Window, back int) error {
+	there := uintptr(back)
 	if there == 0 || processOf(there) == w.pid || there == uintptr(w.ID) {
 		return nil
 	}
@@ -265,9 +214,9 @@ func giveBack(w Window, there uintptr) error {
 }
 
 // mouse presses a place of the picture, once or twice.
-func (s *Sight) mouse(x, y, times int) error {
+func (s *Sight) mouse(a *automation, x, y, times int) error {
 	h := uintptr(s.ID)
-	p := s.on(x, y)
+	p := a.on(s, x, y)
 	under, _, _ := user32.NewProc("WindowFromPoint").Call(*(*uintptr)(unsafe.Pointer(&p)))
 	if rootOf(under) != h {
 		return lang.Errorf("그 자리를 다른 창이 덮고 있거나 화면 밖이다")

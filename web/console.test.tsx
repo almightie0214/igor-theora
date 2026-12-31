@@ -1518,10 +1518,21 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
       {entry:2,raw:{action:'write',target:'**',effect:'allow'},reason:'쓰기 허용은 저장할 수 없습니다'},
     ]})
   })
+  let on = false
+  const linked: unknown[] = []
+  reply('/api/desk', (req: RequestInit) => {
+    if (req.method === 'PUT') { linked.push(JSON.parse(String(req.body))); on = true }
+    return Response.json({works:true, desktop:'GNOME', on, ...on && {why:'로그아웃했다가 다시 로그인한다'}})
+  })
   await openSection('권한')
   await element('li','MCP는 거부 규칙만')
+  const link = await element('.s-group','GNOME 연결')
+  expect(link.textContent).toContain('GNOME 확장 프로그램')
+  link.querySelector('input')!.click()
+  await element('.s-group [role=status]','로그아웃했다가')
+  expect(linked).toEqual([{on:true}])
   await element('li','쓰기 허용은')
-  expect(document.querySelector('.set-pane form, .set-pane input')).toBeNull()
+  expect(document.querySelector('.set-pane form')).toBeNull()
   const add = await button('규칙 추가')
   add.focus()
   add.click()

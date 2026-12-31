@@ -35,12 +35,6 @@ func post(h, message, w, l uintptr) {
 	time.Sleep(15 * time.Millisecond)
 }
 
-// on gives where a place of the picture is on the screen.
-func (s *Sight) on(x, y int) point {
-	at := boundsOf(uintptr(s.ID))
-	return point{at.left + int32(float64(x)*s.scale), at.top + int32(float64(y)*s.scale)}
-}
-
 // pressByMessage tells what is at a place of the screen that it was pressed there. A web page counts the presses itself, and others are
 // told which is the second.
 func (s *Sight) pressByMessage(p point, twice, web bool) {

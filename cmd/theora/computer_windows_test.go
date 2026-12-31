@@ -1,23 +1,15 @@
 package main_test
 
 import (
-	"bytes"
 	"fmt"
-	"image/jpeg"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"slices"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
 )
@@ -143,121 +135,8 @@ func showDesk(t *testing.T, program string) int {
 	return 0
 }
 
-// deskTurn is one turn in which the model uses programs, for what it saw holds until the turn ends.
-type deskTurn struct {
-	*sandboxChat
-	window int
-	req    chatRequest
-	out    string
-}
-
-func (d *deskTurn) call(fields ...any) codex.Response {
-	return testdir.CallReply("computer", append(fields, "window", d.window)...)
-}
-
-// did waits for what came of a call, after the person answered the card that it needs.
-func (d *deskTurn) did(what, decision string) string {
-	d.t.Helper()
-	if decision != "" {
-		p := d.sandboxPending()
-		if again := p.Reason != ""; p.Action != "computer" || p.Target != "fixture-desk.exe" || again != (p.Keep == "") || again != (what != "look") {
-			d.t.Fatalf("%s: card: %+v", what, p)
-		}
-		d.answerFor(p, decision, "", 200)
-	}
-	d.req = receive(d.t, d.provider, d.eventsCh, what)
-	d.out = testdir.ToolOutput(d.req.input, "")
-	return d.out
-}
-
-func (d *deskTurn) act(want, decision string, fields ...any) {
-	d.t.Helper()
-	d.req.reply <- d.call(fields...)
-	if out := d.did(fmt.Sprint(fields...), decision); !strings.Contains(out, want) {
-		d.t.Fatalf("%v: no %q in %s", fields, want, out)
-	}
-	if int(windows.GetForegroundWindow()) == d.window {
-		d.t.Fatalf("%v: the program kept the focus", fields)
-	}
-}
-
-// at finds where a thing is in the picture.
-func (d *deskTurn) at(kind string) (x, y int) {
-	d.t.Helper()
-	m := regexp.MustCompile(kind + ` \((\d+),(\d+)\)`).FindStringSubmatch(d.out)
-	if m == nil {
-		d.t.Fatalf("no %s in %s", kind, d.out)
-	}
-	x, _ = strconv.Atoi(m[1])
-	y, _ = strconv.Atoi(m[2])
-	return x, y
-}
-
-// The model uses a program behind the person's windows once they let it, and is asked again of what cannot be undone, in every mode. It
-// hears no title before that, and reaches no terminal and nothing that a rule keeps it from.
-func TestConsoleComputer(t *testing.T) {
-	t.Parallel()
-	c := actionConsole(t, nil)
-	c.mode = "full"
-	c.sandboxOpen()
-	d := &deskTurn{sandboxChat: c, window: showDesk(t, "fixture-desk")}
-	terminal := showDesk(t, "putty")
-
-	c.sandboxSend("List", testdir.CallReply("computer", "action", "apps"))
-	if out := c.sandboxResult("List"); !strings.Contains(out, fmt.Sprintf("%d: fixture-desk", d.window)) || strings.Contains(out, "counted=") || strings.Contains(out, fmt.Sprint(terminal)) {
-		t.Fatal(out)
-	}
-	c.sandboxSend("Refused", d.call("action", "look"))
-	c.sandboxAnswer(c.sandboxPending(), "deny")
-	if out := c.sandboxResult("Refused"); strings.Contains(out, "counted=") {
-		t.Fatal(out)
-	}
-
-	c.sandboxSend("Use it", d.call("action", "look"))
-	if out := d.did("look", "conversation"); !strings.Contains(out, "counted=0") {
-		t.Fatal(out)
-	}
-	i := slices.IndexFunc(d.req.input.Items, func(item codex.Item) bool { return len(item.Images) > 0 })
-	if i < 0 {
-		t.Fatal("no picture of the window")
-	}
-	if _, err := jpeg.Decode(bytes.NewReader(d.req.input.Items[i].Images[0].Data)); err != nil {
-		t.Fatal(err)
-	}
-	x, y := d.at(`"Count"`)
-	d.act("counted=1", "", "action", "click", "x", x, "y", y)
-	d.act("counted=2", "", "action", "click", "x", x, "y", y, "front", true)
-	d.act("touched=1", "", "action", "click", "x", x, "y", y+200) // Nothing tells of that place.
-	d.act("touched=12", "", "action", "click", "x", x, "y", y+200, "double", true)
-	d.act("touched=13", "", "action", "click", "x", x, "y", y+200, "front", true)
-	x, y = d.at(`"Delete"`)
-	d.act("사람이 거부함", "deny", "action", "click", "x", x, "y", y)
-	d.act("deleted=1", "allow_once", "action", "click", "x", x, "y", y)
-	x, y = d.at(`""`)
-	d.act("text=한글 12", "", "action", "type", "x", x, "y", y, "text", "한글 12")
-	d.act("text=한글 12", "", "action", "key", "x", x, "y", y, "key", "End")
-	d.act("text=한글 123", "", "action", "key", "x", x, "y", y, "key", "3")
-	d.act("text=한글 1234", "", "action", "key", "x", x, "y", y, "key", "4", "front", true)
-	d.act("사람이 거부함", "deny", "action", "key", "x", x, "y", y, "key", "Enter")
-	d.act("고를 수 있는 것: Red, Green", "", "action", "type", "x", x-100, "y", y+50, "text", "Blue")
-	d.act("chosen=Green", "", "action", "type", "x", x-100, "y", y+50, "text", "Green")
-
-	own := d.window
-	other := *c // Another conversation waits until this one's turn is over.
-	other.sandboxOpen()
-	other.sandboxSend("Also use it", d.call("action", "look"))
-	other.sandboxAnswer(other.sandboxPending(), "allow_once")
-	if out := other.sandboxResult("Also use it"); !strings.Contains(out, "다른 대화가") {
-		t.Fatal(out)
-	}
-	d.window = terminal
-	d.act("조작할 수 없는 앱이다", "", "action", "look")
-	d.window = own
-	rule := map[string]string{"action": "computer", "target": "Fixture-Desk", "effect": "allow"}
-	c.call("POST", "/api/permissions", rule, 400)
-	rule["effect"] = "deny"
-	c.call("POST", "/api/permissions", rule, 200)
-	d.act("거부 규칙", "", "action", "look")
-	d.req.reply <- testdir.Text("Done.")
-	c.sandboxWait("the end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
+func testDesks() map[string]func(*testing.T) testDesk {
+	return map[string]func(*testing.T) testDesk{"Windows": func(*testing.T) testDesk {
+		return testDesk{suffix: ".exe", begin: func(*sandboxChat) {}, end: func(*sandboxChat) {}, show: showDesk, inFront: func(window int) bool { return int(windows.GetForegroundWindow()) == window }}
+	}}
 }

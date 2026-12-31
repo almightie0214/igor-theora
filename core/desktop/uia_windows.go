@@ -10,8 +10,6 @@ import (
 
 	"github.com/go-ole/go-ole"
 	"golang.org/x/sys/windows"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // object is a COM object, by its table of functions.
@@ -79,6 +77,11 @@ type automation struct {
 
 // newAutomation needs a thread of its own that takes part in COM.
 func newAutomation() (*automation, error) {
+	const perMonitor = ^uintptr(3)
+	user32.NewProc("SetThreadDpiAwarenessContext").Call(perMonitor) // Places are in pixels of the screen, not in what Windows makes up.
+	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
+		return nil, err
+	}
 	made, err := ole.CreateInstance(automationClass, automation2)
 	if err != nil {
 		return nil, err
@@ -110,11 +113,11 @@ func newAutomation() (*automation, error) {
 // element is one thing in a window while it is being worked with.
 type element struct {
 	Thing
-	on     *object
-	parent *element
-	area   rect
-	scroll bool
-	class  string
+	on       *object
+	parent   *element
+	area     rect
+	scroll   bool
+	terminal bool
 	// document tells that it is a page or a text and not a field.
 	document bool
 	// framework is what its program is made with, that of what holds it if it does not say.
@@ -125,14 +128,11 @@ type element struct {
 	focused bool
 }
 
-// most elements that are read of one window.
-const mostElements = 5000
-
 // read gives all that shows in a window, what holds others before those. The caller lets go of them.
-func (a *automation) read(window uintptr) ([]*element, error) {
-	root, err := a.uia.give(10, window, uintptr(unsafe.Pointer(a.cache)))
+func (a *automation) read(w Window) ([]*element, error) {
+	root, err := a.uia.give(10, uintptr(w.ID), uintptr(unsafe.Pointer(a.cache)))
 	if err != nil || root == nil {
-		return nil, fmt.Errorf("UI Automation: %w", err)
+		return nil, refusedBy(fmt.Errorf("UI Automation: %w", err), w)
 	}
 	var all []*element
 	var walk func(*object, *element) error
@@ -167,7 +167,7 @@ func (a *automation) read(window uintptr) ([]*element, error) {
 	}
 	if err := walk(root, nil); err != nil {
 		letGo(all)
-		return nil, fmt.Errorf("UI Automation: %w", err)
+		return nil, refusedBy(fmt.Errorf("UI Automation: %w", err), w)
 	}
 	return all, nil
 }
@@ -185,7 +185,7 @@ func describe(on *object) *element {
 	kind, _ := prop(on, propKind).(int32)
 	e.Name, _ = prop(on, propName).(string)
 	e.Name = strings.TrimSpace(e.Name)
-	e.class, _ = prop(on, propClass).(string)
+	e.terminal = prop(on, propClass) == "TermControl"
 	is := func(id int) bool { yes, _ := prop(on, id).(bool); return yes }
 	e.focused = is(propFocused)
 	e.Secret, e.Off, e.hidden = is(propSecret), !is(propEnabled), is(propOffscreen)
@@ -289,14 +289,14 @@ func (e *element) write(text string) error {
 func (e *element) deaf() bool { return e.framework == "Win32" || e.framework == "WinForm" }
 
 // pick chooses what is named so in a list that opens.
-func (e *element) pick(a *automation, window uintptr, name string) error {
+func (e *element) pick(a *automation, w Window, name string) error {
 	if e.deaf() && e.handle != 0 {
 		return pickByMessage(e.handle, name)
 	}
 	if err := e.use(patternExpand, 3); err != nil {
 		return err
 	}
-	all, err := a.read(window)
+	all, err := a.read(w)
 	if err != nil {
 		return err
 	}
@@ -313,10 +313,6 @@ func (e *element) pick(a *automation, window uintptr, name string) error {
 		names = append(names, o.Name)
 	}
 	return notThere(names)
-}
-
-func notThere(names []string) error {
-	return lang.Errorf("그런 것이 없다. 고를 수 있는 것: %s", strings.Join(names[:min(len(names), 50)], ", "))
 }
 
 // pickByMessage has a list of Windows choose, and tells its program as a press would.

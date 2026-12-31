@@ -1,30 +1,20 @@
 package desktop
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
-	"image/jpeg"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/go-ole/go-ole"
-	"golang.org/x/image/draw"
 	"golang.org/x/sys/windows"
 
 	"github.com/almightie0214/igor-theora/core/lang"
-)
-
-type (
-	rect  struct{ left, top, right, bottom int32 }
-	point struct{ x, y int32 }
 )
 
 var (
@@ -33,60 +23,17 @@ var (
 	dwmapi = windows.NewLazySystemDLL("dwmapi.dll")
 )
 
-// worker has a thread that Windows knows as one that works other programs.
-type worker struct {
-	once sync.Once
-	jobs chan func(*automation)
-	err  error
-}
-
 // Works tells whether windows can be worked on this computer.
 func (d *Desk) Works() bool { return true }
 
-// do has the thread do something. A program that holds it up does not hold up the caller once that gives up.
-func (d *Desk) do(ctx context.Context, job func(*automation) error) error {
-	w := &d.worker
-	w.once.Do(func() {
-		w.jobs = make(chan func(*automation))
-		ready := make(chan error)
-		go func() {
-			runtime.LockOSThread() // for good
-			const perMonitor = ^uintptr(3)
-			user32.NewProc("SetThreadDpiAwarenessContext").Call(perMonitor) // Places are in pixels of the screen, not in what Windows makes up.
-			if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
-				ready <- err
-				return
-			}
-			a, err := newAutomation()
-			if ready <- err; err != nil {
-				return
-			}
-			for job := range w.jobs {
-				job(a)
-			}
-		}()
-		w.err = <-ready
-	})
-	if w.err != nil {
-		return lang.Errorf("Windows의 앱 조작 기능을 켜지 못함: %w", w.err)
-	}
-	done := make(chan error, 1)
-	select {
-	case w.jobs <- func(a *automation) {
-		if ctx.Err() == nil {
-			done <- job(a)
-		}
-	}:
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
-}
+// Link tells of the desktop. Windows keeps programs from nothing here.
+func (d *Desk) Link(context.Context) Link { return Link{} }
+
+// Close leaves nothing behind.
+func (d *Desk) Close() error { return nil }
+
+// SetLink is for desktops that need a link.
+func (d *Desk) SetLink(context.Context, bool) error { return errors.ErrUnsupported }
 
 func text(proc string, h uintptr) string {
 	out := make([]uint16, 512)
@@ -108,6 +55,8 @@ func rootOf(h uintptr) uintptr {
 	top, _, _ := user32.NewProc("GetAncestor").Call(h, root)
 	return top
 }
+
+func (a *automation) front() int { return int(front()) }
 
 func front() uintptr { return uintptr(windows.GetForegroundWindow()) }
 
@@ -165,19 +114,16 @@ func eachWindow(parent uintptr, visit func(uintptr)) {
 	}
 }
 
-// Windows lists what the person has open.
-func (d *Desk) Windows(ctx context.Context) (list []Window, err error) {
-	err = d.do(ctx, func(*automation) error {
-		desktop, _, _ := user32.NewProc("GetDesktopWindow").Call()
-		names := map[string]string{}
-		eachWindow(desktop, func(h uintptr) {
-			if w, ok := windowOf(h, names); ok && w.Title != "" {
-				list = append(list, w)
-			}
-		})
-		return nil
+// windows lists what is open, from the window in front.
+func (a *automation) windows() (list []Window, err error) {
+	desktop, _, _ := user32.NewProc("GetDesktopWindow").Call()
+	names := map[string]string{}
+	eachWindow(desktop, func(h uintptr) {
+		if w, ok := windowOf(h, names); ok {
+			list = append(list, w)
+		}
 	})
-	return list, err
+	return list, nil
 }
 
 // windowOf tells of a window that a person can see. One of another virtual desktop they cannot.
@@ -266,8 +212,10 @@ func before(h uintptr) func() {
 	}
 }
 
+func (a *automation) boundsOf(id int) rect { return boundsOf(uintptr(id)) }
+
 // find gives a window that is there still, and says why it cannot be worked.
-func find(id int) (Window, error) {
+func (a *automation) find(id int) (Window, error) {
 	h := uintptr(id)
 	w, ok := windowOf(h, map[string]string{})
 	if !ok || rootOf(h) != h {
@@ -279,83 +227,21 @@ func find(id int) (Window, error) {
 	return w, nil
 }
 
-// Window tells of one window.
-func (d *Desk) Window(ctx context.Context, id int) (w Window, err error) {
-	err = d.do(ctx, func(*automation) (err error) {
-		w, err = find(id)
-		return err
-	})
-	return w, err
-}
-
-// hold gives the desktop to a conversation until its turn ends.
-func (d *Desk) hold(conversation string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.holder != "" && d.holder != conversation {
-		return ErrHeld
+// unhide brings back a window that is minimized, behind the others, for nothing is drawn of it then.
+func (a *automation) unhide(w Window) error {
+	if h := uintptr(w.ID); minimized(h) {
+		const showNoActivate = 4
+		user32.NewProc("ShowWindow").Call(h, showNoActivate)
+		place(h, bottom)
+		time.Sleep(300 * time.Millisecond)
 	}
-	d.holder = conversation
 	return nil
-}
-
-// widest side of the picture that the model gets.
-const widest = 1600
-
-// Look sees a window without bringing it to the front.
-func (d *Desk) Look(ctx context.Context, conversation string, id int) (s *Sight, err error) {
-	if err := d.hold(conversation); err != nil {
-		return nil, err
-	}
-	err = d.do(ctx, func(a *automation) error {
-		w, err := find(id)
-		if err != nil {
-			return err
-		}
-		if w.Reach == None {
-			return lang.Errorf("%s: 조작할 수 없는 앱이다", w.Name)
-		}
-		if minimized(uintptr(id)) { // Nothing is drawn of it then. It comes back behind the others.
-			const showNoActivate = 4
-			user32.NewProc("ShowWindow").Call(uintptr(id), showNoActivate)
-			place(uintptr(id), bottom)
-			time.Sleep(300 * time.Millisecond)
-		}
-		all, err := a.readAwake(ctx, uintptr(id))
-		if err != nil {
-			return refusedBy(err, w)
-		}
-		defer letGo(all)
-		if slices.ContainsFunc(all, func(e *element) bool { return e.class == "TermControl" }) { // a terminal under a name nobody knows
-			return lang.Errorf("%s: 터미널이라 조작할 수 없다", w.Name)
-		}
-		if s, err = w.sight(all); err != nil {
-			return err
-		}
-		desktop, _, _ := user32.NewProc("GetDesktopWindow").Call()
-		names := map[string]string{}
-		eachWindow(desktop, func(h uintptr) { // A menu or a list that opened is a window of its own.
-			if o, ok := windowOf(h, names); ok && o.pid == w.pid && o.ID != w.ID && o.Reach == w.Reach {
-				s.Others = append(s.Others, o)
-			}
-		})
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.seen == nil {
-		d.seen = map[int]*Sight{}
-	}
-	d.seen[id] = s
-	return s, nil
 }
 
 // readAwake reads a window. A program made of web pages has nothing to tell of one that was covered all along, as it did not draw it. It
 // is shown for a moment then, without the focus, after which it tells what changes there too.
-func (a *automation) readAwake(ctx context.Context, h uintptr) ([]*element, error) {
+func (a *automation) readAwake(ctx context.Context, w Window) ([]*element, error) {
+	h := uintptr(w.ID)
 	pages := false
 	var in func(uintptr)
 	in = func(h uintptr) {
@@ -366,7 +252,7 @@ func (a *automation) readAwake(ctx context.Context, h uintptr) ([]*element, erro
 	lacks := func(all []*element) bool {
 		return pages && !slices.ContainsFunc(all, func(e *element) bool { return e.document && !e.hidden })
 	}
-	all, err := a.read(h)
+	all, err := a.read(w)
 	if err != nil || !lacks(all) {
 		return all, err
 	}
@@ -379,7 +265,7 @@ func (a *automation) readAwake(ctx context.Context, h uintptr) ([]*element, erro
 	for began := time.Now(); lacks(all) && time.Since(began) < time.Second && ctx.Err() == nil; {
 		letGo(all)
 		time.Sleep(25 * time.Millisecond)
-		if all, err = a.read(h); err != nil {
+		if all, err = a.read(w); err != nil {
 			return nil, err
 		}
 	}
@@ -394,51 +280,9 @@ func refusedBy(err error, w Window) error {
 	return err
 }
 
-func (w Window) sight(all []*element) (*Sight, error) {
-	at := boundsOf(uintptr(w.ID))
-	s := &Sight{Window: w, width: int(at.right - at.left), height: int(at.bottom - at.top), when: lastInput(), Cut: len(all) >= mostElements}
-	s.scale = max(1, float64(max(s.width, s.height))/widest)
-	numbers := map[*element]int{}
-	for i, e := range all {
-		numbers[e] = i
-		in := func(v, from int32) int { return int(float64(v-from) / s.scale) }
-		r := rect{max(e.area.left, at.left), max(e.area.top, at.top), min(e.area.right, at.right), min(e.area.bottom, at.bottom)}
-		if r.left >= r.right || r.top >= r.bottom {
-			r = rect{at.left, at.top, at.left, at.top}
-			e.hidden = true
-		}
-		a := area{in(r.left, at.left), in(r.top, at.top), in(r.right, at.left), in(r.bottom, at.top)}
-		e.X, e.Y, e.within = (a.left+a.right)/2, (a.top+a.bottom)/2, -1
-		if e.parent != nil {
-			e.within = numbers[e.parent]
-		}
-		if e.hidden {
-			a = area{}
-		}
-		s.Things, s.areas = append(s.Things, e.Thing), append(s.areas, a)
-	}
-	if w.Reach == Words {
-		return s, nil
-	}
-	picture, err := capture(uintptr(w.ID), at)
-	if err != nil {
-		return nil, lang.Errorf("%s의 화면을 찍지 못함: %w", w.Name, err)
-	}
-	if s.scale > 1 {
-		small := image.NewRGBA(image.Rect(0, 0, int(float64(s.width)/s.scale), int(float64(s.height)/s.scale)))
-		draw.ApproxBiLinear.Scale(small, small.Bounds(), picture, picture.Bounds(), draw.Src, nil)
-		picture = small
-	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: 85}); err != nil {
-		return nil, err
-	}
-	s.JPEG = out.Bytes()
-	return s, nil
-}
-
 // capture has a window draw itself, whatever covers it.
-func capture(h uintptr, at rect) (*image.RGBA, error) {
+func (a *automation) capture(id int, at rect) (*image.RGBA, error) {
+	h := uintptr(id)
 	whole := wholeOf(h)
 	width, height := int(whole.right-whole.left), int(whole.bottom-whole.top)
 	screen, _, _ := user32.NewProc("GetDC").Call(0)

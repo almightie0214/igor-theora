@@ -88,6 +88,13 @@ type Desk struct {
 	worker worker
 }
 
+// Link is how Theora gets to the windows of a desktop that keeps programs from each other.
+type Link struct {
+	Desktop string // GNOME or KDE, or nothing where no link is needed
+	On      bool   // the person let Theora in
+	Why     string // what keeps windows from being worked all the same
+}
+
 // Rest tells that the turn of a conversation ended.
 func (d *Desk) Rest(conversation string) {
 	d.mu.Lock()
@@ -205,4 +212,8 @@ func Keys(name string) (keys []uint16, err error) {
 		return nil, lang.Errorf("다른 앱으로 넘어가는 키는 누르지 않는다")
 	}
 	return keys, nil
+}
+
+func notThere(names []string) error {
+	return lang.Errorf("그런 것이 없다. 고를 수 있는 것: %s", strings.Join(names[:min(len(names), 50)], ", "))
 }

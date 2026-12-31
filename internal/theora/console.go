@@ -238,6 +238,9 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		}
 		api.stopLogin()
 		api.conversations.Close()
+		if err := api.conversations.Desk.Close(); err != nil {
+			api.output.failureNotice(err)
+		}
 		api.wg.Wait()
 	}, nil
 }
