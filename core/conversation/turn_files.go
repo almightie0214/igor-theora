@@ -84,6 +84,7 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 			return err
 		}
 	}
+	write = l.remembering(write)
 	if !l.fileTurn {
 		return write(path)
 	}

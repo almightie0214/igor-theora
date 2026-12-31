@@ -82,13 +82,13 @@ const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_')
 const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), taken: say('사람이 넘겨받음'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
 
-const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
+const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['refused', say('하지 말라고 함')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
 const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}
 type Judge = NonNullable<ToolCall['judge']>
-/** The judge gives scores and no sentence, so the screen shows the same scores. The gravest question shows when it counts. */
+/** The judge gives scores and no sentence, so the screen shows the same scores. The gravest question and what the person ruled out show when they count. */
 const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
   const percent = Math.round((judge.scores[id] ?? -1) * 100), risk = id !== 'asked' && id !== 'read_only'
-  return percent < 0 || id === 'critical' && percent < 50 ? [] : [{name, percent, high: risk && percent >= 50}]
+  return percent < 0 || (id === 'critical' || id === 'refused') && percent < 50 ? [] : [{name, percent, high: risk && percent >= 50}]
 })
 /** The score that weighed most against a call the judge blocked. */
 export const gravest = (judge?: Judge) => judge && scoresOf(judge).filter(s => s.high).sort((a, b) => b.percent - a.percent)[0]

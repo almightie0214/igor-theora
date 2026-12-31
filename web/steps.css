@@ -6,8 +6,9 @@
 .wk svg.i{color:var(--muted)}
 .wk code{min-width:0;overflow:hidden;text-overflow:ellipsis;font:12px/1.7 var(--mono);color:var(--ink)}
 .wk[aria-expanded=true] code{white-space:pre-wrap;overflow-wrap:anywhere}
-.wk .wv{flex:none}
-.wk[aria-expanded=true] .wv{color:var(--ink)}
+.wk .wv{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wk .wv:has(+code){flex-shrink:0;max-width:60%}
+.wk[aria-expanded=true] .wv{color:var(--ink);white-space:normal;overflow-wrap:anywhere}
 .wk .wm{flex:none;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .wk .wm:has(>svg){display:inline-flex}
 .wk .plus+.minus{margin-left:-2px}

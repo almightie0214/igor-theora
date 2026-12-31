@@ -93,8 +93,8 @@ func (l *live) retrying(wait *codex.Retry) {
 // Render only a short plain-text line, not terminal controls or binary data.
 var terminalEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\|$))|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`)
 
-// lastPrinted tells the last line of a command's output.
-func (l *live) lastPrinted(data []byte) {
+// lastPrinted tells the last line of the output of command n while the turn waits for it.
+func (l *live) lastPrinted(n uint64, data []byte) {
 	if bytes.IndexByte(data, 0) >= 0 {
 		return
 	}
@@ -106,7 +106,7 @@ func (l *live) lastPrinted(data []byte) {
 	line = store.Line(line, 140)
 	l.mu.Lock()
 	c := l.progress.Command
-	changed := c != nil && c.Last != line
+	changed := c != nil && c.N == n && c.Last != line
 	if changed {
 		c.Last = line
 	}

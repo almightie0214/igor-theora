@@ -97,7 +97,7 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
   .ntable .nr .ra { grid-column: 2; grid-row: 1 / 3; align-self: center }
   .frame .grp .btn { min-height: 32px }
   .iopen { padding: 4px 4px 12px 15px }
-  .reply textarea, .newwork input { min-height: 44px; font-size: 16px }
+  .reply textarea, .newwork input { min-height: 44px }
   .reply textarea { padding-block: 12px }
   .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px }
 }

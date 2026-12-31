@@ -45,10 +45,17 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 		if c := w.commands[res.Finished]; c != nil {
 			c.end()
 		}
+		var left func(uint64)
+		if c := w.commands[res.Left]; c != nil {
+			left = c.left
+		}
 		finished := w.finished
 		ch := w.pending[res.ID]
 		delete(w.pending, res.ID)
 		w.mu.Unlock()
+		if left != nil {
+			left(res.Left)
+		}
 		if res.Finished != 0 && finished != nil {
 			finished(res.Finished, res.Result)
 		}
@@ -67,7 +74,7 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	}
 	switch req.Op {
 	case "run", "background":
-		cmd := &runningCommand{line: req.Line, ended: make(chan struct{})}
+		cmd := &runningCommand{line: req.Line, left: req.Left, ended: make(chan struct{})}
 		if req.PrintOutput {
 			cmd.printed = req.Printed
 		}
@@ -112,7 +119,7 @@ func (w *Worker) call(req request) (response, error) {
 }
 
 // Run reports done when the command ran to an exit code. An error without
-// done means it never started or its end was lost.
+// done means it never started or its end was lost. A command that was left has a number in the result, and neither.
 func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, false, err
@@ -124,8 +131,11 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 	}
 	stop := context.AfterFunc(ctx, func() { _, _ = w.call(request{Op: "cancel", Target: id}) })
 	defer stop()
+	if c.Leave != nil {
+		defer context.AfterFunc(c.Leave, func() { _, _ = w.call(request{Op: "leave", Target: id}) })()
+	}
 	res, err := w.reply(ch)
-	w.commandResult(id, &res.Result, true)
+	w.commandResult(id, &res.Result, res.Left == 0)
 	return res.Result, res.Done, err
 }
 

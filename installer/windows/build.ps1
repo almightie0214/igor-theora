@@ -70,14 +70,24 @@ Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Ob
     Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$($_.Directory.Name)-$($_.Name)"
 }
 $flags = "-s -w -X main.version=$srt"
-Invoke-BuildStep go @('build','-ldflags',$flags,'-o',"$out\theora-setup.exe",'./installer/windows')
+# Setup asks for administrator approval again only when this changes. Leave out what every release changes in the
+# program although it does the same: the translations, the commit and the paths.
+$blank = "$stage\blank.json"
+[IO.File]::WriteAllText($blank, '{}')
+$texts = @{}
+Get-ChildItem core\lang -Recurse -File -Include *.json,*.md | ForEach-Object { $texts[$_.FullName] = $blank }
+[IO.File]::WriteAllText("$stage\overlay.json", (@{Replace=$texts} | ConvertTo-Json))
+Invoke-BuildStep go @('build','-trimpath','-buildvcs=false','-overlay',"$stage\overlay.json",'-ldflags',"$flags -buildid=",'-o',"$stage\code.exe",'./installer/windows')
+$code = (Get-FileHash "$stage\code.exe").Hash + (Get-FileHash "$PSScriptRoot\bootstrap.ps1").Hash
+Write-Host 'administrator code' $code
+Invoke-BuildStep go @('build','-ldflags',"$flags -X main.adminCode=$code",'-o',"$out\theora-setup.exe",'./installer/windows')
 Invoke-BuildStep go @('build','-ldflags',"-s -w -H=windowsgui -X github.com/almightie0214/igor-theora/internal/theora.Version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
 Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
 $helper = (Get-FileHash "$out\srt-win.exe").Hash
 $admin = (Get-FileHash "$out\theora-setup.exe").Hash
 $source = [IO.File]::ReadAllText("$PSScriptRoot\bootstrap.ps1").Replace('@SRT@',$helper).Replace('@ADMIN@',$admin)
 $bootstrap = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($source))
-Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DBootstrap=$bootstrap","/DAdminHash=$admin","/DHelperHash=$helper","/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
+Invoke-BuildStep "$stage\tools\ISCC.exe" @('/Q',"/DBootstrap=$bootstrap","/DVersion=$Version","/DPayload=$out","$PSScriptRoot\theora.iss")
 # The app of an older release reads this beside the setup in the newest release.
 $setup = Get-FileHash "$out\Theora-$Version-x64.exe"
 $oldest = (Get-Content -Raw "$PSScriptRoot\reads-from.txt").Trim()

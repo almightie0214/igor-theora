@@ -3,8 +3,13 @@ package main_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,15 +99,13 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatControlled(t, projectRepo(t), provider)
 	s.sendMessage(s.path, "Read the project contract.")
-	working := receive(t, provider, s.events, "conversation request")
+	receive(t, provider, s.events, "conversation request")
 	const now = "Check the title as you read."
 	const later = "Discuss the cover afterwards."
+	s.chatQueue(later, true)
 	s.chatQueue(now, true)
 	s.chatDelivery(now, "now")
-	s.chatQueue(later, false)
-	s.chatDelivery(later, "later")
-	working.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
-	during := receive(t, provider, s.events, "conversation request")
+	during := receive(t, provider, s.events, "conversation request, with the one before unanswered")
 	if !testdir.HasMessage(during.input, "user", now) || testdir.HasMessage(during.input, "user", later) {
 		t.Fatal("the in-progress turn received the wrong words")
 	}
@@ -123,6 +126,107 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 		}
 	}
 	t.Fatal("the interrupted turn lost the deferred word")
+}
+
+// Words to be heard now do not wait for the answer being written: it ends there, and what the person read of it stays.
+func TestChatNowDuringAnswer(t *testing.T) {
+	t.Parallel()
+	const ask, half, now = "Explain the binding.", "The binding is sewn", "In one line."
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	answer := testdir.ModelHandler(t, provider.chatServe)
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			req, err := testdir.ReadModelRequest(r)
+			if err == nil && !toJudge(req) && testdir.HasMessage(req, "user", ask) && !testdir.HasMessage(req, "user", now) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":%q}\n\n", half)
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+				return
+			}
+		}
+		answer(w, r)
+	})
+	c := startConsole(t, home, profile, model)
+	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
+	s.path = c.createConversation(projectRepo(t), ask)
+	waitConsole(t, s.events, "half an answer", func() bool { return s.streamText(s.path) == half })
+	s.chatQueue(now, false)
+	next := receive(t, provider, s.events, "request with the word")
+	if !testdir.HasMessage(next.input, "assistant", half) || !testdir.HasMessage(next.input, "user", now) {
+		t.Fatalf("the model did not get its half answer and the word: %+v", next.input.Items)
+	}
+	next.reply <- testdir.Text("Sewn.")
+	if got := said(s.chatFinish(now)); !slices.Equal(got, []string{ask, half, now, "Sewn."}) {
+		t.Fatalf("conversation: %q", got)
+	}
+}
+
+// Words to be heard now do not wait for a command either. It goes on in the background to its end, which the model hears,
+// and a call that had not begun does not run.
+func TestSRTChatNowDuringCommand(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	repo := projectRepo(t)
+	testdir.Write(t, filepath.Join(repo, "press.cjs"), `const fs = require("node:fs")
+console.log("Press started")
+const timer = setInterval(() => {
+  if (!fs.existsSync("finish")) return
+  clearInterval(timer)
+  console.log("Press finished")
+  process.exitCode = 7
+}, 50)
+`)
+	provider := make(chatProvider)
+	s := chatControlled(t, repo, provider)
+	s.sendMessage(s.path, "Print the book.")
+	// Some versions of Node warn of the proxy of the sandbox, which would be the last line instead.
+	press, late := testdir.Call("shell", "command", "node --no-warnings press.cjs"), testdir.Call("write", "path", "late.txt", "content", "late")
+	receive(t, provider, s.events, "the command").reply <- testdir.Reply(press, late)
+	s.call("POST", s.chatAskPath("shell"), conversation.Answer{Decision: "allow_once"}, 200)
+	waitConsole(t, s.events, "output of the command", func() bool {
+		c := s.view(s.path).Progress.Command
+		return c != nil && c.Last == "Press started"
+	})
+	const now = "Use the thick paper."
+	s.chatQueue(now, false)
+	next := receive(t, provider, s.events, "request with the word")
+	if out := testdir.ToolOutput(next.input, press.CallID); !testdir.HasMessage(next.input, "user", now) || !strings.HasPrefix(out, "id=1\n") {
+		t.Fatalf("the command that was left: %q", out)
+	}
+	if out := testdir.ToolOutput(next.input, late.CallID); !strings.HasPrefix(out, "error: ") {
+		t.Fatalf("the call that had not begun: %q", out)
+	}
+	if v := s.view(s.path); v.Pending != nil || len(v.Jobs) != 1 {
+		t.Fatalf("the command does not go on: %+v", v.Jobs)
+	}
+	// Waiting for its output is no reason to wait either.
+	next.reply <- testdir.CallReply("shell_output", "id", 1)
+	next = receive(t, provider, s.events, "the output so far")
+	if out := testdir.ToolOutput(next.input, ""); !strings.Contains(out, "running") || !strings.Contains(out, "Press started") {
+		t.Fatalf("output so far: %q", out)
+	}
+	next.reply <- testdir.CallReply("shell_output", "id", 1)
+	waitConsole(t, s.events, "the wait for output", func() bool { return s.view(s.path).Progress.Activity != "" })
+	const again = "And number the pages."
+	s.chatQueue(again, false)
+	next = receive(t, provider, s.events, "request with the second word")
+	if out := testdir.ToolOutput(next.input, ""); !testdir.HasMessage(next.input, "user", again) || !strings.Contains(out, "running") {
+		t.Fatalf("output when the second word came: %q", out)
+	}
+	testdir.Write(t, filepath.Join(repo, "finish"), "")
+	waitConsole(t, s.events, "the end of the command", func() bool { return len(s.view(s.path).Jobs) == 0 })
+	next.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	next = receive(t, provider, s.events, "the end of the command")
+	if !testdir.ContainsText(next.input, "Press finished") || !testdir.ContainsText(next.input, "exit_code=7") {
+		t.Fatalf("the model did not hear how the command ended: %+v", next.input.Items)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "late.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the call that had not begun ran: %v", err)
+	}
+	next.reply <- testdir.Text("Printed.")
+	s.chatFinish(again)
 }
 
 // Behavior 5: a waiting word the person withdraws never arrives, and the others arrive in the order and the words they give

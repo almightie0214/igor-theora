@@ -338,10 +338,15 @@ func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, 
 	j := x.startFront(w, c.Line)
 	c.Printed = func(data []byte) {
 		j.output.write(data)
-		x.l.lastPrinted(j.output.recent(1 << 10))
+		x.l.lastPrinted(j.N, j.output.recent(1<<10))
 	}
+	c.Left = func(id uint64) { x.leaveFront(j, id) }
 	res, done, err := w.Run(ctx, c)
-	x.endFront(j, res, done, err)
+	if res.Left != 0 {
+		res.Left = j.N
+	} else {
+		x.endFront(j, res, done, err)
+	}
 	if done && res.Stopped != "" {
 		x.l.leftover(err)
 		if res.Note != "" {

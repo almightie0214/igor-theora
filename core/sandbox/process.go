@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -21,7 +22,8 @@ type process struct {
 	cancel         context.CancelFunc
 	done           chan struct{}
 	log            *os.File
-	background     bool
+	mu             sync.Mutex
+	background     bool // guarded by mu: a foreground command can become one
 	stall          time.Duration
 	stdout, stderr shellOutput
 	stopped        string
@@ -124,7 +126,7 @@ func (p *process) wait() {
 	}()
 	a := activity{command: true, since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
-	if !p.background {
+	if !p.inBackground() {
 		tick = time.Tick(a.interval())
 	}
 	for {
@@ -145,6 +147,10 @@ func (p *process) wait() {
 				p.stopped = "timeout"
 			}
 		case <-tick:
+			if p.inBackground() {
+				tick = nil
+				continue
+			}
 			stalled, err := a.stalled(p.job.processGroup, p.stdout.count()+p.stderr.count())
 			if err != nil {
 				p.err = err
@@ -170,6 +176,12 @@ func (p *process) wait() {
 type shellExit struct {
 	exit int
 	err  error
+}
+
+func (p *process) inBackground() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.background
 }
 
 func (p *process) status() (response, error) {

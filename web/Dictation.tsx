@@ -41,5 +41,5 @@ export function Dictation({insert, disabled}: {insert: (text: string) => void; d
   }
   useActions({dictate: !disabled && (() => void toggle())})
   const label = state === 'recording' ? say('받아쓰기 끝내기') : state === 'preparing' ? say('음성 엔진 시작 중…') : state === 'working' ? say('변환 중') : say('받아쓰기')
-  return <IconButton name={state === 'recording' ? 'micOff' : 'mic'} label={label} aria-pressed={state === 'recording'} disabled={disabled || state === 'working' || state === 'preparing'} onClick={() => void toggle()}/>
+  return <IconButton name={state === 'recording' ? 'micOff' : 'mic'} className="dictate" label={label} aria-pressed={state === 'recording'} disabled={disabled || state === 'working' || state === 'preparing'} onClick={() => void toggle()}/>
 }

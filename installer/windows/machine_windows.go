@@ -16,10 +16,30 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 var version string
+
+// adminCode changes only with what the administrator copy does. Its bytes also change with every translation and commit,
+// and replacing it takes an approval. build.ps1 sets this.
+var adminCode string
+
+// adminCurrent tells whether the administrator copies already do what this release needs of them. A copy from before
+// adminCode does not know the command.
+func adminCurrent() bool {
+	if _, err := sandbox.MatchingAdminHelper(helper); err != nil {
+		return false
+	}
+	admin, err := config.AdminProgram("theora-admin.exe")
+	if err != nil {
+		return false
+	}
+	out, err := exec.Command(admin, "code").Output()
+	return err == nil && strings.TrimSpace(string(out)) == adminCode
+}
 
 const (
 	nodeURL  = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-"

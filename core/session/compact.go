@@ -33,6 +33,8 @@ type conversation struct {
 	ids                        []int
 	recent, idle               int
 	waiting, interrupted       bool
+	hurry                      hurry
+	written                    written // of the answer that is streaming
 	pin, lastReply             codex.Destination
 	route                      codex.Route
 	input, window              int

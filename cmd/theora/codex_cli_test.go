@@ -296,6 +296,15 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(repo, "note.txt")); err != nil || string(data) != "approved" {
 		t.Fatal(string(data), err)
 	}
+	// A word to be heard now waits for a command that Codex runs by itself, which would be cut, and for no more.
+	c.sendMessage(path, "mid-command")
+	waitConsole(t, events, "command of Codex", func() bool { return slices.Contains(said(c.view(path)), "running it") })
+	c.sendMessage(path, "answer-now")
+	if v := c.view(path); v.Status != "working" || len(v.Waiting) != 1 {
+		t.Fatalf("while the command runs: %s, %+v", v.Status, v.Waiting)
+	}
+	testdir.Write(t, filepath.Join(repo, "native-finish"), "")
+	c.waitReply(events, path, "got answer-now")
 	c.sendMessage(path, "interrupt-now")
 	var endpoints []string
 	waitConsole(t, events, "child ready", func() bool {

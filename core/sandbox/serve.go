@@ -89,22 +89,39 @@ func (s *server) runShell(ctx context.Context, req request) error {
 	s.jobs.Store(req.ID, p)
 	s.wg.Go(func() {
 		p.wait()
-		if p.background {
-			s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
-			return
-		}
 		if foreground != nil {
 			foreground.close()
+		}
+		if p.inBackground() {
+			s.respond(response{Finished: req.ID, Result: Result{Exit: p.exit, Stopped: p.stopped, Note: p.note}}, nil)
+			return
 		}
 		s.jobs.Delete(req.ID)
 		result, err := p.output()
 		result.ID = req.ID
 		s.respond(result, err)
 	})
-	if p.background {
+	if req.Op == "background" {
 		return s.respond(res, nil)
 	}
 	return nil
+}
+
+// leave answers a foreground command that still runs, which goes on in the background. Under the lock its end is told after
+// that. The result of one that ended is on its way.
+func (s *server) leave(id uint64, p *process) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-p.done:
+		return nil
+	default:
+	}
+	if p.background {
+		return nil
+	}
+	p.background = true
+	return s.respond(response{ID: id, Result: Result{Left: id}}, nil)
 }
 
 func (s *server) respond(res response, err error) error {
@@ -148,13 +165,16 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		return s.respond(res, nil)
 	case "run", "background":
 		return s.runShell(ctx, req)
-	case "cancel", "output", "stop", "status":
+	case "cancel", "leave", "output", "stop", "status":
 		v, found := s.jobs.Load(req.Target)
 		if !found {
 			return s.respond(res, lang.Errorf("unknown shell id %d", req.Target))
 		}
 		p := v.(*process)
-		if req.Op != "cancel" && !p.background {
+		if req.Op == "leave" {
+			return errors.Join(s.leave(req.Target, p), s.respond(res, nil))
+		}
+		if req.Op != "cancel" && !p.inBackground() {
 			return s.respond(res, lang.Errorf("shell id %d is not a background command", req.Target))
 		}
 		if req.Op == "status" {

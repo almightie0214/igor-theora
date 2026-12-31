@@ -116,6 +116,8 @@ function Wait-Server($Process) {
 }
 $live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
 Wait-Server $live
+# A copy of an older release that does something else is replaced.
+Copy-Item "$env:SystemRoot\System32\where.exe" "$admin\theora-admin.exe" -Force
 # The app keeps the language of the first setup, whatever this one speaks.
 Invoke-Wizard $setup '/LANG=ko' reinstall -Text '설치 위치', '먼저 앱과 서버를 끝내고', 'Waiting for the app and server to answer the quit request'
 if (!$live.HasExited) { throw 'Reinstall did not stop the running app' }
@@ -134,18 +136,26 @@ function Wait-Gone($Path) {
         Start-Sleep -Milliseconds 200
     }
 }
+Add-Type -Namespace Theora -Name Policy -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true)] public static extern bool GetProcessMitigationPolicy(IntPtr process, int policy, out uint flags, IntPtr size);'
+# Links made without administrator rights stop a process with this policy, and all that it starts.
+function Assert-FollowsLinks($Process) {
+    [uint32]$flags = 0
+    $redirectionTrust = 16
+    if (![Theora.Policy]::GetProcessMitigationPolicy($Process.Handle, $redirectionTrust, [ref]$flags, [IntPtr]4)) { throw 'Cannot read the link policy' }
+    if ($flags -band 1) { throw 'The opened app cannot follow folder links' }
+}
 function Invoke-Update($Old, $Log) {
     $updates = (New-Item -Type Directory -Force "$root\setup\update").FullName
     Copy-Item $setup "$updates\Theora-update-x64.exe"
     # Waiting for the process alone: the opened app is a child of the setup and stays.
     $proc = Start-Process -FilePath "$updates\Theora-update-x64.exe" -PassThru -ArgumentList (
-        "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG=en /LOG=""$env:RUNNER_TEMP\$Log.log""")
+        "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG=en /LOG=""$env:RUNNER_TEMP\$Log.log""")
     $null = $proc.Handle
     $proc.WaitForExit()
     if (!$Old.HasExited) { Stop-Update $Log "The update did not end the app: $($proc.ExitCode)" }
     $opened = Get-Process theora-app | Where-Object { $_.Path -eq $app -and $_.Id -ne $Old.Id } | Sort-Object StartTime | Select-Object -First 1
     if (!$opened) { Stop-Update $Log 'The update did not open the app again' }
-    $null = $opened.Handle
+    Assert-FollowsLinks $opened
     Wait-Server $opened
     Wait-Gone $updates
     return $opened, $proc.ExitCode
@@ -155,8 +165,13 @@ New-Item -Force "$root\setup\update\past.exe" | Out-Null
 $live = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0' -PassThru
 Wait-Server $live
 Wait-Gone "$root\setup\update"
+# Other bytes that do the same, as when a release only changes a translation, need no administrator.
+[IO.File]::AppendAllText("$admin\theora-admin.exe", 'x')
+$same = (Get-FileHash "$admin\theora-admin.exe").Hash
 $live, $code = Invoke-Update $live update
 if ($code) { Stop-Update update "Update failed: $code" }
+if ((Get-FileHash "$admin\theora-admin.exe").Hash -ne $same) { throw 'The update replaced an administrator copy that does the same' }
+Copy-Item "$root\setup\theora-setup.exe" "$admin\theora-admin.exe" -Force
 Assert-Installed $true
 $busy = [IO.File]::Open("$root\bin\theora-worker.exe",'Open','Read','Read')
 try { $live, $code = Invoke-Update $live update-refused } finally { $busy.Dispose() }

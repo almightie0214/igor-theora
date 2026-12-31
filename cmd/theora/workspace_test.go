@@ -285,8 +285,9 @@ func TestWorkspaceStopsRunningConversation(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
 	provider := make(chatProvider)
-	stopped := make(chan struct{})
+	asked, stopped := make(chan struct{}, 1), make(chan struct{})
 	other := func(r *http.Request, _ codex.Request) (codex.Response, error) {
+		asked <- struct{}{}
 		<-r.Context().Done()
 		close(stopped)
 		return codex.Response{}, r.Context().Err()
@@ -296,6 +297,7 @@ func TestWorkspaceStopsRunningConversation(t *testing.T) {
 	c.sandboxOpen()
 	target := c.createWithModel(c.repo, "Keep working", "default", modelTarget("openai", "other"))
 	c.waitAttention(c.eventsCh, target, "work")
+	receive(t, asked, c.eventsCh, "the request that is to be stopped") // It works before it asks, and would end without one.
 	id := strings.TrimPrefix(target, "/api/conversations/")
 	c.sandboxSend("Stop running target", testdir.CallReply("conversation_stop", "id", id))
 	if out := c.sandboxResult("Stop running target"); strings.Contains(out, "error:") {

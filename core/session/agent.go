@@ -79,6 +79,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
+	defer a.heed(&turn)()
 	resp, err = cmd.Run(ctx, turn)
 	finished := finish()
 	if failure, ok := errors.AsType[*agentcli.CleanupError](err); ok {
@@ -125,6 +126,19 @@ func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn 
 	return turn
 }
 
+// heed has the agent leave its turn for words to be heard now, but not while a tool of its own runs, which would be cut.
+func (a *agentTurn) heed(turn *agentcli.Turn) (done func()) {
+	words := make(chan struct{}, 1)
+	leave, done := a.hurry.leaving(func() {
+		select {
+		case words <- struct{}{}:
+		default:
+		}
+	})
+	turn.Words, turn.WordsWait, turn.Leave = words, a.hurry.waiting, leave
+	return done
+}
+
 func (a *agentTurn) start(call codex.Item) {
 	a.idle = 0
 	a.appendItem("agent_call", call)
@@ -138,9 +152,8 @@ func (a *agentTurn) said(text string) error {
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()
 	}
-	item := codex.Item{Kind: "message", Role: "assistant", Text: text}
-	a.appendItem("agent_words", item)
-	a.publishText(a.ids[len(a.ids)-1], item)
+	a.written = nil
+	a.conversation.said(text)
 	return a.log.err
 }
 
@@ -199,7 +212,7 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 	if a.BeforeReceive == nil {
 		return nil
 	}
-	pending, err := a.BeforeReceive()
+	pending, err := a.hurry.take(a.BeforeReceive)
 	if err != nil || len(pending) == 0 {
 		return err
 	}

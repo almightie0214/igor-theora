@@ -235,16 +235,29 @@ func (a *fixtureAgent) claudeAssistant(key, prompt string) string {
 		mustFixture(err)
 		claudeDelta(addr + " " + a.host.URL)
 		time.Sleep(time.Minute)
+	case strings.Contains(prompt, "answer-now"):
+		insist(!a.resumed && strings.Contains(prompt, "thinking aloud"), prompt)
+		return "got answer-now"
+	case strings.Contains(prompt, "mid-answer"):
+		// Write without a tool call, so nothing brings a word along.
+		claudeDelta("thinking aloud")
+		time.Sleep(time.Minute)
+	case strings.Contains(prompt, "extra-word"):
+		// The word came between two tool calls, and the turn began again with it.
+		return "got extra-word"
 	case strings.Contains(prompt, "mid-turn"):
-		// Keep working until a word sent during the turn comes back in a tool result.
+		// Keep working until a word sent during the turn comes back in a tool result, or in place of one: a call that
+		// had not begun when the word came does not run.
 		claudeDelta("waiting")
 
 		for range 1500 {
-			out := a.invoke("todo", wire{"items": []wire{{"body": "wait", "status": "done"}}})
+			result := a.mcp("tools/call", wire{"name": "todo", "arguments": wire{"items": []wire{{"body": "wait", "status": "done"}}}})
+			out := result["content"].([]any)[0].(wire)["text"].(string)
 			if _, notice, ok := strings.Cut(out, "\n\n"); ok {
 				_, word, _ := strings.Cut(notice, "\n")
 				return "got " + word
 			}
+			insist(result["isError"] == false, result)
 			time.Sleep(20 * time.Millisecond)
 		}
 		panic("no word arrived during the turn")

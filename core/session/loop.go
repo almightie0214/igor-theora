@@ -55,7 +55,11 @@ type Session struct {
 	Interrupt                 <-chan struct{}
 	Permit                    func(context.Context, []Ask) ([]ToolResult, error)
 	BeforeReceive             func() ([]Message, error)
-	Thoughts                  bool // The requests ask for a summary of the thinking.
+	// Hurry signals that the person may have words to be heard during the turn, and WordsWait tells whether BeforeReceive
+	// would give any now.
+	Hurry     <-chan struct{}
+	WordsWait func() bool
+	Thoughts  bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
 	// Rebuild the assistant instructions and local tools when the language changes.
@@ -207,9 +211,9 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err != nil {
 			return failed(ctx, err)
 		}
-		resp, ids, err := s.exchange(ctx, req)
-		if attachmentRefused(err) && ctx.Err() == nil {
-			resp, ids, err = s.retryWithout(ctx, resp, ids, err)
+		resp, ids, left, err := s.answer(ctx, req)
+		if left {
+			continue
 		}
 		if err == nil {
 			s.acceptResponse(resp)
@@ -315,7 +319,11 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 func (s *conversation) modelRequest() codex.Request {
 	req := s.request()
 	if s.Role == "assistant" || s.Role == "reader" {
-		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
+		s.written = nil
+		req.Stream = func(delta codex.StreamEvent) {
+			s.written.add(delta)
+			s.record(Event{Delta: &delta})
+		}
 	}
 	req.Thoughts = s.Thoughts
 	s.record(Event{Request: &req})
@@ -400,7 +408,7 @@ func (s *conversation) receive() error {
 	var pending []Message
 	if s.BeforeReceive != nil {
 		var err error
-		pending, err = s.BeforeReceive()
+		pending, err = s.hurry.take(s.BeforeReceive)
 		if err != nil {
 			return err
 		}

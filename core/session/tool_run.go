@@ -76,6 +76,9 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 	if incomplete {
 		return []toolRun{{result: ToolResult{Failed: true, Text: "error: " + lang.Say("model output was truncated; retry the tool call")}}}
 	}
+	if s.hurry.waiting() {
+		return []toolRun{{result: unheard(), cut: true}}
+	}
 	n := readBatchSize(calls)
 	if s.Role == "assistant" {
 		s.record(Event{RunningTools: calls[:n]})
@@ -86,8 +89,12 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 		return []toolRun{{err: err}}
 	}
 	batch := make([]toolRun, len(refused))
+	waits := s.hurry.waiting() // Words may have come while the calls were judged.
 	for i, result := range refused {
 		batch[i].result = result
+		if waits && result.Text == "" {
+			batch[i].result, batch[i].cut = unheard(), true
+		}
 	}
 	if len(batch) == 1 {
 		batch[0].run(ctx, s, calls[0])

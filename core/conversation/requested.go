@@ -34,11 +34,13 @@ func (l *live) requestedCall(ctx context.Context, tool string, args json.RawMess
 			}
 			call.Context = append(call.Context, judge.RequestPart{Earlier: store.HideKeys(row.Earlier)})
 		} else if len(row.Card) > 0 {
-			parts, err := answeredParts(row)
+			choices, err := choicesOf(row.Card, row.Answer)
 			if err != nil {
 				return call, err
 			}
-			call.Context = append(call.Context, parts...)
+			for _, choice := range choices {
+				call.Context = append(call.Context, judge.RequestPart{ThisTurn: row.ThisTurn, Choice: choice})
+			}
 		}
 	}
 	if server, _, ok := strings.Cut(tool, "/"); ok {
@@ -67,33 +69,34 @@ func (l *live) githubContext(ctx context.Context, host string, call *judge.Call)
 	}
 }
 
-func answeredParts(row store.RequestPart) ([]judge.RequestPart, error) {
+// choicesOf tells what the person said to a card, for every judge that asks what they want.
+func choicesOf(asked, answered json.RawMessage) ([]judge.Choice, error) {
 	var card Pending
 	var answer Answer
-	if err := json.Unmarshal(row.Card, &card); err != nil {
+	if err := json.Unmarshal(asked, &card); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(row.Answer, &answer); err != nil {
+	if err := json.Unmarshal(answered, &answer); err != nil {
 		return nil, err
 	}
 	if card.Kind == "plan" {
-		return []judge.RequestPart{{ThisTurn: row.ThisTurn, Plan: store.HideKeys(card.Name)}}, nil
+		return []judge.Choice{{Plan: store.HideKeys(card.Name)}}, nil
 	}
-	var parts []judge.RequestPart
+	var choices []judge.Choice
 	for _, q := range card.Questions {
-		part := judge.RequestPart{ThisTurn: row.ThisTurn, Question: store.HideKeys(q.Question), Descriptions: map[string]string{}}
+		choice := judge.Choice{Question: store.HideKeys(q.Question), Descriptions: map[string]string{}}
 		for _, value := range answer.Answers[q.Question] {
 			text := store.HideKeys(value)
-			part.Answers = append(part.Answers, text)
+			choice.Answers = append(choice.Answers, text)
 			for _, option := range q.Options {
 				if option.Label == value {
-					part.Descriptions[text] = store.HideKeys(option.Description)
+					choice.Descriptions[text] = store.HideKeys(option.Description)
 				}
 			}
 		}
-		if len(part.Answers) > 0 {
-			parts = append(parts, part)
+		if len(choice.Answers) > 0 {
+			choices = append(choices, choice)
 		}
 	}
-	return parts, nil
+	return choices, nil
 }

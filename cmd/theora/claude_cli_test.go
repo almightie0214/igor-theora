@@ -125,7 +125,7 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(repo, "approved.txt")); err != nil || string(data) != "allowed" {
 		t.Fatal(string(data), err)
 	}
-	// A word sent while the CLI works reaches it with the next Theora tool result, not after the turn.
+	// A word sent while the CLI works reaches it at once, with the result of a Theora tool that runs or without one.
 	c.sendMessage(path, "mid-turn")
 	waitConsole(t, events, "mid-turn working", func() bool {
 		return slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "waiting" })
@@ -137,6 +137,13 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	reply := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "got extra-word" })
 	if word < 0 || reply < word {
 		t.Fatal(items)
+	}
+	c.sendMessage(path, "mid-answer")
+	waitConsole(t, events, "answer begun", func() bool { return c.streamText(path) == "thinking aloud" })
+	c.sendMessage(path, "answer-now")
+	c.waitReply(events, path, "got answer-now")
+	if got := said(c.view(path)); !slices.Equal(got[len(got)-4:], []string{"mid-answer", "thinking aloud", "answer-now", "got answer-now"}) {
+		t.Fatalf("after a word during the answer: %q", got)
 	}
 	c.sendMessage(path, "interrupt-now")
 	var endpoints []string

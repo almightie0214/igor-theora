@@ -1,9 +1,11 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 			into.Windows = append(into.Windows, next)
 		}
 	}
+	orderWindows(into.Windows)
 	if q.Plan != "" {
 		into.Plan = q.Plan
 	}
@@ -45,6 +48,38 @@ func MergeQuota(into *Quota, q Quota) *Quota {
 		into.Credits = q.Credits
 	}
 	return into
+}
+
+// orderWindows puts the shorter windows of each limit first; the limits stay in the order the provider listed them.
+func orderWindows(windows []QuotaWindow) {
+	var limits []string
+	for _, w := range windows {
+		if _, limit := windowSpan(w.Label); !slices.Contains(limits, limit) {
+			limits = append(limits, limit)
+		}
+	}
+	slices.SortStableFunc(windows, func(a, b QuotaWindow) int {
+		aHours, aLimit := windowSpan(a.Label)
+		bHours, bLimit := windowSpan(b.Label)
+		return cmp.Or(slices.Index(limits, aLimit)-slices.Index(limits, bLimit), cmp.Compare(aHours, bHours))
+	})
+}
+
+// windowSpan splits a stored label such as "5h · Gemini Models" into the window's hours and what it limits.
+// A label without a length is a limit of its own.
+func windowSpan(label string) (hours float64, limit string) {
+	span, limit, _ := strings.Cut(label, " · ")
+	for _, unit := range []struct {
+		name  string
+		hours float64
+	}{{"h", 1}, {"분", 1.0 / 60}, {"시간", 1}, {"일", 24}, {"주", 168}} {
+		if count, ok := strings.CutSuffix(span, unit.name); ok {
+			if n, err := strconv.ParseFloat(count, 64); err == nil {
+				return n * unit.hours, limit
+			}
+		}
+	}
+	return 0, label
 }
 
 // WindowLabel translates the stored quota units only for display.

@@ -44,6 +44,7 @@ type HarnessTool struct {
 	codex.ToolSpec
 	questionSchema func() json.RawMessage // External MCP question in the current language.
 	Verbatim       bool                   // Keep the output parseable when it carries structured data.
+	Leaves         bool                   // It only reads, so words to be heard now end it.
 	// Model-correctable errors belong in the output. An error ends the session.
 	Run func(context.Context, json.RawMessage) (ToolResult, error)
 }
@@ -209,7 +210,7 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 			if !json.Valid(args) {
 				return ToolResult{Failed: true, Text: "error: " + lang.Say("invalid JSON arguments")}, nil, nil
 			}
-			output, err := h.Run(ctx, args)
+			output, err := s.runHarness(ctx, h, args)
 			if err == nil && output.Picture != nil {
 				if wrong := s.addImage(call.Name, "jpeg", output.Picture); wrong != nil {
 					output.Text += "\nerror: " + wrong.Error()
@@ -219,6 +220,18 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		}
 	}
 	return s.executeBuiltin(ctx, call)
+}
+
+func (s *conversation) runHarness(ctx context.Context, h HarnessTool, args json.RawMessage) (ToolResult, error) {
+	if !h.Leaves {
+		return h.Run(ctx, args)
+	}
+	reading, left := s.hurry.during(ctx)
+	output, err := h.Run(reading, args)
+	if left() && (err != nil || output.Failed) {
+		return unheard(), nil
+	}
+	return output, err
 }
 
 func reviewerTools(background bool) []tool {

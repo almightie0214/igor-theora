@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -165,28 +166,59 @@ func officialConsole(t *testing.T, home, profile, server string) *testConsole {
 	return c
 }
 
-func TestACPOfficial(t *testing.T) {
-	t.Parallel()
-	home, profile := testdir.Home(t)
-	c := officialConsole(t, home, profile, "")
+// officialQuotas refreshes the limits of the official CLIs beside an account asked directly, and returns the account list.
+func officialQuotas(t *testing.T, home, profile string) (*testConsole, consoleEvents, string) {
+	t.Helper()
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/agy-usage" {
+			holdProvider(t, r, started, release)
+			return
+		}
+		io.WriteString(w, `{"balance":19.5}`)
+	})
+	c := officialConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": "agy"}, 200)
-	c.call("POST", "/api/accounts/refresh", nil, 200)
+	c.call("POST", "/api/accounts", wire{"provider": "coral", "key": "fixture"}, 200)
+	held := filepath.Join(home, "data", "usage-held")
+	testdir.Write(t, held, server+"/agy-usage")
+	events := c.events(t.Context(), "")
+	// An account asked directly shows its balance while agy has yet to answer.
+	c.heldRefresh("/api/accounts/refresh", started, release, func() {
+		waitConsole(t, events, "balance before agy answers", func() bool {
+			return bytes.Contains(c.call("GET", "/api/accounts", nil, 200), []byte(`"credits":"$19.50"`))
+		})
+	})
+	c.call("DELETE", "/api/accounts/coral", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
+	for _, part := range []string{`"isolation":"agent"`, `"email":"agy-user@example.com"`, `"credits":"27"`} {
+		if !strings.Contains(rows, part) {
+			t.Fatalf("missing %s: %s", part, rows)
+		}
+	}
+	// The shorter window of each model group comes first, though agy lists the weekly one first.
+	rest := rows
 	for _, part := range []string{
-		`"isolation":"agent"`, `"email":"agy-user@example.com"`, `"credits":"27"`,
 		`"label":"5h · Gemini Models","remaining_percent":78`,
 		`"label":"1주 · Gemini Models","remaining_percent":56`,
 		`"label":"5h · Claude and GPT models","remaining_percent":100`,
 		`"label":"1주 · Claude and GPT models","remaining_percent":100`,
 	} {
-		if !strings.Contains(rows, part) {
-			t.Fatalf("missing %s: %s", part, rows)
+		var found bool
+		if _, rest, found = strings.Cut(rest, part); !found {
+			t.Fatalf("missing or misplaced %s: %s", part, rows)
 		}
 	}
+	return c, events, rows
+}
+
+func TestACPOfficial(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	c, events, rows := officialQuotas(t, home, profile)
 	if strings.Count(rows, `"logged_in":true`) != 2 {
 		t.Fatal(rows)
 	}
-	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "official CLI", "full", modelTarget("agy", "gemini-4-hydrogen"))
 	c.waitReply(events, path, "agent reply")
 	c.listChatModels()

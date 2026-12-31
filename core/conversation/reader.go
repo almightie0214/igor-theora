@@ -62,7 +62,7 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 		}
 		return text, nil
 	})
-	h.Verbatim = true
+	h.Verbatim, h.Leaves = true, true
 	return h
 }
 

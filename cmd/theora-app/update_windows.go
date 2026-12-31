@@ -329,7 +329,8 @@ func (d *desktop) askToUpdate() {
 	}()
 }
 
-// startSetup hands over to the setup, which ends this app as any setup does and opens the new one.
+// startSetup hands over to the setup, which ends this app as any setup does and opens the new one. It shows a window only
+// when it takes long or needs an approval.
 func (d *desktop) startSetup() {
 	u := d.update
 	if u.setup == "" {
@@ -337,7 +338,7 @@ func (d *desktop) startSetup() {
 	}
 	u.Step, u.Work = "start", nil
 	d.render()
-	if err := theora.StartSetup(u.setup, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG="+string(lang.Current())); err != nil {
+	if err := theora.StartSetup(u.setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG="+string(lang.Current())); err != nil {
 		d.noUpdate(err)
 		return
 	}

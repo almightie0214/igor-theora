@@ -237,7 +237,7 @@ func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	failures, err := registry.RefreshQuotas(r.Context(), dir, a.providerClient, a.db)
+	failures, err := registry.RefreshQuotas(r.Context(), dir, a.providerClient, a.db, a.settingsChanged)
 	a.settingsChanged()
 	texts := map[string]string{}
 	for key, failure := range failures {

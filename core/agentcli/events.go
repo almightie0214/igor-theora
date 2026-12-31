@@ -209,7 +209,45 @@ func (c *client) ended(t ToolCall, out string) error {
 	if t.asked != nil {
 		t.Kind, t.RawInput = t.asked.Kind, t.asked.RawInput
 	}
-	return c.turn.Observe(t, out)
+	if err := c.turn.Observe(t, out); err != nil {
+		return err
+	}
+	return c.leaveForWords()
+}
+
+// listen follows the words that come while the agent works.
+func (c *client) listen() (stop func()) {
+	over := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-over:
+				return
+			case <-c.turn.Words:
+				c.callbacks.Lock()
+				_ = c.leaveForWords() // The log that failed ends the session at its next record.
+				c.callbacks.Unlock()
+			}
+		}
+	}()
+	return func() { close(over) }
+}
+
+// leaveForWords ends the turn when words wait and no tool runs that would be cut. The caller holds the callbacks.
+func (c *client) leaveForWords() error {
+	if !c.active || c.turn.WordsWait == nil || !c.turn.WordsWait() {
+		return nil
+	}
+	for _, call := range c.pending {
+		if !call.refused {
+			return nil
+		}
+	}
+	if err := c.flush(); err != nil {
+		return err
+	}
+	c.turn.Leave()
+	return nil
 }
 
 // lost records a call whose end the CLI does not tell. Theora's own tools, which a CLI may ask for without announcing them,

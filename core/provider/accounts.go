@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -214,31 +215,47 @@ func forgetAccount(dir string, order orderDoc, group, key string, remove func() 
 	return nil
 }
 
-func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore) (map[string]error, error) {
+// RefreshQuotas asks every account at once, so it takes as long as the slowest one. A CLI takes seconds to start and
+// answer; early tells that the accounts asked directly are saved while CLIs may still be answering.
+func (registry Registry) RefreshQuotas(ctx context.Context, dir string, client *http.Client, states StateStore, early func()) (map[string]error, error) {
 	if states == nil {
 		return nil, errors.New("provider account state store is required")
 	}
 	if client == nil {
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
+	var mu sync.Mutex
 	failures := map[string]error{}
 	consoles, consoleErr := readConsole(dir)
+	var direct, cli sync.WaitGroup
+	var asked, started bool
 	_, err := registry.eachAccount(dir, func(provider codex.Provider, file accountFile) {
-		if provider.ID == "anthropic" && consoleErr != nil {
-			failures[file.key] = consoleErr
-			return
+		refresh := func() error {
+			if provider.ID == "anthropic" && consoleErr != nil {
+				return consoleErr
+			}
+			return refreshQuota(ctx, provider, file, client, states, consoles)
 		}
-		refresh := func() error { return refreshQuota(ctx, provider, file, client, states, consoles) }
-		var err error
+		group, ask := &direct, refresh
 		if provider.Transport() == "cli" {
-			err = withCLIAccount(ctx, file.command(provider), refresh)
+			group, started = &cli, true
+			ask = func() error { return withCLIAccount(ctx, file.command(provider), refresh) }
 		} else {
-			err = refresh()
+			asked = true
 		}
-		if err != nil {
-			failures[file.key] = err
-		}
+		group.Go(func() {
+			if err := ask(); err != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				failures[file.key] = err
+			}
+		})
 	})
+	direct.Wait()
+	if asked && started {
+		early()
+	}
+	cli.Wait()
 	return failures, err
 }
 

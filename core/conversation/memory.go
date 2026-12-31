@@ -130,6 +130,17 @@ func (e *Engine) SaveMemory(repo, text, hash string) (Guide, error) {
 	return g, g.read()
 }
 
+// memoryAt names the memory that a path is for a conversation, empty for any other file.
+func (e *Engine) memoryAt(c store.Conversation, path string) string {
+	switch fileio.NormalizedPath(path) {
+	case fileio.NormalizedPath(userMemoryPath(e.Home)):
+		return userMemory
+	case fileio.NormalizedPath(projectMemoryPath(filepath.Dir(filepath.Dir(c.Dir)))):
+		return projectMemory
+	}
+	return ""
+}
+
 // remembers names the memory that a step wrote, or the folder of skills/ it wrote in, for the line under the answer.
 func (e *Engine) remembers(c store.Conversation, s Step) string {
 	if s.Kind != "edit" || s.Status != "" || s.Target == "" {
@@ -139,11 +150,8 @@ func (e *Engine) remembers(c store.Conversation, s Step) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(c.Folder, path)
 	}
-	switch fileio.NormalizedPath(path) {
-	case fileio.NormalizedPath(userMemoryPath(e.Home)):
-		return userMemory
-	case fileio.NormalizedPath(projectMemoryPath(filepath.Dir(filepath.Dir(c.Dir)))):
-		return projectMemory
+	if name := e.memoryAt(c, path); name != "" {
+		return name
 	}
 	inside, err := filepath.Rel(config.SkillKind.Dir(e.Home), path)
 	if name, _, ok := strings.Cut(inside, string(filepath.Separator)); err == nil && ok && filepath.IsLocal(inside) {

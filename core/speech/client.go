@@ -151,8 +151,10 @@ func writeFormFields(w *multipart.Writer, cfg config.VoiceSettings, fallbackLang
 		if prompt == "" {
 			prompt = "Theora"
 			code := strings.ToLower(strings.ReplaceAll(languageHint(cfg.Language, fallbackLang), "_", "-"))
-			if code == "ko" || strings.HasPrefix(code, "ko-") {
-				prompt = lang.Say("테오라") + ", Theora"
+			base, _, _ := strings.Cut(code, "-")
+			// The hint follows the spoken language, which can differ from the screen language.
+			if base == "ko" || base == "ja" {
+				prompt = lang.Language(base).Say("테오라") + ", Theora"
 			}
 		}
 		return w.WriteField("prompt", prompt)

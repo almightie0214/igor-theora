@@ -52,6 +52,16 @@ func (x *executor) startFront(w *sandbox.Worker, line string) *Job {
 	return j
 }
 
+// leaveFront lists the command as a background one: the turn no longer waits for it.
+func (x *executor) leaveFront(j *Job, id uint64) {
+	x.l.mu.Lock()
+	j.id, j.unread = id, &jobOutput{}
+	x.jobs = append(x.jobs, j)
+	x.front = nil
+	x.l.mu.Unlock()
+	x.l.jobsChanged()
+}
+
 func (x *executor) endFront(j *Job, end sandbox.Result, done bool, err error) {
 	why := jobEnd(end)
 	if !done && err != nil {

@@ -24,6 +24,10 @@ type Turn struct {
 	Observe func(ToolCall, string) error
 	// Said takes the words the agent wrote before a tool call, ahead of that call.
 	Said func(string) error
+	// Words signals that the person may have words to be heard now, which WordsWait tells. Leave ends the turn for them.
+	Words     <-chan struct{}
+	WordsWait func() bool
+	Leave     func()
 }
 
 type initialization struct {
@@ -242,6 +246,7 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	c.callbacks.Lock()
 	c.active = true
 	c.callbacks.Unlock()
+	defer c.listen()()
 	err := c.call("session/prompt", object{"sessionId": sid, "prompt": blocks}, &result)
 	c.callbacks.Lock()
 	defer c.callbacks.Unlock()

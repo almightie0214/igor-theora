@@ -33,6 +33,12 @@ func (s *Store) WordsWait(id string) (wait bool, err error) {
 	return wait, err
 }
 
+// WordsHurry tells whether words wait that go during a turn, which TakeWords would give now.
+func (s *Store) WordsHurry(id string) (wait bool, err error) {
+	err = s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM human_words WHERE conversation_id=?1 AND delivery='now' AND "+untimed+" AND (seq=1 OR NOT "+alone+"))", id).Scan(&wait)
+	return wait, err
+}
+
 // TakeWords marks pending words delivered and places them in the conversation at this point, in send order: those that go
 // now, and with all the later ones, before the word that the person is changing if there is one. It decides in one
 // transaction against what changes a word, so a change either applies before the word is taken or is refused. The turn of a

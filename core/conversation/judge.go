@@ -72,7 +72,37 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
-	return checker.ReviewAction(ctx, action)
+	return l.reviewKept(ctx, checker, p, action)
+}
+
+// reviewKept has the judge look at a call, and where it may lose something outside the project keeps that first: the turn
+// has no backup of it. A command is looked at again once what it names is kept.
+func (l *live) reviewKept(ctx context.Context, checker judge.Checker, p Pending, action judge.Action) judge.Ruling {
+	k := &keeping{}
+	var failed error
+	if action.Exists != nil && *action.Exists {
+		if action.Recoverable = l.recoverable(ctx, action.Path); !action.Recoverable {
+			failed = l.keepFile(k, action.Path)
+			action.Recoverable = failed == nil
+		}
+	}
+	r := checker.ReviewAction(ctx, action)
+	if r.LossAlone && p.Action == "shell" {
+		if failed = l.keepNamed(ctx, k, p); len(k.repositories)+len(k.files) > 0 {
+			action.Repositories, action.Copies = k.repositories, k.files
+			r = checker.ReviewAction(ctx, action)
+		}
+	}
+	if r.Effect == "deny" {
+		if failed = errors.Join(failed, l.dropKept(ctx, k)); failed != nil {
+			r.Reason = lang.Errorf("%w · 실행 전 백업 실패: %w", r.Reason, failed)
+		}
+		return r
+	}
+	if err := l.tellKept(k); err != nil {
+		return judge.Ruling{Effect: "deny", Reason: errors.Join(err, l.dropKept(ctx, k))}
+	}
+	return r
 }
 
 func (l *live) recentJudgeWords(ctx context.Context) ([]judge.Word, error) {
@@ -83,6 +113,19 @@ func (l *live) recentJudgeWords(ctx context.Context) ([]judge.Word, error) {
 	path := filepath.Join(l.c.Dir, "transcript.jsonl")
 	words := make([]judge.Word, 0, len(rows))
 	for _, row := range rows {
+		if row.Role == "answer" {
+			if len(row.Card) == 0 {
+				continue
+			}
+			choices, err := choicesOf(row.Card, row.Data)
+			if err != nil {
+				return nil, err
+			}
+			for _, choice := range choices {
+				words = append(words, judge.Word{Role: "human", Choice: choice})
+			}
+			continue
+		}
 		var data struct {
 			Offset int64
 			Seq    int
