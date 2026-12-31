@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { button, conversation, element, open, reply, sendEvent, setWidth, write } from './console_fixture'
 import type { Pending, View } from './conversation'
 
@@ -45,9 +45,14 @@ async function utter(mic: ReturnType<typeof microphone>, text: string) {
   reply('/api/voice/transcribe',()=>Response.json({text}))
   mic.energy(.1); await new Promise(resolve=>setTimeout(resolve,600)); mic.energy(0)
 }
-async function startVoice() {
+async function startVoice(listening = '듣는 중') {
   window.dispatchEvent(new Event('theora-voice-toggle'))
-  await element('.voice-bar','듣는 중')
+  await element('.voice-bar',listening)
+}
+// The server writes the chosen language into the page before the console starts.
+function screenLanguage(code: string) {
+  document.documentElement.lang = code
+  onTestFinished(() => document.documentElement.removeAttribute('lang'))
 }
 
 it('받아쓰기와 음성 설정은 일반 대화에서 쓴다', async () => {
@@ -175,6 +180,75 @@ it('호출어 대기와 추가, 로컬 종료는 대화와 별도로 동작한�
   mic.spoken.at(-1)?.onend?.()
   await vi.waitFor(()=>expect(mic.track.stop).toHaveBeenCalled())
 },10000)
+
+for(const [code,name,labels,calls,standby,saved] of [
+  ['en','Theora',{bar:'Open voice bar',wait:'Waiting for wake word',listen:'Listening'},['Theora, show the status'],'standby',''],
+  ['ja','テオラ',{bar:'音声バーを開く',wait:'呼びかけ待ち',listen:'聞いています'},['テオラ、状態を教えて','テオラさん状態を教えて'],'待機モード',''],
+  ['ja','테오라, 써라야',{bar:'音声バーを開く',wait:'呼びかけ待ち',listen:'聞いています'},['テオラ、状態を教えて'],'待機モードにして','테오라, 써라야'],
+  ['zh','Theora',{bar:'打开语音栏',wait:'等待唤醒词',listen:'正在聆听'},['Theora，显示状态','Theora显示状态'],'待机模式',''],
+] as const) it(`${code} 화면은 호출어 ${name}를 보이고 그 말로 부르면 듣는다`,async()=>{
+  screenLanguage(code)
+  const mic=microphone(), settings=await voiceSettings(false)
+  settings.voice.wake_word=saved
+  const sent:string[]=[]
+  reply('/api/conversations/spring/messages',(r:RequestInit)=>{sent.push(JSON.parse(String(r.body)).text);return Response.json({ok:true})})
+  await open(conversation())
+  ;(await button(labels.bar)).click()
+  expect((await element('.voice-wake-switch small')).textContent).toBe(`“${name}”`)
+  ;(await button(labels.wait)).click()
+  await element('.voice-bar .voice-status',labels.wait)
+  await utter(mic,code==='zh'?'Theora的文档':code==='ja'?'テオラマの作り方':'Theorall is a word')
+  await element('.voice-bar .voice-add-wake')
+  for(const [i,call] of calls.entries()) {
+    await utter(mic,call)
+    await vi.waitFor(()=>expect(sent).toHaveLength(i+1))
+    await element('.voice-bar .voice-status',labels.listen)
+    await utter(mic,standby)
+    await element('.voice-bar .voice-status',labels.wait)
+  }
+  expect(new Set(sent)).toEqual(new Set([{en:'show the status',ja:'状態を教えて',zh:'显示状态'}[code]]))
+  if(saved) return
+  await open('/settings/general#voice')
+  const field=await element('[data-setting="voice"] .s-field input[placeholder="'+name+'"]')
+  expect(field.closest('.s-field')!.textContent).toContain(name)
+  expect(field.closest('.s-field')!.textContent).not.toMatch(/[가-힣]/)
+},15000)
+
+for(const [code,listening,answers] of [
+  ['ja','聞いています',[
+    ['permission','承認します。',{decision:'allow_once'}],['permission','はい、許可してください。',{decision:'allow_once'}],['permission','キャンセル',{decision:'deny'}],
+    ['permission','確認してください'],['permission','承認しないで状態を教えて'],
+    ['plan','確認',{decision:'approve',mode:'default'}],['plan','フルアクセスで承認',{decision:'approve',mode:'full'}],['plan','いいえ',{decision:'deny'}],
+    ['question','２番目',{decision:'answer',answers:{'?':['いいえ']}}],['question','いいえ。',{decision:'answer',answers:{'?':['いいえ']}}],['question','取り消し',{decision:'deny'}],
+    ['free','いいえ',{decision:'answer',answers:{'?':['いいえ']}}],
+  ]],
+  ['zh','正在聆听',[
+    ['permission','批准。',{decision:'allow_once'}],['permission','確認',{decision:'allow_once'}],['permission','不允许',{decision:'deny'}],
+    ['permission','不是很确定'],
+    ['plan','好的',{decision:'approve',mode:'default'}],['plan','以自动模式批准',{decision:'approve',mode:'auto'}],['plan','取消',{decision:'deny'}],
+    ['question','第二个',{decision:'answer',answers:{'?':['いいえ']}}],
+  ]],
+] as [string,string,[string,string,object?][]][]) it(`${code} 음성으로 카드를 승인하거나 거절하고 모호한 말은 보내지 않는다`,async()=>{
+  screenLanguage(code)
+  const mic=microphone();await voiceSettings(false)
+  const path=conversation({status:'asking'})
+  const base:View=await(await fetch('/api/conversations/spring',{})).json()
+  let view=base
+  reply('/api/conversations/spring',()=>Response.json(view))
+  const posted:unknown[]=[]
+  reply('/api/conversations/spring/asks/ask',(r:RequestInit)=>{posted.push(JSON.parse(String(r.body)));return Response.json({ok:true})})
+  await open(path);await startVoice(listening)
+  for(const [kind,phrase,want] of answers) {
+    const asked=kind==='question'||kind==='free'
+    view={...base,pending:{id:'ask',kind:asked?'question':kind,action:'theora',target:'T-1',tool:'task_finish',summary:'',rule:null,
+      ...asked?{questions:[{header:'',question:'?',options:kind==='free'?[]:[{label:'はい',description:''},{label:'いいえ',description:''}]}]}:{}} as Pending}
+    posted.length=0
+    await utter(mic,phrase)
+    if(want) await vi.waitFor(()=>expect(posted,phrase).toEqual([want]))
+    else {await element('.voice-bar-snippet',code==='ja'?'未回答の確認カード':'待处理的确认卡片');expect(posted,phrase).toHaveLength(0)}
+    await element('.voice-bar',listening)
+  }
+},30000)
 
 it('PCM 녹음의 앞 400밀리초와 WAV 형식을 유지한다',async()=>{
   microphone();await voiceSettings()

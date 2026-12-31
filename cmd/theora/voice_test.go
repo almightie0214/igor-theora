@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestVoiceSpeechAndLocalSettings(t *testing.T) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Error(err)
 		}
-		if (r.FormValue("language") != "ko" && r.FormValue("language") != "en") || r.FormValue("model") != "local-whisper" {
+		if !slices.Contains([]string{"ko", "en", "ja"}, r.FormValue("language")) || r.FormValue("model") != "local-whisper" {
 			t.Error("speech model/language missing")
 		}
 		file, _, err := r.FormFile("file")
@@ -141,7 +142,14 @@ func voicePromptForms(t *testing.T, c *testConsole, prompts <-chan string) {
 	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"wake_word": "", "language": "en"}}, 200)
 	c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)
 	check("Theora")
-	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"language": "ko"}}, 200)
+	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"language": "ja"}}, 200)
+	c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)
+	check("テオラ, Theora")
+	// The hint keeps the spoken language's name on a screen in another language.
+	c.call("PUT", "/api/settings/console", map[string]any{"language": "en", "voice": map[string]string{"language": "ko"}}, 200)
+	c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)
+	check("테오라, Theora")
+	c.call("PUT", "/api/settings/console", map[string]any{"language": "ko"}, 200)
 }
 
 // Audio belongs only to the request, not the home, profile, or a separate voice history.
