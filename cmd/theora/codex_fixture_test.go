@@ -183,10 +183,10 @@ func (a *fixtureAgent) codexPrompt(key string) {
 }
 
 func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
+	if answer, ok := a.codexCut(prompt); ok {
+		return answer
+	}
 	switch {
-	case strings.Contains(prompt, "interrupt-now"):
-		a.codexInterrupt()
-		return ""
 	case strings.Contains(prompt, "auto-patch"):
 		a.codexPatches()
 		return "patch verified"
@@ -331,6 +331,41 @@ func (a *fixtureAgent) codexCards() {
 	item["status"] = "completed"
 	a.codexNotify("item/completed", wire{"item": item})
 	a.codexApproval("commandExecution", "exec-2", "decline", wire{"command": "echo blocked"})
+}
+
+// codexCut plays the turns that a person cuts, by a stop or by words to be heard now.
+func (a *fixtureAgent) codexCut(prompt string) (answer string, ok bool) {
+	switch {
+	case strings.Contains(prompt, "interrupt-now"):
+		a.codexInterrupt()
+	case strings.Contains(prompt, "answer-now"):
+		insist(!a.resumed && strings.Contains(prompt, "native finished"), prompt)
+		return "got answer-now", true
+	case strings.Contains(prompt, "mid-command"):
+		a.codexCommand()
+	default:
+		return "", false
+	}
+	return "", true
+}
+
+// codexCommand runs a command of the agent's own until the test lets it end, and only then may be told to stop.
+func (a *fixtureAgent) codexCommand() {
+	a.codexNotify("item/agentMessage/delta", wire{"delta": "running it", "itemId": "m1"})
+	item := wire{"id": "command-1", "type": "commandExecution", "command": "make", "status": "inProgress"}
+	a.codexNotify("item/started", wire{"item": item})
+	for i := 0; ; i++ {
+		if _, err := os.Stat("native-finish"); err == nil {
+			break
+		}
+		insist(i < 1500, "command never let go")
+		time.Sleep(20 * time.Millisecond)
+	}
+	item["status"], item["aggregatedOutput"] = "completed", "native finished"
+	a.codexNotify("item/completed", wire{"item": item})
+	msg := a.codexRead()
+	insist(msg["method"] == "turn/interrupt", msg)
+	time.Sleep(time.Minute)
 }
 
 func (a *fixtureAgent) codexInterrupt() {

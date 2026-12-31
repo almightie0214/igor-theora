@@ -68,6 +68,7 @@ func (s *codexStream) run(tier any) (codex.Response, error) {
 	s.callbacks.Lock()
 	s.active = true
 	s.callbacks.Unlock()
+	defer s.listen()()
 	err = s.call("turn/start", params, &result)
 	if err == nil {
 		err = s.start(result.Turn.ID)

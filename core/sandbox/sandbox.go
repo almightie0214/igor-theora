@@ -42,7 +42,11 @@ type Env struct {
 
 type Command struct {
 	// Printed receives a foreground command's output as it prints it, without consuming the result.
-	Printed                      func([]byte) `json:"-"`
+	Printed func([]byte) `json:"-"`
+	// Leave ends the wait for a foreground command, which then goes on as a background one. Left hears the number it has as
+	// one before the worker can tell its end.
+	Leave                        context.Context `json:"-"`
+	Left                         func(id uint64) `json:"-"`
 	Line, Dir, OutputFile, Stdin string
 	Env                          map[string]string
 	Timeout, Stall               time.Duration
@@ -81,6 +85,7 @@ type Result struct {
 	Truncated      bool
 	Exit           int
 	Stopped        string
+	Left           uint64 `json:",omitzero"`  // the number of a command that was left running, as Command.Leave says
 	Note           string `json:",omitempty"` // facts about the run that are not output: where it ran, blocked connections, leftover children
 }
 

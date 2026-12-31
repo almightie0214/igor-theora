@@ -102,6 +102,7 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 		c.callbacks.Lock()
 		c.active = true
 		c.callbacks.Unlock()
+		defer c.listen()()
 		defer func() { c.callbacks.Lock(); c.active = false; c.callbacks.Unlock() }()
 		msg := object{"type": "user", "session_id": t.Resume, "parent_tool_use_id": nil, "message": object{"role": "user", "content": t.claudeContent()}}
 		if err := c.writer.Encode(msg); err != nil {

@@ -45,8 +45,8 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	return result, nil
 }
 
-// feed wakes an idle session with the waiting words, or with news of its own when no word waits. During a turn words are
-// taken just before each model call, so a change made while a word waits always applies.
+// feed wakes an idle session with the waiting words, or with news of its own when no word waits. A turn at work hears that
+// there may be words. It takes them itself, just before each model call, so a change made while a word waits always applies.
 func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 	for {
 		select {
@@ -58,6 +58,12 @@ func (l *live) feed(ctx context.Context, inbox chan<- []session.Message) {
 		if ctx.Err() != nil { // The next session takes them.
 			l.mu.Unlock()
 			return
+		}
+		if !l.idle {
+			select {
+			case l.hurry <- struct{}{}:
+			default:
+			}
 		}
 		messages, err := l.due()
 		if err == nil && len(messages) > 0 && !l.tidying && l.outdated() {
@@ -128,6 +134,15 @@ func (l *live) unfinishedTodos() (string, error) {
 		return "", nil
 	}
 	return lang.Say("할 일 %d개가 끝나지 않은 채 응답이 끝나려 한다.\n%s\n끝난 항목은 todo 도구로 done으로 바꾼다. 아직 남은 일이면 그대로 두고 남은 이유를 사람에게 한 줄로 알린다. 앞에서 한 답을 되풀이하지 않는다.", len(open), strings.Join(open, "\n")), nil
+}
+
+// wordsHurry tells whether the person has words to be heard before the turn ends.
+func (l *live) wordsHurry() bool {
+	wait, err := l.Store.WordsHurry(l.c.ID)
+	if err != nil {
+		l.cancel(err)
+	}
+	return wait
 }
 
 func (l *live) beforeReceive() ([]session.Message, error) {

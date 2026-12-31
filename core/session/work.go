@@ -97,20 +97,35 @@ func (s *conversation) shell(ctx context.Context, e Executor, a arguments) strin
 			fact.Error = err.Error()
 			return "error: " + err.Error() + note
 		}
-		public := uint64(len(s.backgroundIDs) + 1)
-		for {
-			if _, used := s.backgroundIDs[public]; !used {
-				break
-			}
-			public++
-		}
-		s.backgroundIDs[public] = id
-		fact.Background = public
-		return fmt.Sprintf("id=%d%s", public, note)
+		fact.Background = s.numberBackground(id)
+		return fmt.Sprintf("id=%d%s", fact.Background, note)
+	}
+	if s.Role == "assistant" {
+		var left func() bool
+		c.Leave, left = s.hurry.during(ctx)
+		defer left()
 	}
 	res, done, err := e.Run(ctx, c)
+	if res.Left != 0 {
+		fact.Background = s.numberBackground(res.Left)
+		note := lang.Say("사람이 말을 보내 이 명령을 기다리지 않고 백그라운드로 넘김. 명령은 멈추지 않고 계속 돈다. 바로 뒤의 말을 읽고 계속 둘지 정한다. 출력은 shell_output으로 읽고, 필요 없으면 shell_stop으로 끝낸다. 결과가 있어야 하는 일이면 끝난 것을 확인한 뒤에 답을 마친다.")
+		return strings.TrimSpace(fmt.Sprintf("id=%d\n%s\n%s", fact.Background, note, res.Note))
+	}
 	fact.finish(res, done, err)
 	return shellResult(res, done, err)
+}
+
+// numberBackground gives a command of the worker the number the model knows it by.
+func (s *conversation) numberBackground(id uint64) uint64 {
+	public := uint64(len(s.backgroundIDs) + 1)
+	for {
+		if _, used := s.backgroundIDs[public]; !used {
+			break
+		}
+		public++
+	}
+	s.backgroundIDs[public] = id
+	return public
 }
 
 func (s *conversation) shellOutput(ctx context.Context, id uint64) ToolResult {
@@ -123,11 +138,16 @@ func (s *conversation) shellOutput(ctx context.Context, id uint64) ToolResult {
 	}
 	res, done, err := e.Output(workerID)
 
+	waiting, left := s.hurry.during(ctx)
+	defer left()
 	deadline := time.Now().Add(30 * time.Second)
 	for err == nil && !done && !backgroundOutputReady(res) && time.Now().Before(deadline) {
 		select {
-		case <-ctx.Done():
-			return ToolResult{Failed: true, Text: "error: " + ctx.Err().Error()}
+		case <-waiting.Done():
+			if ctx.Err() != nil {
+				return ToolResult{Failed: true, Text: "error: " + ctx.Err().Error()}
+			}
+			deadline = time.Time{} // What there is so far goes with the words.
 		case <-time.After(100 * time.Millisecond):
 			var next sandbox.Result
 			next, done, err = e.Output(workerID)

@@ -72,6 +72,7 @@ func (m *NetworkMemory) Forget(match func(host string) bool) {
 
 type runningCommand struct {
 	printed func([]byte)
+	left    func(uint64)
 	line    string
 	ended   chan struct{}
 	denied  []string

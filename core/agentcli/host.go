@@ -71,7 +71,11 @@ func (c *client) host(call func(context.Context, string, string) (ToolResult, er
 		}
 		c.busy.Store(true)
 		defer c.busy.Store(false)
-		return call(ctx, name, args)
+		result, err := call(ctx, name, args)
+		if err == nil {
+			err = c.leaveForWords() // The result took them along, unless the agent had left the call.
+		}
+		return result, err
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

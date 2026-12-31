@@ -148,6 +148,7 @@ type live struct {
 	c               store.Conversation
 	wake, interrupt chan struct{}
 	mu              sync.Mutex
+	hurry           chan struct{} // tells the turn at work that the person may have words to be heard now
 	askSlot         chan struct{}
 	pending         *Pending
 	answer          chan askResult
@@ -452,7 +453,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, planning: c.Planning, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), packing: e.packing[c.ID]}
+	l := &live{progress: Progress{WorkingSince: time.Now().UTC()}, preparing: true, steps: map[string]*Step{}, step: &Step{}, askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, planning: c.Planning, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1), hurry: make(chan struct{}, 1), packing: e.packing[c.ID]}
 	delete(e.packing, c.ID)
 	e.active[c.ID] = l
 	e.wg.Go(func() {
@@ -536,7 +537,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}
 	l.c.Folder, l.c.Worktree = c.Folder, c.Worktree // It may be in another place than before.
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
+		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, Hurry: l.hurry, WordsWait: l.wordsHurry, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}

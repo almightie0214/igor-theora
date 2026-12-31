@@ -137,6 +137,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		}
 	}
 	s.endChecked, s.cliEnd = false, Result{}
+	defer s.listen()()
 	var result Result
 	stopped, err := s.interruptible(ctx, func(turn context.Context) (err error) {
 		result, err = s.run(turn)
