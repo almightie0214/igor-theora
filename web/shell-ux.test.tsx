@@ -1,7 +1,40 @@
 import { expect, it, vi } from 'vitest'
-import { archivedConversation, button, ConsoleSocket, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
+import { archivedConversation, button, ConsoleSocket, conversation, element, open, press, reply, sendEvent, setWidth, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
+it('설정 위에서 대화 알림을 누르면 폰과 PC 모두 해당 대화가 바로 보인다', async () => {
+  const worker = new EventTarget()
+  const binding = Object.getOwnPropertyDescriptor(navigator,'serviceWorker')
+  Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:worker})
+  try {
+    const spring = conversation({stream:[{text:'봄 소식',at:stamp}]})
+    const winter = conversation({id:'winter',stream:[{text:'겨울 소식',at:stamp}]})
+    for (const phone of [true,false]) {
+      setWidth(phone ? 390 : 1440)
+      await open(spring)
+      for (const [path,text] of [[spring,'봄 소식'],[winter,'겨울 소식']]) {
+        history.pushState(null,'','/settings/general')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        await visible('.set-dlg')
+        if (phone) {
+          const ack = vi.fn()
+          worker.dispatchEvent(new MessageEvent('message',{origin:location.origin,data:{notice:path},ports:[{postMessage:ack} as unknown as MessagePort]}))
+          expect(ack).toHaveBeenCalledWith(true)
+        } else {
+          history.pushState({},'',path)
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        }
+        await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
+        await visible('main p',text)
+        expect(location.pathname).toBe(path)
+      }
+    }
+  } finally {
+    if (binding) Object.defineProperty(navigator,'serviceWorker',binding)
+    else Reflect.deleteProperty(navigator,'serviceWorker')
+  }
+})
+
 it('화면을 숨길 때 거절된 초안은 복귀 후 다른 기기의 글을 보존하고 저장한다', async () => {
   let hidden = false
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)

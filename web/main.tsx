@@ -279,11 +279,29 @@ function App({desktop}: {desktop: boolean}) {
     const {shell, chat: asked, side: of} = readScreen(last?.at ?? ''), {shells, sides} = stances[of] ?? {}
     if (shell && shells && !shells.shells.some(s => s.n === shell)) { toast(say('끝난 터미널입니다')); return settle(layout) }
     if (asked && sides && !sides.some(({id}) => id === asked)) { toast(say('닫은 곁질문입니다')); return settle(layout) }
-    move(go(layout, beside(path), last === undefined ? lookOf(beside(path)) : last && barring(last, stored)), location.hash, true)
+    const to = beside(path)
+    // A conversation requested from outside the page must not stay hidden under a full-screen panel.
+    if (last === undefined) setWide(false)
+    const panel = last === undefined ? lookOf(to) ?? (phone ? null : undefined) : last && barring(last, stored)
+    move(go(layout, to, panel), location.hash, true)
   })
   useEffect(() => {
+    // Use the same path as a Windows notification, even if the address hasn't changed.
+    const notice = (event: MessageEvent) => {
+      const path = event.data?.notice
+      if (event.origin !== location.origin || typeof path !== 'string' || !/^\/(?:c\/[\w-]+|task\/[\w-]+|now(?:\/schedules)?)$/.test(path)) return
+      if (location.pathname + location.search + location.hash !== path) history.pushState({}, '', path)
+      else history.replaceState({}, '', path)
+      pop()
+      event.ports[0]?.postMessage(true)
+    }
+    const worker = navigator.serviceWorker
+    worker?.addEventListener('message', notice)
     window.addEventListener('popstate', pop)
-    return () => window.removeEventListener('popstate', pop)
+    return () => {
+      worker?.removeEventListener('message', notice)
+      window.removeEventListener('popstate', pop)
+    }
   }, [])
   /** Goes to an address, or changes what the panel shows beside it. */
   function navigate(address: string, change?: Partial<Look>, replace = false, from?: string) {

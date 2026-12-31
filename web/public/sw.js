@@ -20,15 +20,31 @@ self.addEventListener('push', event => {
   })());
 });
 
+// A client may report the URL it loaded even after the person opened settings over that conversation.
+// Let the live page move itself, keeping drafts and tabs. A suspended or older page may not answer.
+async function showInPage(client, path) {
+  const {port1, port2} = new MessageChannel();
+  let timer;
+  try {
+    return await new Promise(resolve => {
+      port1.onmessage = event => resolve(event.data === true);
+      timer = setTimeout(() => resolve(false), 1500);
+      client.postMessage({notice: path}, [port2]);
+    });
+  } catch { return false; }
+  finally { clearTimeout(timer); port1.close(); }
+}
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const url = new URL(event.notification.data ?? '/now', self.location.origin);
+  if (url.origin !== self.location.origin) return;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const consoleWindow = windows.find(client => new URL(client.url).origin === url.origin);
+    const consoleWindow = windows.find(client => client.frameType !== 'nested' && new URL(client.url).origin === url.origin);
     if (consoleWindow) {
       const focused = await consoleWindow.focus().catch(() => null);
-      if (focused && (focused.url === url.href || await focused.navigate(url.href).catch(() => null))) return;
+      if (focused && (await showInPage(focused, url.pathname) || await focused.navigate(url.href).catch(() => null))) return;
     }
     await self.clients.openWindow(url.href);
   })());
