@@ -109,6 +109,16 @@ func (e *Engine) wholeCheckout(ctx context.Context, repo string) (bool, error) {
 	return branch != "" && root == repo, err
 }
 
+// soundCheckout tells whether a project is a whole checkout that Git can read. A delete that stopped halfway can leave the
+// HEAD, by which a project is known, and take the rest.
+func (e *Engine) soundCheckout(ctx context.Context, repo string) bool {
+	if whole, err := e.wholeCheckout(ctx, repo); err != nil || !whole {
+		return false
+	}
+	_, err := readProjectGit(ctx, repo, nil, "rev-parse", "--git-dir")
+	return !gitops.NotRepository(err) // Another failure is for what reads the repository to tell.
+}
+
 // loseTurn tells the human once that the current turn has no backup. The
 // notice also reaches the model with its next request, and its turn number
 // keeps later sessions of the same turn from trying again.

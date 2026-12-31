@@ -78,6 +78,22 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 	}
 	c.goBack(c.path, seq, "files", 200)
 	checkRefs(t, c.repo, initial, "saved", "refs/hidden/kept", long, longer)
+	restoreBroken(t, c, seq, func() { checkRefs(t, c.repo, initial, "HEAD", "saved", "refs/hidden/kept", long, longer) })
+}
+
+// restoreBroken goes back after a delete that a locked file stopped halfway: it can leave HEAD and take the rest.
+func restoreBroken(t *testing.T, c *sandboxChat, seq int, checkGit func()) {
+	t.Helper()
+	for _, part := range []string{"refs", "objects"} {
+		if err := errors.Join(os.RemoveAll(filepath.Join(c.repo, ".git", part)), os.RemoveAll(filepath.Join(c.repo, "src"))); err != nil {
+			t.Fatal(err)
+		}
+		c.goBack(c.path, seq, "files", 200)
+		checkGit()
+		if data, err := os.ReadFile(filepath.Join(c.repo, "src", "note")); err != nil || string(data) != "uncommitted contents" {
+			t.Fatalf("restored files without %s: %s %v", part, data, err)
+		}
+	}
 }
 
 // hookedOtherOwnerConsole starts a console on a project that only the person's global Git

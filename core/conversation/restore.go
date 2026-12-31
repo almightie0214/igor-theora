@@ -86,7 +86,7 @@ func (e *Engine) filesBack(ctx context.Context, c store.Conversation, to goingTo
 		return undo, 0, err
 	}
 	// A Git folder that broke is one that a restore repairs. The files are kept without it.
-	whole, _ := e.wholeCheckout(ctx, c.Folder)
+	whole := e.soundCheckout(ctx, c.Folder)
 	e.projects.Lock()
 	defer e.projects.Unlock()
 	return e.putBack(ctx, c, to, whole)
@@ -169,7 +169,7 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 	if same, err := nothingBack(ctx, c, to, whole, changed); same || err != nil {
 		return undo, 0, err
 	}
-	index, kept, was, err := e.stagedNow(ctx, c, to, changed)
+	index, kept, was, err := e.stagedNow(ctx, c, to, whole, changed)
 	if err != nil {
 		return undo, 0, err
 	}
@@ -217,10 +217,13 @@ func nothingBack(ctx context.Context, c store.Conversation, to goingTo, whole bo
 
 // stagedNow reads what is staged, if the project has Git, and for the copy what the index holds of the files that going
 // back changes.
-func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo, changed []ChangedFile) (index projectIndex, kept undoTurn, was *stage, err error) {
+func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo, whole bool, changed []ChangedFile) (index projectIndex, kept undoTurn, was *stage, err error) {
 	index, git, err := e.freeIndex(folderOf(c))
 	if index.prefix != "." && slices.ContainsFunc(to.list, func(b backup) bool { return !b.files }) {
 		git = false // The repository of the project is gone, and this is one around it.
+	}
+	if index.prefix == "." && !whole {
+		git = false // It broke, and nothing can be read of it.
 	}
 	if err != nil || !git {
 		return index, kept, nil, err
@@ -373,7 +376,7 @@ func (e *Engine) restoreAll(ctx context.Context, c store.Conversation, list []ba
 
 // moves tells what the Git backup among some would change in the project's Git.
 func (e *Engine) moves(ctx context.Context, c store.Conversation, list []backup) (snapshot.Moves, error) {
-	if whole, err := e.wholeCheckout(ctx, c.Folder); err != nil || !whole {
+	if !e.soundCheckout(ctx, c.Folder) {
 		return snapshot.Moves{}, nil // It is made anew.
 	}
 	return movesOf(ctx, c, list)
