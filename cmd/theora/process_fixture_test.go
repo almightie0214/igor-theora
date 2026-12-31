@@ -84,7 +84,7 @@ func TestMain(m *testing.M) {
 	} else {
 		code = m.Run()
 	}
-	if err := testdir.RemoveInstallation(fixtureDir); err != nil {
+	if err := testdir.Finish(fixtureDir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}

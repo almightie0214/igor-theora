@@ -9,8 +9,8 @@ import (
 )
 
 // Linux srt keeps no persistent write grants.
-func CheckGrants(*testing.T, []string) {}
-func CheckKeptRepo(*testing.T, string) {}
+func leftGrants(map[string]string) error { return nil }
+func CheckKeptRepo(*testing.T, string)   {}
 
 func srtAvailability() error {
 	if _, err := exec.LookPath("theora-srt"); err != nil {

@@ -56,6 +56,7 @@ func workspaceRun(c *sandboxChat, word string, call codex.Response, mode string,
 }
 
 func TestWorkspaceConversationModes(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"default", "auto", "full", "plan"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -104,6 +105,7 @@ func TestWorkspaceConversationModes(t *testing.T) {
 }
 
 func TestWorkspacePendingAndArchive(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"default", "auto", "full", "plan"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -180,6 +182,7 @@ func TestWorkspaceStaleCardAndSelfControls(t *testing.T) {
 }
 
 func TestWorkspaceTaskFinish(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"default", "auto", "full", "plan"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()

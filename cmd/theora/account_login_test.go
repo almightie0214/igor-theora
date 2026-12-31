@@ -26,6 +26,7 @@ func accountsAfterSettings(t *testing.T, c *testConsole, events consoleEvents, w
 }
 
 func TestConsoleSubscriptionLogin(t *testing.T) {
+	t.Parallel()
 	home, profile := testdir.Home(t)
 	var refreshed, limited, success atomic.Int32
 	server := testdir.ProviderServer(t, func(w http.ResponseWriter, r *http.Request) {

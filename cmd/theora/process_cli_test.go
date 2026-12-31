@@ -57,7 +57,7 @@ func TestProcessInstalledStatus(t *testing.T) {
 	status := exec.CommandContext(t.Context(), installed, "status")
 	status.Dir, status.Env = cwd, cmd.Env
 	out, err := status.CombinedOutput()
-	if err != nil || !slices.Contains(strings.Fields(string(out)), id) {
+	if err != nil || !slices.Contains(strings.Fields(string(out)), id) || !strings.Contains(string(out), "Edition note") {
 		t.Fatalf("installed status: %v: %s", err, out)
 	}
 	out, err = cmd.CombinedOutput()

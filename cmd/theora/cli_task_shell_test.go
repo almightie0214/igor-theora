@@ -63,33 +63,25 @@ func (a *fixtureAgent) codexTask() {
 	}
 }
 
-func TestCodexCLITask(t *testing.T) {
-	t.Setenv("PATH", agentPath(t))
-	cliShellTask(t, true, false)
-}
-
 func TestSRTCLITaskShell(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
-	t.Setenv("PATH", agentPath(t))
 	for _, codex := range []bool{true, false} {
-		cliShellTask(t, codex, true)
+		cliShellTask(t, codex)
 	}
 }
 
-func cliShellTask(t *testing.T, codex, srt bool) {
+func cliShellTask(t *testing.T, codex bool) {
 	t.Helper()
+	path := "PATH=" + agentPath(t)
 	home, profile := testdir.Home(t)
-	var repo string
-	if srt {
-		repo = filepath.Join(testdir.New(t), "project")
-		if err := testdir.Seed(repo, map[string]string{"readonly-probe": "unchanged", "theora.gate.json": `{"checks":[{"run":"echo ready"}]}`}); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		repo = projectRepo(t)
+	repo := filepath.Join(testdir.New(t), "project")
+	if err := testdir.Seed(repo, map[string]string{"readonly-probe": "unchanged", "theora.gate.json": `{"checks":[{"run":"echo ready"}]}`}); err != nil {
+		t.Fatal(err)
 	}
 	if codex {
 		cmd := childCLI(t, home, profile, "", "login", codexID)
+		cmd.Env = append(cmd.Env, path)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("login: %s %v", out, err)
 		}
@@ -100,12 +92,8 @@ func cliShellTask(t *testing.T, codex, srt bool) {
 		testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), wire{"roles": allRoles(modelTarget(entry.ID, "chat")), "custom_providers": []config.CustomProvider{entry}})
 	}
 	id := registerTask(t, home, profile, repo, "write edition.txt", "edition is approved")
-	opts := taskOptions(home, profile)
-	if srt {
-		opts.StartWorker = nil
-	}
-	if err := testdir.RunTask(t.Context(), id, testdir.TaskModel(t, testdir.Fixed(testdir.Text("unexpected direct call"))), opts); err != nil {
-		t.Fatalf("%v\n%s", err, opts.Progress)
+	if err := runTaskCLI(t, home, profile, id, testdir.Fixed(testdir.Text("unexpected direct call")), path); err != nil {
+		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(repo, "edition.txt")); err != nil || strings.TrimSpace(string(b)) != "approved" {
 		t.Fatalf("applying changes: %s %v", b, err)

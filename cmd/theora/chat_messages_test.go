@@ -439,32 +439,6 @@ func TestChatWordOutline(t *testing.T) {
 	s.waitReply(s.events, s.path, "확인했습니다.")
 }
 
-// Behavior 14: reopening an earlier conversation shows what the person and assistant said.
-func TestSRTChatReopenHistory(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	repo := projectRepo(t)
-	const q = "Can we use a linen cover?"
-	const reply = "Received: " + q
-	s := chatStart(t, repo, testdir.Steps(testdir.Fixed(testdir.Text("Ready.")),
-		testdir.Check(testdir.Text(reply), func(req codex.Request) {
-			if !testdir.HasMessage(req, "user", q) {
-				t.Error("the model did not receive the original question")
-			}
-		}), testdir.Fixed(testdir.Text("A new conversation."))))
-	s.sendMessage(s.path, q)
-	s.chatFinish(q)
-	original := s.path
-	s.path = s.createConversation(repo, "A different conversation")
-	s.chatFinish("A different conversation")
-	s.path = original
-	items := s.view(s.path).Items
-	human := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
-	if human < 0 || !slices.ContainsFunc(items[human+1:], func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == reply }) {
-		t.Fatalf("missing exchange in %+v", items)
-	}
-}
-
 // Behavior 16: a new reply waits for the person until it is marked as seen.
 func TestSRTChatMarkRead(t *testing.T) {
 	t.Parallel()

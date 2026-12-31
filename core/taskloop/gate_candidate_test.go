@@ -184,10 +184,6 @@ type gateReviewEvidence struct {
 	PieceReports     json.RawMessage   `json:"piece_reports"`
 	Checks           []gate.CheckResult
 	Skipped          []string `json:"skipped_checks"`
-	Times            struct {
-		Current  gate.CheckTimes `json:"current_check_times"`
-		Previous json.RawMessage `json:"previous_pass_check_times"`
-	} `json:"check_times"`
 }
 
 func gateEvidenceFor(t *testing.T, requests []codex.Request) gateReviewEvidence {

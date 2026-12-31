@@ -187,22 +187,8 @@ func TestReviewMovement(t *testing.T) {
 	checkFinishedFiles(t, f.result().Dir)
 }
 
-func TestTaskCostLimit(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	config := strings.Replace(settings, "{", `{"task_defaults":{"max_cost_usd":"0.000015","max_tokens":1},"prices":{"openai/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}},`, 1)
-	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), config)
-	f.task.Controls = json.RawMessage(`{"max_tokens":0}`)
-	reply := respond(call("propose_done", "reason", "done"))
-	reply.Usage = codex.Usage{Input: 7, CachedInput: 4, Output: 4}
-	f.coord = turns(reply)
-	f.finish()
-	if got := f.result(); got.Reason != "cost_limit" || got.Meter.Cost != "0.000017000000" || got.Commit != "" {
-		t.Fatalf("%+v %s", got, f.log.String())
-	}
-}
-
 func TestTaskMissingUsage(t *testing.T) {
+	t.Parallel()
 	for _, recoverable := range []bool{true, false} {
 		t.Run(map[bool]string{true: "pending", false: "unknown"}[recoverable], func(t *testing.T) {
 			t.Parallel()

@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 		}
 		return m.Run()
 	}()
-	if err := testdir.RemoveInstallation(dir); err != nil {
+	if err := testdir.Finish(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +44,11 @@ func srtStatus() ([]byte, error) {
 // CheckKeptRepo verifies the OS-side grant after the worker is gone.
 func CheckKeptRepo(t *testing.T, repo string) {
 	t.Helper()
-	for _, root := range grantRoots(t) {
+	roots, err := grantRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range roots {
 		if strings.EqualFold(strings.TrimPrefix(root, `\\?\`), repo) {
 			return
 		}
@@ -51,12 +56,10 @@ func CheckKeptRepo(t *testing.T, repo string) {
 	t.Fatalf("missing retained srt grant for %s", repo)
 }
 
-func grantRoots(t *testing.T) []string {
-	t.Helper()
+func grantRoots() ([]string, error) {
 	out, err := srtStatus()
 	if err != nil {
-		t.Error(err)
-		return nil
+		return nil, err
 	}
 	var status struct {
 		User struct {
@@ -64,24 +67,28 @@ func grantRoots(t *testing.T) []string {
 		}
 	}
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
-		t.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s", out)
-		return nil
+		return nil, fmt.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s", out)
 	}
-	return status.User.Grants.Roots
+	return status.User.Grants.Roots, nil
 }
 
-// Check all of this test's directories in one status snapshot, including deleted roots.
-func CheckGrants(t *testing.T, dirs []string) {
-	t.Helper()
-	if srtAvailability() != nil {
-		return
+// leftGrants removes the grants left in these directories, also deleted ones, and reports each with the test that owns it.
+// One status snapshot serves them all: each starts several processes.
+func leftGrants(owners map[string]string) error {
+	if len(owners) == 0 || srtAvailability() != nil {
+		return nil
+	}
+	granted, err := grantRoots()
+	if err != nil {
+		return err
 	}
 	var roots []string
-	for _, root := range grantRoots(t) {
+	var errs []error
+	for _, root := range granted {
 		root = strings.TrimPrefix(root, `\\?\`)
-		for _, dir := range dirs {
+		for dir, test := range owners {
 			if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) {
-				t.Errorf("srt persistent write grant left: %s", root)
+				errs = append(errs, fmt.Errorf("%s: srt persistent write grant left: %s", test, root))
 				roots = append(roots, root)
 				break
 			}
@@ -89,7 +96,8 @@ func CheckGrants(t *testing.T, dirs []string) {
 	}
 	if len(roots) > 0 {
 		if err := sandbox.Forget(context.Background(), sandbox.DefaultStall, roots...); err != nil {
-			t.Errorf("remove srt write grants %q: %v", roots, err)
+			errs = append(errs, fmt.Errorf("remove srt write grants %q: %w", roots, err))
 		}
 	}
+	return errors.Join(errs...)
 }
