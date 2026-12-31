@@ -102,8 +102,8 @@ export function Talk({task, s, version, words, changes}: {task: string; s: Sessi
       case 'human': return <Word from={say('나')} at={it.recorded_at} text={it.text ?? ''}/>
       case 'compact': return <Packed item={it}><Whole path={whole}/></Packed>
       case 'tools': return <Steps calls={it.calls!} place={place}/>
-      default: return <div className="msg"><Markdown text={it.text ?? ''}/><span className="message-meta"><time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time>
-        {took.has(it) && <SpentLine spent={took.get(it)!} model/>}<CopyButton text={it.text ?? ''} label={say('답변 복사')}/></span></div>
+      default: return <div className="msg"><Markdown text={it.text ?? ''}/><span className="message-meta"><span className="told-of"><time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}</time>
+        {took.has(it) && <SpentLine spent={took.get(it)!} model/>}</span><CopyButton text={it.text ?? ''} label={say('답변 복사')}/></span></div>
     }
   }
   return <WordsOnly><div className="talk" ref={box}>{read?.error && <div role="alert" className="interp">{read.error}</div>}

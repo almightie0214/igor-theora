@@ -18,6 +18,3 @@
 .s-text-page .read {flex:1;min-height:0;overflow:auto;margin-top:8px;padding:8px 14px 16px;border-radius:8px;background:var(--recess)}
 .memory-clash {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;margin-top:4px;color:var(--err)}
 .memory-diff {margin:0 0 4px;padding:8px 12px;border-radius:8px;background:var(--recess);overflow:auto;font:12px/1.6 var(--mono);white-space:pre-wrap}
-@media (max-width:759.98px) {
-  .set-pane .s-text-page textarea {font-size:16px}
-}

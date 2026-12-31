@@ -60,5 +60,5 @@
 .panel:not(.sheet) .page-hole { margin-left: 3px; box-shadow: -3px 0 var(--bg) }
 [data-hide] .page-screen canvas { filter: blur(14px) }
 .sheet .pagebar { height: 52px }
-.sheet .pagebar input { height: 36px; font-size: 16px }
+.sheet .pagebar input { height: 36px }
 .sheet .pagesay { min-height: 48px }

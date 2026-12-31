@@ -333,8 +333,8 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   function messageMeta(it: Item) {
     const starred = (passage.get(it) ?? [it]).some(isStarred)
     return <span className="message-meta">
-      <time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
-      {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}
+      <span className="told-of"><time dateTime={it.recorded_at}>{timeOf(it.recorded_at)}{it === latest && <Elapsed at={it.recorded_at}/>}</time>
+        {ends.has(it) && <SpentLine spent={ends.get(it)!.spent} model/>}</span>
       {starts.some(w => w.seq === it.seq) && <IconButton name="pencil" className="penb" label={say('고쳐 다시 보내기')} onClick={() => void goBack(it.seq!)}/>}
       {it.id > 0 && <IconButton name="star" className="starb" label={starred ? say('별표 떼기') : say('별표')} aria-pressed={starred} onClick={() => void star(it)}/>}
       <CopyButton text={textOf(it)} label={it.kind === 'human' ? say('내 메시지 복사') : say('답변 복사')}/>

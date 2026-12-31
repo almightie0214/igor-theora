@@ -57,9 +57,7 @@
 
 @media (max-width: 759.98px) {
   .prv.make :is(select, input[type=text]) { height: 44px }
-  .prv.make :is(select, input[type=text], textarea) { font-size: 16px }
   .prv.make label.as-draft { min-height: 44px }
-  .pr-do { padding-bottom: calc(10px + env(safe-area-inset-bottom)) }
   .pr-do > .btn { height: 44px }
   .pr-do > .ell { white-space: normal }
   .pr { min-height: 48px }

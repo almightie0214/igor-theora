@@ -194,6 +194,6 @@ select.s-quiet:hover {background:var(--hover)}
   .set-pane .s-account > :is(.s-grip,.s-hide) {margin-top:-14px}
   .set-pane .rules-table tr {min-height:44px}
   :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox] {width:20px;height:20px}
-  :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px;font-size:16px}
+  :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px}
   .swatches {gap:0} .swatch-pick {width:40px;height:44px}
 }

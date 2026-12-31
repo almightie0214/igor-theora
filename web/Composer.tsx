@@ -1,5 +1,5 @@
 import { lazy, Suspense, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
+import { act, keyFor, keyName, tip, Under, useActions, useOffers, type ActionId } from './actions'
 import { conversationEndpoint, conversationPath, errorText, request, startPath, taskPath, type AccountList, type Project, type Task } from './api'
 import { leaveHelp, leaveIcons, leaveOf, leaves, type Conversation, type Leave, type Mode, type Pending, type View, isWorking, living } from './conversation'
 import { availableModel, ChatModel, freeAgain, looseModel, offered, type ChatModels, type Target } from './ChatModel'
@@ -269,6 +269,10 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const timed = filled && !command && !unready
   const sendLater = (pressed: Element) => timed && openUnder(pressed,say('나중에 보내기'),sendTimes({later: working ? () => send('later') : undefined, free: several ? undefined : freeAgain(model,accounts), send: at => send('',at), pick: () => setTiming(true)}))
   const hold = useLongPress<HTMLButtonElement>(sendLater)
+  const widen = () => {setWide(!wide); back()}, attach = () => {if (!busy) input.current?.click()}
+  // Where the box is narrow this holds what has no room beside the model and the buttons that send.
+  const more = (pressed: Element) => openUnder(pressed,say('더 보기'),[[{name: say('파일 붙이기'), icon: 'clip', run: attach},
+    {name: say('받아쓰기'), icon: 'mic', off: locked, run: () => act('dictate')}, {name: wideLabel, icon: wide ? 'min' : 'max', run: widen}]])
   const ask = view?.pending
   const card = view && ask && {p: ask, conversation: view.id, refresh: () => {refresh(); answered()}, setCard, openCard, back: () => {if (!touch) back()},
     folded: ask.id === folded, fold: () => {setFolded(ask.id === folded ? '' : ask.id); if (!touch) back()}}
@@ -294,7 +298,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       placeholder={(touch || under) && ask?.kind === 'plan' ? say('고칠 것이 있으면 여기에') : touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
       attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
-    <div className="row"><span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={leaves[leave]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
+    <div className={'row' + (filled ? ' filled' : '') + (filled && stoppable ? ' crowded' : '')}><IconButton name="plus" className="more-ways" label={say('더 보기')} aria-haspopup="menu" onClick={e => more(e.currentTarget)}/>
+      <span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={leaves[leave]} icon={leaveIcons[leave]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
       <ChoiceList label={say('권한 모드')} rows={[...names.map(m => ({id: m, name: leaves[m], icon: leaveIcons[m], on: m === leave, ...m === 'plan' && loose ? {off: loose, detail: loose, tall: true} : {[touch ? 'detail' : 'title']: leaveHelp[m]},
         run: () => {setModesOpen(false); void changeMode(m); back()}})),
         ...view?.allowed ? [{id: 'allowed', head: <hr/>, name: say('이 대화에서 허용한 것'), side: view.allowed, run: () => {setModesOpen(false); setAllowed(true)}}] : []]}/></Pick></span>
@@ -305,8 +310,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       <span className="gap"/>
       {view && (view.worktree ? <WorktreeButton view={view} branch={branch || view.worktree.branch}/> : branch && <BranchPick repo={view.folder} branch={branch} className="branch-now"/>)}
       {view && <ContextRing view={view}/>}
-      <IconButton name={wide ? 'min' : 'max'} label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={() => {setWide(!wide); back()}}/>
-      <IconButton name="clip" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => {if (!busy) input.current?.click()}}/>
+      <IconButton name={wide ? 'min' : 'max'} className="widen" label={wideLabel} title={label(wideLabel,'wide')} aria-pressed={wide} onClick={widen}/>
+      <IconButton name="clip" className="attach" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={attach}/>
       <Dictation disabled={locked} insert={words => { const before = draft.read().words.text; draft.type(before + (before && !/\s$/.test(before) ? ' ' : '') + words); back() }}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
       {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}

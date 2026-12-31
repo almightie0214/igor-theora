@@ -20,6 +20,6 @@
 .side-box .gap { flex: 1; }
 .side-box .cchips { margin-bottom: 6px; }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .side-box textarea { font-size: 16px; }
+  .side-box { margin-bottom: max(0px, 10px - var(--below)); }
   .side-foot .btn { height: 36px; }
 }

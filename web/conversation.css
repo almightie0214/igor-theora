@@ -60,6 +60,8 @@
 @keyframes word-highlight{from{box-shadow:0 0 0 2px var(--accent-fg)}to{box-shadow:0 0 0 2px transparent}}
 .msg.me>div{background:var(--recess);border-radius:12px;padding:8px 12px;max-width:80%}
 .message-meta{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* What it tells goes on in a second line where it is long; the buttons keep their place. */
+.message-meta .told-of{display:flex;flex-wrap:wrap;column-gap:4px;min-width:0}
 .message-meta time{white-space:nowrap}
 .message-meta time span::before{content:" · "}
 .frame .message-meta .ib{color:var(--muted)}
@@ -85,7 +87,7 @@
 .message-meta .tm{white-space:nowrap;cursor:default}
 .message-meta .tm::before{content:"· "}
 .srcs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
-.srcs>button{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--soft);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.srcs>button{height:24px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:none;color:var(--soft);font:inherit;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srcs>button:hover{background:var(--hover);color:var(--ink)}
 .srcpop{width:min(380px,calc(100vw - 32px));max-height:min(360px,calc(100dvh - 180px))}
 .msg.me .message-meta{align-self:flex-end;text-align:right;flex-direction:row-reverse}
@@ -104,7 +106,7 @@
 /* What stays in the conversation however little of the work shows. */
 .flow{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 12px;font-size:13px;color:var(--soft)}
 .flow>svg.i{color:var(--muted)}
-.flow>span{flex:none;max-width:100%}
+.flow>span{flex:none;max-width:100%;overflow-wrap:anywhere}
 .flow .hi{color:var(--err)}
 .flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -135,10 +137,11 @@
 .kept h4{margin:8px 0 2px;font-size:12px;font-weight:600;color:var(--muted)}
 .kept h4:first-child{margin-top:0}
 .kept ul{margin:0;padding-left:18px;list-style:disc}
-.chapter{margin:6px 0 8px;padding-top:6px;font-size:13px;font-weight:600;color:var(--soft)}
+.chapter{margin:6px 0 8px;padding-top:6px;font-size:13px;font-weight:600;color:var(--soft);overflow-wrap:anywhere}
 .next-words{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 .next-words button{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:30px;padding:4px 12px;border:1px solid var(--line-strong);border-radius:15px;background:none;color:var(--soft);font:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer}
 .next-words button:hover{background:var(--hover);color:var(--ink)}
+.next-words span{min-width:0;overflow-wrap:anywhere}
 .next-words svg.i{width:14px;height:14px;flex:none}
 @media(pointer:coarse){.next-words button{min-height:40px;border-radius:20px}}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
@@ -203,7 +206,7 @@
 @media(pointer:coarse),(max-width:759.98px){.composer-menu [role=option]{min-height:44px}}
 .cbox{position:relative;background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
 /* The painted copy lies behind the text box, which shows only its caret: both must set every letter alike. */
-.edit{position:relative}
+.edit{--field:var(--chat-size);position:relative}
 .edit :is(textarea,.mirror){display:block;width:100%;margin:0;padding:0;border:0;font:var(--chat-size)/1.5 var(--sans);letter-spacing:normal;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-height:44px;max-height:40vh;scrollbar-gutter:stable}
 .edit textarea{position:relative;outline:0;background:transparent;resize:none;color:transparent;caret-color:var(--ink);field-sizing:content;overflow-y:auto}
 /* a command for the shell */
@@ -230,6 +233,7 @@
 .branch-now{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:180px;padding:0 6px;color:var(--muted);font:12px var(--mono)}
 .branch-now span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .branch-now svg{flex:none;width:14px;height:14px}
+.cbox .more-ways,.pickb.modes svg.i{display:none}
 @container composer (max-width:480px){.branch-now{display:none} .branch-now.apart{display:inline-flex;justify-content:center;width:40px;height:44px;padding:0} .branch-now.apart span{display:none}}
 .ctxring{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;cursor:pointer}
 .ctxring:is(:hover,[aria-expanded=true]){background:var(--hover)}
@@ -450,7 +454,7 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
   .frame .ib,.frame .ib.send{width:44px;height:44px;border-radius:10px}
   .chat{padding:14px 12px 8px}
   .tline{height:44px}
-  .ccol{padding:0 10px calc(10px + env(safe-area-inset-bottom))}
+  .ccol{padding:0 10px max(0px,10px - var(--below))}
   .cbox{padding:4px 4px 4px 12px}
   .cbox .row{gap:0}
   .ctxring{width:36px;height:44px}
@@ -464,6 +468,19 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
   .ctxpop li button{min-height:32px}
   .put-in label{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
+}
+
+/* A narrow message box: the rest is behind one button, so that the model keeps its name and the buttons that send stay in the box. */
+@container composer (max-width:480px){
+  .cbox .more-ways{display:inline-flex}
+  .cbox .row :is(.attach,.widen[aria-pressed=false]){display:none}
+  .cbox .row:is(.filled,:has(.fast,.branch-now.apart)) .dictate[aria-pressed=false]:not(:disabled,[aria-disabled=true]){display:none}
+  .cbox .crowded :is(.ctxring,.branch-now,.fast){display:none}
+  .cbox .row .ib:not(.send){width:38px;min-width:38px}
+  .cbox .row .ctxring{width:34px}
+  .pickb.modes{display:grid;place-items:center;width:36px;padding:0}
+  .pickb.modes svg.i{display:block}
+  .pickb.modes span{display:none}
 }
 
 /* The words of a failure go under its name and buttons where the chat is narrow: on a phone, and beside a panel. */
@@ -490,7 +507,7 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
 .question-choice textarea{width:100%;padding:0;border:0;outline:0;background:transparent;resize:none;font:inherit;color:inherit;field-sizing:content;max-height:30vh;overflow-y:auto}
 label.question-choice{cursor:text;align-items:center}
 .question-choice textarea:first-child{grid-column:1/-1}
-.question-choice textarea::placeholder{color:inherit;font-weight:600;opacity:1}
+.question-choice textarea::placeholder{color:inherit;font-size:13px;font-weight:600;opacity:1}
 .question-choice textarea:focus::placeholder{color:var(--muted);font-weight:400}
 .question-line{position:relative;display:grid;gap:8px;padding:8px 12px;margin:10px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .question-line>time{position:absolute;top:8px;right:12px;font-size:12px;color:var(--muted)}

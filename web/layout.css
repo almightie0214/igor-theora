@@ -9,6 +9,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
   grid-template-rows: auto minmax(0, 1fr); /* All of the height, whatever else is put in the frame: a menu, a notice. */
+  --below: calc(env(safe-area-inset-bottom) * .7); /* The bar at the bottom of an iPhone is lower than the room it asks for. The frame and a sheet over it keep it free, and nothing in them does so again. */
+  padding-bottom: var(--below);
   overflow: clip; /* Not to be scrolled either, as it would be for a box that gets the focus in a panel still sliding in. */
   transition: grid-template-columns var(--t-slow) ease-out;
 }
@@ -61,13 +63,13 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 :where(.frame, .toast, [role=dialog]) :focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
 @media (max-width: 759.98px) {
   .frame, .frame.closed { grid-template-columns: 0 minmax(0, 1fr) 0 }
-  .frame { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  .frame { padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--below) env(safe-area-inset-left) }
   .side { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)) }
   .head { height: 48px; padding: 0 4px; gap: 4px }
   .head .crumb { display: none }
   .panel {
     position: fixed; inset: env(safe-area-inset-top) 0 0; z-index: 4; border: none;
-    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    padding: 0 env(safe-area-inset-right) var(--below) env(safe-area-inset-left);
     border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.2);
     transition: transform var(--t-slow) ease-out, visibility var(--t-slow);
     animation: sheet-enter var(--t-slow) ease-out;
@@ -75,8 +77,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .closed .panel { transform: translateY(100%); transition: transform var(--t-slow) ease-out, visibility 0s var(--t-slow) }
   .grab { display: block }
   .panel .ptabs { height: 48px; padding-inline: 4px }
-  .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)) }
-  .panel .pbody.flush { padding: 0 0 env(safe-area-inset-bottom) }
+  .panel .pbody { padding: 10px 10px 16px }
+  .panel .pbody.flush { padding: 0 }
   .empty { padding: 24px 16px 48px }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
@@ -109,7 +111,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 ::highlight(here) { background: var(--warn); color: var(--bg) }
 @media (max-width: 759.98px) {
   .cfind { left: 6px; right: 6px; top: 4px; height: 44px }
-  .cfind input { flex: 1; min-width: 0; font-size: 16px }
+  .cfind input { flex: 1; min-width: 0 }
 }
 
 /* ---------- windows with a search box: finding, and what picks from a list ---------- */
@@ -174,7 +176,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .key-pick small { color: var(--muted) }
 .key-groups > p { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
 .help-win .set-find { flex: 1; min-width: 0; margin: 0 8px }
-@media (max-width: 759.98px) { .help-win header { flex-wrap: wrap } .help-win .set-find { order: 1; flex: 0 0 100%; height: 44px; margin: 8px 0 0 } .help-win .set-find input { height: 44px; font-size: 16px } }
+@media (max-width: 759.98px) { .help-win header { flex-wrap: wrap } .help-win .set-find { order: 1; flex: 0 0 100%; height: 44px; margin: 8px 0 0 } .help-win .set-find input { height: 44px } }
 .guide { padding: 8px 20px 20px; overflow: auto; display: grid; gap: 4px }
 .guide form { display: flex; gap: 6px; margin: 2px 10px 8px }
 .guide input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans) }
@@ -259,6 +261,6 @@ object.pdf { flex: 1; width: 100%; min-height: 0; border: 0 }
 .tip b { display: block; font: 600 12px var(--sans); margin-bottom: 4px }
 
 .frame:not(.voice-docked){grid-template-rows:0 minmax(0,1fr)}
-@media(max-width:759.98px){.frame.voice-docked>.panel.sheet{position:relative;inset:auto;grid-column:2;grid-row:2;min-height:0;height:100%}}
+@media(max-width:759.98px){.frame.voice-docked>.panel.sheet{position:relative;inset:auto;padding:0;grid-column:2;grid-row:2;min-height:0;height:100%}}
 
 @media(max-width:759.98px){.titlebar+.frame.voice-docked>.panel.sheet{top:auto}}

@@ -5,6 +5,7 @@ import 'temml/dist/Temml-Local.css'
 export default function Formula({text, display}: {text: string; display: boolean}) {
   try {
     // Without trust it makes no link, picture or style of its own from the text.
-    return <span className={display ? 'formula' : undefined} dangerouslySetInnerHTML={{__html: temml.renderToString(text, {displayMode: display, throwOnError: true})}}/>
+    const drawn = <span className={display ? 'formula' : undefined} dangerouslySetInnerHTML={{__html: temml.renderToString(text, {displayMode: display, throwOnError: true})}}/>
+    return display ? drawn : <span className="formula-in">{drawn}</span>
   } catch (e) { return <code title={String(e)}>{text}</code> }
 }

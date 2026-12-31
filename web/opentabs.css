@@ -122,6 +122,5 @@
   .fbar { height: 48px }
   .nrow { height: 44px }
   .treefind, .ftrow { height: 44px }
-  .treefind input { font-size: 16px }
   .hitl { min-height: 36px; align-items: center }
 }

@@ -95,5 +95,5 @@
   .stg { width: 40px; }
   .stg > span { width: 20px; height: 20px; }
   .changes-view > .tfind { margin: 4px 6px; height: 44px; }
-  .changes-view > .tfind input { flex: 1; min-width: 0; font-size: 16px; }
+  .changes-view > .tfind input { flex: 1; min-width: 0; }
 }

@@ -48,8 +48,6 @@ button.branch.ctx { gap: 4px; }
 .at-work ul { margin: 0; padding: 0; list-style: none; }
 .at-work li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 759.98px) {
-  .commit { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
   .crow .branch, .nbtn .btn, .git-refused .btn, .outgoing .btn.full { height: 44px; }
-  .cmsg textarea { font-size: 16px; }
   .cmsg .ib { width: 40px; min-width: 40px; height: 44px; margin: 0; }
 }

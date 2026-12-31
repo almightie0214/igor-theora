@@ -467,6 +467,11 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   const single = await element('dialog[aria-label="이미지 보기"]')
   expect(single.querySelector('button[aria-label="다음 이미지"]')).toBeNull()
   ;(await button('닫기')).click()
+  // A narrow message box has the button for files in a menu.
+  const chooser = vi.spyOn(input,'click')
+  ;(await element('.cbox .more-ways')).click()
+  ;(await element('[role=menuitem]','파일 붙이기')).click()
+  expect(chooser).toHaveBeenCalledOnce()
   const now = await button('바로 전달'), later = await button('끝나면 전달')
   expect(now.getAttribute('aria-label')).toBe('바로 전달')
   expect(now.title).toBe('바로 전달 · Enter')

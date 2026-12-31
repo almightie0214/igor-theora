@@ -17,7 +17,7 @@
 .keyrow button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .keyrow button:disabled { color: var(--muted); cursor: default; }
 .sheet .tfind { left: 4px; right: 4px; height: 44px; }
-.sheet .tfind input { flex: 1; min-width: 0; font-size: 16px; }
+.sheet .tfind input { flex: 1; min-width: 0; }
 /* A command that ended: a dot in the margin beside it, and a button on the end of one that failed. */
 .tcmd { pointer-events: none; }
 .tcmd button { pointer-events: auto; cursor: pointer; }
