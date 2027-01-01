@@ -61,11 +61,11 @@ func IsLoopback(rawURL string) bool {
 }
 
 // Transcribe forwards audio bytes to the configured speech server without writing them to disk.
-func Transcribe(ctx context.Context, client *http.Client, cfg config.VoiceSettings, fallbackLang lang.Language, filename, contentType string, audio []byte) (string, error) {
-	return transcribe(ctx, client, cfg, fallbackLang, filename, contentType, audio, true)
+func Transcribe(ctx context.Context, transport http.RoundTripper, cfg config.VoiceSettings, fallbackLang lang.Language, filename, contentType string, audio []byte) (string, error) {
+	return transcribe(ctx, transport, cfg, fallbackLang, filename, contentType, audio, true)
 }
 
-func transcribe(ctx context.Context, client *http.Client, cfg config.VoiceSettings, fallbackLang lang.Language, filename, contentType string, audio []byte, vocabulary bool) (string, error) {
+func transcribe(ctx context.Context, transport http.RoundTripper, cfg config.VoiceSettings, fallbackLang lang.Language, filename, contentType string, audio []byte, vocabulary bool) (string, error) {
 	if len(audio) == 0 {
 		return "", lang.Errorf("녹음된 음성이 비어 있습니다")
 	}
@@ -85,10 +85,7 @@ func transcribe(ctx context.Context, client *http.Client, cfg config.VoiceSettin
 		return "", lang.Errorf("음성 인식 요청을 만들지 못했습니다: %w", err)
 	}
 	req.Header.Set("Content-Type", header)
-	httpClient := http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if client != nil {
-		httpClient.Transport = client.Transport
-	}
+	httpClient := http.Client{Transport: transport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return "", lang.Errorf("로컬 음성 서버에 연결할 수 없습니다: %w", err)
@@ -216,8 +213,8 @@ func parseTranscript(contentType string, data []byte) (string, error) {
 }
 
 // Test verifies the local speech server by sending a short silent WAV clip in memory.
-func Test(ctx context.Context, client *http.Client, cfg config.VoiceSettings, fallbackLang lang.Language) error {
-	_, err := transcribe(ctx, client, cfg, fallbackLang, "test.wav", "audio/wav", silentWAV(), false)
+func Test(ctx context.Context, transport http.RoundTripper, cfg config.VoiceSettings, fallbackLang lang.Language) error {
+	_, err := transcribe(ctx, transport, cfg, fallbackLang, "test.wav", "audio/wav", silentWAV(), false)
 	return err
 }
 

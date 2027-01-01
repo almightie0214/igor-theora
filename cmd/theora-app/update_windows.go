@@ -75,6 +75,9 @@ func (d *desktop) watchUpdates() {
 	}
 	d.update = &update{Own: theora.Version}
 	d.setupFailed()
+	if notice := d.setupMessage("notice.txt"); notice != "" {
+		d.addError(notice)
+	}
 	go func() {
 		d.clearSetup()
 		hour := time.NewTicker(time.Hour)
@@ -117,10 +120,16 @@ func (d *desktop) clearSetup() {
 
 // setupFailed takes what a setup left when it could not do all.
 func (d *desktop) setupFailed() {
-	path := filepath.Join(d.updateDir(), "failure.txt")
+	if why := d.setupMessage("failure.txt"); why != "" {
+		d.endUpdate(why)
+	}
+}
+
+func (d *desktop) setupMessage(name string) string {
+	path := filepath.Join(d.updateDir(), name)
 	why, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		return ""
 	}
 	if err == nil {
 		err = os.Remove(path)
@@ -128,7 +137,7 @@ func (d *desktop) setupFailed() {
 	if err != nil {
 		why = append(why, ("\n" + err.Error())...)
 	}
-	d.endUpdate(strings.TrimSpace(string(why)))
+	return strings.TrimSpace(string(why))
 }
 
 func (d *desktop) endUpdate(why string) {

@@ -22,6 +22,10 @@ func TestVoiceSpeechAndLocalSettings(t *testing.T) {
 	home, profile := testdir.Home(t)
 	prompts := make(chan string, 16)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect/v1/audio/transcriptions" {
+			http.Redirect(w, r, "/v1/audio/transcriptions", http.StatusTemporaryRedirect)
+			return
+		}
 		if r.URL.Path != "/v1/audio/transcriptions" {
 			t.Errorf("speech path: %s", r.URL.Path)
 		}
@@ -56,6 +60,7 @@ func TestVoiceSpeechAndLocalSettings(t *testing.T) {
 	}
 	voicePromptForms(t, c, prompts)
 	voiceMultipart(t, c)
+	c.call("POST", "/api/voice/test", map[string]string{"url": server.URL + "/redirect"}, 502)
 	c.call("POST", "/api/voice/transcribe", []byte{}, 400)
 	c.call("POST", "/api/voice/transcribe", make([]byte, (25<<20)+1), 413)
 	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"url": "http://192.0.2.1:8080"}}, 400)

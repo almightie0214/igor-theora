@@ -50,7 +50,7 @@ func english(code string) bool {
 	return code == "en" || strings.HasPrefix(code, "en-")
 }
 func recommended(h hardware, code string) string {
-	if h.HasCUDA && h.VRAMMB >= 4096 {
+	if h.HasCUDA && h.VRAMMB >= 6*1024 {
 		return "large-v3-turbo"
 	}
 	if english(code) {

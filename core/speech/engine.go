@@ -52,7 +52,7 @@ type Engine struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	root          string
-	client        *http.Client
+	transport     http.RoundTripper
 	changed       func()
 	hardware      hardware
 	installed     installation
@@ -66,12 +66,9 @@ type Engine struct {
 }
 
 // NewEngine cleans incomplete downloads without creating storage on first use.
-func NewEngine(ctx context.Context, home string, client *http.Client, changed func()) (*Engine, error) {
+func NewEngine(ctx context.Context, home string, transport http.RoundTripper, changed func()) (*Engine, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{ctx: ctx, cancel: cancel, root: filepath.Join(home, "voice"), client: client, changed: changed}
-	if client == nil {
-		e.client = http.DefaultClient
-	}
+	e := &Engine{ctx: ctx, cancel: cancel, root: filepath.Join(home, "voice"), transport: transport, changed: changed}
 	if err := e.safeDirectories(); err != nil {
 		cancel()
 		return nil, err

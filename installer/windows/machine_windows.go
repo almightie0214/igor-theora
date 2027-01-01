@@ -165,7 +165,8 @@ func machine(actions []string) error {
 
 func machineEnvironment(sys, dir string) error {
 	env := map[string]string{
-		"SystemRoot": filepath.Dir(sys), "WINDIR": filepath.Dir(sys), "PATH": sys,
+		// Windows resolves common shell folders such as ProgramData through %SystemDrive%.
+		"SystemDrive": filepath.VolumeName(sys), "SystemRoot": filepath.Dir(sys), "WINDIR": filepath.Dir(sys), "PATH": sys,
 		"ComSpec": filepath.Join(sys, "cmd.exe"), "TEMP": dir, "TMP": dir,
 		"ProgramFiles": programs, "PATHEXT": ".COM;.EXE;.BAT;.CMD",
 	}
@@ -200,9 +201,12 @@ func installMachine(sys, dir string, actions []string) error {
 		}))
 	}
 	if slices.Contains(actions, "git") {
-		errs = append(errs, download(dir, gitSetup, "git.exe", func(path string) error {
-			return run(dir, path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/NOCANCEL", "/SP-")
-		}))
+		// Only the caller running as the user can decide whether MinGit recovered this failure.
+		if err := download(dir, gitSetup, "git-setup.exe", installGit); err != nil {
+			if e := os.WriteFile(filepath.Join(payload, gitFailure), []byte(err.Error()), 0600); e != nil {
+				errs = append(errs, err, e)
+			}
+		}
 	}
 	if slices.Contains(actions, "register") {
 		errs = append(errs, register())

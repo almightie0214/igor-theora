@@ -72,10 +72,14 @@ en.Node=• Downloads Node.js, which the sandbox needs, from its official site, 
 ko.Node=• 샌드박스 실행에 필요한 Node.js를 공식 사이트에서 받아 확인하고 PC 전체에 설치합니다.
 ja.Node=• サンドボックスの実行に必要なNode.jsを公式サイトからダウンロードし、検証してから、このPCのすべてのユーザー向けにインストールします。
 zh.Node=• 从官方网站下载运行沙盒所需的 Node.js，验证后为这台电脑上的所有用户安装。
-en.Git=• Downloads Git, which works with your projects, from its official site, verifies it and installs it for the whole PC.
-ko.Git=• 프로젝트를 다루는 Git을 공식 사이트에서 받아 확인하고 PC 전체에 설치합니다.
-ja.Git=• プロジェクトの管理に使うGitを公式サイトからダウンロードし、検証してから、このPCのすべてのユーザー向けにインストールします。
-zh.Git=• 从官方网站下载用于管理项目的 Git，验证后为这台电脑上的所有用户安装。
+en.Git=• Downloads and verifies Git from its official site and installs it for the whole PC. If that fails, setup downloads and verifies MinGit for Theora only.
+ko.Git=• 공식 사이트에서 Git을 받아 검증하고 PC 전체에 설치합니다. 실패하면 Theora 전용으로 MinGit을 받아 검증하고 설치합니다.
+ja.Git=• 公式サイトからGitをダウンロードして検証し、このPCのすべてのユーザー向けにインストールします。失敗した場合はTheora専用のMinGitをダウンロードし、検証してインストールします。
+zh.Git=• 从官方网站下载并验证 Git，为这台电脑上的所有用户安装。如果失败，将下载、验证并安装 Theora 专用的 MinGit。
+en.MinGit=Theora is using its own copy of MinGit because the shared Git was unavailable. Git features are ready to use.
+ko.MinGit=공용 Git을 사용할 수 없어 Theora 전용 MinGit으로 대체했습니다. Git 기능을 사용할 수 있습니다.
+ja.MinGit=共用のGitを使用できないため、Theora専用のMinGitに切り替えました。Gitの機能を使用できます。
+zh.MinGit=由于共享的 Git 不可用，已改用 Theora 专用的 MinGit。Git 功能现在可用。
 en.Register=• Registers the Windows sandbox, which keeps AI commands apart from your account and lets them write only to the folders you allow. Prepares the account theora-sandbox and the group theora-sandbox-users, and stores a random password, encrypted, in HKLM\SOFTWARE\theora-sandbox.
 ko.Register=• AI 명령을 사용자와 분리하고 허용한 폴더에만 쓰도록 Windows 샌드박스를 등록합니다. 전용 계정 theora-sandbox와 그룹 theora-sandbox-users를 준비하고 무작위 비밀번호를 암호화해 HKLM\SOFTWARE\theora-sandbox에 저장합니다.
 ja.Register=• Windowsサンドボックスを登録し、AIのコマンドをユーザーアカウントから分離して、許可したフォルダーにのみ書き込めるようにします。専用アカウント「theora-sandbox」とグループ「theora-sandbox-users」を用意し、ランダムに生成したパスワードを暗号化してHKLM\SOFTWARE\theora-sandboxに保存します。
@@ -243,7 +247,7 @@ const
   NL = #13#10;
   WebKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 var
-  Helper, Plan, AdminArgs, Sid, ProtectedDir, LastStep, Problems, Refusal: String;
+  Helper, Plan, AdminArgs, Sid, ProtectedDir, LastStep, Problems, Refusal, Notice: String;
   Profile: TNewCheckBox;
   NeedWeb, NeedCopies, Installed: Boolean;
   Unseen: Cardinal;
@@ -265,6 +269,12 @@ begin
   if not ExecAndCaptureOutput(Helper, Args + ' ' + ActiveLanguage, ExtractFileDir(Helper), SW_HIDE,
       ewWaitUntilTerminated, Code, Output) then
     RaiseException(Helper + ' · ' + SysErrorMessage(Code));
+  if (Copy(Args, 1, 5) = 'apply') and (GetArrayLength(Output.StdOut) > 0) then begin
+    Notice := CustomMessage('MinGit');
+    for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+      Notice := Notice + NL + Output.StdOut[I];
+    Log(Notice);
+  end;
   if (Code <> 0) or Output.Error then begin
     Reason := FmtMessage(CustomMessage('Failed'), [Helper + ' ' + Args, IntToStr(Code)]);
     for I := 0 to GetArrayLength(Output.StdErr) - 1 do
@@ -513,6 +523,7 @@ begin
       Problem(GetExceptionMessage);
     end;
   end;
+  WizardForm.StatusLabel.Caption := CustomMessage('Preparing');
   if Profile.Checked then begin
     Args := Args + ' grant';
     WizardForm.StatusLabel.Caption := CustomMessage('PreparingLong');
@@ -522,6 +533,7 @@ begin
   except
     Problem(GetExceptionMessage);
   end;
+  if Notice <> '' then SuppressibleMsgBox(Notice, mbInformation, MB_OK, IDOK);
   if Problems <> '' then SuppressibleMsgBox(CustomMessage('InstalledWithProblems') + NL + Problems, mbError, MB_OK, IDOK);
 end;
 
@@ -540,6 +552,9 @@ begin
     Log(Why);
     SaveStringToFile(ExpandConstant('{src}\failure.txt'), UTF8Encode(Why), False);
   end;
+  if Notice <> '' then
+    if not SaveStringToFile(ExpandConstant('{src}\notice.txt'), UTF8Encode(Notice), False) then
+      Log(ExpandConstant('{src}\notice.txt') + ' · ' + SysErrorMessage(DLLGetLastError));
   App := ExpandConstant('{localappdata}\Programs\Theora\bin\theora-app.exe');
   if not Exec(App, '', ExtractFileDir(App), SW_SHOWNORMAL, ewNoWait, Code) then
     Log(App + ' · ' + SysErrorMessage(Code));

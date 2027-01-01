@@ -19,7 +19,11 @@ func TestConsolePushSubscription(t *testing.T) {
 	var tabletRetired atomic.Bool
 	devices := map[string]chan struct{}{"/tablet": make(chan struct{}, 1), "/phone": make(chan struct{}, 1)}
 	device := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusCreated)
+		if r.URL.Path == "/tablet" {
+			http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
+		} else {
+			w.WriteHeader(http.StatusCreated)
+		}
 		receiver, ok := devices[r.URL.Path]
 		if !ok {
 			t.Errorf("unexpected push destination %s", r.URL.Path)

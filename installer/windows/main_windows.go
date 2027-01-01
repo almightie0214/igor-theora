@@ -29,6 +29,7 @@ type installation struct {
 type plan struct {
 	Tools        config.ToolPaths
 	Installation installation
+	InstallGit   bool
 }
 
 func main() {
@@ -128,18 +129,23 @@ func insideHome(path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func supported(path string, major, minor int) bool {
-	if path == "" {
-		return false
-	}
+func checkVersion(path string, major, minor int) error {
 	out, err := exec.Command(path, "--version").Output()
-	match := regexp.MustCompile(`^(?:git version |v)([0-9]+\.[0-9]+)\.`).FindSubmatch(out)
-	if err != nil || match == nil {
-		return false
+	if err != nil {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			return fmt.Errorf("%s --version · %w\n%s", path, err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return err
 	}
-	var a, b int
-	_, err = fmt.Sscanf(string(match[1]), "%d.%d", &a, &b)
-	return err == nil && (a > major || a == major && b >= minor)
+	match := regexp.MustCompile(`^(?:git version |v)([0-9]+\.[0-9]+)\.`).FindSubmatch(out)
+	if match != nil {
+		var a, b int
+		_, err = fmt.Sscanf(string(match[1]), "%d.%d", &a, &b)
+		if err == nil && (a > major || a == major && b >= minor) {
+			return nil
+		}
+	}
+	return lang.Errorf("%s · %d.%d 이상이 필요합니다 · %s", path, major, minor, strings.TrimSpace(string(out)))
 }
 
 func gitPaths() []string {
@@ -191,14 +197,16 @@ func inspect() error {
 	if p.Tools.Node == "" {
 		flags = append(flags, "node")
 		p.Tools.Node = filepath.Join(programs, "nodejs", "node.exe")
-	} else if !supported(p.Tools.Node, 22, 12) {
+	} else if checkVersion(p.Tools.Node, 22, 12) != nil {
 		p.Tools.Node = ""
 		flags = append(flags, "private-node")
 	}
 	if p.Tools.Git == "" {
-		flags = append(flags, "git")
-		p.Tools.Git = filepath.Join(programs, "Git", "cmd", "git.exe")
-	} else if !supported(p.Tools.Git, 2, 31) {
+		if !p.hasMinGit() {
+			flags = append(flags, "git")
+			p.InstallGit = true
+		}
+	} else if checkVersion(p.Tools.Git, 2, 31) != nil {
 		p.Tools.Git = ""
 		flags = append(flags, "private-git")
 	}
@@ -252,19 +260,19 @@ func apply(grant, attempted bool) error {
 	for _, dir := range config.PrivateDirs(home) {
 		errs = append(errs, fileio.EnsurePrivateDirectory(dir))
 	}
-	errs = append(errs, config.FirstLanguage(home), p.configure())
+	errs = append(errs, config.FirstLanguage(home), p.configure(attempted))
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
 		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}
 	return errors.Join(errs...)
 }
 
-func (p *plan) configure() error {
-	gitErr := p.tool("git", &p.Tools.Git, gitZip, filepath.Join("cmd", "git.exe"), gitSetup)
+func (p *plan) configure(attempted bool) error {
+	gitErr, reportErr := p.configureGit(attempted)
 	if gitErr != nil {
 		p.Tools.GitError = gitErr.Error()
 	}
-	nodeErr := p.tool("node", &p.Tools.Node, nodeZip, "node.exe", nodeMSI)
+	nodeErr := p.configureNode()
 	if nodeErr == nil {
 		if p.Tools.SRT == "" {
 			nodeErr = p.installSRT()
@@ -276,7 +284,7 @@ func (p *plan) configure() error {
 		p.Tools.SRT = ""
 		p.Tools.SandboxError = nodeErr.Error()
 	}
-	return errors.Join(gitErr, nodeErr, write(record, p.Installation), write(filepath.Join(home, "config", "tools.json"), p.Tools))
+	return errors.Join(gitErr, reportErr, nodeErr, write(record, p.Installation), write(filepath.Join(home, "config", "tools.json"), p.Tools))
 }
 
 func (p *plan) discard(name string) error {
@@ -291,20 +299,26 @@ func (p *plan) discard(name string) error {
 	return nil
 }
 
-// Only replace an existing private copy once a verified replacement is available.
-func (p *plan) tool(name string, target *string, url, rel, official string) error {
-	if *target != "" {
-		if _, err := os.Stat(*target); err != nil {
-			*target = ""
-			return fmt.Errorf("%s · %w", official, err)
+func (p *plan) configureNode() error {
+	if p.Tools.Node != "" {
+		if _, err := os.Stat(p.Tools.Node); err != nil {
+			p.Tools.Node = ""
+			return fmt.Errorf("%s · %w", nodeMSI, err)
 		}
-		return p.discard(name)
+		return p.discard("node")
 	}
-	path := filepath.Join(home, name, rel)
-	if slices.Contains(p.Installation.Private, name) && ((name == "git" && supported(path, 2, 31)) || (name == "node" && supported(path, 22, 12))) {
-		*target = path
-		return nil
+	path := filepath.Join(home, "node", "node.exe")
+	if !slices.Contains(p.Installation.Private, "node") || checkVersion(path, 22, 12) != nil {
+		if err := p.installPrivate("node", nodeZip, path, 22, 12); err != nil {
+			return err
+		}
 	}
+	p.Tools.Node = path
+	return nil
+}
+
+// Only replace an existing private copy once a verified replacement is available.
+func (p *plan) installPrivate(name, url, path string, major, minor int) error {
 	return download(payload, url, name+".zip", func(archive string) error {
 		dir, err := p.reserve(name)
 		if err != nil {
@@ -313,11 +327,7 @@ func (p *plan) tool(name string, target *string, url, rel, official string) erro
 		if err = extract(archive, dir, name == "node"); err != nil {
 			return err
 		}
-		if _, err = os.Stat(path); err != nil {
-			return err
-		}
-		*target = path
-		return nil
+		return checkVersion(path, major, minor)
 	})
 }
 
