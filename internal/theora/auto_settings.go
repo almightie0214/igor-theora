@@ -23,11 +23,10 @@ func (a *consoleAPI) auto(ctx context.Context) (provider.Auto, error) {
 	return registry.Auto(ctx, a.home, dir, a.db)
 }
 
-// autoCompany is a company in the order that it is tried, with the model that does its work and those it can be.
+// autoCompany is a company in the order that it is tried, with the model that fills the roles left open.
 type autoCompany struct {
-	Group  string             `json:"group"`
-	Main   *config.ModelName  `json:"main,omitempty"`
-	Models []config.ModelName `json:"models"`
+	Group string            `json:"group"`
+	Main  *config.ModelName `json:"main,omitempty"`
 }
 
 func (a *consoleAPI) autoSettings(r *http.Request) (any, error) {
@@ -37,10 +36,7 @@ func (a *consoleAPI) autoSettings(r *http.Request) (any, error) {
 	}
 	companies := []autoCompany{}
 	for _, c := range auto {
-		row := autoCompany{Group: c.ID, Models: []config.ModelName{}}
-		for _, t := range c.Models {
-			row.Models = append(row.Models, config.ModelName{Provider: t.Provider, Model: t.Model})
-		}
+		row := autoCompany{Group: c.ID}
 		if c.Main.Model != "" {
 			row.Main = &config.ModelName{Provider: c.Main.Provider, Model: c.Main.Model}
 		}
@@ -49,12 +45,10 @@ func (a *consoleAPI) autoSettings(r *http.Request) (any, error) {
 	return map[string]any{"companies": companies}, nil
 }
 
-// saveAuto takes one change at a time: the order of the companies, or the main model of one.
+// saveAuto takes the order of the companies.
 func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 	var body struct {
-		Order []string          `json:"order"`
-		Group string            `json:"group"`
-		Main  *config.ModelName `json:"main"`
+		Order []string `json:"order"`
 	}
 	if err := decode(r, &body, 64<<10); err != nil {
 		return nil, err
@@ -64,34 +58,15 @@ func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return okResult(a.changeAuto(r.Context(), func(saved *config.Auto) error {
-		if body.Order != nil {
-			var companies []string
-			for _, c := range now {
-				companies = append(companies, c.ID)
-			}
-			if !slices.Equal(slices.Sorted(slices.Values(body.Order)), slices.Sorted(slices.Values(companies))) {
-				return &apiError{400, lang.Errorf("연결한 회사를 빠짐없이 한 번씩 적어야 합니다")}
-			}
-			// A company without an account now keeps its place behind them.
-			saved.Order = append(body.Order, slices.DeleteFunc(saved.Order, func(group string) bool { return slices.Contains(body.Order, group) })...)
+		var companies []string
+		for _, c := range now {
+			companies = append(companies, c.ID)
 		}
-		if body.Main != nil {
-			family := ""
-			for _, c := range now {
-				for i, t := range c.Models {
-					if c.ID == body.Group && t.Provider == body.Main.Provider && t.Model == body.Main.Model {
-						family = c.Families[i]
-					}
-				}
-			}
-			if family == "" {
-				return &apiError{400, lang.Errorf("이 회사에서 고를 수 있는 모델이 아닙니다")}
-			}
-			if saved.Main == nil {
-				saved.Main = map[string]string{}
-			}
-			saved.Main[body.Group] = family // A later version takes the place of the one chosen.
+		if !slices.Equal(slices.Sorted(slices.Values(body.Order)), slices.Sorted(slices.Values(companies))) {
+			return &apiError{400, lang.Errorf("연결한 회사를 빠짐없이 한 번씩 적어야 합니다")}
 		}
+		// A company without an account now keeps its place behind them.
+		saved.Order = append(body.Order, slices.DeleteFunc(saved.Order, func(group string) bool { return slices.Contains(body.Order, group) })...)
 		return nil
 	}))
 }

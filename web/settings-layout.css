@@ -107,7 +107,6 @@
   .s-row .s-hide {opacity:1}
 }
 .s-grip {touch-action:none;flex:none;padding:0}
-.s-grip-space {width:20px;flex:none}
 .s-grip:active {cursor:grabbing;background:var(--press)}
 .s-text:disabled,.s-grip:disabled {opacity:.5;cursor:default}
 .s-dialog.astryx-dialog {width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 64px);padding:0;border-radius:10px;background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.18);font:13px/1.5 var(--sans)}
@@ -221,13 +220,18 @@ select.s-quiet:hover {background:var(--hover)}
 /* Under a finger: whatever is pressed is 44 tall, a line has room for it, and text to type is 16, below which iOS magnifies the page. */
 @media (pointer:coarse),(max-width:759.98px) {
   :is(.set-pane,.s-dialog,.mdlg) :is(.s-row,.mrow),.s-list li,.skill-look>div {min-height:48px}
-  .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-quiet,.s-pick,button.kmain) {min-height:44px}
+  .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-pick,button.kmain),.s-quiet {min-height:44px}
   .set-pane .s-row {min-height:52px}
+  .s-note > .s-text {margin-block:-14px}
   .set-pane .s-switch {width:44px;height:26px;border-radius:13px} .s-switch::before {top:3px;left:3px;width:20px;height:20px} .s-switch:checked::before {transform:translateX(18px)}
   .set-dlg.astryx-dialog .ib,.s-grip {min-width:44px;height:44px}
   .set-dlg .ib.set-close {z-index:2;top:6px;right:4px}
   .set-pane .rules-table tr {min-height:44px}
   :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox]:not(.s-switch) {width:20px;height:20px}
-  :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px}
+  :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox],.s-quiet),select:not(.s-quiet),textarea) {min-height:44px}
   .swatches {gap:0} .swatch-pick {width:40px;height:44px}
+}
+/* What reads as a word of its line has to have the 16px of a field all the same (console.css). It is drawn at 13px. */
+@media (pointer:coarse) {
+  :is(select,input).s-quiet {max-width:calc(100%*16/13);min-height:calc(44px*16/13);margin-block:calc((44px - 44px*16/13)/2);transform:scale(calc(13/16));transform-origin:0 50%}
 }

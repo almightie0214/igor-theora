@@ -109,8 +109,8 @@ export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구
 
 export interface AccountProvider { /** A new account is connected by the address, not by this name. */ by_address?: boolean; multi_account?: boolean; transport?: 'cli'|'direct'; subscription?: boolean; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 type ModelName = {provider: string; model: string}
-/** What Theora picks by itself: the companies in the order they are tried, each with its main model and those it can be. */
-export interface Auto { companies: {group: string; main?: ModelName; models: ModelName[]}[] }
+/** What Theora picks by itself: the companies in the order they are tried, each with the model that fills the roles left open. */
+export interface Auto { companies: {group: string; main?: ModelName}[] }
 export const autoPath = '/api/settings/auto'
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
 /** A Claude Console login reads the Anthropic API balance of its organizations; it answers no model calls. */

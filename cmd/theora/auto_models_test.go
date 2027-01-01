@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -80,7 +81,7 @@ func (c *testConsole) autoModels() (companies string, roles map[string]string) {
 }
 
 // A person connects one service after another and chooses nothing. The roles, the first conversation and what takes over from
-// it have the best model of each, follow the order and the models that the person settles later, and go on to new versions.
+// it have the best model of each, follow the order that the person settles later, and go on to new versions.
 func TestModelsChosenForAccounts(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -113,7 +114,10 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	all := func(mains, quicks string) map[string]string {
 		return map[string]string{"orchestrator": mains, "implementer": mains, "reviewer": mains, "assistant": mains, "reader": quicks}
 	}
-	auto := func(change wire, status int) { t.Helper(); c.call("PUT", "/api/settings/auto", change, status) }
+	order := func(status int, companies ...string) {
+		t.Helper()
+		c.call("PUT", "/api/settings/auto", wire{"order": companies}, status)
+	}
 
 	add("openai")
 	check("openai:gpt-6.3-astra", all("gpt-6.3-astra high", "gpt-6-luna high"), "gpt-6.3-astra medium")
@@ -124,12 +128,20 @@ func TestModelsChosenForAccounts(t *testing.T) {
 		all("gpt-6.3-astra high, muse-spark-1.3 high, grok-4.7 high, claude-opus-5-5 high", "gpt-6-luna high, muse-ember-1.1 high, grok-4.7 high, claude-haiku-5-5"), "gpt-6.3-astra medium")
 	checkListedModels(t, c)
 
-	auto(wire{"order": []string{"anthropic", "openai", "xai"}}, 400)
-	auto(wire{"order": []string{"anthropic", "openai", "xai", "xai"}}, 400)
-	auto(wire{"order": []string{"anthropic", "openai", "xai", "meta"}}, 200)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "openai", Model: "gpt-6.2-astra"}}, 400)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "anthropic", Model: "claude-opus-5-5"}}, 400)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "openai", Model: "gpt-6.2-sol"}}, 200)
+	order(400, "anthropic", "openai", "xai")
+	order(400, "anthropic", "openai", "xai", "xai")
+	order(200, "anthropic", "openai", "xai", "meta")
+	// In v0.7.0 a person could choose the main model of a company. Who did keeps it, with the later versions of it.
+	settings := filepath.Join(home, "config", "theora.json")
+	var saved struct{ Auto config.Auto }
+	data, err := os.ReadFile(settings)
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	testdir.WriteJSON(t, settings, wire{"auto": wire{"order": saved.Auto.Order, "main": map[string]string{"openai": "gpt-sol"}}})
 	mains := "claude-opus-5-5 high, gpt-6.2-sol high, grok-4.7 high, muse-spark-1.3 high"
 	quicks := "claude-haiku-5-5, gpt-6-luna high, grok-4.7 high, muse-ember-1.1 high"
 	check("anthropic:claude-opus-5-5 openai:gpt-6.2-sol xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks), "claude-opus-5-5 medium")

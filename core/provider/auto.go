@@ -118,9 +118,6 @@ type Company struct {
 	Main, Quick config.Target
 	// Talk is the effort that a conversation begins with on the main model, and Endpoint binds it to the address of a custom one.
 	Talk, Endpoint string
-	// Models are those that the main one can be chosen from, the one that is now first, with the family of each.
-	Models   []config.Target
-	Families []string
 }
 
 // Auto has the companies with an account, in the order they are tried.
@@ -209,7 +206,7 @@ func (a Auto) quick(group string) config.Target {
 // picking is what the person settled of the models that Theora picks from.
 type picking struct {
 	states  StateStore
-	main    map[string]string // the family of the main model, by company
+	main    map[string]string // the family of the main model, by company, of a person who chose it in v0.7.0
 	off, on []config.ModelName
 }
 
@@ -277,16 +274,14 @@ func (s picking) company(ctx context.Context, group string, providers []codex.Pr
 		p := from[name]
 		return config.Target{Provider: p.ID, Model: name, Effort: EffortNear(all[name].Efforts, effort, codex.IsCLI(p.ID) || p.Format != "")}
 	}
-	for _, name := range names {
-		c.Models, c.Families = append(c.Models, target(name, "high")), append(c.Families, lines[name].Family)
-	}
 	if len(names) > 0 {
-		c.Main, c.Quick = c.Models[0], c.Models[0]
+		c.Main = target(names[0], "high")
+		c.Quick = c.Main
 		c.Talk, c.Endpoint = target(names[0], "medium").Effort, from[names[0]].EndpointKey()
 	}
-	for i, family := range c.Families {
-		if related(family, best.quick) {
-			c.Quick = c.Models[i]
+	for _, name := range names {
+		if related(lines[name].Family, best.quick) {
+			c.Quick = target(name, "high")
 		}
 	}
 	return c, nil

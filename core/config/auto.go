@@ -12,7 +12,8 @@ import (
 type Auto struct {
 	// Order has the companies as they are tried. One that is missing comes after them.
 	Order []string `json:"order,omitempty"`
-	// Main names, for a company, the family of the model that does its work, where the person chose another than Theora.
+	// Main names, for a company, the family of the model that does its work. Only v0.7.0 let a person choose it, and who did
+	// keeps it.
 	Main map[string]string `json:"main,omitempty"`
 }
 

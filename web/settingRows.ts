@@ -59,7 +59,7 @@ const table = {
   accounts: {section: 'accounts', name: say('계정'), words: say('로그인 구독 키 api')},
   addAccount: {section: 'accounts', name: say('새 계정'), words: say('로그인 구독 키 api')},
   limits: {section: 'accounts', name: say('한도와 잔액'), words: ''},
-  companies: {section: 'accounts', name: say('회사 순서와 주력 모델'), words: say('우선 순위 기본 모델 자동')},
+  companies: {section: 'accounts', name: say('회사 순서'), words: say('우선 순위 한도 이어받기')},
   used: {section: 'models', name: say('사용 모델'), words: say('목록 끄기 고르기')},
   orchestrator: {section: 'models', name: roleName('orchestrator'), words: say('역할마다 쓸 모델')},
   implementer: {section: 'models', name: roleName('implementer'), words: say('역할마다 쓸 모델')},

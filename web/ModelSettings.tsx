@@ -130,7 +130,7 @@ const noTask = say('없으면 Task를 돌릴 수 없음')
 
 /** What fills a role that the person left empty, in the order it is tried. */
 function AutoModels({targets, providers, go}: {targets: Target[]; providers: AccountProvider[]; go: (address: string) => void}) {
-  return <><p className="s-note">{say('연결한 회사마다 모델 하나씩 저절로 채웠습니다. 새 버전이 나오면 따라갑니다.')}{' '}<button type="button" className="s-text" onClick={() => go('/settings/accounts#companies')}>{say('순서와 주력 모델 바꾸기')}</button></p>
+  return <><p className="s-note">{say('연결한 회사마다 모델 하나씩 저절로 채웠습니다. 새 버전이 나오면 따라갑니다.')}{' '}<button type="button" className="s-text" onClick={() => go('/settings/accounts#companies')}>{say('회사 순서 바꾸기')}</button></p>
     {targets.map((t,i) => <div className="s-row" key={t.provider+'/'+t.model}><span className="model-order">{i+1}</span><span className="s-name" title={t.model}>{modelLabel(t.model)}</span>
       <small className="s-end">{[providers.find(p => p.id === t.provider)?.name || t.provider,t.effort].filter(Boolean).join(' · ')}</small></div>)}</>
 }
