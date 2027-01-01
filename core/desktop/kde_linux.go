@@ -74,7 +74,7 @@ func (k *kde) connect() error {
 			return err
 		}
 		if version != 0 {
-			return lang.Errorf("이 판의 KDE에는 앱 조작에 필요한 기능이 없다")
+			return lang.Errorf("이 버전의 KDE에는 앱 조작에 필요한 기능이 없다")
 		}
 		if time.Since(began) > 3*time.Second {
 			return lang.Errorf("KDE가 앱 조작을 허락하지 않았다. 설정 → 권한의 KDE 연결을 껐다가 다시 켠다")

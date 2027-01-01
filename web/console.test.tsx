@@ -1936,7 +1936,7 @@ it('접속이 만료되면 서버가 보낸 기기별 로그인 안내를 표시
   await visible('main p','새 소식')
 })
 
-it('업데이트는 단추를 눌러야 시작하고, 하던 일이 있으면 무엇인지 보이고 묻는다', async () => {
+it('업데이트는 설정을 열 때 확인하고 단추를 눌러야 시작하며, 하던 일이 있으면 무엇인지 보이고 묻는다', async () => {
   const app = {quit:false, startup:false, repairing:'', helper:'', hotkey: '', connectionError:''}
   const known = {own:'0.3.1', latest:'0.4.0', newer:true, percent:0}
   const sent: string[] = [], original = window.chrome
@@ -1948,7 +1948,7 @@ it('업데이트는 단추를 눌러야 시작하고, 하던 일이 있으면 �
     await open('/')
     window.chrome = {...original, webview:{postMessage: message => sent.push(message)}}
     show()
-    await visible('.banner', '새 판이 나왔습니다 · 0.4.0')
+    await visible('.banner', '업데이트가 가능합니다')
     const asked = () => sent.filter(message => message.startsWith('update '))
     expect(asked()).toEqual([])
     ;(await button('업데이트')).click()
@@ -1968,6 +1968,16 @@ it('업데이트는 단추를 눌러야 시작하고, 하던 일이 있으면 �
     show({barred:true})
     await visible('.banner', '지금 자료를 그대로 읽지 못해')
     expect(Array.from(document.querySelectorAll('button')).some(b => b.textContent === '업데이트')).toBe(false)
+
+    sent.length = 0
+    await open('/settings/screen')
+    await vi.waitFor(() => expect(asked()).toEqual(['update check']))
+    show({step:'check'})
+    await open('/settings/app')
+    const line = await visible('[data-setting=update]', '지금 버전 0.3.1 · 업데이트 확인 중…')
+    sent.length = 0
+    ;(Array.from(line.querySelectorAll('button')).find(b => b.textContent === '업데이트')!).click()
+    expect(asked()).toEqual(['update load'])
   } finally {
     window.chrome = original
     delete window.theoraDesktop

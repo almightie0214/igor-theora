@@ -12,7 +12,7 @@ import { useRead } from './useRead'
 import { local, nine } from './When'
 
 const units = [['day', say('매일')], ['weekday', say('평일')], ['week', say('매주')], ['minutes', say('몇 시간마다')], ['once', say('한 번')]] as const
-const ideas = [say('어제 한 일을 정리해 줘.'), say('쓰는 라이브러리에 새 판이 나왔는지 봐 줘. 없으면 알리지 마.')]
+const ideas = [say('어제 한 일을 정리해 줘.'), say('쓰는 라이브러리에 새 버전이 나왔는지 봐 줘. 없으면 알리지 마.')]
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 
 /** The models that can be held to reading, and those that cannot, which are not to be picked. */

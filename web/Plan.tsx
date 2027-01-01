@@ -73,7 +73,7 @@ export const planEnds: Record<string, string> = {approve: say('승인함'), else
 export function PlanLine({item, conversation, answer, go}: {item: Item; conversation: string; answer?: Answer; go: (path: string) => void}) {
   const end = answer && planEnds[answer.decision], to = answer?.conversation
   return <div className="flow planline"><Icon name="plan"/><button type="button" className="what" onClick={() => go(panelPath(conversation, 'plan', {id: item.id}))}>
-      <span>{say('계획')}</span><b>{item.text}</b>{item.version! > 1 && <span className="dim">{say('판 {n}', {n: item.version!})}</span>}</button>
+      <span>{say('계획')}</span><b>{item.text}</b>{item.version! > 1 && <span className="dim">{say('버전 {n}', {n: item.version!})}</span>}</button>
     {to ? <button type="button" className="what dim" onClick={() => go(conversationPath(to))}>{end}</button> : end && <span className="dim">{end}</span>}</div>
 }
 
@@ -95,9 +95,9 @@ export function PlanView({conversation, event, choose, commented, add}: {
   const file = title.replace(/[\\/:*?"<>|]/g, ' ').trim() + '.md'
   return <>
     <div className="fbar planbar">
-      <button type="button" className="btn" aria-haspopup="menu" disabled={versions.length < 2} onClick={e => openUnder(e.currentTarget, say('판 고르기'), [versions.toReversed().map(v =>
-        ({name: say('판 {n}', {n: v.version}), side: timeOf(v.at), chosen: v === at, run: () => choose(v.id)}))])}>{say('판 {n} / {all}', {n: at.version, all: versions.length})}{versions.length > 1 && <Icon name="down"/>}</button>
-      {at.version > 1 && <button type="button" className="btn" aria-pressed={comparing} onClick={() => setCompared(comparing ? 0 : event)}>{say('앞 판과 견주기')}</button>}
+      <button type="button" className="btn" aria-haspopup="menu" disabled={versions.length < 2} onClick={e => openUnder(e.currentTarget, say('버전 고르기'), [versions.toReversed().map(v =>
+        ({name: say('버전 {n}', {n: v.version}), side: timeOf(v.at), chosen: v === at, run: () => choose(v.id)}))])}>{say('버전 {n} / {all}', {n: at.version, all: versions.length})}{versions.length > 1 && <Icon name="down"/>}</button>
+      {at.version > 1 && <button type="button" className="btn" aria-pressed={comparing} onClick={() => setCompared(comparing ? 0 : event)}>{say('앞 버전과 견주기')}</button>}
       <span className="gap"/>
       <IconButton name="more" label={say('계획 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('계획 메뉴'), [[{name: say('복사'), icon: 'copy', run: () => copyAndSay(body)},
         {name: say('받기'), icon: 'dl', run: () => downloadText(file, body, 'text/markdown')}, ...files ? [{name: say('프로젝트에 저장…'), icon: 'save' as const, run: () => setSaving(true)}] : []]])}/></div>

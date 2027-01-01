@@ -247,7 +247,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 }
 
 func reinstallError(err error) error {
-	return lang.Errorf("%w\n현재 등록보다 낮은 판으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 설정 → 앱과 상태 → 점검 결과에서 다시 등록하세요(관리자 승인 필요).", err)
+	return lang.Errorf("%w\n현재 등록보다 낮은 버전으로 바꾸지 마세요. 최신 Theora 설치 프로그램을 실행하거나 설정 → 앱과 상태 → 점검 결과에서 다시 등록하세요(관리자 승인 필요).", err)
 }
 
 func launcherError(err error, stderr string) error {

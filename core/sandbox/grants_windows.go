@@ -149,10 +149,10 @@ func (s Registration) Current() bool {
 
 func (s Registration) CheckVersion() error {
 	if s.User.Required == 0 {
-		return lang.Errorf("샌드박스 등록 판을 확인할 수 없습니다")
+		return lang.Errorf("샌드박스 등록 버전을 확인할 수 없습니다")
 	}
 	if s.User.Installed > s.User.Required {
-		return lang.Errorf("PC의 샌드박스 등록 판 %d가 지원 판 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
+		return lang.Errorf("PC의 샌드박스 등록 버전 %d가 지원 버전 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
 	}
 	return nil
 }
@@ -232,7 +232,7 @@ func MatchingAdminHelper(runtime string) (string, error) {
 		return "", err
 	}
 	if sha256.Sum256(a) != sha256.Sum256(b) {
-		return "", lang.Errorf("관리자 사본(%s)과 앱의 샌드박스 실행 파일(%s)의 판이 다릅니다. 설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요.", admin, runtime)
+		return "", lang.Errorf("관리자 사본(%s)과 앱의 샌드박스 실행 파일(%s)의 버전이 다릅니다. 설치 프로그램을 다시 실행하고 관리자 단계를 승인하세요.", admin, runtime)
 	}
 	return admin, nil
 }
