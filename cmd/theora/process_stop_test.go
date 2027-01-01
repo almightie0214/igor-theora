@@ -39,6 +39,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		},
 	}))
 	c := startConsole(t, home, profile, model)
+	c.waitCleanup()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
@@ -226,6 +227,7 @@ func TestConsoleRunStartupFailure(t *testing.T) {
 		}
 	}()
 	c := startConsole(t, j.home, j.profile, "")
+	c.waitCleanup()
 	path := "/api/tasks/" + j.id
 	why := c.call("POST", path+"/run", nil, 409)
 	var detail store.ConsoleDetail

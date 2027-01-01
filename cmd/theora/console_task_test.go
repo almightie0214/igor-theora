@@ -111,6 +111,7 @@ func checkConsoleTaskStates(t *testing.T, reason string) {
 	j := consoleNewJob(t)
 	waiting := consoleAddJob(t, j.home, j.profile, j.repo)
 	c := startConsole(t, j.home, j.profile, "")
+	c.waitCleanup()
 	check := func(id, state string) {
 		t.Helper()
 		var tasks []store.TaskSummary
