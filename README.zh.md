@@ -19,7 +19,7 @@
 
 ### 安装 Windows 应用
 
-1. 在 64 位 Windows 上，先核对[发布页](https://github.com/almightie0214/igor-theora/releases)上的版本标签和文件名。`v0.6.2` 的安装包名为 `Theora-0.6.2-x64.exe`。安装包未经签名，Windows 可能会显示警告。
+1. 在 64 位 Windows 上，先核对[发布页](https://github.com/almightie0214/igor-theora/releases)上的版本标签和文件名。`v0.6.3` 的安装包名为 `Theora-0.6.3-x64.exe`。安装包未经签名，Windows 可能会显示警告。
 2. 以普通用户身份运行安装程序。注册用于隔离模型命令的沙盒时，需要管理员批准。在共用电脑上，请务必取消勾选“**允许读取我的用户配置文件夹中的开发工具和设置（共用电脑请取消勾选）**”。其他用户的沙盒也可能读到你的配置文件中保存的凭据。
 3. 从“**开始**”菜单打开 **Theora**。安装或设置权限时遇到问题，请参阅 [Windows 安装与卸载](#windows-安装与卸载)。
 
