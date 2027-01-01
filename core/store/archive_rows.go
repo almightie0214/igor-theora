@@ -111,8 +111,8 @@ type archiveSnapshot struct {
 	calls  archivedCalls
 }
 
-// Keep the read transaction only while streaming the database rows. Compression,
-// git and filesystem verification can take much longer than this snapshot.
+// Keep the read transaction only while streaming the database rows. The file they go to
+// is synced and read again before the write transaction.
 func (a *archiveSnapshot) WriteTo(w io.Writer) (int64, error) {
 	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -164,12 +164,11 @@ func checkLeft(db queryer, id string) error {
 	return err
 }
 
-// ArchiveRows moves the rows of an item into its archive, which save writes. Of one that is archived by itself it looks for
-// what the person left until the end.
-func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save func(io.WriterTo) (string, error)) error {
+// ArchiveRows moves the rows of an item into a file, which save writes. The item is archived from then on, and Packed tells
+// when its pack is there. Of one that is archived by itself it looks for what the person left until the end.
+func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save func(io.WriterTo) error) error {
 	snapshot := archiveSnapshot{db: s.db, item: item}
-	packHash, err := save(&snapshot)
-	if err != nil {
+	if err := save(&snapshot); err != nil {
 		return err
 	}
 	return s.write(func(tx *sql.Tx) error {
@@ -219,8 +218,13 @@ func (s *Store) ArchiveRows(item ArchiveItem, left Left, automatic bool, save fu
 		if _, err := tx.Exec("UPDATE forks SET origin_conversation=NULL WHERE conversation_id IN ("+sidesOf+")", item.ID); err != nil {
 			return err
 		}
-		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,pack_hash=?,repo=?,title=?,status=? WHERE landing_pending=0 AND id=?", stamp(), packHash, item.Repo, item.Title, item.Status, item.ID))
+		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,repo=?,title=?,status=? WHERE landing_pending=0 AND id=?", stamp(), item.Repo, item.Title, item.Status, item.ID))
 	})
+}
+
+// Packed tells that the pack of an archived item holds all of it.
+func (s *Store) Packed(id, hash string) error {
+	return changedOne(s.exec("UPDATE item_lifetimes SET pack_hash=? WHERE id=? AND archived_at IS NOT NULL AND pack_hash IS NULL", hash, id))
 }
 
 func (s *Store) RestoreRows(id string, in io.Reader) error {

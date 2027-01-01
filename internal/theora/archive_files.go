@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -25,7 +26,14 @@ import (
 var itemID = regexp.MustCompile(`^[CT]-[1-9][0-9]*$`)
 
 type archivePaths struct {
-	id, project, pack, stage string
+	id, project, pack string
+	stage             string // what is being written or unpacked, of no use once that ended
+	loose             string // the rows of an archived item whose files are not compressed yet
+}
+
+func pathsOf(home, key, id string) archivePaths {
+	parent := filepath.Join(home, "archive", key)
+	return archivePaths{id: id, project: filepath.Join(home, "projects", key), pack: filepath.Join(parent, id+".tar.gz"), stage: filepath.Join(parent, "."+id+".tmp"), loose: filepath.Join(parent, id+".loose")}
 }
 
 func itemPaths(home string, item store.ArchiveItem) (archivePaths, error) {
@@ -36,9 +44,8 @@ func itemPaths(home string, item store.ArchiveItem) (archivePaths, error) {
 	if err != nil {
 		return archivePaths{}, err
 	}
-	parent := filepath.Join(home, "archive", key)
-	p := archivePaths{item.ID, filepath.Join(home, "projects", key), filepath.Join(parent, item.ID+".tar.gz"), filepath.Join(parent, "."+item.ID+".tmp")}
-	if err := plainDirectories(home, parent); err != nil {
+	p := pathsOf(home, key, item.ID)
+	if err := plainDirectories(home, filepath.Dir(p.pack)); err != nil {
 		return p, err
 	}
 	if item.Dir != "" {
@@ -209,24 +216,46 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 	})
 }
 
-func (p archivePaths) writePack(ctx context.Context, dirs []string, resumable bool) (string, error) {
+// untilDone is a writer that fails once ctx ended.
+type untilDone struct {
+	io.Writer
+	ctx context.Context
+}
+
+func (w untilDone) Write(data []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.Writer.Write(data)
+}
+
+func (p archivePaths) writePack(ctx context.Context, dirs []string) (string, error) {
+	_, err := os.Stat(filepath.Join(p.loose, resumable))
+	goesOn := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
 	tmp := filepath.Join(p.stage, "new.tar.gz")
 	f, err := os.Create(tmp)
 	if err != nil {
 		return "", err
 	}
 	digest := sha256.New()
-	gz := gzip.NewWriter(io.MultiWriter(f, digest))
+	// Git compressed much of it already, and the default level takes twice as long to save 7 % more of the rest.
+	gz, err := gzip.NewWriterLevel(untilDone{io.MultiWriter(f, digest), ctx}, gzip.BestSpeed)
+	if err != nil {
+		return "", errors.Join(err, f.Close())
+	}
 	tw := tar.NewWriter(gz)
-	err = tarFile(tw, filepath.Join(p.stage, "rows.jsonl"), "rows.jsonl")
+	err = tarFile(tw, filepath.Join(p.loose, "rows.jsonl"), "rows.jsonl")
 	if err == nil {
-		err = tarFile(tw, filepath.Join(p.stage, "project.key"), "project.key")
+		err = tarFile(tw, filepath.Join(p.loose, "project.key"), "project.key")
 	}
 	for _, rel := range dirs {
 		if err != nil {
 			break
 		}
-		if err = p.addSource(tw, rel); err == nil && resumable {
+		if err = p.addSource(tw, rel); err == nil && goesOn {
 			err = p.addExport(ctx, tw, rel)
 		}
 	}
@@ -234,24 +263,36 @@ func (p archivePaths) writePack(ctx context.Context, dirs []string, resumable bo
 	if _, statErr := os.Stat(bundle); err == nil && !errors.Is(statErr, os.ErrNotExist) {
 		err = tarFile(tw, bundle, "refs.bundle")
 	}
-	err = errors.Join(err, tw.Close(), gz.Close(), f.Sync(), f.Close())
+	if err = errors.Join(err, tw.Close(), gz.Close()); err == nil {
+		err = f.Sync()
+	}
+	err = errors.Join(err, f.Close())
 	if err != nil {
 		return "", err
 	}
-	verify, err := os.Open(tmp)
+	sum, err := rereads(tmp, digest)
+	if err != nil {
+		return "", err
+	}
+	return sum, fileio.Rename(tmp, p.pack)
+}
+
+// rereads checks that a file holds what was written to it, and gives its SHA-256.
+func rereads(path string, written hash.Hash) (string, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	read := sha256.New()
-	_, err = io.Copy(read, verify)
-	err = errors.Join(err, verify.Close())
-	if err != nil {
+	_, err = io.Copy(read, f)
+	if err = errors.Join(err, f.Close()); err != nil {
 		return "", err
 	}
-	if string(read.Sum(nil)) != string(digest.Sum(nil)) {
+	sum := hex.EncodeToString(read.Sum(nil))
+	if sum != hex.EncodeToString(written.Sum(nil)) {
 		return "", lang.Errorf("보관 파일 재검증 실패")
 	}
-	return hex.EncodeToString(read.Sum(nil)), fileio.Rename(tmp, p.pack)
+	return sum, nil
 }
 
 func (p archivePaths) validHeader(h *tar.Header) bool {

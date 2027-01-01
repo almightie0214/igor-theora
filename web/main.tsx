@@ -223,9 +223,10 @@ function App({desktop}: {desktop: boolean}) {
   const chat = convList.find(c => c.id === conv), task = allTasks.find(t => t.id === (openTask || route.id))
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
   const appErrors = useDesktop()?.errors
-  // Errors of the app that were settled and can still be brought back.
-  const [settledErrors, setSettledErrors] = useState<string[]>([])
-  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !settledErrors.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, settledErrors])
+  // Errors of the app that were settled and can still be brought back, and conversations whose archiving the server has yet to tell of.
+  const [away, setAway] = useState<string[]>([])
+  const hide = (ids: string[], on: boolean) => setAway(now => on ? [...now, ...ids] : now.filter(id => !ids.includes(id)))
+  const items = useMemo(() => listItems(convList, allTasks, appErrors || [], attention).filter(i => !away.includes(i.id)), [conversations?.data, tasks?.data, appErrors, attention, away])
   const groups = useMemo(() => folded(items), [items])
   const scopedItems = project ? items.filter(i => i.repo === project) : items
   const unread = scopedItems.filter(i => i.at.state === 'wait').length
@@ -354,6 +355,8 @@ function App({desktop}: {desktop: boolean}) {
   useEffect(() => {
     const live = [...convList, ...allTasks].filter(i => !i.archived).map(i => i.id), gone = alive.current.filter(id => !live.includes(id))
     alive.current = live
+    // One that comes back later shows again.
+    if (gone.length) hide(gone, false)
     if (layout && gone.length) leave(gone)
   }, [tasks?.data, conversations?.data])
   const columns = useColumns(viewWidth, phone, panelOpen && !big, roomy, zen)
@@ -384,16 +387,24 @@ function App({desktop}: {desktop: boolean}) {
     settle(layout)
     return () => settle(closed.reduce(reopen, readPage().layout!))
   }
+  /** Takes conversations off the screen before the server answers. Returns the way back. */
+  function takeAway(ids: string[]) {
+    hide(ids, true)
+    const back = leave(ids)
+    return () => { hide(ids, false); back() }
+  }
   async function archive(kind: 'task' | 'conversation', id: string) {
     const endpoint = kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)
-    const {sides} = await request<{sides: number}>(endpoint + '/archive', {})
-    const back = leave([id])
+    // A Task tells on its own screen why it stays.
+    let back = kind === 'task' ? undefined : takeAway([id])
+    const {sides} = await request<{sides: number}>(endpoint + '/archive', {}).catch(e => { back?.(); throw e })
+    back ??= leave([id])
     refreshArchives()
     toast(withSides(kind === 'task' ? say('{id} Task를 보관했습니다', {id}) : say('‘{name}’ 대화를 보관했습니다', {name: hidden(convList.find(c => c.id === id)?.title || id)}), sides), async () => {
       // Opening an archived one brings it back.
       await request(endpoint)
       refreshArchives()
-      back()
+      back!()
     })
   }
   function about(side: string): About {
@@ -411,8 +422,8 @@ function App({desktop}: {desktop: boolean}) {
     const {conversation, id, start, compare} = readScreen(side), repo = (comparedIn(convList, compare)[0] ?? convList.find(c => c.id === conversation) ?? unsent?.data?.find(u => u.id === start))?.project ?? allTasks.find(t => t.id === id)?.repo
     return projects?.data?.find(p => p.repo === repo)?.name ?? ''
   }
-  const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, leave, refresh: refreshArchives,
-    archive: id => archive('conversation', id), hideErrors: (ids, hide) => setSettledErrors(now => hide ? [...now, ...ids] : now.filter(id => !ids.includes(id)))})
+  const rows = useRows({items, desktop, openTab: tabs.open, openBeside: tabs.beside, tabChoices: tabs.choices, shown: now ? [] : [conv, openTask], fold: ids => { if (ids.includes(peek)) setPeek('') }, navigate, takeAway, refresh: refreshArchives,
+    archive: id => archive('conversation', id), hide})
   const queue = queueOf(scopedItems).filter(i => now || i.id !== (conv || openTask))
   function next() {
     const to = queue[0]

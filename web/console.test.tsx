@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending, ToolCall } from './conversation'
-import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
+import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
   ;(await element('nav button.quota')).click()
@@ -1187,6 +1187,36 @@ it('보관함과 고른 대화에서 지우기 전에 이름을 보이고 확인
   ;(await element('.pickbar button', '지우기')).click()
   ;(await element('dialog[open] .danger')).click()
   await vi.waitFor(() => expect(deleted).toEqual([['frost'], ['winter']]))
+})
+
+it('고른 대화를 보관하면 서버의 답을 기다리지 않고 목록과 화면에서 빠지고, 보관하지 못한 것만 돌아온다', async () => {
+  const names = ['감자 싹', '무 씨앗', '겨울 상추'], ids = ['potato', 'radish', 'lettuce']
+  const put = (archived: string[]) => ids.forEach((id, i) => archived.includes(id) ? archivedConversation(id, names[i]) : conversation({id, title: names[i]}))
+  const listed = () => Array.from(document.querySelectorAll('.conv .srow .t'), row => row.textContent).filter(name => names.includes(name!)).sort()
+  const pick = async (...some: string[]) => {
+    for (const name of some) (await element('.conv .srow', name)).dispatchEvent(new MouseEvent('click', {bubbles: true, ctrlKey: true}))
+    ;(await element('.pickbar button', '보관')).click()
+  }
+  put([])
+  let answer!: (response: Response) => void
+  const post = vi.fn((_: RequestInit) => new Promise<Response>(resolve => { answer = resolve }))
+  reply('/api/archives', post)
+  await open('/c/potato')
+  await element('main h1', '감자 싹')
+  await pick('감자 싹', '무 씨앗')
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  await vi.waitFor(() => expect(listed()).toEqual(['겨울 상추']))
+  expect(location.pathname).not.toBe('/c/potato')
+  // The one on the screen began to work meanwhile.
+  put(['radish'])
+  answer(Response.json({done: ['radish'], sides: 0}))
+  await vi.waitFor(() => expect(listed()).toEqual(['감자 싹', '겨울 상추']))
+  await vi.waitFor(() => expect(location.pathname).toBe('/c/potato'))
+  // A failure brings all back.
+  await pick('감자 싹', '겨울 상추')
+  await vi.waitFor(() => expect(listed()).toEqual([]))
+  answer(Response.json({error: '보관하지 못했습니다'}, {status: 500}))
+  await vi.waitFor(() => expect(listed()).toEqual(['감자 싹', '겨울 상추']))
 })
 
 it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보고하지 않은 호출은 모름으로 보인다', async () => {

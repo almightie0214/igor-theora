@@ -26,12 +26,11 @@ interface RowsValue {
   rename: (id: string, place: Place) => void
   name: (id: string, title: string) => Promise<unknown>
   named: () => void
-  archiving: string[]
   put: (ids: string[], to: Placing) => Promise<unknown>
   /** The rows being picked, and what can be done to all of them. */
   picks: ReturnType<typeof usePicks>; forPicked: Choice[]
 }
-export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, archiving: [], put: async () => {},
+export const Rows = createContext<RowsValue>({open() {}, rename() {}, name: async () => {}, named() {}, put: async () => {},
   picks: {picking: false, end() {}, rows: [], pick() {}, press: () => false}, forPicked: []})
 
 const isApp = (id: string) => id.startsWith('app-')
@@ -95,11 +94,12 @@ interface Around {
   shown: string[]
   /** Closes the row that is open in the overview when it is one of these. */
   fold: (ids: string[]) => void
-  hideErrors: (ids: string[], hide: boolean) => void
+  /** Takes rows off the lists, or puts them back. */
+  hide: (ids: string[], on: boolean) => void
   navigate: (path: string) => void; refresh: () => void
   archive: (id: string) => Promise<void>
-  /** Closes what shows one of these. Returns the way back. */
-  leave: (ids: string[]) => () => void
+  /** Hides these and closes what shows one of them. Returns the way back. */
+  takeAway: (ids: string[]) => () => void
   /** Opens an address in a tab of its own. Without tabs, as on a phone, there is none. */
   openTab?: (address: string) => void
   openBeside?: (address: string) => void
@@ -108,10 +108,9 @@ interface Around {
 }
 
 /** What a person can do to the rows besides opening them, and the menu that offers it. */
-export function useRows({items, desktop, shown, fold, hideErrors, navigate, archive, leave, refresh, openTab, openBeside, tabChoices}: Around) {
+export function useRows({items, desktop, shown, fold, hide, navigate, archive, takeAway, refresh, openTab, openBeside, tabChoices}: Around) {
   const [menu, setMenu] = useState<RowsValue['menu']>()
   const [renaming, setRenaming] = useState<RowsValue['renaming']>()
-  const [archiving, setArchiving] = useState<string[]>([])
   /** Those the person is asked about, and how many they had picked with the ones that are at work. */
   const [erasing, setErasing] = useState<{rows: Item[]; of: number}>()
   /** The one that is put off until a time the person picks. */
@@ -133,20 +132,15 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   }
   const halt = ({id, at, chat, task, kids}: Item) => Promise.all(chat && at.kind !== 'task' ? [request(conversationEndpoint(id) + '/interrupt', {})]
     : (task ? [task] : kids).filter(isRunning).map(t => request(taskEndpoint(t.id) + '/stop', {})))
-  async function putAway(id: string) {
-    setArchiving(now => [...now, id])
-    try { await archive(id) }
-    finally { setArchiving(now => now.filter(other => other !== id)) }
-  }
   /** Settles all that only waits to be looked at. */
   async function settleAll(rows: Item[]) {
     const ids = rows.filter(canSettle).map(i => i.id), errors = ids.filter(isApp), rest = ids.filter(id => !isApp(id))
     const left = rows.filter(i => i.at.ask).length
     if (rest.length) await settle(rest)
     else fold(errors)
-    hideErrors(errors, true)
+    hide(errors, true)
     toast(left ? say('{n}개를 확인함으로 바꿨습니다 · 답해야 하는 {left}개는 남겼습니다', {n: ids.length, left}) : say('{n}개를 확인함으로 바꿨습니다', {n: ids.length}), async () => {
-      hideErrors(errors, false)
+      hide(errors, false)
       if (rest.length) await unsettle(rest)
     }, () => errors.forEach(forget))
   }
@@ -160,11 +154,20 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
     await Promise.all(working.map(halt))
     toast(say('{n}개를 멈췄습니다', {n: working.length}))
   }
+  /** They are gone from the screen at once. What the server keeps comes back. */
+  async function putAway(ids: string[]) {
+    fold(ids)
+    let back = takeAway(ids)
+    const answer = await moveArchive('in', ids).catch(e => { back(); throw e })
+    if (answer.done.length < ids.length) {
+      back()
+      back = takeAway(answer.done)
+    }
+    return {...answer, back}
+  }
   async function archiveAll(rows: Item[]) {
     const ids = rows.filter(i => i.chat).map(i => i.id)
-    fold(ids)
-    const {done, sides, error} = await moveArchive('in', ids), left = ids.length - done.length
-    const back = leave(done)
+    const {done, sides, error, back} = await putAway(ids), left = ids.length - done.length
     refresh()
     if (error) return toastFailure(error)
     toast(withSides(left ? say('{n}개를 보관했습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 보관했습니다', {n: done.length}), sides), done.length ? async () => {
@@ -178,10 +181,8 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   async function eraseAll({rows, of}: {rows: Item[]; of: number}) {
     const ids = rows.map(i => i.id)
     picks.end()
-    fold(ids)
     try {
-      const {done, error} = await moveArchive('in', ids), left = of - done.length
-      leave(done)
+      const {done, error} = await putAway(ids), left = of - done.length
       if (done.length) await eraseArchived(done)
       if (error) toastFailure(error)
       else toast(left ? say('{n}개를 지웠습니다 · 작업 중이거나 답을 기다리는 {left}개는 남겼습니다', {n: done.length, left}) : say('{n}개를 지웠습니다', {n: done.length}))
@@ -204,7 +205,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
   const forPicked = choicesOfPicked(picks.rows)
   const value: RowsValue = {
     menu, open: (id, place, at, page) => setMenu({id, place, at, page}), renaming, rename: (id, place) => setRenaming({id, place}), named: () => setRenaming(undefined),
-    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), archiving, put, picks, forPicked,
+    name: (id, title) => request(conversationEndpoint(id) + '/title', {title}, undefined, 'PUT'), put, picks, forPicked,
   }
   // The menu of one of several picked rows is for all of them, and so is what the bar opens.
   const many = menu && (menu.place === 'bar' || menu.place !== 'tab' && picks.rows.length > 1 && picks.rows.some(i => i.id === menu.id)) ? picks.rows
@@ -245,7 +246,7 @@ export function useRows({items, desktop, shown, fold, hideErrors, navigate, arch
       {name: say('고르기'), icon: 'todo', run: () => picks.pick(id)},
       ...elsewhere,
       ...!desktop && !sheet ? [{name: say('브라우저 새 탭으로 열기'), icon: 'ext', run: () => openOutside(address)} satisfies Choice] : [],
-    ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => putAway(id)}] : []]
+    ], isIdle(item!) ? [{name: say('대화 보관'), icon: 'archive', run: () => archive(id)}] : []]
   }
   return {value, unsettle, settleAll, archiveAll,
     over: <Guard name={say('메뉴')} of={menu && menu.place + menu.id} close={() => { setMenu(undefined); setErasing(undefined); setTiming('') }}>

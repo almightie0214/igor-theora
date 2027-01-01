@@ -194,6 +194,7 @@ func canvasLifetime(t *testing.T, c *testConsole, home, profile, model, path, di
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
+	c.waitPack(filepath.Base(path))
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canvas folder after archiving: %v", err)
 	}
@@ -203,7 +204,7 @@ func canvasLifetime(t *testing.T, c *testConsole, home, profile, model, path, di
 		t.Fatalf("canvas after reopening = %+v", frames)
 	}
 	c.call("POST", path+"/archive", nil, 200)
-	pack := oneArchivePath(t, home, "archive", "*", filepath.Base(path)+".tar.gz")
+	pack := c.waitPack(filepath.Base(path))
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {filepath.Base(path)}}, 200)
 	for _, gone := range []string{pack, dir} {
 		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {

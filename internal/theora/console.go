@@ -48,6 +48,9 @@ type consoleAPI struct {
 	retaining              map[string]*itemLock
 	retentionErr           error
 	unarchived             map[string]error // why those that were to be archived by themselves stay, guarded by mu
+	unpacked               map[string]error // why archived ones are not compressed, guarded by mu
+	packing                map[string]*packing
+	packSlots              chan struct{}
 	portErr                error
 	rolesMu                sync.Mutex
 	rolesUnread            bool       // theora.json could not be read when the models were last bound
@@ -223,6 +226,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		return nil, "", nil, err
 	}
 	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
+	api.packing, api.unpacked, api.packSlots = map[string]*packing{}, map[string]error{}, packSlots()
 	api.catalogJobs = make(map[string]*catalogJob)
 	api.mcpTests, api.mcpLogging, api.mcpStates = map[string]mcpTest{}, map[string]*mcpLoginWait{}, map[string]*mcpLoginWait{}
 	api.wg.Go(func() { api.watch(ctx, seen) })

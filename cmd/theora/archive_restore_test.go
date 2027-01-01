@@ -26,6 +26,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	t.Parallel()
 	t.Run("resume after reopening", checkArchivedResume)
 	t.Run("worktree", checkWorktreeBack)
+	t.Run("before it is compressed", checkUncompressed)
 	j := deepHomeJob(t)
 	j.finish()
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Edition ready."), nil })
@@ -64,8 +65,7 @@ func TestConsoleOpenArchive(t *testing.T) {
 	c.call("POST", path+"/archive", nil, 200)
 	c.call("POST", task+"/archive", nil, 200)
 	usage()
-	chatPack := oneArchivePath(t, j.home, "archive", "*", filepath.Base(path)+".tar.gz")
-	taskPack := oneArchivePath(t, j.home, "archive", "*", j.id+".tar.gz")
+	chatPack, taskPack := c.waitPack(filepath.Base(path)), c.waitPack(j.id)
 	c.call("DELETE", label, nil, 200)
 	data, err := os.ReadFile(chatPack)
 	if err != nil {
@@ -188,11 +188,69 @@ func checkArchivedResume(t *testing.T) {
 	c.waitCleanup()
 	path := "/api/tasks/" + j.id
 	c.call("POST", path+"/archive", nil, 200)
+	c.waitPack(j.id)
 	c.call("GET", path, nil, 200)
 	j.onPlan = nil
 	j.finish()
 	if !bytes.Contains(c.call("GET", path, nil, 200), []byte(`"end_reason":"passed"`)) {
 		t.Fatal("changes from the reopened Task were not applied")
+	}
+}
+
+// checkUncompressed has compressing fail. The conversation is archived all the same, opens with all it had, is compressed by the
+// console that starts next, and leaves nothing when it is deleted.
+func checkUncompressed(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Edition ready."), nil })
+	c := startConsole(t, home, profile, model)
+	c.waitCleanup()
+	path, links := archiveChat(t, c, projectRepo(t))
+	proof := c.attach(path, codex.File{Name: "proof.txt", Data: []byte("Second proof\n")})
+	c.call("PUT", path+"/drafts", map[string]any{"input": map[string]any{"text": "Compare it with this", "files": proof}}, 200)
+	links = append(links, path+"/drafts", path+"/drafts/files/"+proof[0].Stored)
+	read := func() (kept [][]byte) {
+		for _, link := range links {
+			kept = append(kept, c.call("GET", link, nil, 200))
+		}
+		return kept
+	}
+	original, id := read(), filepath.Base(path)
+	dir := oneArchivePath(t, home, "projects", "*", "conversations", id)
+	pack := filepath.Join(home, "archive", filepath.Base(filepath.Dir(filepath.Dir(dir))), id+".tar.gz")
+	archive := func() {
+		t.Helper()
+		if err := os.MkdirAll(pack, 0700); err != nil { // A folder in its place keeps the pack from its name once.
+			t.Fatal(err)
+		}
+		c.call("POST", path+"/archive", nil, 200)
+		c.call("GET", path+"?refresh=1", nil, 409)
+		c.waitResult("why it is not compressed", func() bool {
+			return strings.Contains(string(c.call("GET", "/api/health", nil, 200)), "압축하지 못해")
+		})
+	}
+	reopen := func(how string) {
+		t.Helper()
+		if view := c.view(path); lastAnswer(view) != "Edition ready." || !slices.EqualFunc(original, read(), bytes.Equal) {
+			t.Fatalf("%s: something of the conversation changed", how)
+		}
+		if strings.Contains(string(c.call("GET", "/api/health", nil, 200)), "압축하지 못해") {
+			t.Errorf("%s: still told of", how)
+		}
+	}
+	archive()
+	reopen("opened before it was compressed")
+	archive()
+	c.stop()
+	c = startConsole(t, home, profile, model)
+	c.waitPack(id)
+	reopen("compressed by the next console")
+	archive()
+	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {id}}, 200)
+	for _, pattern := range []string{dir, filepath.Join(filepath.Dir(pack), "*"), filepath.Join(filepath.Dir(pack), ".*")} {
+		if left, err := filepath.Glob(pattern); err != nil || len(left) != 0 {
+			t.Errorf("left after deleting: %v %v", left, err)
+		}
 	}
 }
 

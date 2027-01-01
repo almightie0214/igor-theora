@@ -181,8 +181,10 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	data["last_push_failure"] = a.lastPushFailure
 	cleanup, grants := a.conversations.CleanupStatus()
 	cleanErr := errors.Join(cleanup, a.retentionErr)
-	for _, id := range slices.Sorted(maps.Keys(a.unarchived)) {
-		cleanErr = errors.Join(cleanErr, a.unarchived[id])
+	for _, left := range []map[string]error{a.unarchived, a.unpacked} {
+		for _, id := range slices.Sorted(maps.Keys(left)) {
+			cleanErr = errors.Join(cleanErr, left[id])
+		}
 	}
 	if cleanErr != nil {
 		data["cleanup_error"] = cleanErr.Error()

@@ -12,7 +12,8 @@ type ArchiveItem struct {
 	LandingPending                                           bool
 	ID, Repo, Title, Status, CreatedAt, OpenedAt, ArchivedAt string
 	Folder                                                   string // where it works, the project's but for one with a worktree
-	PackHash, Dir                                            string
+	PackHash                                                 string // empty while an archived item is not compressed yet
+	Dir                                                      string
 	Changes                                                  int // the files that only its archive has
 }
 

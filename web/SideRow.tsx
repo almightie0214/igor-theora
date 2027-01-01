@@ -103,7 +103,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
   navigate: (path: string) => void; children: ReactNode
 }) {
   const {id, title, at} = item
-  const {renaming, archiving, picks} = useContext(Rows), {group, rows} = usePreferences()
+  const {renaming, picks} = useContext(Rows), {group, rows} = usePreferences()
   const row = useRow(id, 'side', true), summary = useSummary(item), named = renaming?.id === id && renaming.place === 'side'
   const line = (at.ask || rows.includes('line')) && at.line
   const facts = [rows.includes('proj') && project && <span className="priv">{project}</span>, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
@@ -118,7 +118,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
         <span className={current ? 't' : 't priv'}>{title}</span>
         <Pull of={c}/>
         {c.draft && !current && <span className="r" title={say('보내지 않은 글이 있습니다')}><Icon name="pencil" className="pen"/></span>}
-        {archiving.includes(id) ? <span className="r">{say('보관 중')}</span> : <Mark at={at}/>}
+        <Mark at={at}/>
         {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
         {facts.length > 0 && <span className="l2">{facts.map((fact, i) => <Fragment key={i}>{i > 0 && <span className="sep">·</span>}{fact}</Fragment>)}</span>}
       </button>}
