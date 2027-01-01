@@ -81,7 +81,7 @@
 .md-table th button:hover{background:var(--hover);color:var(--ink)}
 .md-table th svg.i{width:12px;height:12px}
 .md-table .amount{text-align:right;justify-content:flex-end;font-variant-numeric:tabular-nums}
-.md-table .mid{text-align:center;justify-content:center}
+.md-table .centred{text-align:center;justify-content:center}
 @media(pointer:fine){.md-table table{user-select:none}}
 .kv{display:none}
 

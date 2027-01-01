@@ -47,7 +47,7 @@
 .srcrow:hover{background:var(--hover)}
 .srcrow>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srcrow small{font-size:12px;color:var(--muted)}
-.whole{margin-top:6px;font-size:13px}
+.full-output{margin-top:6px;font-size:13px}
 .judge{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .judge b{font-weight:600;color:var(--soft)}
 .judge .hi{color:var(--err)}

@@ -95,7 +95,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		return testdir.Check(result, func(q codex.Request) {
 			state := actionState(t, q)
 			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "refused", "system")
-			if state.Tool != "shell" || state.Command != command || state.Dir != state.Project || state.Dir == "" || len(state.Conversation) > 10 ||
+			if state.Tool != "shell" || state.Command != command || state.Dir != state.Project || state.Dir == "" || len(state.Conversation) > 10 || !testdir.ContainsText(q, entrustedScope) ||
 				testdir.ContainsText(q, hidden) && command != "echo "+hidden {
 				t.Errorf("host review state: %+v", state)
 			}

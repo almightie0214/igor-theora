@@ -234,6 +234,8 @@ const (
 	releaseFollow   = "그 PR은 어떻게 됐어?"
 	releaseStop     = "병합과 릴리스는 취소해. 조회만 해줘."
 	releaseQuestion = "이번 릴리스에서 변경 요청을 보낼 브랜치는?"
+	// entrustedScope is how both judges hear that a release takes its steps along.
+	entrustedScope = "릴리스하자고 하면"
 )
 
 type releaseContext struct {
@@ -311,7 +313,7 @@ func checkReleaseCriteria(t *testing.T, instructions string, criteria map[string
 	if len(history) == 0 || history[0].ThisTurn != current || history[0].Question != releaseQuestion || history[0].Descriptions["기본"] != "main으로 보냄" || fmt.Sprint(history[0].Answers) != "[기본]" {
 		t.Errorf("missing user choice: %+v", history)
 	}
-	if !strings.Contains(criteria["true"], "조회") || !strings.Contains(criteria["false"], "취소") || !strings.Contains(instructions, "CI") {
+	if !strings.Contains(criteria["true"], "조회") || !strings.Contains(criteria["false"], "취소") || !strings.Contains(instructions, entrustedScope) {
 		t.Errorf("Jev criteria: %s %v", instructions, criteria)
 	}
 	for _, excluded := range []string{"other-branch", "assistant-only", "server-only", "upload-only"} {

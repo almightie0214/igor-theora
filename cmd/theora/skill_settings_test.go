@@ -310,6 +310,7 @@ func TestSRTConsoleSkillSettings(t *testing.T) {
 	if data, err := os.ReadFile(onPath); err != nil || strings.Contains(string(data), "guard") || !strings.Contains(string(data), "cc-kit") {
 		t.Fatalf("turned-on.json after removing a plugin: %s %v", data, err)
 	}
+	c.waitCleanup() // The restarted console still sweeps what the last one left, and installs nothing until then.
 	c.checkBrokenSwitches(home, onPath, codexSource)
 	if entries, err := os.ReadDir(filepath.Join(home, "skill-install")); (err != nil && !os.IsNotExist(err)) || len(entries) != 0 {
 		t.Fatalf("install leftovers: %v %v", entries, err)

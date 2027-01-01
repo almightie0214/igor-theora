@@ -69,7 +69,7 @@ export function Table({head, rows, align, whole}: {head: Cell[]; rows: Cell[][];
     return () => { document.removeEventListener('copy', copy); document.removeEventListener('pointerdown', drop, true) }
   })
   const sorted = (column: number) => setSort(sort?.column !== column ? {column, down: false} : sort.down ? undefined : {column, down: true})
-  const side = (column: number) => columns[column] || align[column] === 'right' ? 'amount' : align[column] === 'center' ? 'mid' : undefined
+  const side = (column: number) => columns[column] || align[column] === 'right' ? 'amount' : align[column] === 'center' ? 'centred' : undefined
   const all = [head, ...rows]
   // As it is drawn now, on the ground it stands on.
   const chart = () => asPng(pictureFrom(box.current!.querySelector<HTMLElement>('.chart')!), getComputedStyle(document.body).backgroundColor)
