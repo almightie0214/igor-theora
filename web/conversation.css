@@ -313,11 +313,18 @@
 .thumbnail{background:transparent;border:0;border-radius:8px;padding:3px;cursor:pointer}
 .thumbnail:hover{background:var(--hover)}
 .thumbnail img{display:block;max-width:96px;max-height:72px;border-radius:6px}
-/* The remove button sits on the picture's top right corner and shows while the pointer is over it. */
+/* The remove button is a circle on the picture's top right corner and shows while the pointer is over it. A finger, which always sees
+   it, gets a larger button that draws the same circle, so the picture stays in sight. */
 .thumbs>span:has(.thumb-remove){position:relative}
-.thumbs .thumb-remove{position:absolute;top:-2px;right:-2px;width:22px;min-width:22px;height:22px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line);opacity:0}
+.frame .ib.thumb-remove{position:absolute;top:-2px;right:-2px;width:22px;min-width:22px;height:22px;min-height:22px;background:none;opacity:0}
+.thumb-remove svg.i{width:22px;height:22px;padding:3px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line)}
 .thumbs>span:hover .thumb-remove,.thumbs .thumb-remove:focus-visible{opacity:1}
-@media (pointer: coarse){.thumbs .thumb-remove{opacity:1;width:28px;min-width:28px;height:28px}}
+@media (pointer: coarse){.frame .ib.thumb-remove{top:-8px;right:-8px;width:44px;height:44px;padding:0 0 10px 10px;opacity:1}}
+/* a file on its way to the server */
+.uploading{flex:none;width:12px;height:12px;border:2px solid var(--line-strong);border-top-color:var(--accent-fg);border-radius:50%;animation:spin 1s linear infinite}
+.thumbs .uploading{position:absolute;inset:0;width:20px;height:20px;margin:auto;pointer-events:none}
+.thumbs>span:has(.uploading) img{opacity:.5}
+.cchip .uploading{margin-left:8px}
 /* image viewer: the whole screen, a fixed stage the picture fits into, so the viewer never follows the picture's size */
 .image-viewer.astryx-dialog{background:rgb(10 10 12/.92);color:#eee;padding:0;border:0;box-shadow:none}
 .viewer-stage{position:absolute;inset:56px 88px 64px;display:flex;align-items:center;justify-content:center}
@@ -326,7 +333,7 @@
 .image-viewer .ib.viewer-prev:hover,.image-viewer .ib.viewer-next:hover{background:rgb(255 255 255/.18);color:#fff}
 .image-viewer .ib.viewer-prev{left:16px} .image-viewer .ib.viewer-next{right:16px}
 .viewer-bar{position:absolute;top:12px;right:12px;display:flex;gap:4px}
-.image-viewer .viewer-bar .ib{width:40px;height:40px;min-width:40px;border-radius:50%;color:#fff}
+.image-viewer .viewer-bar .ib{width:40px;height:40px;min-width:40px;min-height:40px;border-radius:50%;color:#fff}
 .image-viewer .viewer-bar .ib:hover{background:rgb(255 255 255/.14)}
 .viewer-stage.zoomed{overflow:auto;display:grid;place-items:safe center;touch-action:auto}
 .viewer-stage img.paper{background:var(--raised);padding:12px;width:min(1400px,100%);height:100%}

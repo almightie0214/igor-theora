@@ -99,5 +99,5 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
   .iopen { padding: 4px 4px 12px 15px }
   .reply textarea, .newwork input { min-height: 44px }
   .reply textarea { padding-block: 12px }
-  .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px }
 }
+@media (pointer: coarse), (max-width: 759.98px) { .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px } }

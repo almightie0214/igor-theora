@@ -53,12 +53,12 @@ export function Took({item}: {item: Item}) {
 /** Says one more thing to a conversation without opening it. */
 function Reply({conversation, sent}: {conversation: string; sent: () => void}) {
   const draft = draftOf(conversation)
-  const {words, sending, error: unsaved} = useDraft(draft)
+  const {words, arriving, sending, error: unsaved} = useDraft(draft)
   const {send: key} = usePreferences()
   const [error, setError] = useState('')
-  const attached = words.files.length + words.comments.length
+  const attached = words.files.length + arriving.length + words.comments.length
   async function send() {
-    if (sending || !hasWords(words)) return
+    if (sending || arriving.length || !hasWords(words)) return
     setError('')
     try {
       await draft.send(({text, files, comments}) => request(conversationEndpoint(conversation) + '/messages', {text, files, ...comments.length ? {comments} : {}, later: false}))
@@ -74,7 +74,7 @@ function Reply({conversation, sent}: {conversation: string; sent: () => void}) {
   return <><div className="reply">
     <DraftArea rows={1} value={words.text} readOnly={sending} placeholder={say('이어서 말하기')} aria-label={say('이어서 말하기')} onChange={e => draft.type(e.target.value)} onBlur={draft.save} onKeyDown={type}/>
     {attached > 0 && <span className="dim">{say('붙인 것 {n}개', {n: attached})}</span>}
-    <IconButton name="send" className="send" label={say('보내기')} title={tip(say('보내기'), 'send', keyFor('send', key))} onClick={() => void send()}/></div>
+    <IconButton name="send" className="send" label={say('보내기')} title={tip(say('보내기'), 'send', keyFor('send', key))} disabled={arriving.length > 0} onClick={() => void send()}/></div>
     {(error || unsaved) && <div role="alert">{error || unsaved}</div>}</>
 }
 

@@ -534,6 +534,58 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', later:true, files:[{name:'지도.png',stored:'stored-지도.png'}]})
 })
 
+it('고른 사진은 올리는 동안에도 보이고, 빼면 올리기를 멈추고, 모두 올라가야 고른 순서대로 보내며, 이 화면에 있는 사진은 서버에서 다시 읽지 않는다', async () => {
+  const at = '/api/conversations/spring', uploads = new Map<string, {signal: AbortSignal; arrive: () => void; refuse: () => void}>()
+  const post = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  await open(conversation())
+  reply(at + '/messages', post)
+  reply(at + '/drafts/files', ({signal}: RequestInit, url: URL) => new Promise<Response>((resolve, reject) => {
+    const name = url.searchParams.get('name')!
+    signal!.addEventListener('abort', () => reject(signal!.reason))
+    uploads.set(name, {signal: signal!, arrive: () => resolve(Response.json({name, stored: 'stored-' + name})), refuse: () => resolve(Response.json({error: name + ': 읽지 못함'}, {status: 400}))})
+  }))
+  const files = new DataTransfer()
+  for (const name of ['표지.png', '지도.png', '목차.png', '색인.png']) files.items.add(new File([name], name, {type: 'image/png'}))
+  const input = await element('input[type=file]') as HTMLInputElement
+  input.files = files.files
+  input.dispatchEvent(new Event('change', {bubbles: true}))
+  const pictures = (of: string, attribute: string) => Array.from(document.querySelectorAll(of + ' .thumbs img'), img => img.getAttribute(attribute))
+  const waiting = (n: number) => vi.waitFor(() => expect(document.querySelectorAll('.cbox [role=progressbar]')).toHaveLength(n))
+  const held = async () => (await button('보내기')).matches(':disabled,[aria-disabled=true]')
+  await waiting(4)
+  expect(pictures('.cbox', 'alt')).toEqual(['표지.png', '지도.png', '목차.png', '색인.png'])
+  ;(await button('표지.png 빼기')).click()
+  await waiting(3)
+  expect(uploads.get('표지.png')!.signal.aborted).toBe(true)
+  // One that the server refuses leaves at once with the reason, also from the viewer.
+  ;(await element('.cbox img[alt="목차.png"]')).closest('button')!.click()
+  ;(await button('다음 이미지')).click()
+  await element('dialog img[alt="색인.png"]')
+  uploads.get('색인.png')!.refuse()
+  await element('.input-error', '색인.png: 읽지 못함')
+  await element('dialog img[alt="목차.png"]')
+  ;(await button('닫기')).click()
+  await waiting(2)
+  // The last one is there first and keeps its place.
+  uploads.get('목차.png')!.arrive()
+  await waiting(1)
+  expect(await held()).toBe(true)
+  uploads.get('지도.png')!.arrive()
+  await waiting(0)
+  expect(pictures('.cbox', 'alt')).toEqual(['지도.png', '목차.png'])
+  const drawn = pictures('.cbox', 'src')
+  expect(drawn.every(src => src!.startsWith('blob:'))).toBe(true)
+  expect(await held()).toBe(false)
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  const sent = JSON.parse(String(post.mock.calls[0][0].body)).files
+  expect(sent).toEqual([{name: '지도.png', stored: 'stored-지도.png'}, {name: '목차.png', stored: 'stored-목차.png'}])
+  conversation({items: [{id: 1, kind: 'human', seq: 1, text: '', recorded_at: stamp, images: sent.map((f: {stored: string}) => at + '/images/' + f.stored)}]})
+  sendEvent('turn', {conversation: 'spring'})
+  await element('[data-at="word-1"] img')
+  expect(pictures('[data-at="word-1"]', 'src')).toEqual(drawn)
+})
+
 it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이유와 함께 붙지 않으며, 보낸 파일은 말풍선에서 연다', async () => {
   const post = vi.fn((_req:RequestInit) => Response.json({ok:true}))
   reply('/api/conversations/spring/messages',post)
@@ -1565,6 +1617,20 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const single = await element('.question-card')
   expect(single.querySelector('h3')?.textContent?.trim()).toBe('표지')
   expect(single.textContent).not.toMatch(/이전|다음/)
+  // A picture given as the answer shows while it is on its way, and the answer goes only with it.
+  let arrive = () => {}
+  reply('/api/conversations/spring/asks/print/files', () => new Promise<Response>(resolve => { arrive = () => resolve(Response.json({name:'표지.png', stored:'cover.png'})) }))
+  const given = new DataTransfer(), chooser = single.querySelector<HTMLInputElement>('input[type=file]')!
+  given.items.add(new File(['표지'],'표지.png',{type:'image/png'}))
+  chooser.files = given.files
+  chooser.dispatchEvent(new Event('change',{bubbles:true}))
+  await element('.question-card img[alt="표지.png"]')
+  expect((await button('보내기')).disabled).toBe(true)
+  arrive()
+  await vi.waitFor(async () => expect((await button('보내기')).disabled).toBe(false))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(post.mock.calls[1][0].body))).toEqual({decision:'answer',answers:{'어떤 표지?':[]},files:{'어떤 표지?':[{name:'표지.png',stored:'cover.png'}]}})
 })
 
 it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패널에 그대로 보이고, 닫은 뒤에는 눈 단추로 연다', async () => {

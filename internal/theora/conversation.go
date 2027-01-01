@@ -443,7 +443,9 @@ func (a *consoleAPI) conversationFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // attached writes an attachment under the type it was stored as, never one the browser guesses.
+// What a stored name holds never changes, so a browser that has it does not read it again.
 func attached(w http.ResponseWriter, mime string, data []byte) {
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))

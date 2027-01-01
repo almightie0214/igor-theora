@@ -675,6 +675,7 @@
   "{name} 순서 변경": "Reorder {name}",
   "{name} 열기": "Open {name}",
   "{name} 올리기({n}개)": "Push {name} ({n})",
+  "{name} 올리는 중": "Uploading {name}",
   "{name} 인증 파일 오류": "{name}: credentials file error",
   "{name} 읽기": "Read {name}",
   "{name} 잔액 조회": "Check balance for {name}",

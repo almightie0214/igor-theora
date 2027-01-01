@@ -5,17 +5,18 @@ import type { Answer, Pending, Question } from './conversation'
 import { useCardKeys } from './actions'
 import { AskCard, Num, type AskProps } from './AskCard'
 import { Attachments, takesFiles } from './Attachments'
+import { arrived, attachAll, type Arriving } from './attach'
 import { timeOf } from './detail'
 import type { CardPanelProps } from './Chat'
-import { attachAll, draftOf, type DraftFile } from './draft'
+import { draftOf, type DraftFile } from './draft'
 import { IconButton } from './icons'
 import { withSecrets } from './Secret'
 import { DraftArea } from './DraftArea'
 import { say } from './text'
 
 /** The answer to one question so far. Words and files of the person's own stay when an option is picked instead. */
-interface Reply { picks: string[]; text: string; files: DraftFile[]; own: boolean }
-const none: Reply = {picks: [], text: '', files: [], own: false}
+interface Reply { picks: string[]; text: string; files: DraftFile[]; arriving: Arriving[]; own: boolean }
+const none: Reply = {picks: [], text: '', files: [], arriving: [], own: false}
 const valuesOf = ({picks, text, own}: Reply) => [...new Set(own && text.trim() ? [...picks, text.trim()] : picks)]
 const filesOf = ({files, own}: Reply) => own ? files : []
 const answered = (reply: Reply) => valuesOf(reply).length + filesOf(reply).length > 0
@@ -25,7 +26,7 @@ type TakeKey = (key: string) => boolean
 function Choices({id, q, reply, change, attach, link, next, other, folded, keys, setCard, openCard}: CardPanelProps & {
   id: string; q: Question; reply: Reply; next: () => void
   /** Picking the one answer goes on to the next question, unless it is to stay. */
-  change: (reply: Reply, go?: boolean) => void
+  change: (edit: (reply: Reply) => Reply, go?: boolean) => void
   attach: (files: File[]) => void; link: (file: DraftFile) => string
   /** Goes to the question after this one, around to the first. */
   other: () => boolean; folded: boolean; keys: Ref<TakeKey>
@@ -33,7 +34,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, keys,
   const clickedHere = useRef(false)
   const own = useRef<HTMLTextAreaElement>(null), chooser = useRef<HTMLInputElement>(null)
   const [pointed, setPointed] = useState<string>()
-  const {picks, text, files} = reply
+  const {picks, text, files, arriving} = reply
   const previews = q.options.filter(o => o.preview)
   const active = previews.find(o => o.label === pointed) ?? previews.find(o => picks.includes(o.label)) ?? previews[0]
   useLayoutEffect(() => {
@@ -41,8 +42,8 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, keys,
     return () => setCard(undefined)
   }, [id, active, setCard])
   function choose(label: string, stay = false) {
-    if (!q.multiSelect) change({...reply, picks: [label], own: false}, !stay)
-    else change({...reply, picks: picks.includes(label) ? picks.filter(p => p !== label) : [...picks, label]})
+    if (!q.multiSelect) change(reply => ({...reply, picks: [label], own: false}), !stay)
+    else change(reply => ({...reply, picks: reply.picks.includes(label) ? reply.picks.filter(p => p !== label) : [...reply.picks, label]}))
   }
   // A number only picks, and the one after the last goes to an answer of one's own.
   useImperativeHandle(keys, () => key => {
@@ -57,8 +58,10 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, keys,
   })
   // An answer of one's own takes the place of the one option. Emptied, it only takes itself back.
   function write(part: Partial<Reply>) {
-    const now = {...reply, ...part}, filled = !!now.text.trim() || now.files.length > 0
-    change({...now, own: filled, picks: filled && !q.multiSelect ? [] : picks})
+    change(reply => {
+      const now = {...reply, ...part}, filled = !!now.text.trim() || now.files.length > 0
+      return {...now, own: filled, picks: filled && !q.multiSelect ? [] : reply.picks}
+    })
   }
   function row(option: Question['options'][number], i: number) {
     const label = option.label, checked = picks.includes(label)
@@ -89,7 +92,7 @@ function Choices({id, q, reply, change, attach, link, next, other, folded, keys,
         </label>
         <input type="file" hidden multiple ref={chooser} onChange={e => {attach(Array.from(e.target.files || [])); e.target.value = ''}}/>
         <IconButton name="clip" label={say('답에 파일 붙이기')} title={say('답에 파일 붙이기 · 이미지, PDF, 텍스트')} onClick={() => chooser.current?.click()}/>
-        <Attachments files={files} link={link} remove={file => write({files: files.filter(f => f !== file)})}/>
+        <Attachments files={files} arriving={arriving} link={link} remove={file => write({files: files.filter(f => f !== file)})}/>
       </div>
     </div>
   </div>
@@ -105,27 +108,24 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard, folde
   const current = questions[step]
   const last = step === questions.length - 1
   const [replies, setReplies] = useState(new Map<string,Reply>())
-  const [attaching, setAttaching] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const replyTo = (q: Question) => replies.get(q.question) || none
-  const missing = questions.findIndex(q => !answered(replyTo(q)))
+  const missing = questions.findIndex(q => !answered(replyTo(q))), attaching = questions.some(q => replyTo(q).arriving.length > 0)
+  const change = ({question}: Question, edit: (reply: Reply) => Reply) => setReplies(prev => new Map(prev).set(question, edit(prev.get(question) || none)))
   function goTo(next: number) {
     const inside = fieldset.current!.contains(document.activeElement)
     flushSync(() => setStep(next))
     if (inside) fieldset.current?.focus()
   }
   // The files belong to the question they were given to, also when another is shown by the time they are up.
-  async function attach({question, multiSelect}: Question, files: File[]) {
+  function attach(q: Question, files: File[]) {
     if (!files.length) return
-    setAttaching(n => n+1)
-    const {kept, error} = await attachAll(files, file => request<DraftFile>(url + '/files?name=' + encodeURIComponent(file.name), file))
-    setAttaching(n => n-1)
-    setError(error)
-    if (kept.length) setReplies(prev => {
-      const reply = prev.get(question) || none
-      return new Map(prev).set(question, {...reply, files: [...reply.files, ...kept], own: true, picks: multiSelect ? reply.picks : []})
-    })
+    const post = (file: File, signal: AbortSignal) => request<DraftFile>(url + '/files?name=' + encodeURIComponent(file.name), file, signal)
+    attachAll(files, post, edit => change(q, reply => {
+      const {files, arriving} = arrived(edit(reply.arriving))
+      return {...reply, arriving, ...files.length && {files: [...reply.files, ...files], own: true, picks: q.multiSelect ? reply.picks : []}}
+    }), setError)
   }
   async function send() {
     if (attaching) return
@@ -143,14 +143,14 @@ export function QuestionCard({p, conversation, refresh, setCard, openCard, folde
   return <AskCard p={p} className="question-card" folded={folded} fold={fold} title={p.summary} note={questions.length > 1 ? step+1+'/'+questions.length : ''} line={current.question}>
     <fieldset ref={fieldset} tabIndex={-1} disabled={busy}>
       <Choices key={current.question} id={p.id} setCard={setCard} openCard={openCard} q={current} reply={replyTo(current)} folded={folded || busy} keys={keys}
-        attach={files => void attach(current, files)} link={draftOf(conversation).link}
-        next={next} other={() => {if (questions.length > 1) goTo((step+1) % questions.length); return questions.length > 1}} change={(reply, go) => {
-          setReplies(prev => new Map(prev).set(current.question, reply))
+        attach={files => attach(current, files)} link={draftOf(conversation).link}
+        next={next} other={() => {if (questions.length > 1) goTo((step+1) % questions.length); return questions.length > 1}} change={(edit, go) => {
+          change(current, edit)
           if (go && !last) goTo(step+1)
         }}/>
       <div className="card-acts end">
         {step > 0 && <button className="btn" onClick={() => goTo(step-1)}>{say('이전')}</button>}
-        {last ? <button className="btn" disabled={missing >= 0 || attaching > 0} onClick={send}>{say('보내기')}</button>
+        {last ? <button className="btn" disabled={missing >= 0 || attaching} onClick={send}>{say('보내기')}</button>
           : <button className="btn" disabled={!answered(replyTo(current))} onClick={() => goTo(step+1)}>{say('다음')}</button>}
       </div>
     </fieldset>
