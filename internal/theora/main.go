@@ -20,6 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/speech"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 )
@@ -38,7 +39,7 @@ func Main(window func([]string) error) error {
 	}
 	lang.Set(config.CurrentLanguage())
 	args := os.Args[1:]
-	if window != nil && (len(args) == 0 || args[0] != "run" && args[0] != cleanupCommand) {
+	if window != nil && (len(args) == 0 || !slices.Contains([]string{"run", cleanupCommand, speech.SpeakerCommand}, args[0])) {
 		return window(args)
 	}
 
@@ -68,7 +69,7 @@ func Locate(args []string) (home, profile string, err error) {
 	if err := checkArgs(args); err != nil {
 		return "", "", err
 	}
-	if args[0] == "measure" {
+	if args[0] == "measure" || args[0] == speech.SpeakerCommand {
 		return "", "", nil
 	}
 	if profile, err = config.Profile(); err != nil || args[0] == "login" && !strings.HasPrefix(args[1], "custom:") {
@@ -91,6 +92,9 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	}
 	if args[0] == cleanupCommand {
 		return watchConsole(home, profile)
+	}
+	if args[0] == speech.SpeakerCommand {
+		return speech.RunSpeaker(args[1], os.Stdin, out)
 	}
 	ctx, stop := commandContext(ctx, args[0])
 	defer stop()
@@ -161,7 +165,7 @@ func checkArgs(args []string) error {
 		if taskAddCommand(args) || controlCommand(args) {
 			return nil
 		}
-	case "run", "login", "logout", "measure":
+	case "run", "login", "logout", "measure", speech.SpeakerCommand:
 		if len(args) == 2 || slices.Equal(args, []string{"login", "codex", "--device-code"}) {
 			return nil
 		}

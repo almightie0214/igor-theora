@@ -54,6 +54,7 @@ const table = {
   wake: {section: 'alerts', name: say('호출어'), words: say('음성 모드')},
   silence: {section: 'alerts', name: say('말이 끝났다고 볼 침묵'), words: say('음성 모드')},
   speakReply: {section: 'alerts', name: say('답을 소리로 읽기'), words: say('음성 모드')},
+  speaker: {section: 'alerts', name: say('읽는 목소리'), words: say('음성 모드 소리 tts')},
   announce: {section: 'alerts', name: say('새 확인 요청을 소리로 알리기'), words: say('음성 모드')},
   accounts: {section: 'accounts', name: say('계정'), words: say('로그인 구독 키 api')},
   addAccount: {section: 'accounts', name: say('새 계정'), words: say('로그인 구독 키 api')},

@@ -3,6 +3,7 @@ package speech
 import (
 	"archive/tar"
 	"archive/zip"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"fmt"
@@ -25,17 +26,19 @@ func archiveName(name string) (string, error) {
 	}
 	return path.Base(name), nil
 }
-func runtimeFile(name string) bool {
-	return name == serverName() || strings.HasSuffix(strings.ToLower(name), ".dll") || strings.Contains(name, ".so")
+
+// runtimeFile tells what an engine runs with: its program and the libraries beside it.
+func runtimeFile(name, program string) bool {
+	return name == program || strings.HasSuffix(strings.ToLower(name), ".dll") || strings.Contains(name, ".so")
 }
-func extractArchive(ctx context.Context, archive, dest string) error {
+func extractArchive(ctx context.Context, archive, dest, program string) error {
 	if err := os.MkdirAll(dest, 0700); err != nil {
 		return err
 	}
 	if strings.HasSuffix(archive, ".zip") {
-		return extractZip(ctx, archive, dest)
+		return extractZip(ctx, archive, dest, program)
 	}
-	return extractTar(ctx, archive, dest)
+	return extractTar(ctx, archive, dest, program)
 }
 func extractFile(ctx context.Context, dest, name string, r io.Reader, size int64) error {
 	if size < 0 || size > 2<<30 {
@@ -58,7 +61,7 @@ func extractFile(ctx context.Context, dest, name string, r io.Reader, size int64
 	}
 	return f.Close()
 }
-func extractZip(ctx context.Context, archive, dest string) error {
+func extractZip(ctx context.Context, archive, dest, program string) error {
 	r, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -69,7 +72,7 @@ func extractZip(ctx context.Context, archive, dest string) error {
 		if err != nil {
 			return err
 		}
-		if entry.FileInfo().IsDir() || !runtimeFile(name) {
+		if entry.FileInfo().IsDir() || !runtimeFile(name, program) {
 			continue
 		}
 		if !entry.Mode().IsRegular() {
@@ -87,18 +90,17 @@ func extractZip(ctx context.Context, archive, dest string) error {
 	}
 	return nil
 }
-func extractTar(ctx context.Context, archive, dest string) error {
+func extractTar(ctx context.Context, archive, dest, program string) error {
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	gz, err := gzip.NewReader(f)
+	plain, err := decompressed(f)
 	if err != nil {
 		return err
 	}
-	defer gz.Close()
-	r := tar.NewReader(gz)
+	r := tar.NewReader(plain)
 	links := map[string]string{}
 	for {
 		h, err := r.Next()
@@ -112,7 +114,7 @@ func extractTar(ctx context.Context, archive, dest string) error {
 		if err != nil {
 			return err
 		}
-		if h.Typeflag == tar.TypeDir || !runtimeFile(name) {
+		if h.Typeflag == tar.TypeDir || !runtimeFile(name, program) {
 			continue
 		}
 		if h.Typeflag == tar.TypeSymlink {
@@ -120,7 +122,7 @@ func extractTar(ctx context.Context, archive, dest string) error {
 			if err != nil {
 				return err
 			}
-			if !runtimeFile(target) || target != h.Linkname {
+			if !runtimeFile(target, program) || target != h.Linkname {
 				return fmt.Errorf("unsafe archive link: %s", h.Linkname)
 			}
 			links[name] = target
@@ -133,6 +135,13 @@ func extractTar(ctx context.Context, archive, dest string) error {
 			return err
 		}
 	}
+}
+
+func decompressed(f *os.File) (io.Reader, error) {
+	if strings.HasSuffix(f.Name(), ".bz2") {
+		return bzip2.NewReader(f), nil
+	}
+	return gzip.NewReader(f)
 }
 
 func materializeLinks(ctx context.Context, dest string, links map[string]string) error {

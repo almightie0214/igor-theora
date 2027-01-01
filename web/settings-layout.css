@@ -60,6 +60,7 @@
 .s-name > small{display:block;line-height:17px}
 .s-name > small:lang(ko){word-break:keep-all}
 .s-name [role=alert]{color:var(--err)}
+.s-name > small a{color:var(--accent-fg);text-decoration:underline}
 .s-device{margin-left:6px;padding:1px 5px;border-radius:4px;background:var(--hover);color:var(--muted);font-size:11px;font-style:normal;white-space:nowrap}
 .set-pane :is(.s-row,.s-head) > .s-end{gap:4px} .set-pane .s-row > .s-end{max-width:66%}
 .set-pane .btn{border:1px solid var(--line);color:var(--ink)}
@@ -201,6 +202,10 @@ select.s-quiet:hover {background:var(--hover)}
   .set-pane .s-group > .s-head {flex-wrap:wrap}
   .set-pane .s-head > .s-seg {flex:1 0 100%;margin:4px 0 8px}
   .set-pane .s-row > .s-end > small {text-align:right}
+  .set-pane .s-row:has(> .s-end > .s-pick) {flex-wrap:wrap;gap:6px;padding:8px 0 10px}
+  .set-pane .s-row:has(> .s-end > .s-pick) > .s-name {flex-basis:100%}
+  .set-pane .s-row > .s-end:has(> .s-pick) {flex:1;max-width:100%}
+  .set-pane .s-row > .s-end > .s-pick {flex:1;min-width:0}
 }
 
 /* the look: a dot for each colour, two squares for the pair of the changed lines, and a font by its name */

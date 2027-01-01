@@ -17,9 +17,9 @@ import (
 const downloadIdle = 30 * time.Second
 
 type progressWriter struct {
-	engine *Engine
-	writer io.Writer
-	timer  *time.Timer
+	installer *installer
+	writer    io.Writer
+	timer     *time.Timer
 }
 
 func (p progressWriter) Write(b []byte) (int, error) {
@@ -27,24 +27,25 @@ func (p progressWriter) Write(b []byte) (int, error) {
 	if n > 0 {
 		p.timer.Reset(downloadIdle)
 	}
-	p.engine.mu.Lock()
-	p.engine.state.DownloadedBytes += int64(n)
-	p.engine.mu.Unlock()
+	p.installer.mu.Lock()
+	p.installer.progress.DownloadedBytes += int64(n)
+	p.installer.mu.Unlock()
 	return n, err
 }
 
-func (e *Engine) download(ctx context.Context, address, dest, stage string) error {
-	e.mu.Lock()
-	e.state.Stage = stage
-	e.state.DownloadedBytes = 0
-	e.state.TotalBytes = 0
-	e.mu.Unlock()
+func (i *installer) download(ctx context.Context, address, dest, stage string) error {
+	i.mu.Lock()
+	i.progress.Stage = stage
+	if !i.whole {
+		i.progress.DownloadedBytes, i.progress.TotalBytes = 0, 0
+	}
+	i.mu.Unlock()
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timer := time.AfterFunc(downloadIdle, func() { cancel(lang.Errorf("웹 응답이 30초 동안 진행되지 않음")) })
 	defer timer.Stop()
-	client := http.Client{Transport: e.transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	client := http.Client{Transport: i.transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return lang.Errorf("리다이렉트가 너무 많음")
 		}
@@ -72,15 +73,17 @@ func (e *Engine) download(ctx context.Context, address, dest, stage string) erro
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: HTTP %d", address, resp.StatusCode)
 	}
-	e.mu.Lock()
-	e.state.TotalBytes = resp.ContentLength
-	e.mu.Unlock()
+	i.mu.Lock()
+	if !i.whole {
+		i.progress.TotalBytes = resp.ContentLength
+	}
+	i.mu.Unlock()
 	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	n, err := io.Copy(progressWriter{e, f, timer}, io.LimitReader(resp.Body, 3<<30))
+	n, err := io.Copy(progressWriter{i, f, timer}, io.LimitReader(resp.Body, 3<<30))
 	if err != nil {
 		return err
 	}
@@ -93,16 +96,16 @@ func (e *Engine) download(ctx context.Context, address, dest, stage string) erro
 	return f.Close()
 }
 
-func (e *Engine) downloadModel(ctx context.Context, name, url, stage string) error {
-	dest := filepath.Join(e.root, "models", name)
+func (i *installer) downloadModel(ctx context.Context, name, url, stage string) error {
+	dest := filepath.Join(i.root, "models", name)
 	if regularFile(dest) {
 		return nil
 	}
-	temp := filepath.Join(e.root, "tmp", name+".part")
-	if err := e.download(ctx, url, temp, stage); err != nil {
+	temp := filepath.Join(i.root, "tmp", name+".part")
+	if err := i.download(ctx, url, temp, stage); err != nil {
 		return err
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	return os.Rename(temp, dest)
 }

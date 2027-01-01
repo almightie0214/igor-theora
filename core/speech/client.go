@@ -4,7 +4,6 @@ package speech
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -214,7 +213,7 @@ func parseTranscript(contentType string, data []byte) (string, error) {
 
 // Test verifies the local speech server by sending a short silent WAV clip in memory.
 func Test(ctx context.Context, transport http.RoundTripper, cfg config.VoiceSettings, fallbackLang lang.Language) error {
-	_, err := transcribe(ctx, transport, cfg, fallbackLang, "test.wav", "audio/wav", silentWAV(), false)
+	_, err := transcribe(ctx, transport, cfg, fallbackLang, "test.wav", "audio/wav", wavFile(make([]float32, 8000), 16000), false)
 	return err
 }
 
@@ -246,31 +245,4 @@ func Probe(ctx context.Context, rawURL string) error {
 	}
 	_ = conn.Close()
 	return nil
-}
-
-// silentWAV generates 0.5 seconds of 16 kHz mono 16-bit silent PCM WAV bytes in memory.
-func silentWAV() []byte {
-	const (
-		sampleRate = 16000
-		channels   = 1
-		bits       = 16
-		samples    = sampleRate / 2
-		dataSize   = samples * channels * (bits / 8)
-	)
-	var buf bytes.Buffer
-	buf.Grow(44 + dataSize)
-	buf.WriteString("RIFF")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+dataSize))
-	buf.WriteString("WAVEfmt ")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(channels))
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*channels*(bits/8)))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(channels*(bits/8)))
-	_ = binary.Write(&buf, binary.LittleEndian, uint16(bits))
-	buf.WriteString("data")
-	_ = binary.Write(&buf, binary.LittleEndian, uint32(dataSize))
-	buf.Write(make([]byte, dataSize))
-	return buf.Bytes()
 }

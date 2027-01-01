@@ -13,6 +13,8 @@
 
 샌드박스는 Theora용 srt 포크를 쓴다. [설치 명령](README.md#샌드박스-설치)을 저장소 맨 위에서 실행한다. [지원 버전](core/sandbox/srt-version.txt)를 읽어 배포 파일을 먼저 내려받은 뒤 로컬 파일로 설치한다. Windows에서는 설치 뒤 `theora-srt windows-install --allow-loopback`을 한 번 실행한다(관리자 승인 필요). Linux에서는 bubblewrap 0.5.0 이상과 socat이 필요하다.
 
+읽는 목소리 시험은 모델의 실행 라이브러리를 대신할 작은 C 프로그램을 컴파일한다. 두 운영체제 모두 `gcc`가 필요하고 Linux에서는 `tar`가 쓸 `bzip2`도 필요하다.
+
 ## 검사
 
 ```text

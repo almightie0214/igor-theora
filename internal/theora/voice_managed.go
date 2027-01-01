@@ -48,8 +48,13 @@ func (a *consoleAPI) installVoiceEngine(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	first := !a.voiceEngine.Status(c.Voice, c.Language).Installed
 	if err := a.voiceEngine.Install(b.Model, b.Accelerator, c.Voice, c.Language); err != nil {
 		return nil, &apiError{409, err}
+	}
+	// Who sets voice up hears the answers too. The line of the voice tells why it did not come.
+	if s := a.speaker.Status(c.Voice); first && s.Supported && !s.Installed && !s.Installing && s.Voice != config.DeviceVoice {
+		_ = a.speaker.Install()
 	}
 	c.Voice.Source, c.Voice.ManagedModel = "managed", ""
 	if err := config.SaveConsole(a.home, c); err != nil {
@@ -60,7 +65,16 @@ func (a *consoleAPI) installVoiceEngine(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) cancelVoiceEngine(r *http.Request) (any, error) {
-	if err := a.voiceEngine.Cancel(); err != nil {
+	c, err := config.ReadConsole(a.home)
+	if err != nil {
+		return nil, err
+	}
+	first := !a.voiceEngine.Status(c.Voice, c.Language).Installed
+	err = a.voiceEngine.Cancel()
+	if first { // the voice came along
+		err = errors.Join(err, a.speaker.Cancel())
+	}
+	if err != nil {
 		return nil, err
 	}
 	return a.voiceEngineStatus(r)
