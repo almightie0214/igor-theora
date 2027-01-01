@@ -165,7 +165,8 @@ func machine(actions []string) error {
 
 func machineEnvironment(sys, dir string) error {
 	env := map[string]string{
-		"SystemRoot": filepath.Dir(sys), "WINDIR": filepath.Dir(sys), "PATH": sys,
+		// Windows resolves common shell folders such as ProgramData through %SystemDrive%.
+		"SystemDrive": filepath.VolumeName(sys), "SystemRoot": filepath.Dir(sys), "WINDIR": filepath.Dir(sys), "PATH": sys,
 		"ComSpec": filepath.Join(sys, "cmd.exe"), "TEMP": dir, "TMP": dir,
 		"ProgramFiles": programs, "PATHEXT": ".COM;.EXE;.BAT;.CMD",
 	}
