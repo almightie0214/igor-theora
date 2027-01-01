@@ -57,7 +57,6 @@ func (c *testConsole) autoModels() (companies string, roles map[string]string) {
 			Group string
 			Main  *config.ModelName
 		}
-		Pass bool
 	}
 	c.get("/api/settings/auto", &auto)
 	for _, company := range auto.Companies {
@@ -77,7 +76,7 @@ func (c *testConsole) autoModels() (companies string, roles map[string]string) {
 		}
 		roles[role] = strings.Join(names, ", ")
 	}
-	return fmt.Sprintf("%spass=%t", companies, auto.Pass), roles
+	return strings.TrimSpace(companies), roles
 }
 
 // A person connects one service after another and chooses nothing. The roles, the first conversation and what takes over from
@@ -117,11 +116,11 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	auto := func(change wire, status int) { t.Helper(); c.call("PUT", "/api/settings/auto", change, status) }
 
 	add("openai")
-	check("openai:gpt-6.3-astra pass=true", all("gpt-6.3-astra high", "gpt-6-luna high"), "gpt-6.3-astra medium")
+	check("openai:gpt-6.3-astra", all("gpt-6.3-astra high", "gpt-6-luna high"), "gpt-6.3-astra medium")
 	for _, provider := range []string{"meta", "xai", "anthropic"} {
 		add(provider)
 	}
-	check("openai:gpt-6.3-astra meta:muse-spark-1.3 xai:grok-4.7 anthropic:claude-opus-5-5 pass=true",
+	check("openai:gpt-6.3-astra meta:muse-spark-1.3 xai:grok-4.7 anthropic:claude-opus-5-5",
 		all("gpt-6.3-astra high, muse-spark-1.3 high, grok-4.7 high, claude-opus-5-5 high", "gpt-6-luna high, muse-ember-1.1 high, grok-4.7 high, claude-haiku-5-5"), "gpt-6.3-astra medium")
 	checkListedModels(t, c)
 
@@ -133,15 +132,14 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	auto(wire{"group": "openai", "main": config.ModelName{Provider: "openai", Model: "gpt-6.2-sol"}}, 200)
 	mains := "claude-opus-5-5 high, gpt-6.2-sol high, grok-4.7 high, muse-spark-1.3 high"
 	quicks := "claude-haiku-5-5, gpt-6-luna high, grok-4.7 high, muse-ember-1.1 high"
-	check("anthropic:claude-opus-5-5 openai:gpt-6.2-sol xai:grok-4.7 meta:muse-spark-1.3 pass=true", all(mains, quicks), "claude-opus-5-5 medium")
+	check("anthropic:claude-opus-5-5 openai:gpt-6.2-sol xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks), "claude-opus-5-5 medium")
 	newer.Store(true)
 	c.listChatModels()
-	check("anthropic:claude-opus-5-5 openai:gpt-6.4-sol xai:grok-4.7 meta:muse-spark-1.3 pass=true", all(strings.Replace(mains, "6.2-sol", "6.4-sol", 1), quicks), "claude-opus-5-5 medium")
+	check("anthropic:claude-opus-5-5 openai:gpt-6.4-sol xai:grok-4.7 meta:muse-spark-1.3", all(strings.Replace(mains, "6.2-sol", "6.4-sol", 1), quicks), "claude-opus-5-5 medium")
 
-	// What the person chooses for a role stays theirs, and no conversation goes on to another company once they say so. A
-	// company that has no account for a while comes back to its place.
-	auto(wire{"pass": false}, 200)
-	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Reviewer: []config.Target{{Provider: "meta", Model: "muse-spark-1.3", Effort: "high"}}}}, 200)
+	// What the person chooses for a role stays theirs, and no conversation goes on with another model once they took out all
+	// of them. A company that has no account for a while comes back to its place.
+	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Alone: true, Reviewer: []config.Target{{Provider: "meta", Model: "muse-spark-1.3", Effort: "high"}}}}, 200)
 	c.call("DELETE", "/api/accounts/openai", nil, 200)
 	c.call("DELETE", "/api/accounts/xai", nil, 200)
 	c.stop()
@@ -149,9 +147,9 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	own := all("claude-opus-5-5 high, muse-spark-1.3 high", "claude-haiku-5-5, muse-ember-1.1 high")
 	delete(own, "assistant")
 	delete(own, "reviewer")
-	check("anthropic:claude-opus-5-5 meta:muse-spark-1.3 pass=false", own, "claude-opus-5-5 medium")
+	check("anthropic:claude-opus-5-5 meta:muse-spark-1.3", own, "claude-opus-5-5 medium")
 	c.call("POST", "/api/accounts", map[string]string{"provider": "openai", "key": "again"}, 200)
-	const settled = "anthropic:claude-opus-5-5 openai: meta:muse-spark-1.3 pass=false"
+	const settled = "anthropic:claude-opus-5-5 openai: meta:muse-spark-1.3"
 	if companies, _ := c.autoModels(); companies != settled {
 		t.Fatalf("a company that came back before its list was read: %s", companies)
 	}
@@ -164,7 +162,7 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	if err := json.Unmarshal(c.call("POST", "/api/settings/moved", wire{"text": file, "take": []string{"roles"}}, 200), &brought); err != nil {
 		t.Fatal(err)
 	}
-	if now, _ := c.autoModels(); before == now || now != "anthropic: openai: meta: pass=false" {
+	if now, _ := c.autoModels(); before == now || now != "anthropic: openai: meta:" {
 		t.Fatalf("settings of another computer: %s before, %s after", before, now)
 	}
 	c.call("POST", "/api/settings/moved/return", wire{"import": brought.Import}, 200)
@@ -299,7 +297,7 @@ func TestEarlierVersions(t *testing.T) {
 	c.call("PUT", path+"/model", config.Target{Provider: "anthropic", Model: "claude-opus-5-6", Effort: "low"}, 400)
 	check("", "claude-haiku-5-5")
 	turn("claude-opus-5-5", true)
-	if companies, _ := c.autoModels(); companies != "anthropic:claude-opus-5-5 pass=false" {
+	if companies, _ := c.autoModels(); companies != "anthropic:claude-opus-5-5" {
 		t.Fatalf("the earlier version that the person wants: %s", companies)
 	}
 }
@@ -326,11 +324,12 @@ func writeMessages(w http.ResponseWriter, item codex.Item) {
 
 // A conversation with the main model of a company has its quick one for the small work, leaves a web search to the next
 // company where its own models cannot search, and goes on with the next company when the limits are used up, unless the
-// person wants none of it.
+// person took the models of the others out of the fallback.
 func TestConversationGoesOnWithNextCompany(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	// This person had an account before. What goes to another company does not change for them by itself.
+	// An earlier Theora left the list of a person who never chose anything empty like this.
+	writeSettings(t, home, config.Roles{Assistant: []config.Target{}})
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "anthropic-auth.json"), map[string]string{"provider": "anthropic", "api_key": "first"})
 	search := testdir.Call("web_search", "query", "print run", "question", "How many?")
 	hit := codex.Item{Kind: "web_search_call", Raw: json.RawMessage(`{"type":"web_search_call","status":"completed","action":{"type":"search","sources":[{"url":"https://example.org/"}]}}`)}
@@ -387,21 +386,25 @@ func TestConversationGoesOnWithNextCompany(t *testing.T) {
 	repo := projectRepo(t)
 	path := c.createWithModel(repo, "How many were printed?", "full", config.Target{Provider: "anthropic", Model: "claude-opus-5-5", Effort: "low"})
 	c.waitReply(events, path, "240 copies")
-	if companies, _ := c.autoModels(); companies != "anthropic:claude-opus-5-5 openai:gpt-6.3-astra pass=false" {
+	if companies, _ := c.autoModels(); companies != "anthropic:claude-opus-5-5 openai:gpt-6.3-astra" {
 		t.Fatalf("a company beside the one that was there: %s", companies)
 	}
 	waitConsole(t, events, "name of the conversation", func() bool { return c.view(path).Title == "Print run" })
 
 	full.Store(true)
 	c.sendMessage(path, "And this year?")
-	waitConsole(t, events, "used up limits", func() bool {
-		var view struct{ Status string }
-		c.get(path, &view)
-		return view.Status == "error"
-	})
-	c.call("PUT", "/api/settings/auto", wire{"pass": true}, 200)
-	c.sendMessage(path, "Then ask another")
 	c.waitReply(events, path, "From the next company")
+	fallback := func(roles config.Roles) { c.call("PUT", "/api/settings/roles", wire{"roles": roles}, 200) }
+	for name, roles := range map[string]config.Roles{"none": {Alone: true}, "own company": {Assistant: []config.Target{{Provider: "anthropic", Model: "claude-haiku-5-5"}}}} {
+		fallback(roles)
+		kept := c.createListedConversation(repo, "And next year?", "full", config.Target{Provider: "anthropic", Model: "claude-opus-5-5", Effort: "low"})
+		waitConsole(t, events, "used up limits with "+name, func() bool {
+			var view struct{ Status string }
+			c.get(kept, &view)
+			return view.Status == "error"
+		})
+	}
+	fallback(config.Roles{})
 
 	// What was said stays with the company as long as another model of it can answer, whatever comes first in the order.
 	full.Store(false)

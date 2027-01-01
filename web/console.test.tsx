@@ -103,7 +103,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[],
+    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[], alone:true,
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()

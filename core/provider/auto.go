@@ -124,10 +124,7 @@ type Company struct {
 }
 
 // Auto has the companies with an account, in the order they are tried.
-type Auto struct {
-	Companies []Company
-	Pass      bool // the next company takes over a conversation once the limits of the first are used up
-}
+type Auto []Company
 
 // Auto works out what the companies offer. Nothing of it is kept, so a new account and a new version are in it at once.
 func (registry Registry) Auto(ctx context.Context, home, dir string, states StateStore) (Auto, error) {
@@ -136,7 +133,7 @@ func (registry Registry) Auto(ctx context.Context, home, dir string, states Stat
 	on, err3 := config.ReadOlderModels(home)
 	accounts, _, err4 := registry.Accounts(dir)
 	if err := errors.Join(err1, err2, err3, err4); err != nil {
-		return Auto{}, err
+		return nil, err
 	}
 	signedIn := map[string][]codex.Provider{}
 	var order []string
@@ -159,20 +156,19 @@ func (registry Registry) Auto(ctx context.Context, home, dir string, states Stat
 		return len(settings.Order)
 	}
 	slices.SortStableFunc(order, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
-	auto := Auto{Companies: []Company{}, Pass: settings.Pass}
+	var auto Auto
 	pick := picking{states, settings.Main, off, on}
 	for _, group := range order {
 		c, err := pick.company(ctx, group, signedIn[group])
 		if err != nil {
-			return Auto{}, err
+			return nil, err
 		}
-		auto.Companies = append(auto.Companies, c)
+		auto = append(auto, c)
 	}
 	return auto, nil
 }
 
-// Join registers an account, and puts its company behind those that came before. A person who had no account lets the next
-// company take over from the start, for they see it on the screen; for one who had some nothing changes by itself.
+// Join registers an account, and puts its company behind those that came before.
 func Join(home, dir string, register func() error) error {
 	registry, err := Providers(home)
 	if err != nil {
@@ -193,7 +189,6 @@ func Join(home, dir string, register func() error) error {
 					auto.Order = append(auto.Order, p.Group())
 				}
 			}
-			auto.Pass = auto.Pass || len(before) == 0
 			return nil
 		})
 	}
@@ -205,8 +200,8 @@ func Join(home, dir string, register func() error) error {
 
 // quick is the quick model of a company, empty where it has none.
 func (a Auto) quick(group string) config.Target {
-	if at := slices.IndexFunc(a.Companies, func(c Company) bool { return c.ID == group }); at >= 0 {
-		return a.Companies[at].Quick
+	if at := slices.IndexFunc(a, func(c Company) bool { return c.ID == group }); at >= 0 {
+		return a[at].Quick
 	}
 	return config.Target{}
 }
@@ -325,11 +320,11 @@ func EffortNear(efforts []string, want string, silent bool) string {
 	return efforts[0]
 }
 
-// Fill gives the roles that the person left open the models of the companies, in their order. Who judges is settled by the
-// model at work instead, and nobody takes a conversation over unless the person lets the next company.
+// Fill gives the roles that the person left open the models of the companies, in their order. So the next company goes on with
+// a conversation once the limits of the first are used up. Who judges is settled by the model at work instead.
 func (a Auto) Fill(roles config.Roles) config.Roles {
 	var mains, quicks []config.Target
-	for _, c := range a.Companies {
+	for _, c := range a {
 		if c.Main.Model != "" {
 			mains, quicks = append(mains, c.Main), append(quicks, c.Quick)
 		}
@@ -343,7 +338,7 @@ func (a Auto) Fill(roles config.Roles) config.Roles {
 	open(&roles.Implementer, mains)
 	open(&roles.Reviewer, mains)
 	open(&roles.Reader, quicks)
-	if a.Pass {
+	if !roles.Alone {
 		open(&roles.Assistant, mains)
 	}
 	return roles

@@ -14,9 +14,6 @@ type Auto struct {
 	Order []string `json:"order,omitempty"`
 	// Main names, for a company, the family of the model that does its work, where the person chose another than Theora.
 	Main map[string]string `json:"main,omitempty"`
-	// Pass lets the next company answer a conversation once the accounts of the first have used up their limits. What was
-	// said then goes to that company too.
-	Pass bool `json:"pass,omitempty"`
 }
 
 func ReadAuto(home string) (Auto, error) {

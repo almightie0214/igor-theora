@@ -25,7 +25,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists := map[string][]config.Target{}
+	lists := map[string]any{"alone": roles.Alone}
 	for name, list := range roles.All() {
 		if list == nil {
 			list = []config.Target{}
@@ -134,6 +134,7 @@ func (a *consoleAPI) changeRoles(ctx context.Context, change func(*config.Roles)
 	if err := change(&roles); err != nil {
 		return err
 	}
+	roles.Alone = roles.Alone && len(roles.Assistant) == 0
 	registry, err := provider.Providers(a.home)
 	if err != nil {
 		return err

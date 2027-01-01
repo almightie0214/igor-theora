@@ -373,7 +373,7 @@ func (a *consoleAPI) firstModel(ctx context.Context, last *config.ChatTarget) (*
 		return nil, err
 	}
 	candidates := c.inPlaceOf(last)
-	for _, company := range auto.Companies {
+	for _, company := range auto {
 		if company.Main.Model != "" {
 			t := company.Main
 			t.Effort = company.Talk

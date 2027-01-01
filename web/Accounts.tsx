@@ -7,8 +7,7 @@ import { customProvidersPath, endpointKind, endpointPlace, ownName, type CustomE
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
-import { CheckSetting, Setting } from './Setting'
-import { innerPath } from './settingRows'
+import { Setting } from './Setting'
 import { Loading } from './Loading'
 import { useUsedModels } from './UsedModels'
 import { useRead } from './useRead'
@@ -198,8 +197,6 @@ export function Accounts({data,error,refresh,version,go,first,start}: {data?:Acc
     <section className="s-group" aria-label={say('연결한 계정')}><div className="s-head" data-setting="companies"><h2>{say('연결한 계정')}</h2>{many && <small>{say('위에서부터 차례로 사용')}</small>}</div>
       {(!data || !auto) && !wrong && <Loading label={say('계정을 읽는 중…')}/>}
       {data && auto && (companies.length ? <Companies shown={companies} auto={auto} models={models?.data} save={save} rows={rowsOf}/> : <p className="s-note">{say('아직 없습니다. 연결하면 쓸 모델까지 저절로 정해집니다.')}</p>)}
-      {many && auto && (auto.chosen ? <Setting of="pass" note={say('‘대화 대체’에 직접 정한 모델로 넘깁니다')}><button type="button" className="btn s-end" onClick={() => go(innerPath('assistant'))}>{say('보기')}</button></Setting> :
-        <CheckSetting of="pass" note={say('넘어가면 그 대화의 내용도 다음 회사로 갑니다')} on={auto.pass} change={pass => save({pass},{...auto,pass})}/>)}
       {first && auto && <Ready auto={auto} shown={companies} start={start} go={go}/>}
     </section>
     {balance !== undefined && <BalanceDialog account={balance ? accounts.find(a => a.account === balance) : undefined} logins={consoles}

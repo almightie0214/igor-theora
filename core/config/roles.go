@@ -38,7 +38,10 @@ type Thresholds struct {
 }
 
 type Roles struct {
-	Assistant    []Target `json:"assistant"`
+	Assistant []Target `json:"assistant"`
+	// Alone says that the person took out every model that would take a conversation over. Where nobody chose any yet the list
+	// is empty too, and Theora fills it.
+	Alone        bool     `json:"alone,omitempty"`
 	Orchestrator []Target `json:"orchestrator"`
 	Implementer  []Target `json:"implementer"`
 	Reviewer     []Target `json:"reviewer"`

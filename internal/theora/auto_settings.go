@@ -14,11 +14,11 @@ import (
 func (a *consoleAPI) auto(ctx context.Context) (provider.Auto, error) {
 	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
-		return provider.Auto{}, err
+		return nil, err
 	}
 	registry, err := provider.Providers(a.home)
 	if err != nil {
-		return provider.Auto{}, err
+		return nil, err
 	}
 	return registry.Auto(ctx, a.home, dir, a.db)
 }
@@ -35,12 +35,8 @@ func (a *consoleAPI) autoSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	roles, err := configuredRoles(a.home)
-	if err != nil {
-		return nil, err
-	}
 	companies := []autoCompany{}
-	for _, c := range auto.Companies {
+	for _, c := range auto {
 		row := autoCompany{Group: c.ID, Models: []config.ModelName{}}
 		for _, t := range c.Models {
 			row.Models = append(row.Models, config.ModelName{Provider: t.Provider, Model: t.Model})
@@ -50,17 +46,15 @@ func (a *consoleAPI) autoSettings(r *http.Request) (any, error) {
 		}
 		companies = append(companies, row)
 	}
-	// chosen: the person wrote down who takes a conversation over, so pass decides nothing.
-	return map[string]any{"companies": companies, "pass": auto.Pass, "chosen": len(roles.Assistant) > 0}, nil
+	return map[string]any{"companies": companies}, nil
 }
 
-// saveAuto takes one change at a time: the order of the companies, the main model of one, or whether the next takes over.
+// saveAuto takes one change at a time: the order of the companies, or the main model of one.
 func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 	var body struct {
 		Order []string          `json:"order"`
 		Group string            `json:"group"`
 		Main  *config.ModelName `json:"main"`
-		Pass  *bool             `json:"pass"`
 	}
 	if err := decode(r, &body, 64<<10); err != nil {
 		return nil, err
@@ -72,7 +66,7 @@ func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 	return okResult(a.changeAuto(r.Context(), func(saved *config.Auto) error {
 		if body.Order != nil {
 			var companies []string
-			for _, c := range now.Companies {
+			for _, c := range now {
 				companies = append(companies, c.ID)
 			}
 			if !slices.Equal(slices.Sorted(slices.Values(body.Order)), slices.Sorted(slices.Values(companies))) {
@@ -83,7 +77,7 @@ func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 		}
 		if body.Main != nil {
 			family := ""
-			for _, c := range now.Companies {
+			for _, c := range now {
 				for i, t := range c.Models {
 					if c.ID == body.Group && t.Provider == body.Main.Provider && t.Model == body.Main.Model {
 						family = c.Families[i]
@@ -97,9 +91,6 @@ func (a *consoleAPI) saveAuto(r *http.Request) (any, error) {
 				saved.Main = map[string]string{}
 			}
 			saved.Main[body.Group] = family // A later version takes the place of the one chosen.
-		}
-		if body.Pass != nil {
-			saved.Pass = *body.Pass
 		}
 		return nil
 	}))

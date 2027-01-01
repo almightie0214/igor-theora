@@ -110,14 +110,14 @@ it('에이전트 명령과 인자를 등록하고 공식 CLI 로그인과 자체
   await vi.waitFor(() => expect(login).toEqual({provider: 'agy'}))
 })
 
-it('회사의 순서와 주력 모델, 넘기기를 바꾸며, 주소로 연결할 서비스는 추가 목록에 없고, 준비가 끝나면 첫 대화를 연다', async () => {
+it('회사의 순서와 주력 모델을 바꾸며, 주소로 연결할 서비스는 추가 목록에 없고, 준비가 끝나면 첫 대화를 연다', async () => {
   const company = (group: string, group_name: string, more = {}) => ({id: group, name: group_name, group, group_name, key: true, ...more})
   const account = (provider: string, more = {}) => ({provider, account: provider, logged_in: true, kind: 'key', ...more})
   const spent = {account: 'openai-2', windows: [{label: '5h', remaining_percent: 0, resets_at: null}, {label: '1주 · Fable', remaining_percent: 40, resets_at: null}]}
   reply('/api/accounts', {providers: [company('openai', 'OpenAI'), company('anthropic', 'Anthropic'), company('hive', 'Hive', {by_address: true}), company('typesafe', 'TypeSafe (Jev)', {judge_only: true})],
     accounts: [account('typesafe'), account('hive'), account('openai'), account('openai', spent), account('anthropic')]})
   const model = (provider: string, name: string) => ({provider, model: name})
-  let auto: {pass: boolean; chosen?: boolean; companies: {group: string; main?: unknown; models: unknown[]}[]} = {pass: true, companies: [
+  let auto: {companies: {group: string; main?: unknown; models: unknown[]}[]} = {companies: [
     {group: 'anthropic', main: model('anthropic', 'claude-opus-5-6'), models: [model('anthropic', 'claude-opus-5-6'), model('anthropic', 'claude-haiku-5-5')]},
     {group: 'openai', main: model('openai', 'gpt-6.3-astra'), models: [model('openai', 'gpt-6.3-astra'), model('openai', 'gpt-6.2-sol')]}, {group: 'hive', models: []}]}
   const changes: unknown[] = []
@@ -125,7 +125,7 @@ it('회사의 순서와 주력 모델, 넘기기를 바꾸며, 주소로 연결�
     if (req.method !== 'PUT') return Response.json(auto)
     const change = JSON.parse(String(req.body))
     changes.push(change)
-    auto = {pass: change.pass ?? auto.pass, companies: change.order?.map((g: string) => auto.companies.find(c => c.group === g)) ?? auto.companies.map(c => c.group === change.group ? {...c, main: change.main} : c)}
+    auto = {companies: change.order?.map((g: string) => auto.companies.find(c => c.group === g)) ?? auto.companies.map(c => c.group === change.group ? {...c, main: change.main} : c)}
     return Response.json({ok: true})
   })
   reply('/api/models/used', {models: [], problems: {hive: '목록 조회 실패'}, effort_candidates: []})
@@ -147,8 +147,7 @@ it('회사의 순서와 주력 모델, 넘기기를 바꾸며, 주소로 연결�
   expect(names()).toEqual(['Anthropic', 'OpenAI', 'Hive', 'TypeSafe (Jev)'])
   expect(document.activeElement?.getAttribute('aria-label')).toBe('OpenAI 순서 변경')
   select(await element('select[aria-label="OpenAI 주력 모델"]'), 'openai/gpt-6.2-sol')
-  ;(await element('[data-setting="pass"] input')).click()
-  await vi.waitFor(() => expect(changes).toEqual([{order: ['openai', 'anthropic', 'hive']}, {order: ['anthropic', 'openai', 'hive']}, {group: 'openai', main: model('openai', 'gpt-6.2-sol')}, {pass: false}]))
+  await vi.waitFor(() => expect(changes).toEqual([{order: ['openai', 'anthropic', 'hive']}, {order: ['anthropic', 'openai', 'hive']}, {group: 'openai', main: model('openai', 'gpt-6.2-sol')}]))
   await press('계정 추가')
   await element('dialog .provider-pick', 'ChatGPT')
   expect(Array.from(document.querySelectorAll('dialog .provider-pick b'), b => b.textContent)).toEqual(['OpenAI', 'Anthropic', 'TypeSafe (Jev)', '사용자 지정'])
@@ -159,12 +158,10 @@ it('회사의 순서와 주력 모델, 넘기기를 바꾸며, 주소로 연결�
   await element('.ready', '첫 대화의 모델은 Anthropic claude opus 5.6입니다')
   await press('첫 대화 시작')
   await vi.waitFor(() => expect([location.pathname, document.querySelector('.set-dlg')]).toEqual(['/', null]))
-  // Where the person wrote down who takes a conversation over, the switch would decide nothing.
-  auto = {...auto, chosen: true}
   conversation()
   await open('/settings/accounts')
-  await element('[data-setting="pass"]', '직접 정한 모델로 넘깁니다')
-  expect([document.querySelector('[data-setting="pass"] input'), document.querySelector('.ready')]).toEqual([null, null])
+  await element('.company[aria-label="OpenAI"]')
+  await vi.waitFor(() => expect(document.querySelector('.ready')).toBeNull())
 })
 
 it('새 대화는 계정이 없으면 계정 추가 하나만, 있으면 프로젝트를 골랐을 때의 예시와 최근 것을 보인다', async () => {
@@ -187,14 +184,14 @@ it('새 대화는 계정이 없으면 계정 추가 하나만, 있으면 프로�
   await vi.waitFor(() => expect([document.querySelector('.empty .step'), document.querySelector('.empty .ideas')]).toEqual([null, null]))
 })
 
-it('비어 있는 역할은 저절로 채운 모델을 보이고, 직접 정하면 그것으로 시작해 다시 자동으로 되돌린다', async () => {
+it('비어 있는 역할은 저절로 채운 모델을 보이고, 직접 정하면 그것으로 시작해 다시 자동으로 되돌리며, 대화 대체는 모두 빼면 아무도 이어받지 않는다', async () => {
   const astra = {provider: 'openai', model: 'gpt-6.3-astra', effort: 'high'}, opus = {provider: 'anthropic', model: 'claude-opus-5-6', effort: 'high'}
-  const empty = {assistant: [], reader: [], judge: [], implementer: [], reviewer: [], orchestrator: []}
-  let roles: Record<string, unknown[]> = empty
-  const writes: unknown[] = []
+  let roles: Record<'assistant' | 'reader' | 'judge' | 'implementer' | 'reviewer' | 'orchestrator', unknown[]> & {alone?: boolean} = {assistant: [], reader: [], judge: [], implementer: [], reviewer: [], orchestrator: []}
+  const writes: typeof roles[] = []
   reply('/api/settings/roles', (req: RequestInit) => {
-    if (req.method === 'PUT') { roles = JSON.parse(String(req.body)).roles; writes.push(roles.implementer) }
-    return Response.json({roles, auto: roles.implementer.length ? {orchestrator: [astra, opus]} : {orchestrator: [astra, opus], implementer: [astra, opus]}})
+    if (req.method === 'PUT') { roles = JSON.parse(String(req.body)).roles; writes.push(roles) }
+    const filled = (['orchestrator', 'implementer', 'assistant'] as const).filter(role => !roles[role].length && !(role === 'assistant' && roles.alone))
+    return Response.json({roles, auto: Object.fromEntries(filled.map(role => [role, [astra, opus]]))})
   })
   reply('/api/accounts', {providers: [{id: 'openai', name: 'OpenAI', group: 'openai', group_name: 'OpenAI'}, {id: 'anthropic', name: 'Anthropic', group: 'anthropic', group_name: 'Anthropic'}], accounts: []})
   reply('/api/models', [])
@@ -203,13 +200,25 @@ it('비어 있는 역할은 저절로 채운 모델을 보이고, 직접 정하�
     own({...opus, model: 'claude-opus-5-5'}, 'Anthropic', {older: true}), own({...opus, model: 'claude-opus-4-5'}, 'Anthropic', {used: false, older: true})]})
   await open('/settings/models')
   await element('[data-setting="implementer"]', '자동 · gpt 6.3 astra 외 1개')
-  await element('[data-setting="assistant"]', '선택한 대화 모델만 사용')
   ;(await element('[data-page="implementer"]')).click()
   await element('.s-inner .s-row', 'Anthropic · high')
   await press('직접 정하기')
   await element('.model-group .model-pick', 'claude opus 5.6')
   await press('자동으로 되돌리기')
-  await vi.waitFor(() => expect(writes).toEqual([[astra, opus], []]))
+  await vi.waitFor(() => expect(writes.map(w => w.implementer)).toEqual([[astra, opus], []]))
+  await button('직접 정하기')
+  await press('뒤로')
+  ;(await element('[data-page="assistant"]', '자동 · gpt 6.3 astra 외 1개')).click()
+  await element('.model-group .s-note', '원하지 않는 회사는 직접 정해서 빼세요')
+  writes.length = 0
+  await press('직접 정하기')
+  await press('대화 대체 1번째 지우기')
+  await vi.waitFor(() => expect(document.querySelectorAll('.model-group .model-pick')).toHaveLength(1))
+  await press('대화 대체 1번째 지우기')
+  await element('.s-inner', '선택한 대화 모델만 사용')
+  expect(document.querySelector('.model-group .s-row')).toBeNull()
+  await press('자동으로 되돌리기')
+  await vi.waitFor(() => expect(writes.map(w => [w.assistant, w.alone])).toEqual([[[astra, opus], false], [[opus], false], [[], true], [[], false]]))
   await button('직접 정하기')
   // Earlier versions that nobody wants are folded, and a search finds them.
   await press('뒤로')

@@ -30,7 +30,7 @@ type Roles struct {
 	assistant, judge                            *Role
 	pool                                        *accounts
 	auto                                        Auto
-	passes                                      bool  // Theora chose who takes a conversation over, not the person
+	autoAssistant                               bool  // Theora chose who takes a conversation over, not the person
 	Unread                                      error // why theora.json gives no roles; the models of conversations still answer
 }
 
@@ -46,7 +46,7 @@ func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	role := roles.Target("assistant", t.Target)
 	if roles.assistant != nil {
 		others := slices.Clone(roles.assistant.targets)
-		if roles.passes { // What was said goes to no other company before the best model of its own.
+		if roles.autoAssistant { // What was said goes to no other company before the best model of its own.
 			slices.SortStableFunc(others, func(a, b config.Target) int {
 				return cmp.Compare(roles.foreign(a, p), roles.foreign(b, p))
 			})
@@ -108,7 +108,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 		providers = append(providers, a.Provider)
 	}
 	var auto Auto
-	passes := len(configured.Assistant) == 0
+	autoAssistant := len(configured.Assistant) == 0
 	if unread == nil {
 		if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
 			return Roles{}, err
@@ -128,7 +128,7 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, auto: auto, passes: passes, Unread: unread,
+		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, auto: auto, autoAssistant: autoAssistant, Unread: unread,
 	}, nil
 }
 

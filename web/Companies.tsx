@@ -18,7 +18,7 @@ export function useAuto(version: number, refresh: () => void, fail: (why: string
   const [draft, setDraft] = useState<Auto>()
   const queue = useRef(Promise.resolve()), pending = useRef(0)
   useEffect(() => { if (!pending.current) setDraft(undefined) }, [read])
-  function save(change: {order: string[]} | {group: string; main: Main} | {pass: boolean}, next: Auto) {
+  function save(change: {order: string[]} | {group: string; main: Main}, next: Auto) {
     setDraft(next)
     pending.current++
     queue.current = queue.current.then(async () => {
@@ -55,12 +55,12 @@ export function Companies({shown, auto, models, save, rows}: {shown: Company[]; 
     return <div className="company" role="group" aria-label={name} data-order-row={own && movable || undefined} key={group}>
       {own && movable ? <OrderHandle label={say('{name} 순서 변경', {name})} index={i} count={tried} move={(from, to) => {
         const companies = reordered(auto.companies, from, to)
-        save({order: companies.map(c => c.group)}, {...auto, companies})
+        save({order: companies.map(c => c.group)}, {companies})
       }}/> : <span className="s-grip-space"/>}
       <div className="company-who"><b>{name}</b>
         {judge ? <small>{say('판정 전용')}</small> : own?.main ? <select className="s-quiet" aria-label={say('{name} 주력 모델', {name})} title={say('새 대화와 비어 있는 역할을 이 모델로 채웁니다')} value={key(own.main)} onChange={e => {
           const main = own.models.find(m => key(m) === e.target.value)!
-          save({group, main}, {...auto, companies: auto.companies.map(c => c.group === group ? {...c, main} : c)})
+          save({group, main}, {companies: auto.companies.map(c => c.group === group ? {...c, main} : c)})
         }}>{own.models.map(m => <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</select> : own && <small>{missing(company)}</small>}</div>
       <div className="company-accounts">{rows(company)}</div>
     </div>
