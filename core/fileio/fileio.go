@@ -151,16 +151,19 @@ func retry(operation func() error) error {
 
 // RemoveAll also removes trees that tools leave read-only, such as Go's module
 // cache: on Linux a file cannot be unlinked from a directory without write permission.
+// On Windows a virus scanner or a program that is ending may hold a file for a moment more.
 func RemoveAll(path string) error {
 	err := os.RemoveAll(path)
-	if !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o700)
-		}
+	if err == nil {
 		return nil
-	})
-	return os.RemoveAll(path)
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	}
+	return retry(func() error { return os.RemoveAll(path) })
 }
