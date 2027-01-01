@@ -96,6 +96,8 @@ $proc = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0
 $lines = Get-Content $log
 $lines
 if ($proc.ExitCode -or ($lines -match 'load \d+ ').Count -ne 3 -or !($lines -match 'complete')) { throw 'Desktop measurement failed' }
+# Wails writes this line in a development build, after it asks Git for its version. Windows opens a terminal for that Git.
+if ($lines -match 'Build Info:') { throw 'The app is a development build' }
 Assert-Path $registration
 $toast = Get-ItemProperty -LiteralPath $registration
 $class = "$classes\CLSID\$($toast.CustomActivator)"

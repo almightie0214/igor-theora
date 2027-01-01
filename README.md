@@ -382,7 +382,7 @@ npm --prefix web run build
 $env:CGO_ENABLED = '0'
 $appHome = Join-Path $PWD '.theora\desktop'
 go build -o "$appHome\bin\theora-worker.exe" ./cmd/theora-worker
-go build -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-app
+go build -tags 'production,devtools' -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-app
 & "$appHome\bin\theora-app.exe"
 ```
 
