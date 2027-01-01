@@ -95,7 +95,7 @@ const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
 export const gravest = (judge?: Judge) => judge && scoresOf(judge).filter(s => s.high).sort((a, b) => b.percent - a.percent)[0]
 export function Judged({judge, head = true}: {judge: Judge; head?: boolean}) {
   return <div className="judge"><Icon name="shield"/>{head && <b>{rulings[judge.effect]}</b>}
-    {scoresOf(judge).map(s => <span className={s.high ? 'hi' : undefined} key={s.name}>{s.name} {s.percent}%</span>)}<span>{modelLabel(judge.model, '')}</span></div>
+    {scoresOf(judge).map(s => <span className={s.high ? 'hi' : undefined} key={s.name}>{s.name} {s.percent}%</span>)}<span>{modelLabel(judge.model)}</span></div>
 }
 const Shield = ({judge}: {judge: Judge}) => <span className="wm" title={[rulings[judge.effect], ...scoresOf(judge).map(s => s.name + ' ' + s.percent + '%')].join('\n')}><Icon name="shield"/></span>
 
@@ -121,7 +121,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
     case 'web': {
       const url = /^https?:/.test(c.target)
       return line(shape, done ? url ? say('웹 읽음') : say('웹에서 찾음') : nameOf(c), url ? siteOf(c.target) : c.target,
-        !url && !!c.pages?.length && say('{n}곳', {n: c.pages.length}), c.model && modelLabel(c.model, ''), lasted(ms))
+        !url && !!c.pages?.length && say('{n}곳', {n: c.pages.length}), c.model && modelLabel(c.model), lasted(ms))
     }
     case 'mcp': {
       const cut = c.target.indexOf('/')

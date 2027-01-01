@@ -75,7 +75,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 		}
 	}
 	models := string(c.call("GET", "/api/models/used", nil, 200))
-	for _, word := range []string{`"model":"claude-sonnet-5-5"`, `"model":"claude-opus-5-5"`, `"model":"claude-haiku-5-5"`, `"transport":"cli","isolation":"theora-srt"`} {
+	for _, word := range []string{`"model":"claude-sonnet-5-5"`, `"model":"claude-opus-5-5"`, `"model":"claude-haiku-5-5"`, `"transport":"cli","subscription":true,"isolation":"theora-srt"`} {
 		if !strings.Contains(models, word) {
 			t.Fatal(models)
 		}
@@ -157,6 +157,10 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	order := c.turnOrder(path)
 	if card.Action != "write" || card.Target != "approved.txt" || !slices.Equal(order, []string{"checking", "tools", "asking", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(card, order, c.streamText(path))
+	}
+	// The lists tell what answers while the first turn still goes on.
+	if got := c.answeredBy(path); !slices.Equal(got, []string{claudeID}) {
+		t.Fatal("what answers in the first turn: ", got)
 	}
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
@@ -271,10 +275,14 @@ func TestCompanyAccountOrder(t *testing.T) {
 	path := c.createWithModel(projectRepo(t), "company-order first", "full", modelTarget("anthropic", "chat"))
 	c.waitReply(events, path, "direct reply")
 	// Claude Code takes any model ID of its company, so the model only the API lists runs on both.
+	type reached struct {
+		Transport    string
+		Subscription bool
+	}
 	var used struct {
 		Models []struct {
 			Provider, Model string
-			Via             []string
+			Via             []reached
 		}
 	}
 	if err := json.Unmarshal(c.call("POST", "/api/models/used/refresh", wire{}, 200), &used); err != nil {
@@ -282,11 +290,27 @@ func TestCompanyAccountOrder(t *testing.T) {
 	}
 	if i := slices.IndexFunc(used.Models, func(m struct {
 		Provider, Model string
-		Via             []string
+		Via             []reached
 	}) bool {
 		return m.Provider == "anthropic" && m.Model == "chat"
-	}); i < 0 || !slices.Equal(used.Models[i].Via, []string{"cli", "direct"}) {
+	}); i < 0 || !slices.Equal(used.Models[i].Via, []reached{{"cli", true}, {"direct", false}}) {
 		t.Fatal(used)
+	}
+	var known struct {
+		Providers []struct {
+			ID string
+			reached
+		}
+	}
+	if err := json.Unmarshal([]byte(rows), &known); err != nil {
+		t.Fatal(err)
+	}
+	ways := map[string]reached{}
+	for _, p := range known.Providers {
+		ways[p.ID] = p.reached
+	}
+	if ways[claudeID] != (reached{"cli", true}) || ways["claude"] != (reached{"direct", true}) || ways["anthropic"] != (reached{"direct", false}) {
+		t.Fatal("how each provider is reached: ", ways)
 	}
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{"anthropic"}}, 400)
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{claudeID, "anthropic"}}, 200)
@@ -294,7 +318,29 @@ func TestCompanyAccountOrder(t *testing.T) {
 	c.waitReply(events, path, "direct reply")
 	next := c.createListedConversation(projectRepo(t), "company-order second", "full", modelTarget("anthropic", "chat"))
 	c.waitReply(events, next, "company claude-cli chat")
+	// Both have the model of the API list, and the lists tell what answered each of them.
+	for path, provider := range map[string]string{path: "anthropic", next: claudeID} {
+		if got := c.answeredBy(path); !slices.Equal(got, []string{provider}) {
+			t.Errorf("%s was answered by %v, want %s", path, got, provider)
+		}
+	}
 	c.call("DELETE", "/api/accounts/"+claudeID, nil, 200)
+}
+
+// answeredBy are the providers that the list of conversations says answered one of them.
+func (c *testConsole) answeredBy(path string) (providers []string) {
+	c.t.Helper()
+	var rows []conversation.ListEntry
+	c.get("/api/conversations", &rows)
+	for _, row := range rows {
+		if !strings.HasSuffix(path, "/"+row.ID) {
+			continue
+		}
+		for _, t := range row.Answered {
+			providers = append(providers, t.Provider)
+		}
+	}
+	return providers
 }
 
 func TestClaudeCLIAccountFallback(t *testing.T) {

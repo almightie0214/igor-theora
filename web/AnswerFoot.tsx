@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Popover } from '@astryxdesign/core/Popover'
 import type { Spent } from './conversation'
 import { compact, duration } from './detail'
+import { useConnection } from './connection'
 import { modelLabel } from './models'
 import { PageLink, siteOf } from './Steps'
 import { say } from './text'
@@ -20,8 +21,8 @@ export function Sources({pages}: {pages: string[]}) {
 const exact = (n: number) => n.toLocaleString()
 /** What a turn took. A model that does not report its tokens leaves them out. */
 export function SpentLine({spent, model}: {spent: Spent; model?: boolean}) {
-  const tokens = spent.new_input + spent.output
-  return <>{model && spent.model && <span className="tm">{modelLabel(spent.model,spent.provider ?? '')} {spent.effort}</span>}
+  const tokens = spent.new_input + spent.output, how = useConnection()(spent.provider)
+  return <>{model && spent.model && <><span className="tm">{modelLabel(spent.model)} {spent.effort}</span>{how && <span className="tm">{how}</span>}</>}
     {spent.ms >= 1000 && <span className="tm">{duration(spent.ms)}</span>}
     {tokens > 0 && <span className="tm" title={[say('새 입력 {n}', {n: exact(spent.new_input)}),say('캐시에서 읽음 {n}', {n: exact(spent.cached_input)}),say('출력 {n}', {n: exact(spent.output)})].join('\n')}>
       {say('토큰 {n}', {n: compact(tokens)})}</span>}</>

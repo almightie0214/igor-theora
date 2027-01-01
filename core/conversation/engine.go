@@ -173,6 +173,7 @@ type live struct {
 	held            *heldTurn         // the turn that a schedule began, nil for a session with a person
 	under           bounds            // what the call at work was let run under
 	loose           string            // the agent that has the turn, when it runs commands of its own
+	running         config.Target     // the model of the agent CLI that has the turn
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool

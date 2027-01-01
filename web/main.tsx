@@ -21,7 +21,7 @@ import { readOver, readScreen, type Screen } from './route'
 import { barring, begin, cover, leftAt, look, readPage, renamed, settle, usePage, visit } from './page'
 import { addTab, blank, frontOf, partOf, go, holdsPanel, inUse, lookOf, pick, reopen, shownTab, shut, type Layout, type Look } from './tabs'
 import { loginNotice, onLoginChange, checkLogin, unsaved } from './login'
-import { type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
+import { type AccountList, type AccountProvider, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, taskEndpoint } from './api'
 import { theme } from './theme'
 import { useZoom } from './useZoom'
 import { Tips } from './Tips'
@@ -68,6 +68,7 @@ import { Schedules } from './Schedules'
 import { Archive, withSides } from './Archive'
 import { Compare } from './Compare'
 import { comparedIn, comparedWith, folded, modelOf } from './compared'
+import { Providers } from './connection'
 import { Rename, Rows, useRows } from './rows'
 import { TokenUsage } from './TokenUsage'
 import { IconButton } from './icons'
@@ -111,6 +112,7 @@ function onVisibility(update: () => void) {
   return () => document.removeEventListener('visibilitychange', update)
 }
 
+const noProviders: AccountProvider[] = []
 const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(conversation) : startOf(start, id)
 /** Names what a side shows as long as it is the same, also when a new conversation gets its number. */
 const sideKey = (route: Screen) => route.conversation || route.id || (route.archive || route.compare ? route.side : draftFor(route).key)
@@ -535,7 +537,7 @@ function App({desktop}: {desktop: boolean}) {
         finding={finding?.chat === conversation ? finding : undefined} setFinding={finding => {setFinding(finding); if (finding) setWide(false)}} jump={jump} jumpAgain={() => setJump(j => j + 1)}
         slot={slot} lowSlot={lowSlot} openCard={id => openCard(side, id)} swap={panel.swap} put={panel.put} follow={panel.follow} navigate={to} lost={panel.lost} tell={tell}/>}</Guard></Under>
   })
-  return <InternationalizationProvider locale={locale} messages={messages}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Leads value={leads}><Rows value={rows.value}>
+  return <InternationalizationProvider locale={locale} messages={messages}><Theme theme={theme} mode={mode}><PreferencesContext value={preferences}><Providers value={accounts?.data?.providers ?? noProviders}><Leads value={leads}><Rows value={rows.value}>
     {desktop && <TitleBar controls={{
       sideVisible, toggleSide:sideVisible ? collapse : openSidebar, find,
       panelOpen: panelShown, togglePanel, panelLabel, panelNews: sideNews,
@@ -610,7 +612,7 @@ function App({desktop}: {desktop: boolean}) {
       <UpdateQuestion/>
     </div>
     <Toast/>
-  </Rows></Leads></PreferencesContext></Theme></InternationalizationProvider>
+  </Rows></Leads></Providers></PreferencesContext></Theme></InternationalizationProvider>
 }
 
 function LoginCheck() {

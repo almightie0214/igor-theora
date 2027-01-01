@@ -72,6 +72,12 @@ func IsCLI(id string) bool {
 	return p.Command != "" || strings.HasPrefix(id, "acp:")
 }
 
+// BySubscription tells whether a subscription pays for the provider's calls: one that Theora signs in to itself, or that
+// of an official CLI. An agent that a person wrote down signs in on its own, so what pays for it is not known.
+func (p Provider) BySubscription() bool {
+	return IsSubscription(p.ID) || p.Command != "" && !strings.HasPrefix(p.ID, "acp:")
+}
+
 func (p Provider) MultiAccount() bool {
 	return p.Command == "" || p.ID == "claude-cli" || p.ID == "codex-cli"
 }

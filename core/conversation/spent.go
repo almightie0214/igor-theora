@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -36,6 +37,12 @@ func (s *Spent) add(u codex.Usage) {
 
 func (s *Spent) answeredBy(model config.Target) {
 	s.Provider, s.Model, s.Effort = model.Provider, model.Model, model.Effort
+}
+
+// answers is what answers in the turn at work, empty before anything did. An agent CLI has the turn from its start, for it
+// gives one response for all of it. Callers hold l.mu.
+func (l *live) answers() config.Target {
+	return cmp.Or(l.running, config.Target{Provider: l.turn.Provider, Model: l.turn.Model, Effort: l.turn.Effort})
 }
 
 // spend stores the usage of one response and counts it in the turn.

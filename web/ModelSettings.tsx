@@ -6,7 +6,8 @@ import { InnerPage, OpenRow } from './Setting'
 import { innerPath, settingRows } from './settingRows'
 import { useRead } from './useRead'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
-import { byCompany, checkUsedModels, connections, UsedModels, useUsedModels, type UsedModel } from './UsedModels'
+import { connectionOf } from './connection'
+import { byCompany, checkUsedModels, UsedModels, useUsedModels, waysTo, type UsedModel } from './UsedModels'
 import { ModelList } from './ChatModel'
 import { modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './models'
 import './models.css'
@@ -109,9 +110,8 @@ function RolePick({role, label, used, failure, targets, original, choose, childr
   const [open,setOpen] = useState(false)
   const held = (m: UsedModel) => targets.some(t => sameModel(t,m) && !(original && sameModel(t,original)))
   const list = () => <ModelList recent={[]} groups={byCompany(used!, m => !!original && sameModel(original,m)).map(g => ({...g, rows:g.models.map(({model:m,same}) => ({
-    id:m.provider+'/'+m.model, name:modelLabel(m.model,m.provider), title:m.model, on:!!original && same.some(s => sameModel(original,s)),
-    // The judge asks APIs only, so how a model connects says nothing there.
-    side:[role !== 'judge' && connections(same), shortWindow(m.context_window)].filter(Boolean).join(' · '),
+    id:m.provider+'/'+m.model, name:modelLabel(m.model), title:m.model, on:!!original && same.some(s => sameModel(original,s)),
+    side:[waysTo(same,role === 'judge').join(', '), shortWindow(m.context_window)].filter(Boolean).join(' · '),
     off:same.some(held) ? say('이미 이 역할에 있는 모델입니다') : undefined,
     run:() => {setOpen(false); choose(m)},
   }))}))}/>
@@ -123,7 +123,7 @@ function RolePick({role, label, used, failure, targets, original, choose, childr
 /** What the line of a role says of its models: the first, and how many come after it. auto: those that fill it while it is empty. */
 function short(role: Role, targets: Target[], auto: Target[] = []): string {
   if (!targets.length) return auto.length ? say('자동 · {models}', {models: short(role,auto)}) : emptyHint[role] ?? noTask
-  const first = modelLabel(targets[0].model,targets[0].provider)
+  const first = modelLabel(targets[0].model)
   return targets.length > 1 ? say('{name} 외 {n}개', {name: first, n: targets.length - 1}) : first
 }
 const noTask = say('없으면 Task를 돌릴 수 없음')
@@ -131,7 +131,7 @@ const noTask = say('없으면 Task를 돌릴 수 없음')
 /** What fills a role that the person left empty, in the order it is tried. */
 function AutoModels({targets, providers, go}: {targets: Target[]; providers: AccountProvider[]; go: (address: string) => void}) {
   return <><p className="s-note">{say('연결한 회사마다 모델 하나씩 저절로 채웠습니다. 새 버전이 나오면 따라갑니다.')}{' '}<button type="button" className="s-text" onClick={() => go('/settings/accounts#companies')}>{say('순서와 주력 모델 바꾸기')}</button></p>
-    {targets.map((t,i) => <div className="s-row" key={t.provider+'/'+t.model}><span className="model-order">{i+1}</span><span className="s-name" title={t.model}>{modelLabel(t.model,t.provider)}</span>
+    {targets.map((t,i) => <div className="s-row" key={t.provider+'/'+t.model}><span className="model-order">{i+1}</span><span className="s-name" title={t.model}>{modelLabel(t.model)}</span>
       <small className="s-end">{[providers.find(p => p.id === t.provider)?.name || t.provider,t.effort].filter(Boolean).join(' · ')}</small></div>)}</>
 }
 
@@ -165,6 +165,8 @@ function ModelGroup({role, targets, auto, alone, go, providers, models, used, us
     <div>{targets.map((t,i) => {
       const model = models.find(m => sameModel(m,t))
       const provider = providers.find(p => p.id === t.provider)
+      // Every account of the company tries the model, so the row tells of all that can answer it.
+      const own = used?.find(m => sameModel(m,t)), ways = own ? waysTo([own],role === 'judge') : provider ? [connectionOf(provider)] : []
       const size = t.context_window || providerWindow(model)
       const problem = role === 'judge' && problems?.[t.provider+'/'+t.model] || skipped?.[t.provider+'/'+t.model]
       const prefix = say('{label} {n}번째', {label, n: i+1}) + ' '
@@ -173,7 +175,7 @@ function ModelGroup({role, targets, auto, alone, go, providers, models, used, us
       }
       const tiers = model?.service_tiers?.filter(v => v && v !== 'default') ?? []
       const fast = t.service_tier === 'priority'
-      const sizeLabel = say('{name} 컨텍스트 크기 지정', {name: modelLabel(t.model,t.provider)})
+      const sizeLabel = say('{name} 컨텍스트 크기 지정', {name: modelLabel(t.model)})
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+say('순서 변경')} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
@@ -181,7 +183,7 @@ function ModelGroup({role, targets, auto, alone, go, providers, models, used, us
           label={prefix+say('우선 처리')} title={fast ? say('우선 처리 · 누르면 기본') : say('기본 · 누르면 우선 처리')}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
         <RolePick {...pick} original={t} choose={m => choose(m,t)}>{trigger => <button className="model-pick" title={(provider?.name || t.provider)+' · '+say('{name} 모델 바꾸기', {name: t.model})} {...trigger}>
-          <b>{modelLabel(t.model,t.provider)}</b><span>{provider?.name || t.provider}{provider?.transport === 'cli' ? ' · CLI' : ' · API'}</span></button>}</RolePick>
+          <b>{modelLabel(t.model)}</b><span>{[provider?.group_name || provider?.name || t.provider,...ways.length ? [ways.join(', ')] : []].join(' · ')}</span></button>}</RolePick>
         <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={provider?.transport === 'cli' || t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => resize(t)}
@@ -203,7 +205,7 @@ function ContextDialog({target, model, close, save}: {
   const digits = value.replace(/[,\s_]/g,'')
   const size = Number(digits)
   const valid = /^\d+$/.test(digits) && Number.isSafeInteger(size) && size > 0
-  return <SettingsDialog title={say('{name} 컨텍스트 크기', {name: modelLabel(target.model,target.provider)})} close={close} footer={<>
+  return <SettingsDialog title={say('{name} 컨텍스트 크기', {name: modelLabel(target.model)})} close={close} footer={<>
     <button className="s-text" onClick={() => save()}>{say('provider 값으로')}</button>
     <button className="s-text" onClick={close}>{say('취소')}</button>
     <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>{say('저장')}</button>

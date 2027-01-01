@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { conversationEndpoint, conversationPath, request } from './api'
 import { Dot, states, type Item } from './attention'
-import { comparedWith, conversationCount, effortOf, folded, modelOf } from './compared'
+import { Answered } from './Answered'
+import { answersOf, comparedWith, conversationCount, folded, modelOf } from './compared'
 import { changesPath } from './comparison'
 import type { Item as Said } from './conversation'
 import { compact } from './detail'
@@ -76,12 +77,12 @@ export function Compare({first, around, shown, navigate, pair}: {
       {pair && two.length === 2 && <button type="button" className="btn" onClick={() => pair(conversationPath(two[0]), conversationPath(two[1]))}><Icon name="cols"/>{say('나란히 보기')}</button>}
       {done.length > 1 && <button type="button" className="btn" disabled={!!making} onClick={() => void readying(done, judge)}>{say('견줘 달라고 하기')}</button>}</div>
     {words && <div className="told priv">{words.text ? withSecrets(words.text) : say('붙인 것 {n}개', {n: words.files?.length ?? 0})}</div>}
-    {around.phone ? <div className="cards">{rows.map(i => <section key={i.id} data-place={conversationPath(i.id)}><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<b>{modelOf(i.chat!)}</b><span className="dim">{effortOf(i.chat!)}</span></div>
+    {around.phone ? <div className="cards">{rows.map(i => <section key={i.id} data-place={conversationPath(i.id)}><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<b><Answered by={answersOf(i.chat!)} efforts/></b></div>
       {facts(i, standing(i))}{says(i)}<div className="acts">{changes(i, 'btn')}{choose(i)}</div></section>)}</div>
     : <table><thead><tr>{pair && <th/>}<th>{say('모델#열')}</th><th>{say('바뀐 것')}</th><th className="n">{say('걸린 시간')}</th><th className="n">{say('토큰#열')}</th>{costs && <th className="n">{say('값#돈')}</th>}<th className="last">{say('마지막 답')}</th><th/></tr></thead>
       <tbody>{rows.map(i => <tr key={i.id} data-place={conversationPath(i.id)}>
         {pair && <td><input type="checkbox" checked={two.includes(i.id)} aria-label={say('{name} 고르기', {name: modelOf(i.chat!)})} onChange={e => setPicked(e.target.checked ? [...two.slice(-1), i.id] : two.filter(id => id !== i.id))}/></td>}
-        <td><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<button type="button" className="link" onClick={() => open(i)}>{modelOf(i.chat!)}</button><span className="dim">{effortOf(i.chat!)}</span></div>{facts(i)}</td>
+        <td><div className="name">{i.at.state === 'seen' ? <i className="dot none"/> : <Dot at={i.at}/>}<button type="button" className="link" onClick={() => open(i)}><Answered by={answersOf(i.chat!)} efforts/></button></div>{facts(i)}</td>
         <td>{changes(i)}</td><td className="n"><Took item={i}/></td><td className="n">{tokens(i) > 0 && compact(tokens(i))}</td>{costs && <td className="n">{cost(i.id)}</td>}
         <td>{says(i)}</td><td className="act">{choose(i)}</td></tr>)}</tbody></table>}
     {chosen && <PullWindow of={chosen} others={comparedWith(around.conversations, chosen)} navigate={navigate} close={() => setPulling('')}/>}

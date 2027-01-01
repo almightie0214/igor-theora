@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import { keyFor, tip } from './actions'
 import { conversationEndpoint, conversationPath, errorText, projectName, request, taskPath, type AccountList, type Project } from './api'
 import { byLatest, byWait, Dot, shows, states, type Attentions, type Item } from './attention'
-import { comparePath, conversationCount, membersOf, modelOf } from './compared'
+import { Answered, useAnswers } from './Answered'
+import { answersOf, comparePath, conversationCount, membersOf, modelOf } from './compared'
 import { useChatError } from './ChatError'
 import type { Target } from './ChatModel'
 import type { View } from './conversation'
@@ -164,7 +165,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
   inert: boolean; /** What runs by itself, which stands here instead of the rows while it is asked for. */ schedules: ReactNode; children: ReactNode
 }) {
-  const {renaming, picks} = useContext(Rows)
+  const {renaming, picks} = useContext(Rows), named = useAnswers()
   const main = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => main.current?.focus(), [])
@@ -185,7 +186,8 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const running = (i: Item) => i.kids.map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: shows(live, t)})).filter(t => t.at.state === 'work')
   const value = (i: Item, column: Column) => column === 'title' ? i.title : column === 'project' ? project(i) : column === 'model' ? model(i) : i.members ? 0 : column === 'time' ? took(i, Date.now()) : tokens(i)
   const project = ({chat, repo}: Item) => chat?.playground ? say('플레이그라운드') : repo && projectName(projects, repo)
-  const model = ({chat, task, members}: Item) => members ? conversationCount(members.length) : chat ? modelOf(chat) : task?.model ? modelLabel(task.model, '') : ''
+  const model = ({chat, task, members}: Item) => members ? conversationCount(members.length) : chat ? modelOf(chat) : task?.model ? modelLabel(task.model) : ''
+  const answers = ({chat, task, members}: Item) => members ? [] : chat ? answersOf(chat) : task?.model ? [{provider: task.provider ?? '', model: task.model, effort: ''}] : []
   function compare(a: Item, b: Item) {
     const [x, y] = [value(a, by as Column), value(b, by as Column)]
     return way * (typeof x === 'number' ? x - (y as number) : x.localeCompare(y as string))
@@ -270,7 +272,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
             {!shut && rows.map(({item, under}) => <Fragment key={item.id}>
               <Row item={item} open={holds(item)} press={toggle(item)}>
                 <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
-                <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount">{!item.members && <Took item={item}/>}</td><td className="c amount">{!item.members && tokens(item) > 0 && compact(tokens(item))}</td>
+                <td className="c"><span className="priv">{project(item)}</span></td><td className="c by" title={answers(item).length > 1 ? named(answers(item)).map(a => a.name + ' ' + a.how).join('\n') : undefined}>{item.members ? model(item) : <Answered by={answers(item)}/>}</td><td className="c amount">{!item.members && <Took item={item}/>}</td><td className="c amount">{!item.members && tokens(item) > 0 && compact(tokens(item))}</td>
                 <td className={'says' + code(item.at)}><span className="priv">{item.at.line}</span></td></Row>
               {item.id === open && !item.members && <tr className="unfolded"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>

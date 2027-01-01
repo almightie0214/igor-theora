@@ -2,8 +2,8 @@ import {expect,it,vi} from 'vitest'
 import {button,element,open,reply,sendEvent,setWidth} from './console_fixture'
 
 it.each([
-  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 한도','anthropic','Anthropic'],
-  ['codex-cli','Codex','agent','Codex · 구독 한도 · 에이전트 자체 격리','openai','OpenAI'],
+  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 · CLI','anthropic','Anthropic'],
+  ['codex-cli','Codex','agent','Codex · 구독 · CLI · 에이전트 자체 격리','openai','OpenAI'],
 ])('%s 구독을 추가하고 격리·한도·계정별 순서와 제거를 표시한다', async (id,name,isolation,label,group,group_name) => {
   const accounts=[id]
   reply('/api/accounts',(req:RequestInit)=>{
@@ -12,7 +12,7 @@ it.each([
       accounts.push(id+'-2')
       return Response.json({ok:true})
     }
-    return Response.json({providers:[{id,name,transport:'cli',isolation,multi_account:true,group,group_name}],
+    return Response.json({providers:[{id,name,transport:'cli',subscription:true,isolation,multi_account:true,group,group_name}],
       accounts:accounts.map(account=>({account,provider:id,kind:'cli',logged_in:true,credits:'10',windows:[{label:'5시간',remaining_percent:35}]}))})
   })
   reply('/api/accounts/refresh',{errors:{}})
@@ -24,7 +24,6 @@ it.each([
   await open('/settings/accounts')
   await element(`.company[aria-label="${group_name}"] .s-account`,label)
   await element('.s-account','잔액 10')
-  await element('.s-account','구독 한도')
   await element('.qbar','35% 남음')
   ;(await button('계정 추가')).click()
   ;(await element('dialog .provider-pick',group_name)).click()

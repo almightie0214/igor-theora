@@ -107,6 +107,7 @@
 .flow{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 12px;font-size:13px;color:var(--soft)}
 .flow>svg.i{color:var(--muted)}
 .flow>span{flex:none;max-width:100%;overflow-wrap:anywhere}
+.flow>span .dim{white-space:nowrap}
 .flow .hi{color:var(--err)}
 .flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1,6 +1,7 @@
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
 import { accountTitle, conversationEndpoint, errorText, request, type AccountList } from './api'
 import type { Item, ToolCall } from './conversation'
+import { useConnection } from './connection'
 import { compact } from './detail'
 import { Icon } from './icons'
 import { modelLabel } from './models'
@@ -46,7 +47,8 @@ const reasons: Record<string,string> = {quota: say('한도'), auth: say('로그�
 /** Another account answers from here on. */
 export function Switched({item, accounts}: {item: Item; accounts?: AccountList}) {
   const {from,to,kind,window} = item.switched!
-  const name = (at: typeof from) => from.account === to.account ? modelLabel(at.model,at.provider) : <span className="priv">{accountTitle(accounts,at)}</span>
+  const connection = useConnection(), moved = connection(from.provider) !== connection(to.provider)
+  const name = (at: typeof from) => <>{from.account === to.account ? modelLabel(at.model) : <span className="priv">{accountTitle(accounts,at)}</span>}{moved && <>{' '}<span className="dim">{connection(at.provider)}</span></>}</>
   const why = window ? say('{window} 한도', {window}) : kind && (reasons[kind] || say('요청 실패'))
   return <div className="flow"><Icon name="swap"/><span>{name(from)} → {name(to)}</span>{why && <span className="dim">{why}</span>}</div>
 }

@@ -95,6 +95,10 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	}
 	req.reply <- testdir.CallReply("ask_human", "questions", cardQuestions())
 	path := s.chatAskPath("ask_human")
+	// The lists tell what answers while the first turn still goes on.
+	if got, chosen := s.answeredBy(s.path), s.view(s.path).Model.Provider; !slices.Equal(got, []string{chosen}) {
+		t.Fatalf("what answers in the first turn: %v, want %s", got, chosen)
+	}
 	if list := s.atWork(); len(list) != 1 || list[0].Kind != "ask" || list[0].Line != "어떤 표지로 할까요?" {
 		t.Fatalf("work while it asks: %+v", list)
 	}

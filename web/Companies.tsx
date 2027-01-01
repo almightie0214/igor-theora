@@ -61,7 +61,7 @@ export function Companies({shown, auto, models, save, rows}: {shown: Company[]; 
         {judge ? <small>{say('판정 전용')}</small> : own?.main ? <select className="s-quiet" aria-label={say('{name} 주력 모델', {name})} title={say('새 대화와 비어 있는 역할을 이 모델로 채웁니다')} value={key(own.main)} onChange={e => {
           const main = own.models.find(m => key(m) === e.target.value)!
           save({group, main}, {companies: auto.companies.map(c => c.group === group ? {...c, main} : c)})
-        }}>{own.models.map(m => <option key={key(m)} value={key(m)}>{modelLabel(m.model, m.provider)}</option>)}</select> : own && <small>{missing(company)}</small>}</div>
+        }}>{own.models.map(m => <option key={key(m)} value={key(m)}>{modelLabel(m.model)}</option>)}</select> : own && <small>{missing(company)}</small>}</div>
       <div className="company-accounts">{rows(company)}</div>
     </div>
   }
@@ -78,7 +78,7 @@ export function Ready({auto, shown, start, go}: {auto: Auto; shown: Company[]; s
   if (!own || !checks) return null
   return <div className="ready"><div><b>{wrong.length ? say('대화하기 전에 고칠 것이 있습니다') : say('준비가 끝났습니다')}</b>
     {wrong.map(c => <small key={c.name} role="alert">{(c.name === 'git' ? 'Git' : say('샌드박스')) + ': ' + c.problem}</small>)}
-    {!wrong.length && <small>{say('첫 대화의 모델은 {company} {model}입니다. 계정은 언제든 더할 수 있습니다.', {company: shown.find(c => c.group === own.group)?.name ?? own.group, model: modelLabel(own.main!.model, own.main!.provider)})}</small>}</div>
+    {!wrong.length && <small>{say('첫 대화의 모델은 {company} {model}입니다. 계정은 언제든 더할 수 있습니다.', {company: shown.find(c => c.group === own.group)?.name ?? own.group, model: modelLabel(own.main!.model)})}</small>}</div>
     {wrong.length > 0 && <button type="button" className="btn" onClick={() => go(innerPath('checks'))}>{say('점검 결과')}</button>}
     <button type="button" className={wrong.length ? 'btn' : 'btn primary'} onClick={start}>{say('첫 대화 시작')}</button></div>
 }

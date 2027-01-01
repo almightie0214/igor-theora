@@ -28,8 +28,16 @@ type consoleAccount struct {
 	err       error               // what AuthError says
 }
 
-type accountProvider struct {
+// connection is how a provider is reached: directly or through a CLI, and whether a subscription pays for its calls.
+type connection struct {
 	Transport    string `json:"transport"`
+	Subscription bool   `json:"subscription"`
+}
+
+func connectionOf(p codex.Provider) connection { return connection{p.Transport(), p.BySubscription()} }
+
+type accountProvider struct {
+	connection
 	MultiAccount bool   `json:"multi_account"`
 	Isolation    string `json:"isolation"`
 	ID           string `json:"id"`
@@ -88,7 +96,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 		list.ConsoleError = err.Error()
 	}
 	for _, p := range registry {
-		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
+		list.Providers = append(list.Providers, accountProvider{connection: connectionOf(p), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
 			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly, ByAddress: p.ByAddress})
 	}
 	return list, nil

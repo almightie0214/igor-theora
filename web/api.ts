@@ -15,6 +15,7 @@ export interface UsageTotals {
   unknown?: number
   cli?: number
   subscriptions?: number
+  agents?: number
   host_cli?: number
   calls: number
   input: number
@@ -52,8 +53,9 @@ export interface Task {
   round: number
   intervention_stage: string | null
   usage: UsageTotals
-  /** The model it used last. */
+  /** The model it used last, and the provider that reached it. */
   model?: string
+  provider?: string
   elapsed_ms: number
   /** Only in the list of live Tasks. */
   attention?: Attention
@@ -105,7 +107,7 @@ export function accountTitle(list: AccountList | undefined, at: {provider: strin
 export const projectName = (projects: Project[], repo: string) => projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || say('플레이그라운드')
 export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구독') : id === 'codex' ? say('ChatGPT 구독') : ''
 
-export interface AccountProvider { /** A new account is connected by the address, not by this name. */ by_address?: boolean; multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountProvider { /** A new account is connected by the address, not by this name. */ by_address?: boolean; multi_account?: boolean; transport?: 'cli'|'direct'; subscription?: boolean; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 type ModelName = {provider: string; model: string}
 /** What Theora picks by itself: the companies in the order they are tried, each with its main model and those it can be. */
 export interface Auto { companies: {group: string; main?: ModelName; models: ModelName[]}[] }

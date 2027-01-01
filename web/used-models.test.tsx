@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, choices as options, choose, conversation, element, open, openRole, reply, sendEvent, write } from './console_fixture'
+import { button, choices as options, choose, conversation, element, open, openRole, reply, sendEvent, stamp, task, taskDetails, write } from './console_fixture'
 
 const choices = [
   {provider:'custom:local',model:'spring',used:true,context_window:200000,efforts:['low']},
@@ -64,31 +64,31 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   const claude = {provider:'claude-cli',model:'claude-sonnet-5-5',effort:''}
   const saves: unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => { saves.push(JSON.parse(String(options.body))); return Response.json({}) })
-  reply('/api/models/used',list([{...target,transport:'cli',used:true,efforts:null},{...claude,transport:'cli',isolation:'theora-srt',used:true,efforts:null}]))
+  reply('/api/models/used',list([{...target,transport:'cli',subscription:true,used:true,efforts:null},{...claude,transport:'cli',subscription:true,isolation:'theora-srt',used:true,efforts:null}]))
   await open(conversation({model:target}))
   await button('대화 모델: gemini 4 hydrogen')
   const rows = await options('대화 모델')
   expect(names(rows)).toEqual(['gemini 4 hydrogen','gemini 4 hydrogen','claude sonnet 5.5'])
-  expect(rows[1].title).toContain('CLI · 에이전트 자체 격리')
-  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · CLI')
+  expect(rows[1].title).toContain('구독 · CLI · 에이전트 자체 격리')
+  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · CLI')
   rows[2].click()
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   // Every account of a company tries a model any of its providers lists, so the list shows it once under the company.
   const company = {group:'openai',group_name:'OpenAI',used:true,efforts:['low'],context_window:100000}
-  reply('/api/models/used',list([{provider:'codex-cli',model:'astra',transport:'cli',isolation:'agent',...company},
+  reply('/api/models/used',list([{provider:'codex-cli',model:'astra',transport:'cli',subscription:true,isolation:'agent',...company},
     {provider:'openai',model:'astra',transport:'direct',...company},{provider:'openai',model:'chat',transport:'direct',...company}]))
   await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
   const merged = await options('대화 모델')
   expect(names(merged)).toEqual(['astra','astra','chat'])
-  expect(merged[1].title).toContain('API·CLI')
+  expect(merged[1].title).toBe('openai/astra · 구독 · CLI, API · 직접 연결')
 })
 
 it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async () => {
   const target = {provider:'codex-cli',model:'astra',effort:'high'}
-  const model = {...target,transport:'cli',isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
+  const model = {...target,transport:'cli',subscription:true,isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
   reply('/api/models',[model])
-  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',subscription:true,isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
@@ -104,7 +104,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   await openRole('구현자')
   ;(await button('구현자 모델 추가')).click()
   ;(await element('.pick-pop [role="option"]','astra')).click()
-  await element('.model-pick','Codex · CLI')
+  await element('.model-pick','OpenAI · 구독 · CLI')
   ;(await button('구현자 1번째 우선 처리')).click()
   await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
 })
@@ -123,7 +123,7 @@ it('주소가 바뀐 대화는 같은 모델을 다시 골라야 하며 실측�
 
 it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이고, 그 모델을 받는 모든 연결을 함께 켜고 끈다', async () => {
   // Claude Code names its models as the company does and takes any of them, so every row runs on both.
-  const company = {group:'anthropic',group_name:'Anthropic',efforts:['low'],via:['cli','direct']}
+  const company = {group:'anthropic',group_name:'Anthropic',efforts:['low'],via:[{transport:'cli',subscription:true},{transport:'direct',subscription:false}]}
   const models = [
     {provider:'anthropic',model:'claude-opus-5-5',transport:'direct',used:true,context_window:1000000,...company},
     {provider:'claude-cli',model:'claude-opus-5-5',transport:'cli',isolation:'theora-srt',used:true,...company},
@@ -145,7 +145,7 @@ it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이�
   const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
   pick.click()
   const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
-  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5API·CLI','claude fable 5API·CLI']))
+  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5구독 · CLIAPI · 직접 연결','claude fable 5구독 · CLIAPI · 직접 연결']))
   expect(document.querySelector('.um-item .num')?.textContent).toBe('1M')
   document.querySelector<HTMLInputElement>('.um-item input')!.click()
   await vi.waitFor(() => expect(saves).toEqual([{models:[{provider:'anthropic',model:'claude-opus-5-5'},{provider:'claude-cli',model:'claude-opus-5-5'}],used:false}]))
@@ -250,6 +250,45 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   again.click()
   await vi.waitFor(() => expect(document.querySelector('.model-settings [role="alert"]')).toBeNull())
   expect(lookUp).toHaveBeenCalledTimes(1)
+})
+
+it('답한 모델을 연결과 상관없이 같은 이름으로 보이고, 구독인지 API인지와 직접 연결인지 CLI인지를 함께 적는다', async () => {
+  const anthropic = {group:'anthropic',group_name:'Anthropic'}, openai = {group:'openai',group_name:'OpenAI'}
+  reply('/api/accounts',{accounts:[{provider:'claude',account:'claude',logged_in:true},{provider:'anthropic',account:'anthropic',logged_in:true}],providers:[
+    {id:'claude-cli',name:'Claude Code',transport:'cli',subscription:true,...anthropic},{id:'claude',name:'Claude',transport:'direct',subscription:true,...anthropic},
+    {id:'anthropic',name:'Anthropic',transport:'direct',subscription:false,key:true,...anthropic},{id:'codex',name:'ChatGPT (codex)',transport:'direct',subscription:true,...openai},
+    {id:'openai',name:'OpenAI',transport:'direct',subscription:false,key:true,...openai},{id:'acp:local',name:'local',transport:'cli',subscription:false,group:'acp:local',group_name:'local'}]})
+  const opus = (provider: string) => ({provider,model:'claude-opus-5-6',effort:'max'}), astra = (provider: string) => ({provider,model:'gpt-6.3-astra',effort:'high'})
+  // A company lists a model once, so the one that was chosen names a provider that need not be the one that answers.
+  const chosen = {model:opus('anthropic')}
+  conversation({id:'new',title:'Not answered',...chosen})
+  conversation({id:'subscription',title:'By subscription',...chosen,answered:[opus('claude')]})
+  conversation({id:'both',title:'Went on with a key',...chosen,answered:[opus('claude'),opus('anthropic')]})
+  conversation({id:'others',title:'Two models',...chosen,answered:[opus('claude-cli'),astra('codex')]})
+  conversation({id:'agent',title:'An agent',model:astra('acp:local'),answered:[astra('acp:local')]})
+  taskDetails({summary:{...task,model:'gpt-6.3-astra',provider:'openai'}})
+  const spent = {ms:0,new_input:0,cached_input:0,output:0}
+  const path = conversation({...chosen,answered:[opus('claude'),opus('anthropic')],items:[
+    {id:1,kind:'human',seq:1,text:'Dig.',recorded_at:stamp},{id:2,kind:'assistant',text:'Dug.',recorded_at:stamp},{id:3,kind:'done',recorded_at:stamp,spent:{...spent,...opus('claude')}},
+    {id:4,kind:'human',seq:2,text:'Sow.',recorded_at:stamp},{id:5,kind:'switch',recorded_at:stamp,switched:{from:{...opus('claude'),account:'claude'},to:{...opus('anthropic'),account:'anthropic'},kind:'quota'}},
+    {id:6,kind:'assistant',text:'Sown.',recorded_at:stamp},{id:7,kind:'done',recorded_at:stamp,spent:{...spent,...opus('anthropic')}}]})
+  await open('/now')
+  await element('.nr','Two models')
+  const shown = Object.fromEntries(Array.from(document.querySelectorAll('.nr'),row => [row.querySelector('.nmb')!.textContent,row.querySelectorAll('td')[2].textContent]))
+  expect(shown).toEqual({
+    'Not answered':'claude opus 5.6',
+    'By subscription':'claude opus 5.6 구독 · 직접 연결',
+    'Went on with a key':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
+    'Two models':'claude opus 5.6 구독 · CLI, gpt 6.3 astra 구독 · 직접 연결',
+    'An agent':'gpt 6.3 astra CLI',
+    'T-12 Harvest report':'gpt 6.3 astra API · 직접 연결',
+    'Spring planting':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
+  })
+  await open(path)
+  await element('.msg','Sown.')
+  const feet = Array.from(document.querySelectorAll('.chat .told-of'),foot => Array.from(foot.querySelectorAll('.tm'),fact => fact.textContent)).filter(facts => facts.length)
+  expect(feet).toEqual([['claude opus 5.6 max','구독 · 직접 연결'],['claude opus 5.6 max','API · 직접 연결']])
+  expect((await element('.chat .flow','→')).textContent).toBe('Anthropic claude 구독 · 직접 연결 → Anthropic anthropic API · 직접 연결한도')
 })
 
 it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 펼친 자리에 원인을 보인다', async () => {

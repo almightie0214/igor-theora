@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { accountName, errorText, request, subscriptionName, type Account, type AccountList, type AccountProvider } from './api'
 import { AccountDialog, type AddStep } from './AccountDialog'
 import { Companies, companiesOf, Ready, useAuto } from './Companies'
+import { connectionOf } from './connection'
 import { BalanceDialog, balanceConnection } from './ConsoleLogins'
 import { customProvidersPath, endpointKind, endpointPlace, ownName, type CustomEndpoint } from './CustomProviders'
 import { Icon, IconButton } from './icons'
@@ -48,7 +49,7 @@ function AccountIdentity({account:a, provider, endpoint, organization, refresh}:
   const [error,setError] = useState('')
   const [visible,setVisible] = useState(false)
   const label = ownName(accountName(a))
-  const kind = a.kind === 'subscription' ? say('{name} · 직접 연결', {name: subscriptionName(a.provider)}) : a.kind === 'cli' ? (endpoint ? '' : say('구독 한도')) : a.kind === 'no_key' ? say('키 없음') : a.kind === 'service_account' ? say('서비스 계정') : say('API 키')
+  const kind = a.kind === 'subscription' ? say('{name} · 직접 연결', {name: subscriptionName(a.provider)}) : a.kind === 'cli' ? (endpoint ? '' : connectionOf(provider)) : a.kind === 'no_key' ? say('키 없음') : a.kind === 'service_account' ? say('서비스 계정') : say('API 키')
   // A company shows its providers' accounts together, so each row names how it connects.
   const via = !endpoint && a.kind !== 'subscription' && (provider.name !== provider.group_name || provider.transport === 'cli') ? provider.name : ''
   const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !endpoint ? say('에이전트 자체 격리') : ''

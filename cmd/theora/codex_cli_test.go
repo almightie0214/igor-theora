@@ -87,7 +87,7 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 	c.listChatModels()
 	for _, endpoint := range []string{"/api/models", "/api/models/used"} {
 		models := string(c.call("GET", endpoint, nil, 200))
-		for _, part := range []string{`"transport":"cli","isolation":"agent"`, `"model":"astra"`, `"model":"second"`, `"efforts":["low","high"]`, `"service_tiers":["priority"]`} {
+		for _, part := range []string{`"transport":"cli"`, `"isolation":"agent"`, `"model":"astra"`, `"model":"second"`, `"efforts":["low","high"]`, `"service_tiers":["priority"]`} {
 			if !strings.Contains(models, part) {
 				t.Fatal(models)
 			}

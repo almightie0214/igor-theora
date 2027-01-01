@@ -10,7 +10,7 @@ import { priceWords } from './Prices'
 import { until, useNow, type QuotaWindow } from './Quota'
 import { ChoiceList, SearchList, type Found } from './SearchList'
 import { showTip } from './Tips'
-import { byCompany, checkUsedModels, companyOf, connections, useUsedModels, type CompanyModel, type UsedModel } from './UsedModels'
+import { byCompany, checkUsedModels, companyOf, useUsedModels, waysTo, type CompanyModel, type UsedModel } from './UsedModels'
 import { say } from './text'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
@@ -24,7 +24,7 @@ export const asTarget = (m: UsedModel, effort = 'medium'): Target => ({provider:
 export const offered = (m: UsedModel) => m.used && !m.judge_only && (m.transport === 'cli' || !!m.context_window)
 
 export const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
-export const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model, m.provider)})
+export const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model)})
 /** Why a model cannot answer while a conversation only reads. */
 export const looseModel = (models: UsedModel[], target?: Target) => {
   const model = target && models.find(m => key(m) === key(target))
@@ -72,8 +72,8 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   const known = current?.efforts ?? []
   const target = (m: UsedModel) => asTarget(m, value?.effort)
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
-    id: place + key(m), name: modelLabel(m.model, m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
-    title: [key(m), connections(same), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
+    id: place + key(m), name: modelLabel(m.model), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
+    title: [key(m), waysTo(same).join(', '), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
     off: reads && !isHeld(m) ? whyLoose(m) : undefined,
     run: () => save(target(m)),
   })
@@ -171,7 +171,7 @@ export function ChatModel({value: chosen, models, conversations, accounts, disab
   useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort')), compare: !disabled && compare})
   useOffers(() => disabled ? [] : groups.flatMap(g => g.rows.map((r): Found => ({...r, id: 'model:' + r.id, icon: 'cube', name: say('모델: {name}', {name: r.name}), side: g.name, on: undefined}))))
   return <>
-    <Pick label={say('대화 모델')} value={value ? modelLabel(value.model, value.provider) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
+    <Pick label={say('대화 모델')} value={value ? modelLabel(value.model) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
       <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/>
       {compare && <div className="pick-foot"><button type="button" className="pick-row" onClick={() => {setOpen(''); compare()}}><Icon name="cols"/><span className="ell">{say('여러 모델로 비교…')}</span></button></div>}</Pick>
     {!!warning.length && <button type="button" className="limdot" aria-label={warning.join(', ')} title={warning.join('\n')}

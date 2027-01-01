@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -62,6 +63,11 @@ func TestClaudeSubscription(t *testing.T) {
 	path := c.createWithModel(repo, "Read title.txt", "full", modelTarget("claude", "chat"))
 	c.waitReply(events, path, accountTitle)
 	checkClaudeWindows(t, c, 75)
+	var usage store.UsageReport
+	c.get("/api/usage?by=model", &usage)
+	if u := usage.Total; u.Calls == 0 || u.Subscriptions != u.Calls || u.CLI != 0 {
+		t.Fatalf("calls that the subscription pays: %+v", u)
+	}
 	c.call("POST", "/api/accounts", wire{"provider": "anthropic", "key": "direct-key"}, 200)
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{"anthropic", "claude"}}, 200)
 	c.call("DELETE", "/api/accounts/claude", nil, 200)

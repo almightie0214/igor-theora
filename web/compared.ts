@@ -1,18 +1,13 @@
 import { byState, type Item } from './attention'
 import { living, type Conversation, type LiveConversation } from './conversation'
-import { modelLabel, sameModel } from './models'
+import { modelLabel } from './models'
 import { say } from './text'
 
 export const comparePath = (first: string) => '/compare/' + encodeURIComponent(first)
-const modelsOf = ({answered, model}: LiveConversation) => answered?.length ? answered : [model]
-export const modelOf = (chat: LiveConversation) => modelsOf(chat).map(m => {
-  const name = modelLabel(m.model, m.provider)
-  return sameModel(m, chat.model) ? name : name + ' (' + m.provider + ')'
-}).join(', ')
-export function effortOf(chat: LiveConversation) {
-  const levels = modelsOf(chat).map(m => m.effort)
-  return levels.every(level => level === levels[0]) ? levels[0] : levels.join(', ')
-}
+/** What answered in a conversation. Before anything did it is the model that the person chose, without a provider: any account
+ * of its company may come to answer it. */
+export const answersOf = ({answered, model}: LiveConversation) => answered?.length ? answered : [{...model, provider: ''}]
+export const modelOf = (chat: LiveConversation) => [...new Set(answersOf(chat).map(m => modelLabel(m.model)))].join(', ')
 export const modelCount = (n: number) => say('모델 {n}개', {n})
 export const conversationCount = (n: number) => say('대화 {n}개', {n})
 

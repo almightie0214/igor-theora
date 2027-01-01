@@ -1,7 +1,8 @@
 import { Fragment, useContext, useRef, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { conversationPath, exceptionText, startPath, taskPath, type Task } from './api'
 import { Dot, type Attention, type Item, Mark } from './attention'
-import { conversationCount, modelOf } from './compared'
+import { Answered } from './Answered'
+import { answersOf, conversationCount } from './compared'
 import type { LiveConversation } from './conversation'
 import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
@@ -44,7 +45,7 @@ export function ModelRow({item, current, navigate}: {item: Item; current: boolea
   const {id, at, chat} = item, summary = useSummary(item), path = conversationPath(id)
   return <div className="conv" data-place={path} data-files={id} {...useRow(id, 'side', false)}>
     <button className={'srow sub' + (current ? ' cur' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)} {...summary}>
-      <span className="t">{modelOf(chat!)}</span><Pull of={chat!}/><Mark at={at}/>
+      <span className="t"><Answered by={answersOf(chat!)}/></span><Pull of={chat!}/><Mark at={at}/>
     </button>
     <span className="rowacts"><RowButton id={id} place="side"/></span>
   </div>

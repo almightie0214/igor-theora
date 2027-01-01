@@ -16,7 +16,7 @@ import (
 
 type usedModel struct {
 	config.ModelName
-	Transport     string `json:"transport"`
+	connection
 	Isolation     string `json:"isolation"`
 	ContextWindow int    `json:"context_window,omitzero"`
 	Endpoint      string `json:"endpoint,omitempty"`
@@ -34,8 +34,8 @@ type usedModel struct {
 	// Group is the company whose accounts all try the model in one order; GroupName names it on screen.
 	Group     string `json:"group"`
 	GroupName string `json:"group_name"`
-	// Via is how the accounts that answer the model connect (direct, cli), as the order tries them.
-	Via []string `json:"via"`
+	// Via is how the accounts that answer the model are reached, each way once.
+	Via []connection `json:"via"`
 	// Price is what the person wrote down for it.
 	Price  *config.Price `json:"price,omitempty"`
 	info   codex.Model
@@ -145,18 +145,18 @@ func (c *usedCatalog) sortVersions() {
 // serve fills each model's Via by the rule the account order follows: a provider of the model's
 // company answers it when it lists the model or takes any model ID of its company.
 func (c *usedCatalog) serve() {
-	anyModel := map[string][]string{}
+	anyModel := map[string][]connection{}
 	for _, m := range c.Models {
-		if p, _ := codex.ProviderByID(m.Provider); p.CompanyModels && !slices.Contains(anyModel[m.Group], m.Transport) {
-			anyModel[m.Group] = append(anyModel[m.Group], m.Transport)
+		if p, _ := codex.ProviderByID(m.Provider); p.CompanyModels && !slices.Contains(anyModel[m.Group], m.connection) {
+			anyModel[m.Group] = append(anyModel[m.Group], m.connection)
 		}
 	}
 	for i := range c.Models {
 		m := &c.Models[i]
 		m.Via = slices.Clone(anyModel[m.Group])
 		for _, o := range c.Models {
-			if o.Group == m.Group && o.Model == m.Model && !slices.Contains(m.Via, o.Transport) {
-				m.Via = append(m.Via, o.Transport)
+			if o.Group == m.Group && o.Model == m.Model && !slices.Contains(m.Via, o.connection) {
+				m.Via = append(m.Via, o.connection)
 			}
 		}
 	}
@@ -303,7 +303,7 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 		if !p.SupportsServiceTier() {
 			info.ServiceTiers = nil
 		}
-		c.Models = append(c.Models, usedModel{ModelName: name, Transport: p.Transport(), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
+		c.Models = append(c.Models, usedModel{ModelName: name, connection: connectionOf(p), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
 			Efforts: info.Efforts, Tiers: info.ServiceTiers, Roles: roles, JudgeOnly: p.JudgeOnly, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), info: info, usable: provider.Usable(p, info)})
 	}
 }

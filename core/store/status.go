@@ -37,8 +37,9 @@ type TaskSummary struct {
 	LastEvent     *string     `json:"last_event_at"`
 	Stop          *string     `json:"stop_reason"`
 	End           *TaskEnd    `json:"-"`
-	// Model answered last. Elapsed leaves out the run going on since RunningSince.
+	// Model answered last, as Provider reached it. Elapsed leaves out the run going on since RunningSince.
 	Model        string  `json:"model"`
+	Provider     string  `json:"provider"`
 	Elapsed      int64   `json:"elapsed_ms"`
 	RunningSince *string `json:"-"`
 	// Unchanged is that it is over and there was nothing to change.
@@ -103,12 +104,14 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
  EXISTS(SELECT 1 FROM tasks WHERE id=t.id AND review->>'id' IS NOT NULL AND review->>'stale'=0),
  coalesce((SELECT model FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),
  (SELECT calls->>'$[#-1].model' FROM archived_usage WHERE item=t.id),''),
+ coalesce((SELECT provider FROM usage WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1),
+ (SELECT calls->>'$[#-1].provider' FROM archived_usage WHERE item=t.id),''),
  coalesce((SELECT (meter->>'elapsed_ns')/1000000 FROM tasks WHERE id=t.id),0),(SELECT meter->>'started_at' FROM tasks WHERE id=t.id),
  coalesce(`+lastExceptions("t.id")+`,'')
  FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
 		var end []byte
 		var codes string
-		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Unchanged, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Elapsed, &t.RunningSince, &codes); err != nil {
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &end, &t.Unchanged, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived, &t.Pending, &t.NeedsApproval, &t.Model, &t.Provider, &t.Elapsed, &t.RunningSince, &codes); err != nil {
 			return err
 		}
 		if end != nil {

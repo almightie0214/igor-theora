@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Popover } from '@astryxdesign/core/Popover'
 import { errorText, request, roleName, type AccountProvider } from './api'
+import { connections, type Connection } from './connection'
 import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
@@ -9,17 +10,17 @@ import type { Price } from './Prices'
 import { Setting } from './Setting'
 import { say } from './text'
 
-export type UsedModel = {
+export type UsedModel = Connection & {
   // efforts: null when the provider's list does not say, [] when the model takes none.
-  transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
+  isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
   /** It only answers judgments. */
   judge_only?: boolean
   /** What its versions share, and whether it is not the latest of them, which is off unless someone wants it. */
   family?: string; older?: boolean
-  // The company whose accounts all try the model in one order; via is how those that answer it connect.
+  // The company whose accounts all try the model in one order; via is how those that answer it are reached.
   /** What the person wrote down for it. */
   price?: Price
-  group?: string; group_name?: string; via?: ('cli'|'direct')[]
+  group?: string; group_name?: string; via?: Connection[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
@@ -43,11 +44,8 @@ export function byCompany(models: UsedModel[], prefer?: (m: UsedModel) => boolea
   return groups
 }
 
-/** How a company's model connects: API, CLI or both, as the account order tries it. */
-export function connections(same: UsedModel[]) {
-  const kinds = new Set<string>(same.flatMap(m => m.via ?? [m.transport]).map(v => v === 'cli' ? 'CLI' : 'API'))
-  return ['API','CLI'].filter(k => kinds.has(k)).join('·')
-}
+/** How the accounts that answer a company's model are reached. A CLI judges nothing. */
+export const waysTo = (same: UsedModel[], judges = false) => connections(same.flatMap(m => m.via ?? [m]).filter(way => !judges || way.transport !== 'cli'))
 
 const path = '/api/models/used'
 // Providers folded in the used-model dropdown, one id per line.
@@ -165,15 +163,15 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     const found = all.filter(e => !needle || matches(e.model, needle) || groupName.toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(entryKey(a))! - rank.current.get(entryKey(b))!)
     const latest = all.filter(e => !earlier.current.has(entryKey(e))), aside = needle ? [] : found.filter(e => !latest.includes(e))
-    return {id, groupName, all:latest, aside, rows:found.filter(e => !aside.includes(e)), count:latest.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
+    return {id, groupName, all:latest, aside, rows:found.filter(e => !aside.includes(e)), count:latest.filter(used).length, mixed:waysTo(all.flatMap(e => e.same)).length > 1}
   }).filter(g => g.rows.length || g.aside.length)
   function row(e: CompanyModel, mixed: boolean) {
     const users = roles(e), m = e.model
     return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
       title={users ? say('{users}가 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
       <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
-      <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
-        {mixed && <span className="tag">{connections(e.same)}</span>}{users && <span className="tag used">{users}</span>}</span>
+      <span title={m.model}><Marked text={modelLabel(m.model)} query={needle}/>
+        {mixed && waysTo(e.same).map(way => <span className="tag" key={way}>{way}</span>)}{users && <span className="tag used">{users}</span>}</span>
       <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
     </label>
   }

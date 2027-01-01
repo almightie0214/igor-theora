@@ -40,7 +40,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
     {provider:'openai',model:'winter',used:false,context_window:100000,efforts:['low'],...openai},
     {provider:'coral',model:'open',used:true,efforts:null,group:'coral',group_name:'Coral'},
     // The Codex CLI lists spring too; the role list shows it once under OpenAI, connecting both ways.
-    {provider:'codex-cli',model:'spring',used:true,transport:'cli',efforts:['low','high'],...openai},
+    {provider:'codex-cli',model:'spring',used:true,transport:'cli',subscription:true,efforts:['low','high'],...openai},
     {provider:'codex-cli',model:'terminal',used:true,transport:'cli',efforts:['low'],...openai},
     ...['jev-latest','jev-preview'].map(model => ({provider:'typesafe',model,used:model === 'jev-latest',judge_only:true,efforts:null,group:'typesafe',group_name:'TypeSafe (Jev)'})),
   ]})
@@ -55,7 +55,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const spring = await element('.pick-pop [role="option"]','spring')
   expect(Array.from(document.querySelectorAll('.pick-pop .pick-group'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
   expect(names()).toEqual(['orchard','spring','terminal','quiet','open'])
-  expect(spring.textContent).toContain('API·CLI')
+  expect(spring.textContent).toContain('구독 · CLI, API · 직접 연결')
   expect(rows()[0].getAttribute('aria-disabled')).toBe('true')
   spring.click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
@@ -142,7 +142,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
 })
 
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
-  const providers = [{id:'claude-cli',name:'Claude Code',transport:'cli',multi_account:true,group:'anthropic',group_name:'Anthropic'},
+  const providers = [{id:'claude-cli',name:'Claude Code',transport:'cli',subscription:true,multi_account:true,group:'anthropic',group_name:'Anthropic'},
     {id:'anthropic',name:'Anthropic',key:true,group:'anthropic',group_name:'Anthropic'},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true,group:'google',group_name:'Google'}]
   const rows = [{provider:'anthropic',account:'anthropic',logged_in:true,kind:'key',windows:[
     {label:'5시간',remaining_percent:29,resets_at:new Date(0).toISOString()},
@@ -187,7 +187,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   // Claude Code and API key accounts are one company, so they show and reorder in one list.
   expect(Array.from(document.querySelectorAll('.company[aria-label="Anthropic"] .s-account .account-name'),b => b.textContent))
     .toEqual(['anthropic','anthropic-2','anthropic-3','claude-cli'])
-  await element('.company[aria-label="Anthropic"] .s-account','Claude Code · 구독 한도')
+  await element('.company[aria-label="Anthropic"] .s-account','Claude Code · 구독 · CLI')
   moveDownAndBack(await button('anthropic 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
   expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('anthropic'))).toEqual([1,2,1,0])
@@ -1549,8 +1549,8 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
-  expect(rows[0]).toEqual(['gptOpenAI', '2k', '500', '1.5k', '—', '80', '75%'])
-  expect(rows[1]).toEqual(['opusAnthropic', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[0]).toEqual(['gptOpenAI · API · 직접 연결', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusAnthropic · API · 직접 연결', '1k', '300', '600', '100', '40', '60%'])
   expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   select(await element('select[aria-label="묶는 기준"]'), 'account')
@@ -1562,8 +1562,8 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   select(await element('select[aria-label="묶는 기준"]'), 'role')
   await element('.usage-name b','대화')
   expect((await element('[role="alert"]', '일부만 집계')).textContent).toContain('T-1.tar.gz: 읽기 실패')
-  expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건',
-    'CLI · 격리 모드에서 theora-srt · 구독 한도 · 보고됨', 'API + CLI · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 구독 한도 · 보고됨'])
+  expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['구독 · CLI · 에이전트 자체 격리 · 확인 불가 1건',
+    '구독 · CLI · 격리 모드에서 theora-srt · 보고됨', '구독 · CLI, API · 직접 연결 · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 보고됨'])
   expect([...new Set(asked.map(q => q.get('by')))].sort()).toEqual(['account', 'date', 'model', 'role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })
