@@ -62,7 +62,12 @@ func seedProject() error {
 // projectRepo copies the seeded project into a private temporary directory for one test.
 func projectRepo(t *testing.T) string {
 	t.Helper()
-	repo := filepath.Join(testdir.New(t), "project")
+	return projectIn(t, testdir.New(t))
+}
+
+func projectIn(t *testing.T, folder string) string {
+	t.Helper()
+	repo := filepath.Join(folder, "project")
 	if err := os.CopyFS(repo, os.DirFS(filepath.Join(fixtureDir, "seed"))); err != nil {
 		t.Fatal(err)
 	}

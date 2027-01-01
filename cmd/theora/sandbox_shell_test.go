@@ -1,10 +1,12 @@
 package main_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -295,5 +297,69 @@ func TestSRTShellWithoutJudge(t *testing.T) {
 	c.sandboxSend("Plan to write", testdir.CallReply("shell", "command", "echo more> more.txt", "writes", true))
 	if out := c.sandboxResult("Plan to write"); !strings.Contains(out, "계획 모드") {
 		t.Fatalf("writing command while planning: %s", out)
+	}
+}
+
+// Behavior: a command works in a folder that only the person may read, as those in their profile are: where it may write
+// nothing, away from the conversation's own folder, and among files that were there before. A secret, and on Windows what
+// other agents and Theora keep for themselves, stays closed when a command names its folder. In the end all is as closed as
+// before.
+func TestSRTOwnFolders(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	c := actionConsole(t, testdir.Fixed(testdir.Text("No scores.")))
+	c.repo = projectIn(t, ownFolder(t))
+	elsewhere, plain, vault := projectIn(t, ownFolder(t)), ownFolder(t), ownFolder(t)
+	testdir.Write(t, filepath.Join(plain, "old.txt"), "scope")
+	testdir.Write(t, filepath.Join(vault, "sso", "token.txt"), "a token")
+	linkFolder(t, filepath.Join(c.profile, ".aws"), vault)
+	testdir.Write(t, filepath.Join(c.profile, ".codex", "sessions", "past.txt"), "a past session")
+	permissions := func() (lists []string) {
+		for _, folder := range []string{c.repo, elsewhere, plain, vault} {
+			lists = append(lists, grantSecurity(t, folder))
+		}
+		return lists
+	}
+	before := permissions()
+	c.sandboxOpen()
+	type step struct {
+		word, dir, command, want string
+		writes                   bool
+	}
+	run := func(s step) string {
+		c.sandboxSend(s.word, testdir.CallReply("shell", "dir", s.dir, "command", s.command, "writes", s.writes))
+		if s.writes {
+			c.sandboxAnswer(c.sandboxPending(), "allow_once")
+		}
+		return c.sandboxResult(s.word)
+	}
+	for _, s := range []step{
+		{"Look", "", "git log --oneline -1", "exit_code=0", false},
+		{"Look elsewhere", elsewhere, "git log --oneline -1", "exit_code=0", false},
+		{"Look where the person changes nothing", cmp.Or(os.Getenv("SystemRoot"), "/"), "echo here", "exit_code=0", false},
+		{"Write elsewhere", plain, "sort old.txt > new.txt", "exit_code=0", true},
+		{"Write", "", "echo changed > note.txt", "exit_code=0", true},
+		{"Look again", "", "git status --short", "note.txt", false},
+	} {
+		if out := run(s); !strings.Contains(out, s.want) {
+			t.Fatalf("%s: %s", s.word, out)
+		}
+	}
+	checkScopeFile(t, plain, "new.txt")
+	closed := []step{{"Look at a secret", filepath.Join(c.profile, ".aws", "sso"), "sort token.txt", "a token", false}}
+	if runtime.GOOS == "windows" {
+		closed = append(closed,
+			step{"Look at another program's", filepath.Join(c.profile, ".codex", "sessions"), "sort past.txt", "a past session", false},
+			step{"Look at what Theora keeps", filepath.Join(c.home, "data"), "ls", "theora.sqlite3", false})
+	}
+	for _, s := range closed {
+		if out := run(s); strings.Contains(out, s.want) {
+			t.Fatalf("%s: %s", s.word, out)
+		}
+	}
+	c.call("POST", c.path+"/archive", nil, 200)
+	testdir.CheckGrants(t, []string{c.repo, elsewhere, plain})
+	if after := permissions(); !slices.Equal(after, before) {
+		t.Fatalf("permissions after the sandbox %q, want %q", after, before)
 	}
 }

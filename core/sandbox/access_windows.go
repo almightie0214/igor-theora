@@ -76,6 +76,45 @@ func CheckVolumeWrite(path string) error {
 	return windows.CloseHandle(h)
 }
 
+// NeedsReadGrant reports whether the sandbox's account reads a folder only by a grant, and one can be given. What srt lets
+// that account or its group do there does not count, as another session may take it back. A folder whose permissions cannot
+// be read or changed stays as it is: srt would not start with a grant for it.
+func NeedsReadGrant(dir string) bool {
+	sd, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	acl, _, err := sd.DACL()
+	if err != nil || acl == nil {
+		return false // Without a list everyone reads it.
+	}
+	missing := windows.ACCESS_MASK(windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE)
+	for i := range acl.AceCount {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, uint32(i), &ace); err != nil {
+			return false
+		}
+		here := ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE == 0
+		if here && anyAccount((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+			missing &^= ace.Mask
+		}
+	}
+	if missing == 0 {
+		return false
+	}
+	h, err := openGrantHandle(dir, windows.WRITE_DAC)
+	if err != nil {
+		return false
+	}
+	windows.CloseHandle(h)
+	return true
+}
+
+// anyAccount tells the groups that every account of this computer is in, and so the sandbox's.
+func anyAccount(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinWorldSid) || sid.IsWellKnown(windows.WinAuthenticatedUserSid) || sid.IsWellKnown(windows.WinBuiltinUsersSid)
+}
+
 func grantID(h windows.Handle) (string, error) {
 	var id [24]byte
 	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {

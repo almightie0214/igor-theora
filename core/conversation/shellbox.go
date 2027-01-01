@@ -52,6 +52,7 @@ type shellBox struct {
 	held    heldGit
 	name    string
 	scope   writeScope
+	reads   []string // the folders of commands elsewhere that it was let read
 	timer   *time.Timer
 	busy    int
 }
@@ -67,15 +68,18 @@ func (x *executor) acquire(ctx context.Context, p shellPlan) (*sandbox.Worker, f
 	if p.bare() {
 		return x.host, func() {}, nil
 	}
+	away := l.readsAway(p)
 	l.mu.Lock()
 	b := x.current
 	scope, changed := x.nextScopeLocked(p)
+	reads, changed := x.nextReadsLocked(away, changed)
 	if b == nil || changed || b.refresh.Load() {
 		l.mu.Unlock()
-		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork})
+		next, err := x.launch(ctx, p, scope, sandbox.Policy{Network: x.decideNetwork, ReadOnly: reads})
 		if err != nil {
 			return nil, nil, err
 		}
+		next.reads = reads
 		l.mu.Lock()
 		if l.boundsLocked() != l.under || ctx.Err() != nil || x.life.Err() != nil {
 			l.mu.Unlock()

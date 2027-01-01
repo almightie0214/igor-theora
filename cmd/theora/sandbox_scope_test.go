@@ -100,7 +100,7 @@ func checkScopeFile(t *testing.T, dir, name string) {
 func plainFolderChat(t *testing.T) *sandboxChat {
 	t.Helper()
 	testdir.SRT(t)
-	base := testdir.New(t)
+	base := ownFolder(t)
 	c := actionConsole(t, testdir.Fixed(scoreReply("read_only", 0.99)))
 	c.repo = filepath.Join(base, "projects")
 	for _, name := range []string{"child", "second"} {
@@ -128,6 +128,11 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 		t.Fatal(got)
 	}
 	checkScopeFile(t, c.repo, "new/a.txt")
+	const read, text = "sort child/CLAUDE.md", "Check the project files."
+	c.sandboxSend("Read", testdir.CallReply("shell", "command", read))
+	if got := c.sandboxResult("Read"); !strings.Contains(got, text) {
+		t.Fatal(got)
+	}
 	for _, name := range []string{"child/blocked", "second/.git/hooks/post-commit"} {
 		c.sandboxSend(name, testdir.CallReply("shell", "command", "echo blocked > "+name))
 		if got := c.sandboxResult(name); strings.Contains(got, "exit_code=0") {
@@ -141,8 +146,8 @@ func TestSRTCreateUnderPlainFolder(t *testing.T) {
 	testdir.CheckGrants(t, []string{c.repo})
 	checkScopeFile(t, c.repo, "new/a.txt")
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
-	c.sandboxSend("Read after closing", testdir.CallReply("shell", "command", "echo read-only"))
-	if got := c.sandboxResult("Read after closing"); !strings.Contains(got, "exit_code=0") {
+	c.sandboxSend("Read after closing", testdir.CallReply("shell", "command", read))
+	if got := c.sandboxResult("Read after closing"); !strings.Contains(got, text) {
 		t.Fatal(got)
 	}
 	testdir.CheckGrants(t, []string{c.repo})
