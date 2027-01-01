@@ -81,7 +81,7 @@ Open **Choose model → Compare several models…**, select two to four models, 
 3. When you stop speaking, the recognized text is sent to the open chat. New answers are read aloud without code or tables. Click **Speaking** in the voice bar to stop the reading.
 
 - **Answer a card:** When a card asks about a permission or a plan, say something short and clear such as “approve” or “cancel”. Pick a choice by its number or name. Anything ambiguous approves nothing, and Theora asks you to choose on screen.
-- **Use a wake word:** With **Waiting for wake word** on, only speech that starts with “Theora” is sent. If the name is misheard, click **Add to wake words** next to what was heard. You can also say “standby” or “stop voice mode”.
+- **Use a wake word:** With **Waiting for wake word** on, only speech that starts with “Theora” is sent, and it keeps waiting for the wake word after reading you the answer. Say just “Theora” and the next thing you say is taken without the name. If the name is misheard, click **Add to wake words** next to what was heard. You can also say “standby” or “stop voice mode”.
 - **Dictate:** The microphone in the message box only turns speech into text there. Edit it, then send it yourself.
 
 Recordings are not saved to disk. The automatically installed recognizer accepts connections only from this computer. It stops after 15 minutes without use or when the console closes. To use your own OpenAI-compatible speech server, choose **External server** under **Speech recognition** and enter its address. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
