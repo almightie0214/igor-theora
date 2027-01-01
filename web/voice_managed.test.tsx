@@ -1,5 +1,5 @@
 ﻿import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, select, write } from './console_fixture'
+import { button, conversation, element, open, reply, select, setWidth, write } from './console_fixture'
 import type { VoiceEngine } from './voiceEngine'
 
 function engine(overrides: Partial<VoiceEngine> = {}): VoiceEngine {
@@ -86,7 +86,8 @@ it('받아쓰기는 서버 준비를 기다린 다음 마이크를 열고 WAV를
   expect(stop).toHaveBeenCalled()
 })
 
-it('음성 모드는 엔진 준비 실패를 마이크를 열기 전에 알려 준다',async()=>{
+for(const width of [1440,390]) it(`음성 모드는 엔진 준비 실패를 마이크를 열기 전에 알려 준다 (${width})`,async()=>{
+  setWidth(width)
   reply('/api/voice/engine',engine({installed:true,mode:'managed',model:'large-v3-turbo-q5_0'}))
   const getUserMedia=vi.fn()
   vi.stubGlobal('navigator',new Proxy(navigator,{get:(target,key)=>key==='mediaDevices'?{getUserMedia}:Reflect.get(target,key)}))
@@ -94,11 +95,15 @@ it('음성 모드는 엔진 준비 실패를 마이크를 열기 전에 알려 �
   reply('/api/voice/ready',()=>new Promise<Response>(resolve=>{finish=resolve}))
   await open(conversation())
   ;(await button('음성 바 열기')).click()
+  // A phone keeps the bar to one line and tells the rest under it.
+  await element('.voice-bar')
+  expect(document.querySelector('.voice-bar-notice')).toBeNull()
   ;(await button('음성 모드 시작')).click()
-  await element('.voice-bar','음성 엔진 시작 중…')
+  await element(width<760?'.voice-bar-notice':'.voice-status','음성 엔진 시작 중…')
+  expect(document.querySelector('.voice-bar-notice')===null).toBe(width>=760)
   expect(getUserMedia).not.toHaveBeenCalled()
   finish(Response.json({error:'음성 서버를 시작하지 못했습니다'}, {status:502}))
-  await element('.voice-bar [role=alert]','음성 서버를 시작하지 못했습니다')
+  await element('.voice-bar-notice [role=alert]','음성 서버를 시작하지 못했습니다')
   expect(getUserMedia).not.toHaveBeenCalled()
   expect((await button('음성 모드 시작')).getAttribute('aria-pressed')).toBe('false')
 })

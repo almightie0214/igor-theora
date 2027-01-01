@@ -41,6 +41,10 @@ export function useVoice(context: VoiceContext) {
     clearTimeout(callLimit.current)
     if (called.current && state.current.phase === 'listening' && !recording.current) callLimit.current = setTimeout(() => {called.current = false; rest()}, 10000)
   }
+  /** Takes back what was told, unless something else is told by now. */
+  function over(message: string) {setNotice(now => now === message ? '' : now)}
+  /** Leaves what asks for nothing long enough to be read. */
+  function pass(message: string) {setTimeout(() => over(message), 8000)}
   function askAgain(message: string) {setNotice(message); called.current = standbyMode.current}
   const announce = useRef(new Set<string>())
   function move(next: Phase) {
@@ -59,12 +63,13 @@ export function useVoice(context: VoiceContext) {
     } catch (e) { if (alive.current) setError(errorText(e)) }
   }
   async function wake() {
-    if (!navigator.wakeLock) {setNotice(say('이 브라우저는 화면 켜짐 유지를 지원하지 않습니다. 화면을 켜 두세요.')); return}
+    const advise = (message: string) => {setNotice(message); pass(message)}
+    if (!navigator.wakeLock) return advise(say('이 브라우저는 화면 켜짐 유지를 지원하지 않습니다. 화면을 켜 두세요.'))
     try {
       const lock = await navigator.wakeLock.request('screen')
       if (!state.current.active || document.hidden || !alive.current) {await lock.release(); return}
       await waking.current?.release(); waking.current = lock
-    } catch { if (alive.current) setNotice(say('화면을 켜 두세요. 화면이 꺼지면 듣기가 멈출 수 있습니다.')) }
+    } catch { if (alive.current && state.current.active) advise(say('화면을 켜 두세요. 화면이 꺼지면 듣기가 멈출 수 있습니다.')) }
   }
   function stopSpeech() { speech.current.cancel(); rest() }
   async function speak(text: string) {
@@ -77,7 +82,7 @@ export function useVoice(context: VoiceContext) {
     if (state.current.phase === 'speaking') rest()
   }
   function pause() {
-    setHeardText('')
+    setHeardText(''); setNotice(''); setError('')
     toggleVersion.current++
     setStandbyMode(false)
     state.current.active = false; starting.current = false; setActive(false)
@@ -177,14 +182,13 @@ export function useVoice(context: VoiceContext) {
   }
   async function heard(text: string, abort: AbortController, expected: {context: VoiceContext; pending: string}) {
     if (abort.signal.aborted || !text.trim()) return
-    const standing = standbyMode.current
+    const standing = standbyMode.current, command = standing ? wakeCommand(text, state.current.data?.wake_word) : text
+    if (command === null && !called.current) {
+      setHeardText(text.trim()); setNotice(say('호출어 대기 · 들린 말: {text}', {text: text.trim()}))
+      return
+    }
+    setNotice(''); setHeardText('')
     if (standing) {
-      const command = wakeCommand(text, state.current.data?.wake_word)
-      if (command === null && !called.current) {
-        setHeardText(text.trim()); setNotice(say('호출어 대기 · 들린 말: {text}', {text: text.trim()}))
-        return
-      }
-      setNotice(''); setHeardText('')
       called.current = command === ''
       if (called.current) { await speak(say('네, 말씀하세요.')); return }
       text = command ?? text
@@ -238,10 +242,11 @@ export function useVoice(context: VoiceContext) {
     alive.current = true
     const visibility = () => {
       if (!state.current.active) return
+      const away = say('화면이나 탭이 가려져 듣기를 멈췄습니다. 돌아오면 다시 듣습니다.')
       if (document.hidden) {
         mic.current?.hold(true); speech.current.cancel()
-        setNotice(say('화면이나 탭이 가려져 듣기를 멈췄습니다. 돌아오면 다시 듣습니다.'))
-      } else {void callbacks.current.wake(); if (!operation.current) callbacks.current.rest()}
+        setHeardText(''); setNotice(away)
+      } else {pass(away); void callbacks.current.wake(); if (!operation.current) callbacks.current.rest()}
     }
     document.addEventListener('visibilitychange', visibility)
     return () => {
@@ -262,7 +267,9 @@ export function useVoice(context: VoiceContext) {
       if (view.status !== 'idle' || operation.current || latest <= seen) return
       const answer = view.items.findLast(it => it.kind === 'assistant')?.text ?? ''
       seenReply.current.set(id, latest)
-      if (answer) {const spoken = spokenSummary(answer); setNotice(spoken); void speak(spoken)}
+      if (!answer || state.current.data?.speak_reply === false) return
+      const spoken = spokenSummary(answer)
+      setNotice(spoken); void speak(spoken).then(() => over(spoken))
     }).catch(e => {if (!abort.signal.aborted) setError(errorText(e))})
     return () => abort.abort()
   }, [active, context.conversation, context.version, settled])

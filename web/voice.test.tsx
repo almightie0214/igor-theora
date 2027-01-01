@@ -49,6 +49,8 @@ async function startVoice(listening = '듣는 중') {
   window.dispatchEvent(new Event('theora-voice-toggle'))
   await element('.voice-bar',listening)
 }
+// What the bar tells besides its one line. A phone gives it a second one.
+const told = () => document.querySelector('.voice-bar-notice')
 // The server writes the chosen language into the page before the console starts.
 function screenLanguage(code: string) {
   document.documentElement.lang = code
@@ -96,6 +98,7 @@ for(const width of [1440,390]) it(`현재 대화에 말하고 새 완료 답만 
   ;(await button('음성 모드 시작')).click()
   await element('.voice-bar','듣는 중')
   expect(mic.spoken).toHaveLength(0)
+  expect(told()).toBeNull()
   await utter(mic,'프로젝트 상태 알려 줘')
   await vi.waitFor(()=>expect(sent).toEqual([{text:'프로젝트 상태 알려 줘',files:[]}]))
   view={...view,items:[...view.items,{id:3,kind:'assistant',text:'중간 설명',recorded_at:new Date().toISOString()}]}
@@ -107,8 +110,10 @@ for(const width of [1440,390]) it(`현재 대화에 말하고 새 완료 답만 
   await vi.waitFor(()=>expect(mic.spoken.length).toBeGreaterThan(0))
   expect(mic.spoken.map(s=>s.text).join(' ')).not.toMatch(/\*\*|secret code|https:|중간 설명/)
   expect(mic.track.enabled).toBe(false)
+  expect(told()===null).toBe(width<760)
   ;(await element('.voice-bar [role="button"]')).click()
   await vi.waitFor(()=>expect(mic.track.enabled).toBe(true))
+  await vi.waitFor(()=>expect(told()).toBeNull())
   const count=mic.spoken.length
   sendEvent('status',{conversation:'spring'})
   await new Promise(resolve=>setTimeout(resolve,50))
@@ -162,21 +167,25 @@ it('모호한 승인 요청은 제출하지 않고 취소와 자유 답변만 �
   view={...view,pending:{...pending,id:'ask-new'}}
   await utter(mic,'취소')
   await vi.waitFor(()=>expect(answers).toEqual([{decision:'deny'}]))
+  await vi.waitFor(()=>expect(told()).toBeNull())
   view={...view,pending:{...pending,id:'ask-new',kind:'question',questions:[{header:'질문',question:'할 일은?',options:[]}]}}
   await utter(mic,'문서를 정리해 줘')
   await vi.waitFor(()=>expect(answers[1]).toEqual({decision:'answer',answers:{'할 일은?':['문서를 정리해 줘']}}))
 },10000)
 
-it('호출어 대기와 추가, 로컬 종료는 대화와 별도로 동작한다',async()=>{
+for(const width of [1440,390]) it(`호출어 대기와 추가, 로컬 종료는 대화와 별도로 동작한다 (${width})`,async()=>{
+  setWidth(width)
   const mic=microphone(), settings=await voiceSettings()
   await open(conversation())
   ;(await button('음성 바 열기')).click()
   ;(await button('호출어 대기')).click()
   await element('.voice-bar','호출어 대기')
+  await vi.waitFor(()=>expect(told()).toBeNull())
   await utter(mic,'써라야')
-  await element('.voice-bar','들린 말: 써라야')
+  await element('.voice-bar-notice','들린 말: 써라야')
   ;(await button('호출어에 추가')).click()
   await vi.waitFor(()=>expect(settings.voice.wake_word).toContain('써라야'))
+  await vi.waitFor(()=>expect(told()).toBeNull())
   await utter(mic,'테오라, 음성 모드 켜 줘')
   await vi.waitFor(()=>expect(mic.spoken.at(-1)?.text).toBe('네, 말씀하세요.'))
   mic.spoken.at(-1)?.onend?.()
@@ -239,6 +248,8 @@ it('호출어로 불러 답을 들은 뒤에도 호출어 대기가 켜져 있�
   await utter(mic,'늦게 들린 말')
   await element('.voice-bar','들린 말: 늦게 들린 말')
   expect(sent).toEqual(['상태 알려 줘','상태 알려 줘','이름 없이 이어 한 말'])
+  ;(await button('음성 모드 종료')).click()
+  await vi.waitFor(()=>expect(told()).toBeNull())
 },40000)
 
 for(const [code,name,labels,calls,standby,saved] of [
@@ -437,6 +448,26 @@ it('다른 대화의 확인 요청은 호출어 대기 중에도, 답을 읽는 
   expect(mic.spoken.at(-1)?.text).toBe('읽는 중인 답')
   mic.spoken.at(-1)?.onend?.()
   await vi.waitFor(()=>expect(mic.spoken.at(-1)?.text).toContain('C-6'))
+})
+
+it('폰의 음성 막대는 화면에 관한 안내를 잠시만 보이고 한 줄로 돌아온다',async()=>{
+  setWidth(390)
+  vi.useFakeTimers({shouldAdvanceTime:true})
+  onTestFinished(()=>{vi.useRealTimers()})
+  const mic=microphone();await voiceSettings()
+  mic.wake.mockRejectedValueOnce(new Error('low power'))
+  await open(conversation());await startVoice()
+  await element('.voice-bar-notice','화면을 켜 두세요')
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(told()).toBeNull()
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  hidden.mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await element('.voice-bar-notice','듣기를 멈췄습니다')
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(told()).toBeNull()
+  expect(mic.track.enabled).toBe(true)
 })
 
 it('막대는 현황과 넓은 패널에서도 열리고 닫히며 모델 선택기를 따로 두지 않는다',async()=>{
