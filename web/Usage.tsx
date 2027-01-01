@@ -90,10 +90,8 @@ export function Usage({project, version, providers, accounts}: {project: string;
         figure(r.usage.cached_input, r.usage.cache_unknown, r.usage.calls), figure(r.usage.cache_write, r.usage.cache_write_unknown, r.usage.calls), figure(r.usage.output, r.usage.unknown ?? 0, r.usage.calls)])]), 'text/csv')
   }
   return <>
-    <div className="s-head" data-setting="usage"><small>{say('완전히 지운 대화와 Task는 뺌')}</small><div className="s-end">
-      <select className="s-quiet" aria-label={say('기간')} value={days} onChange={e => {setDays(Number(e.target.value)); setPicked('')}}>
-        {periods.map(([label, value]) => <option key={value} value={value}>{label}</option>)}
-      </select></div></div>
+    <section className="s-group"><div className="s-head" data-setting="usage"><h2>{say('쓴 양')}</h2><small>{say('완전히 지운 대화와 Task는 뺌')}</small><div className="s-seg s-end" role="group" aria-label={say('기간')}>
+      {periods.map(([label, value]) => <button type="button" key={value} aria-pressed={days === value} onClick={() => {setDays(value); setPicked('')}}>{label}</button>)}</div></div>
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {Object.entries({...bars?.data?.archive_errors, ...report?.archive_errors}).map(([id, why]) =>
       <p className="banner err priv" role="alert" key={id}>{say('보관한 {id}의 사용량을 읽지 못해 일부만 집계했습니다: {why}', {id, why})}</p>)}
@@ -110,9 +108,10 @@ export function Usage({project, version, providers, accounts}: {project: string;
       <button type="button" className="s-text" onClick={() => setPricing({provider: model.slice(0, model.indexOf('/')), model: model.slice(model.indexOf('/') + 1), wrong: true})}>{say('단가 고치기')}</button></p>)}
     {bars?.error && <p className="banner err" role="alert">{bars.error}</p>}
     {bars?.data && <UsageDays now={now} days={days} rows={bars.data.rows} day={day} choose={setPicked}/>}
-    <div className="s-head"><div className="s-seg" role="group" aria-label={say('묶는 기준')}>{Object.entries(groupings).map(([id, label]) =>
-      <button key={id} aria-pressed={by === id} onClick={() => setBy(id as Grouping)}>{label}</button>)}</div>
-      <div className="s-end"><IconButton name="dl" data-setting="csv" label={say('CSV로 받기')} disabled={!report?.rows.length} onClick={save}/></div></div>
+    </section>
+    <section className="s-group"><div className="s-head"><h2>{say('나눠 보기')}</h2>
+      <div className="s-end"><select className="s-pick" aria-label={say('묶는 기준')} value={by} onChange={e => setBy(e.target.value as Grouping)}>
+        {Object.entries(groupings).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select><IconButton name="dl" data-setting="csv" label={say('CSV로 받기')} disabled={!report?.rows.length} onClick={save}/></div></div>
     {report && total && <div className="usage-scroll" data-setting="price"><table className="usage-table" aria-label={say('{name}별 토큰 분석', {name: groupings[by]})}><thead><tr>
       <th scope="col">{groupings[by]}{day && <small>{dayName.format(start)}</small>}</th>
       {priced && <th scope="col"><abbr title={say('API 키로 쓴 것만, 적은 단가로 셈함')}>{say('값#돈')}</abbr></th>}
@@ -134,6 +133,7 @@ export function Usage({project, version, providers, accounts}: {project: string;
           <Cache u={r.usage}/><Reported n={r.usage.output} unknown={r.usage.unknown ?? 0} calls={r.usage.calls}/><Rate u={r.usage}/></tr>
       })}
     </tbody></table></div>}
+    </section>
     {pricing && <PriceDialog {...pricing} close={() => setPricing(undefined)}/>}
     {!report && !result?.error && <Loading label={say('토큰 분석을 읽는 중…')}/>}
   </>

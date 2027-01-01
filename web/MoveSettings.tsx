@@ -36,7 +36,8 @@ function does({kind, changes = [], runs, price, size = 0, incomplete}: Line) {
   return [say('더함'), price ? say('입력 {i} · 출력 {o}', {i: '$' + price.input, o: '$' + price.output}) : runs, incomplete && say('빠진 칸을 채워야 함')]
 }
 
-export function MoveSettings() {
+/** Gives this PC's settings as a file and takes them from one. */
+export function MoveSetting() {
   const [giving, setGiving] = useState(false), [file, setFile] = useState<{name: string; text: string; lines: Line[]}>(), pick = useRef<HTMLInputElement>(null)
   async function read(chosen?: File) {
     if (!chosen) return
@@ -45,13 +46,13 @@ export function MoveSettings() {
       setFile({name: chosen.name, text, lines: (await request<{lines: Line[]}>('/api/settings/moved/look', {text})).lines})
     } catch (e) { toastFailure(e) }
   }
-  return <section className="s-group"><div className="s-head"><h2>{say('설정 옮기기')}</h2></div>
-    <Setting of="move"><span className="s-end"><button type="button" className="s-text" onClick={() => setGiving(true)}>{say('내보내기')}</button>
-      <button type="button" className="s-text" onClick={() => pick.current!.click()}>{say('가져오기')}</button></span></Setting>
+  return <>
+    <Setting of="move"><span className="s-end"><button type="button" className="btn" onClick={() => setGiving(true)}>{say('내보내기')}</button>
+      <button type="button" className="btn" onClick={() => pick.current!.click()}>{say('가져오기')}</button></span></Setting>
     <input ref={pick} type="file" accept=".json,application/json" hidden onChange={e => { void read(e.target.files?.[0]); e.target.value = '' }}/>
     {giving && <Give close={() => setGiving(false)}/>}
     {file && <Take {...file} close={() => setFile(undefined)}/>}
-  </section>
+  </>
 }
 
 /** Tells what the file holds before the person has it. */

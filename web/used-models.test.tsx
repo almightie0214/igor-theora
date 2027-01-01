@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, choices as options, choose, conversation, element, open, reply, sendEvent, write } from './console_fixture'
+import { button, choices as options, choose, conversation, element, open, openRole, reply, sendEvent, write } from './console_fixture'
 
 const choices = [
   {provider:'custom:local',model:'spring',used:true,context_window:200000,efforts:['low']},
@@ -101,6 +101,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
     return Response.json({roles})
   })
   await open('/settings/models')
+  await openRole('구현자')
   ;(await button('구현자 모델 추가')).click()
   ;(await element('.pick-pop [role="option"]','astra')).click()
   await element('.model-pick','Codex · CLI')
@@ -183,7 +184,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   const lookUp = vi.fn(() => {problems = {}; return Response.json({})})
   reply('/api/models/used/refresh',lookUp)
   await open('/settings/models')
-  await element('.model-settings > [role="alert"]','Coral: 목록 조회 실패')
+  await element('.model-settings [role="alert"]','Coral: 목록 조회 실패')
   const again = await button('모델 목록 다시 조회')
   const pick = await element('button.um-pick') as HTMLButtonElement
   expect(pick.textContent).toBe('3 / 4')
@@ -247,7 +248,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   expect(document.activeElement).toBe(pick)
   expect(document.querySelector('.set-dlg')).not.toBeNull()
   again.click()
-  await vi.waitFor(() => expect(document.querySelector('.model-settings > [role="alert"]')).toBeNull())
+  await vi.waitFor(() => expect(document.querySelector('.model-settings [role="alert"]')).toBeNull())
   expect(lookUp).toHaveBeenCalledTimes(1)
 })
 
@@ -258,10 +259,11 @@ it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽
   reply('/api/models',[])
   let fail = false
   reply('/api/models/used',() => fail ? Response.json({error:'목록 읽기 실패'},{status:500}) : Response.json(list([])))
-  await open('/settings/models')
-  await element('h2','구현자')
-  expect(document.querySelector('button[aria-label="구현자 모델 추가"]')).toBeNull()
+  await open('/settings/models/judge')
+  await element('h2','판정')
   expect(document.querySelector('button[aria-label="판정 모델 추가"]')).toBeNull()
+  await openRole('구현자')
+  expect(document.querySelector('button[aria-label="구현자 모델 추가"]')).toBeNull()
   fail = true
   sendEvent('settings',{})
   ;(await button('구현자 모델 추가')).click()
@@ -278,8 +280,10 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
     {provider:'openai',model:'vague',configured:false,context_window:100000,efforts:null,service_tiers:null}])
   reply('/api/models/used',list([{provider:'openai',model:'plain',used:true,context_window:100000,efforts:[],roles:['reader']}]))
   await open('/settings/models')
-  await element('section[aria-labelledby="role-reader"] .model-error','effort "low"를 지원하지 않습니다(지원: 없음)')
-  await element('section[aria-labelledby="role-reader"] .model-error','effort를 적어야 합니다')
+  await element('[data-setting="reader"] [role="alert"]','effort "low"를 지원하지 않습니다(지원: 없음)')
+  await openRole('읽기')
+  await element('.model-group .model-error','effort "low"를 지원하지 않습니다(지원: 없음)')
+  await element('.model-group .model-error','effort를 적어야 합니다')
   const field = await element('input[aria-label="읽기 2번째 effort"]') as HTMLInputElement
   expect([field.value,field.placeholder]).toEqual(['','effort'])
 })

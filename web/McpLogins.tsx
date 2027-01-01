@@ -15,9 +15,9 @@ export async function logIn(name: string) {
 /** A server that a conversation cannot call before the person logs in, or puts in a token where the server takes no login of Theora's. */
 export interface McpLogin { name: string; token?: boolean }
 /** Opens the settings where the token of a server goes. */
-export const tokenPath = (name: string) => '/settings/mcp#token-' + encodeURIComponent(name)
+export const tokenPath = (name: string) => '/settings/tools#token-' + encodeURIComponent(name)
 /** Opens the settings with what it takes to add the server of a GitHub, such as github.com. */
-export const gitHubPath = (host: string) => '/settings/mcp#github-' + encodeURIComponent(host)
+export const gitHubPath = (host: string) => '/settings/tools#github-' + encodeURIComponent(host)
 
 const none: McpLogin[] = []
 export function McpLogins({servers = none, go}: {servers?: McpLogin[]; go: (path: string) => void}) {

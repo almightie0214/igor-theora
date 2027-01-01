@@ -86,10 +86,10 @@ func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 		"GET /api/archives":                    a.archives,
 		"POST /api/archives": a.whenReady(a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
 			return a.archiveItem(ctx, item, false)
-		})),
+		}, a.packLater)),
 		"POST /api/archives/restore": a.changeArchives(func(ctx context.Context, item store.ArchiveItem) (int, error) {
 			return 0, a.restoreItem(ctx, item)
-		}),
+		}, nil),
 		"POST /api/archives/delete": a.deleteArchives,
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
@@ -97,15 +97,17 @@ func (a *consoleAPI) archiveRoutes(mux *http.ServeMux) {
 }
 
 // changeArchives archives or restores several items and says which ones it did, and how many questions on the side went.
-// One at work or waiting for an answer stays as it is, and a failure of one does not keep the others from going.
-func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) (int, error)) endpoint {
-	one := func(ctx context.Context, id string) (int, error) {
+// One at work or waiting for an answer stays as it is, and a failure of one does not keep the others from going. then hears
+// which ones it did.
+func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveItem) (int, error), then func(ids ...string)) endpoint {
+	one := func(id string) (int, error) {
+		a.stopPacking(id)
 		defer a.lockItem(id)()
 		item, err := a.db.ArchiveItem(id)
 		if err != nil {
 			return 0, err
 		}
-		return change(ctx, item)
+		return change(a.ctx, item) // The screen shows them gone or back already, and the person may close it.
 	}
 	return func(r *http.Request) (any, error) {
 		var body itemList
@@ -115,11 +117,14 @@ func (a *consoleAPI) changeArchives(change func(context.Context, store.ArchiveIt
 		var failed lang.List
 		done, sides := []string{}, 0
 		for _, id := range body.IDs {
-			if gone, err := one(r.Context(), id); err == nil {
+			if gone, err := one(id); err == nil {
 				done, sides = append(done, id), sides+gone
 			} else if !inUse(err) {
 				failed = append(failed, err)
 			}
+		}
+		if then != nil {
+			then(done...)
 		}
 		a.settingsChanged()
 		result := map[string]any{"done": done, "sides": sides}
@@ -158,7 +163,10 @@ func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
 	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
 		return nil, sql.ErrNoRows
 	}
-	sides, err := a.archiveItem(r.Context(), item, false)
+	sides, err := a.archiveItem(a.ctx, item, false) // The screen does not show it any more, and the person may close it.
+	if err == nil {
+		a.packLater(item.ID)
+	}
 	a.settingsChanged()
 	if _, ok := errors.AsType[*apiError](err); ok {
 		return nil, err
@@ -256,6 +264,7 @@ func (a *consoleAPI) visit(fn endpoint) endpoint {
 
 func (a *consoleAPI) open(fn endpoint) endpoint {
 	return func(r *http.Request) (any, error) {
+		a.stopPacking(r.PathValue("id"))
 		unlock := a.lockItem(r.PathValue("id"))
 		defer unlock()
 		if err := a.openItem(r); err != nil {
@@ -290,6 +299,7 @@ func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) deleteArchive(ctx context.Context, selected store.ArchiveItem) error {
+	a.stopPacking(selected.ID)
 	unlock := a.lockItem(selected.ID)
 	defer unlock()
 	item, err := a.db.ArchiveItem(selected.ID)
@@ -312,7 +322,7 @@ func (a *consoleAPI) deleteArchive(ctx context.Context, selected store.ArchiveIt
 	if err = p.reconcile(ctx, item, false); err != nil {
 		return err
 	}
-	return a.discard(p, item)
+	return a.discard(ctx, p, item)
 }
 
 // SQLite chooses the authoritative side of an interrupted publish, restore or deletion.
@@ -321,14 +331,13 @@ func (p archivePaths) reconcile(ctx context.Context, item store.ArchiveItem, def
 		return err
 	}
 	if item.ArchivedAt == "" {
-		return errors.Join(removeFile(p.pack), removeFile(p.pack+".cleanup"))
+		return p.clear()
 	}
-	if _, err := os.Stat(p.pack + ".delete"); err == nil {
-		if err = fileio.Rename(p.pack+".delete", p.pack); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := p.undelete(); err != nil {
 		return err
+	}
+	if item.PackHash == "" { // What a stopped console wrote of the pack.
+		return errors.Join(removeFile(p.pack+".cleanup"), removeFile(p.pack))
 	}
 	if _, err := os.Stat(p.pack + ".cleanup"); err == nil {
 		verified, err := p.verified(item.PackHash)
@@ -378,7 +387,7 @@ func (a *consoleAPI) retain(ctx context.Context, p archivePaths, item store.Arch
 				return err
 			}
 		}
-		return a.expire(p, item)
+		return a.expire(ctx, p, item)
 	}
 	opened, err := time.Parse(time.RFC3339Nano, item.OpenedAt)
 	if err != nil {
@@ -418,7 +427,7 @@ func (a *consoleAPI) takenUp(id string) {
 }
 
 // expire deletes nothing while the settings cannot be read, which the settings screen tells.
-func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
+func (a *consoleAPI) expire(ctx context.Context, p archivePaths, item store.ArchiveItem) error {
 	a.consoleSettingsMu.Lock()
 	defer a.consoleSettingsMu.Unlock()
 	console, err := config.ReadConsole(a.home)
@@ -430,7 +439,7 @@ func (a *consoleAPI) expire(p archivePaths, item store.ArchiveItem) error {
 		return err
 	}
 	if int(time.Since(archived)/(24*time.Hour)) >= console.DeleteAfter {
-		return a.discard(p, item)
+		return a.discard(ctx, p, item)
 	}
 	return nil
 }
@@ -450,7 +459,7 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !sweep && item.ArchivedAt == "" {
+		if !sweep && item.ArchivedAt == "" || a.isPacking(item.ID) { // One just archived has nothing to be swept.
 			continue
 		}
 		if err := a.sweepOne(ctx, item.ID, sweep, after); err != nil {
@@ -458,11 +467,11 @@ func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
 		}
 	}
 	if sweep {
-		errs = append(errs, a.sweepRuns(ctx), a.sweepDeleted(), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
+		errs = append(errs, a.packLeft(ctx), a.sweepRuns(ctx), a.sweepDeleted(ctx), a.conversations.RemoveCleared(ctx), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
 	}
 	return errors.Join(errs...)
 }
-func (a *consoleAPI) sweepDeleted() error {
+func (a *consoleAPI) sweepDeleted(ctx context.Context) error {
 	root := filepath.Join(a.home, "archive")
 	if err := plainDirectories(a.home, root); err != nil {
 		return err
@@ -483,13 +492,13 @@ func (a *consoleAPI) sweepDeleted() error {
 		entries, err := os.ReadDir(dir)
 		errs = append(errs, err)
 		for _, entry := range entries {
-			id, ok := strings.CutSuffix(entry.Name(), ".tar.gz.delete")
-			if !ok || !itemID.MatchString(id) {
+			id, _, _ := strings.Cut(entry.Name(), ".")
+			if !strings.HasSuffix(entry.Name(), dead) || !itemID.MatchString(id) {
 				continue
 			}
 			_, err := a.db.ArchiveItem(id)
 			if errors.Is(err, sql.ErrNoRows) {
-				err = removeFile(filepath.Join(dir, entry.Name()))
+				err = pathsOf(a.home, project.Name(), id).bury(ctx)
 			}
 			errs = append(errs, err)
 		}

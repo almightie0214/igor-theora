@@ -1,10 +1,9 @@
-/* settings → state: what is wrong stands where the value would, and a number has its place before it is known */
-.set-pane .s-check > small {flex:1;min-width:0;text-align:right}
-.set-pane .s-check > :is(.s-text,.ib) {flex:none}
+/* what the PC keeps: a bar of the parts, then a line for each, whose number has its place before it is known */
 .set-pane .s-space .s-row > small {font-variant-numeric:tabular-nums}
-.set-pane .s-space button.s-row:disabled {cursor:default}
-.set-pane .s-space button.s-row:disabled > svg.i {visibility:hidden}
 .set-pane .s-space [role=alert] {color:var(--err)}
+.space-bar {display:flex;gap:2px;height:8px;margin:4px 0 8px;overflow:hidden;border-radius:4px;background:var(--bar-track)}
+.space-bar i {min-width:2px;background:var(--accent-fg)}
+.space-bar i:nth-child(2) {opacity:.72} .space-bar i:nth-child(3) {opacity:.54} .space-bar i:nth-child(4) {opacity:.4} .space-bar i:nth-child(5) {opacity:.28} .space-bar i:nth-child(6) {opacity:.18}
 
 /* the lines of a window: a name with what it is, then a number and buttons */
 .s-list {margin:0;padding:0;list-style:none}
@@ -14,4 +13,3 @@
 .s-list small {display:block;color:var(--muted)}
 .s-list .task-id {margin-right:6px}
 .s-list + .dim {margin:8px 0 0}
-.mdlg .s-field textarea.report {height:min(270px,45dvh);font-size:12px;resize:vertical}

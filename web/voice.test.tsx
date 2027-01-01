@@ -62,15 +62,21 @@ it('받아쓰기와 음성 설정은 일반 대화에서 쓴다', async () => {
   ;(await button('받아쓰기')).click()
   ;(await button('받아쓰기 끝내기')).click()
   await vi.waitFor(()=>expect((document.querySelector('.cbox textarea') as HTMLTextAreaElement).value).toContain('받아쓴 문장'))
-  await open('/settings/general#voice')
-  const field=await element('[data-setting="voice"] input[type="url"]') as HTMLInputElement
+  await open('/settings/alerts/speech')
+  const field=await element('[data-setting="speechUrl"] input') as HTMLInputElement
   write(field,'http://127.0.0.1:8081')
+  field.blur()
+  await vi.waitFor(()=>expect(settings.voice.url).toBe('http://127.0.0.1:8081'))
   let tested=''
   reply('/api/voice/test',(r:RequestInit)=>{tested=JSON.parse(String(r.body)).url;return Response.json({ok:true})})
   ;(await button('연결 시험')).click()
   await vi.waitFor(()=>expect(tested).toBe('http://127.0.0.1:8081'))
-  ;(await element('[data-setting="voice"] button[type="submit"]')).click()
-  await vi.waitFor(()=>expect(settings.voice.url).toBe('http://127.0.0.1:8081'))
+  await element('[data-setting="speechLink"] [role=status]','연결되었습니다')
+  ;(await button('뒤로')).click()
+  const silence=await element('[data-setting="silence"] input') as HTMLInputElement
+  expect(silence.value).toBe('0.5')
+  silence.focus(); silence.value='9'; silence.blur()
+  await vi.waitFor(()=>expect(settings.voice).toMatchObject({silence_ms:5000,url:'http://127.0.0.1:8081',wake_word:'테오라'}))
 })
 
 for(const width of [1440,390]) it(`현재 대화에 말하고 새 완료 답만 정리해 읽는다 (${width})`,async()=>{
@@ -208,10 +214,9 @@ for(const [code,name,labels,calls,standby,saved] of [
   }
   expect(new Set(sent)).toEqual(new Set([{en:'show the status',ja:'状態を教えて',zh:'显示状态'}[code]]))
   if(saved) return
-  await open('/settings/general#voice')
-  const field=await element('[data-setting="voice"] .s-field input[placeholder="'+name+'"]')
-  expect(field.closest('.s-field')!.textContent).toContain(name)
-  expect(field.closest('.s-field')!.textContent).not.toMatch(/[가-힣]/)
+  await open('/settings/alerts')
+  const field=await element('[data-setting="wake"] input[placeholder="'+name+'"]')
+  expect(field.closest('.s-row')!.textContent).not.toMatch(/[가-힣]/)
 },15000)
 
 for(const [code,listening,answers] of [

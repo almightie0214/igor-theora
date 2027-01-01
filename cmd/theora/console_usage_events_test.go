@@ -117,7 +117,7 @@ func checkUsageInArchive(c *testConsole, id, repo string, period url.Values, fig
 	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
 	cost("2", 0.000198)
-	pack := oneArchivePath(t, c.home, "archive", "*", id+".tar.gz")
+	pack := c.waitPack(id)
 	if _, err := policyDB(t, c.home).Exec("DELETE FROM archived_usage WHERE item=?", id); err != nil {
 		t.Fatal(err)
 	}

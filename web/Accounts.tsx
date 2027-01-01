@@ -6,6 +6,7 @@ import { CustomProviders } from './CustomProviders'
 import { Icon, IconButton } from './icons'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
+import { Setting } from './Setting'
 import { Loading } from './Loading'
 import { say } from './text'
 
@@ -137,12 +138,9 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
     else setBalance(a.account)
   }
   const add = () => setStep({page:'providers'})
-  return <section aria-label={say('계정')} data-setting="accounts"><div className="s-head"><div className="s-end">
-    <IconButton name="refresh" label={say('한도·잔액 다시 조회')} disabled={busy} onClick={quotas}/>
-    <button className="s-text" disabled={!data} onClick={add}><Icon name="plus"/>{say('계정 추가')}</button></div></div>
+  return <section aria-label={say('계정')} data-setting="accounts">
     {(error || data?.order_error || failure) && <div className="banner err" role="alert">{error || data?.order_error || failure}</div>}
     {!data && !error && <Loading label={say('계정을 읽는 중…')}/>}
-    <CustomProviders version={version} refresh={refresh}/>
     {[...new Set(providers.map(p => p.group))].map(group => {
       // Calls try a company's accounts in this order, whichever provider each signs in to.
       const members = providers.filter(p => p.group === group)
@@ -159,10 +157,11 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
       const ordered = rows.filter(a => a.account).length > 1
       return <section className="s-group" key={group} aria-label={members[0].group_name}><div className="s-head"><h2>{members[0].group_name}</h2>
         {ordered && <small>{say('위에서부터 차례로 사용')}</small>}
-        {cleanup && <button className="s-text s-end" onClick={() => setBalance('')}>{say('잔액 연결 관리')}</button>}</div>
+        <span className="s-end">{cleanup && <button type="button" className="btn" onClick={() => setBalance('')}>{say('잔액 연결 관리')}</button>}
+          {!group.includes(':') && <button type="button" className="btn" aria-label={say('{name} 계정 추가', {name: members[0].group_name})} onClick={() => setStep({page:'group',group})}><Icon name="plus"/>{say('추가')}</button>}</span></div>
         {anthropic && data!.console_error && <p className="banner err" role="alert">{data!.console_error}</p>}
         {codex && <><p className="s-note">{codexNotice}</p>
-          {!rows.some(a => a.provider === 'codex') && <button className="s-text" onClick={() => setStep(accountStep(codex))}>{say('ChatGPT 구독 추가')}</button>}</>}
+          {!rows.some(a => a.provider === 'codex') && <button type="button" className="btn" onClick={() => setStep(accountStep(codex))}>{say('ChatGPT 구독 추가')}</button>}</>}
         {rows.map((a,i) => {
           const connection = balanceConnection(consoles,a)
           return <div className="s-row s-account" data-order-row key={a.provider+'/'+a.account}>
@@ -174,6 +173,11 @@ export function Accounts({data,error,refresh,version}: {data?:AccountList; error
           </div>
         })}</section>
     })}
+    <CustomProviders version={version} refresh={refresh}/>
+    <section className="s-group"><div className="s-head"><h2>{say('계정 더하기와 조회')}</h2></div>
+      <Setting of="addAccount" note={say('처음 쓰는 회사나 직접 정한 서버')}><button type="button" className="btn s-end" disabled={!data} onClick={add}><Icon name="plus"/>{say('계정 추가')}</button></Setting>
+      <Setting of="limits"><button type="button" className="btn s-end" aria-label={say('한도·잔액 다시 조회')} disabled={busy} onClick={() => void quotas()}><Icon name="refresh" className={busy ? 'spin' : ''}/>{say('다시 조회')}</button></Setting>
+    </section>
     {balance !== undefined && <BalanceDialog account={balance ? data?.accounts.find(a => a.account === balance) : undefined} logins={consoles}
       close={() => setBalance(undefined)} refresh={refresh} registered={() => void quotas()}/>}
     {step && <AccountDialog initial={step} login={data?.login} version={version} refresh={refresh} providers={providers} close={() => setStep(undefined)}

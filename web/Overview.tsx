@@ -164,7 +164,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   settle: (rows: Item[]) => void; archive: (rows: Item[]) => void
   inert: boolean; /** What runs by itself, which stands here instead of the rows while it is asked for. */ schedules: ReactNode; children: ReactNode
 }) {
-  const {renaming, archiving, picks} = useContext(Rows)
+  const {renaming, picks} = useContext(Rows)
   const main = useRef<HTMLElement>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => main.current?.focus(), [])
@@ -250,7 +250,6 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   }
   const name = (item: Item) => <div>{picks.picking && every.includes(item) && !item.id.startsWith('app-') && <Tick id={item.id}/>}<Dot at={item.at}/>{renaming?.id === item.id && renaming.place === 'now' ? <Rename id={item.id} title={item.title} place="now"/> : item.chat || item.task
     ? <button type="button" className="nmb" tabIndex={-1} onClick={e => go(e, item)}>{item.task && <><span className="task-id">{item.id}</span> </>}{item.chat && !item.members && !items.includes(item) ? <span>{model(item)}</span> : <span className="priv">{item.title}</span>}</button> : <span className="nmb priv">{item.title}</span>}</div>
-  const line = (item: Item) => archiving.includes(item.id) ? say('보관 중') : item.at.line
   const toggle = (item: Item) => () => show(item.id === open || item.members && holds(item) ? '' : item.id)
   return <main className="main overview" tabIndex={-1} ref={main} inert={inert} aria-label={say('현황')}>
     {children}
@@ -260,7 +259,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
     <div className="nowbody" ref={box}>{schedules || <VisibleClock active={items.some(i => i.at.state === 'work')}>
       {board ? <div className="nowboard">{groups.map(({state, rows}) => <section key={state}><div className="shead section"><span>{states[state]} <span className="n">{shown(state, rows)}</span></span>{sweep(state, rows)}</div>
         <div role="tree" aria-label={states[state]}>{rows.map(({item}) => <Card key={item.id} item={item} open={holds(item)} press={toggle(item)} under={item.id === open && !item.members && opened(item)}>
-          {name(item)}{(item.members || item.id !== open) && line(item) && <p className={code(item.at)}><span className="priv">{line(item)}</span></p>}
+          {name(item)}{(item.members || item.id !== open) && item.at.line && <p className={code(item.at)}><span className="priv">{item.at.line}</span></p>}
           <small><span className="priv">{project(item)}</span>{item.members ? ' · ' + model(item) : item.chat?.changed?.files ? <>{' · '}<Lines changed={item.chat.changed}/></> : null}</small></Card>)}</div></section>)}</div>
       : groups.length ? <div className="ntable"><table><thead><tr>{(Object.entries(columns) as [Column, string][]).map(([column, name]) =>
         <th key={column} className={count(column)} aria-sort={by !== column ? 'none' : way > 0 ? 'ascending' : 'descending'}><button type="button" onClick={() => sortBy(column)}>{name}{by === column && <Icon name={way > 0 ? 'up' : 'down'}/>}</button></th>)}<th colSpan={2}/></tr></thead>
@@ -272,7 +271,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
               <Row item={item} open={holds(item)} press={toggle(item)}>
                 <td className={'nm' + (under ? ' under' : '')}>{name(item)}</td>
                 <td className="c"><span className="priv">{project(item)}</span></td><td className="c">{model(item)}</td><td className="c amount">{!item.members && <Took item={item}/>}</td><td className="c amount">{!item.members && tokens(item) > 0 && compact(tokens(item))}</td>
-                <td className={'says' + code(item.at)}><span className="priv">{line(item)}</span></td></Row>
+                <td className={'says' + code(item.at)}><span className="priv">{item.at.line}</span></td></Row>
               {item.id === open && !item.members && <tr className="unfolded"><td colSpan={width}>{opened(item)}</td></tr>}
             </Fragment>)}</tbody>
         })}</table></div> : <p className="dim nonow">{say('조건에 맞는 대화가 없습니다')}</p>}

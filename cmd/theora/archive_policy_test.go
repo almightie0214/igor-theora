@@ -66,6 +66,27 @@ func checkArchivePacks(t *testing.T, home string, ids ...string) {
 	}
 }
 
+// waitPack waits until all of an archived item is in its pack, and nothing of it elsewhere.
+func (c *testConsole) waitPack(id string) (pack string) {
+	c.t.Helper()
+	c.waitResult("pack of "+id, func() bool {
+		var left []string
+		for _, pattern := range []string{"archive/*/" + id + ".*", "archive/*/." + id + ".tmp", "projects/*/conversations/" + id, "projects/*/runs/" + id + "-*"} {
+			paths, err := filepath.Glob(filepath.Join(c.home, filepath.FromSlash(pattern)))
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			left = append(left, paths...)
+		}
+		if len(left) != 1 || filepath.Base(left[0]) != id+".tar.gz" {
+			return false
+		}
+		pack = left[0]
+		return true
+	})
+	return pack
+}
+
 func policyRows(t *testing.T, db *sql.DB, query string, args ...any) int {
 	t.Helper()
 	var count int
@@ -128,6 +149,8 @@ func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 		}
 	}
 	c = restartDuringArchive(t, j, model, repo, other, recent, run, oneArchivePath(t, j.home, "projects", "*", "runs", second.id+"-*"))
+	c.waitPack(second.id)
+	c.waitPack(chat)
 	c.waitResult("automatic archive and Git cleanup", func() bool {
 		var items []struct{ ID string }
 		c.get("/api/archives", &items)
@@ -377,6 +400,9 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	for _, id := range ids {
 		c.call("POST", "/api/tasks/"+id+"/archive", nil, 200)
 	}
+	for _, id := range ids {
+		c.waitPack(id)
+	}
 	policyAge(t, db, "archived_at", ids[0], 31)
 	policyAge(t, db, "archived_at", ids[1], 3)
 	c.stop()
@@ -412,6 +438,7 @@ func TestConsoleArchiveExpiry(t *testing.T) {
 	})
 	// With settings that can be read again, the idle one is put away too.
 	ids = append(ids, idle)
+	c.waitPack(idle)
 	checkArchivePacks(t, home, ids[2:]...)
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
 	checkArchivePacks(t, home, ids[3:]...)

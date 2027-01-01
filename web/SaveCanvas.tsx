@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { conversationEndpoint, errorText, request } from './api'
-import type { Frame } from './Canvas'
+import type { Frame } from './CanvasFrame'
 import { say } from './text'
 
 /** Copies one frame or all of them into a folder of the project; the copies are the person's files.

@@ -19,7 +19,8 @@ import (
 
 type canvasFrame struct {
 	Name, File, Kind, HTML, Image, Error string
-	X, Y                                 float64
+	Width, W, H                          float64
+	X, Y                                 *float64
 }
 
 const canvasChart = `<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>`
@@ -48,10 +49,12 @@ func TestConsoleCanvas(t *testing.T) {
 	frames := canvasOf(t, c, path, 200)
 	if !slices.Equal(frameNames(frames), []string{"관계도 초안", "참고 사진", "Chart", "a b", "a-b"}) ||
 		!slices.Equal(frameFiles(frames), []string{"관계도-초안.html", "참고-사진.png", "Chart.html", "a-b.html", "a-b-2.html"}) ||
-		frames[0].HTML != "<p>second</p>" || frames[1].Image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png) || frames[0].X == frames[1].X && frames[0].Y == frames[1].Y {
+		frames[0].HTML != "<p>second</p>" || frames[1].Image != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png) ||
+		frames[0].Width != 1280 || frames[0].X != nil || frames[0].H != 0 {
 		t.Fatalf("canvas after the turn = %+v", frames)
 	}
 	putVisuals(t, c, path)
+	placeFrames(t, c, path)
 
 	// A frame whose file is gone shows why, and the board still opens.
 	dir := oneArchivePath(t, home, "projects", "*", "conversations", filepath.Base(path), "canvas")
@@ -77,7 +80,7 @@ func canvasModel(t *testing.T) string {
 	put := func(name, html string) codex.Response {
 		return testdir.CallReply("canvas_put", "name", name, "html", html)
 	}
-	fixed := testdir.Call("canvas_put", "name", "관계도 초안", "html", "<p>second</p>")
+	fixed := testdir.Call("canvas_put", "name", "관계도 초안", "html", "<p>second</p>", "width", 1280)
 	var stored string
 	return testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": testdir.Steps(
 		testdir.Fixed(testdir.CallReply("show_visual", "title", "두 줄\n제목", "html", "<p>x</p>")),
@@ -149,6 +152,28 @@ func putVisuals(t *testing.T, c *testConsole, path string) {
 	}
 }
 
+// placeFrames moves one frame and gives another a size: each keeps what the person chose, a frame removed meanwhile stops
+// neither, and a place no one could reach changes nothing.
+func placeFrames(t *testing.T, c *testConsole, path string) {
+	t.Helper()
+	c.call("PUT", path+"/canvas", map[string]any{"places": map[string]any{
+		"관계도 초안": map[string]float64{"x": 0, "y": -40}, "a b": map[string]float64{"x": 1328, "y": 0, "w": 400, "h": 300}, "gone": map[string]float64{"x": 0, "y": 0},
+	}}, 200)
+	for _, at := range []map[string]float64{{"x": 0}, {"x": 0, "y": 0, "w": 10}, {"x": 1e9, "y": 0}} {
+		c.call("PUT", path+"/canvas", map[string]any{"places": map[string]any{"관계도 초안": at}}, 400)
+	}
+	frames := canvasOf(t, c, path, 200)
+	if f := frames[0]; f.X == nil || *f.X != 0 || *f.Y != -40 || f.W != 0 || f.H != 0 || f.Width != 1280 {
+		t.Fatalf("moved frame = %+v", f)
+	}
+	if f := frames[3]; f.X == nil || *f.X != 1328 || f.W != 400 || f.H != 300 {
+		t.Fatalf("resized frame = %+v", f)
+	}
+	if len(frames) != 7 || frames[2].X != nil {
+		t.Fatalf("canvas after placing two frames = %+v", frames)
+	}
+}
+
 // saveToProject copies a frame into the project: never outside it, never over a file already
 // there unless the person chooses to overwrite, and never through a hard link to a file elsewhere.
 func saveToProject(t *testing.T, c *testConsole, repo, path string) string {
@@ -194,6 +219,7 @@ func canvasLifetime(t *testing.T, c *testConsole, home, profile, model, path, di
 	c = startConsole(t, home, profile, model)
 	c.waitCleanup()
 	c.call("POST", path+"/archive", nil, 200)
+	c.waitPack(filepath.Base(path))
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canvas folder after archiving: %v", err)
 	}
@@ -203,7 +229,7 @@ func canvasLifetime(t *testing.T, c *testConsole, home, profile, model, path, di
 		t.Fatalf("canvas after reopening = %+v", frames)
 	}
 	c.call("POST", path+"/archive", nil, 200)
-	pack := oneArchivePath(t, home, "archive", "*", filepath.Base(path)+".tar.gz")
+	pack := c.waitPack(filepath.Base(path))
 	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {filepath.Base(path)}}, 200)
 	for _, gone := range []string{pack, dir} {
 		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {

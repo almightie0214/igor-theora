@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,7 +247,16 @@ func (e *Engine) sweepFolders(root string) error {
 			for _, kind := range []string{"workers", "readers", reviewFolder} {
 				e.removeStaleFolder(filepath.Join(dir, kind))
 			}
-			err = errors.Join(err, sweepDrafts(filepath.Join(dir, draftFolder), e.Store))
+			drafts := filepath.Join(dir, draftFolder)
+			if _, none := os.Lstat(drafts); none == nil {
+				// The words of an archived one are in its archive, which still lacks their files while it is not compressed.
+				item, unread := e.Store.ArchiveItem(d.Name())
+				if unread != nil && !errors.Is(unread, sql.ErrNoRows) {
+					err = errors.Join(err, unread)
+				} else if item.ArchivedAt == "" {
+					err = errors.Join(err, sweepDrafts(drafts, e.Store))
+				}
+			}
 			return fs.SkipDir
 		}
 		return nil

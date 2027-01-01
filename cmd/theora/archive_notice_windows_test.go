@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,8 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Break an oplock during grant cleanup (before the snapshot) or while
-// reading an attachment (after the snapshot).
+// Break an oplock during grant cleanup or, after that, while reading what was said.
 func pauseArchive(t *testing.T, c *testConsole, path, file string, want int, text string) (resume, checkResult func()) {
 	t.Helper()
 	h, err := windows.CreateFile(windows.StringToUTF16Ptr(file), windows.GENERIC_READ|windows.GENERIC_WRITE,
@@ -111,13 +111,14 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	waitBoxes(t, j.home, j.profile, 0)
 	testdir.CheckKeptRepo(t, j.repo)
 	id := filepath.Base(first)
-	dir := oneArchivePath(t, j.home, "projects", "*", "conversations", id)
-	attachment := filepath.Join(dir, "files", "page.txt")
-	testdir.Write(t, attachment, "page")
-	file, want, text := attachment, http.StatusBadRequest, "보관 중 자료가 바뀜"
+	file := oneArchivePath(t, j.home, "projects", "*", "conversations", id, "transcript.jsonl")
+	want, text := http.StatusBadRequest, "not now"
+	db := policyDB(t, j.home)
 	if publish {
 		file = oneArchivePath(t, j.home, "data", "sandbox-records", "repos-*.json")
 		want, text = http.StatusOK, `"sides":0`
+	} else if _, err := db.Exec(`CREATE TRIGGER refuse_archive BEFORE UPDATE OF archived_at ON item_lifetimes BEGIN SELECT raise(ABORT,'not now'); END`); err != nil {
+		t.Fatal(err)
 	}
 	resume, checkResult := pauseArchive(t, c, first, file, want, text)
 	defer resume()
@@ -132,12 +133,16 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	live.reply <- testdir.Text("Published")
 	c.waitReply(events, second, "Published")
 	if publish {
-		checkDeferredWakeError(t, j.home, id, lines, resume, checkResult, events)
+		checkDeferredWakeError(t, db, id, lines, resume, checkResult, events)
+		c.waitPack(id)
 		testdir.CheckGrants(t, []string{j.repo})
 		return
 	}
 	resume()
 	checkResult()
+	if _, err := db.Exec("DROP TRIGGER refuse_archive"); err != nil {
+		t.Fatal(err)
+	}
 	deferred := receive(t, provider, events, "deferred Task report")
 	if !testdir.ContainsText(deferred.input, j.id+" 반영됨") {
 		t.Fatal("lost notice after archive conflict")
@@ -145,7 +150,7 @@ func checkNoticeDuringArchive(t *testing.T, publish bool) {
 	deferred.reply <- testdir.CallReply("shell", "command", "echo ready")
 	checkArchiveWrite(t, c, first, j.repo, provider, events)
 	c.call("POST", first+"/archive", nil, 200)
-	checkArchivePacks(t, j.home, id)
+	c.waitPack(id)
 	testdir.CheckGrants(t, []string{j.repo})
 }
 
@@ -184,9 +189,8 @@ func checkArchiveWrite(t *testing.T, c *testConsole, path, repo string, provider
 
 // The archive reads the tables directly. Only the deferred lookup of the
 // live conversation needs the list view. Use this test's private database.
-func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, resume, checkResult func(), events consoleEvents) {
+func checkDeferredWakeError(t *testing.T, db *sql.DB, id string, lines <-chan string, resume, checkResult func(), events consoleEvents) {
 	t.Helper()
-	db := policyDB(t, home)
 	var view string
 	if err := db.QueryRow("SELECT sql FROM sqlite_schema WHERE type='view' AND name='conversation_list'").Scan(&view); err != nil {
 		t.Fatal(err)
@@ -201,7 +205,6 @@ func checkDeferredWakeError(t *testing.T, home, id string, lines <-chan string, 
 	}()
 	resume()
 	checkResult()
-	checkArchivePacks(t, home, id)
 	for {
 		line := receive(t, lines, events, "deferred wake diagnostic")
 		if strings.Contains(line, id+" 보관 후 미뤄 둔 Task 결과 보고 시작 실패:") && strings.Contains(line, "conversation_list") {

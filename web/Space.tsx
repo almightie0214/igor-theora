@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { conversationPath, errorText, projectName, request, taskPath, type Project } from './api'
 import { byteSize } from './detail'
-import { Icon } from './icons'
 import { say } from './text'
+import { OpenRow, LineName } from './Setting'
+import './space.css'
 import { toastFailure } from './Toast'
 import { Worktrees } from './WorktreeSpace'
 
@@ -14,7 +15,7 @@ const parts = {chats: say('대화 기록과 첨부'), tasks: say('Task 기록과
 type Part = keyof typeof parts
 
 /** What Theora keeps on the disk, measured while the section is open. The Tasks take the longest, so the others do not wait for them. */
-export function Space({version, projects, archive, go}: {version: number; projects: Project[]; archive: (kind: 'task' | 'conversation', id: string) => Promise<void>; go: (address: string) => void}) {
+export function Space({projects, archive, go}: {projects: Project[]; archive: (kind: 'task' | 'conversation', id: string) => Promise<void>; go: (address: string) => void}) {
   const [rooms, setRooms] = useState<Partial<Record<Part, Room & {error?: string}>>>({}), [again, setAgain] = useState(0), [open, setOpen] = useState<'chats' | 'tasks' | 'worktrees'>()
   useEffect(() => {
     const controller = new AbortController()
@@ -30,17 +31,19 @@ export function Space({version, projects, archive, go}: {version: number; projec
     void measure(['tasks'])
     void measure(['worktrees'])
     return () => controller.abort()
-  }, [version, again])
+  }, [again])
   const line = (part: Part) => {
     const room = rooms[part], unread = room?.unread ? say('{n}곳은 읽지 못해 빠졌습니다', {n: room.unread}) : undefined
-    const number = <small className="s-end" title={unread}>{room?.error ? <span role="alert">{room.error}</span> : room && (unread ? '≥ ' : '') + byteSize(room.size)}</small>
-    if (part === 'turns' || part === 'rest') return <div className="s-row" key={part} title={part === 'rest' ? say('DB, 설정, 기억, 스킬처럼 Theora 폴더에 있는 나머지') : undefined}><span>{parts[part]}</span>{number}</div>
-    return <div className="s-open" key={part} data-setting={part === 'chats' ? 'space' : undefined}><button type="button" className="s-row" disabled={part !== 'archive' && !room?.items?.length} onClick={() => part === 'archive' ? go('/archive') : setOpen(part)}>
-      <span>{parts[part]}</span>{number}<Icon name="chev"/></button></div>
+    const number = <span title={unread}>{room?.error ? <span role="alert">{room.error}</span> : room && (unread ? '≥ ' : '') + byteSize(room.size)}</span>
+    if (part !== 'archive' && !room?.items?.length) return <div className="s-row" key={part} title={part === 'rest' ? say('DB, 설정, 기억, 스킬처럼 Theora 폴더에 있는 나머지') : undefined}><LineName name={parts[part]}/><small className="s-end">{number}</small></div>
+    return <OpenRow key={part} name={parts[part]} end={number} open={() => part === 'archive' ? go('/archive') : setOpen(part as typeof open)}/>
   }
-  const room = open && rooms[open]
-  return <section className="s-group s-space"><div className="s-head"><h2>{say('저장 공간')}</h2></div>
-    {(Object.keys(parts) as Part[]).map(line)}
+  const room = open && rooms[open], list = Object.keys(parts) as Part[], all = list.reduce((sum, part) => sum + (rooms[part]?.size ?? 0), 0)
+  // The sum is told once every part has been measured.
+  const known = list.every(part => rooms[part] && !rooms[part].error)
+  return <section className="s-group s-space" data-setting="space"><div className="s-head"><h2>{say('저장 공간')}</h2><small className="s-end">{known && say('모두 {size}', {size: byteSize(all)})}</small></div>
+    <div className="space-bar" aria-hidden="true">{list.map(part => !!rooms[part]?.size && <i key={part} style={{flexGrow: rooms[part].size}}/>)}</div>
+    {list.map(line)}
     {open === 'worktrees' && room && <Worktrees items={room.items!} projects={projects} go={go} close={changed => { setOpen(undefined); if (changed) setAgain(n => n + 1) }}/>}
     {(open === 'chats' || open === 'tasks') && room && <Largest tasks={open === 'tasks'} room={room} projects={projects} archive={archive} go={go} close={changed => { setOpen(undefined); if (changed) setAgain(n => n + 1) }}/>}
   </section>

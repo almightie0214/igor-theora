@@ -22,11 +22,9 @@
 .model-row .model-fast svg { fill:currentColor }
 .model-error { margin:2px 0 4px; color:var(--err); overflow-wrap:anywhere }
 /* used models: one dropdown for every provider; a search box filters its options */
-/* The count sits under its heading, its text in line with the heading's. */
-.um-bar { display:flex; align-items:center; gap:2px; margin:-12px 0 16px -8px }
 .um-pick {
   display:flex; align-items:center; gap:8px; height:28px; padding:0 8px; text-align:left;
-  background:none; border:0; border-radius:6px; cursor:pointer
+  background:none; border:1px solid var(--line); border-radius:6px; cursor:pointer
 }
 .um-pick:hover, .um-pick[aria-expanded=true] { background:var(--hover) }
 .um-count { flex:none; font-variant-numeric:tabular-nums }

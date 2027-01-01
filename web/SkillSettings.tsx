@@ -5,7 +5,8 @@ import { errorText, request } from './api'
 import { Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
-import { SettingText } from './MemorySettings'
+import { InnerPage } from './Setting'
+import { settingRows } from './settingRows'
 import { SkillAdd } from './SkillAdd'
 import { useRead } from './useRead'
 import './mcp.css'
@@ -114,17 +115,17 @@ function ImportDialog({close, done}: {close: () => void; done: (notes: string[])
 
 const textKey = (kind: Item['kind'], name: string) => encodeURIComponent(kind + ':' + name)
 /** Opens what an installed one tells the model. */
-export const skillPath = (name: string, kind: Item['kind'] = 'skill') => '/settings/skills#text-' + textKey(kind, name)
+export const skillPath = (name: string, kind: Item['kind'] = 'skill') => '/settings/tools#text-' + textKey(kind, name)
 
 /** The files of a skill or plugin that go to the model. A conversation changes them. */
 function ItemText({item, back, talk}: {item: Item; back: () => void; talk: (words: string) => void}) {
   const read = useRead<{path: string; files: {name: string; text: string}[]}>(itemURL(item) + '/text', 0), data = read?.data
-  return <SettingText title={item.name} note={item.kind === 'plugin' ? say('플러그인') : say('스킬')} back={back} end={data && <button type="button" className="s-text"
+  return <InnerPage text title={item.name} note={item.kind === 'plugin' ? say('플러그인') : say('스킬')} back={back} end={data && <button type="button" className="btn"
     onClick={() => talk(say('{file}를 고쳐 줘. 바꿀 것: ', {file: '`' + data.path + '`'}))}><Icon name="comment"/>{say('대화로 고치기')}</button>}>
     {read?.error ? <div className="banner err" role="alert">{read.error}</div> : !data ? <Loading/> : <div className="read">
       {item.start_hooks?.length ? <><h3>{say('새 대화를 열 때 실행')}</h3>{item.start_hooks.map(line => <pre key={line}>{line}</pre>)}</> : null}
       {data.files.map(({name, text}) => <section key={name}>{item.kind === 'plugin' && <h3><code>{name}</code></h3>}<Markdown text={text.replace(/^\ufeff?---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '')}/></section>)}</div>}
-  </SettingText>
+  </InnerPage>
 }
 
 export function SkillSettings({version, open, go, talk}: {version: number; /** The one to read, as in its address. */ open: string; go: (address: string) => void; /** Opens a new conversation with words in its box. */ talk: (words: string) => void}) {
@@ -160,15 +161,15 @@ export function SkillSettings({version, open, go, talk}: {version: number; /** T
   ] : []
   rows.sort((a, b) => a.name.localeCompare(b.name, 'en', {sensitivity: 'base'}))
   const shown = rows.find(r => textKey(r.kind, r.name) === open)
-  if (shown) return <ItemText item={shown} back={() => go('/settings/skills')} talk={talk}/>
-  return <section ref={section} aria-label={say('스킬/플러그인')}>
-    <div className="s-head" data-setting="skills"><span className="s-end">
-      {data && <button className="s-text" onClick={() => talk(say('스킬을 만들어 줘. `{dir}`에 영문 이름으로 폴더를 만들고, 그 안 `SKILL.md`의 앞머리에 name과 description을 넣고, 할 일을 순서대로 적어 줘. 스킬이 할 일: ', {dir: data.dir}))}><Icon name="comment"/>{say('대화로 만들기')}</button>}
-      <button className="s-text" onClick={() => setDialog('import')}><Icon name="dl"/>{say('가져오기')}</button>
-      <button className="s-text" onClick={() => setDialog('add')}><Icon name="plus"/>{say('추가')}</button></span></div>
+  if (shown) return <ItemText item={shown} back={() => go('/settings/tools')} talk={talk}/>
+  return <section className="s-group" ref={section} aria-label={settingRows.skills.name}>
+    <div className="s-head" data-setting="skills"><h2>{settingRows.skills.name}</h2><span className="s-end">
+      {data && <button type="button" className="btn" onClick={() => talk(say('스킬을 만들어 줘. `{dir}`에 영문 이름으로 폴더를 만들고, 그 안 `SKILL.md`의 앞머리에 name과 description을 넣고, 할 일을 순서대로 적어 줘. 스킬이 할 일: ', {dir: data.dir}))}><Icon name="comment"/>{say('대화로 만들기')}</button>}
+      <button type="button" className="btn" onClick={() => setDialog('import')}><Icon name="dl"/>{say('가져오기')}</button>
+      <button type="button" className="btn" onClick={() => setDialog('add')}><Icon name="plus"/>{say('추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
     {notes.map(n => <div className="banner" role="status" key={n}><span className="bt">{n}</span></div>)}
-    {data && !data.skills.length && !data.plugins.length && <p className="dim">{say('설치된 스킬과 플러그인이 없습니다.')}</p>}
+    {data && !data.skills.length && !data.plugins.length && <p className="s-muted">{say('설치된 스킬과 플러그인이 없습니다.')}</p>}
     {rows.map(item => <div className={'s-row krow' + (item.on ? '' : ' off')} key={item.kind + ':' + item.name}>
       <button type="button" className="kmain" data-text={textKey(item.kind, item.name)} onClick={() => go(skillPath(item.name, item.kind))}>
         <div className="kname">{item.name}</div>

@@ -6,6 +6,7 @@ import { Icon, IconButton } from './icons'
 import { gitHubPath, logIn, tokenPath } from './McpLogins'
 import { OtherTools, takeServers, type Tool } from './McpTools'
 import { arrived } from './page'
+import { settingRows } from './settingRows'
 import { useRead } from './useRead'
 import './mcp.css'
 import { openOutside } from './open'
@@ -268,9 +269,10 @@ export function McpSettings({version, open}: {version: number; /** The server to
     arrived()
   })
   const error = list?.error || list?.data?.error || !shown && failure
-  return <section aria-label="MCP">
-    <div className="s-head" data-setting="servers"><span className="s-end"><button className="s-text" onClick={() => setForm(blank())}><Icon name="plus"/>{say('추가')}</button></span></div>
+  return <section className="s-group" aria-label={settingRows.servers.name}>
+    <div className="s-head" data-setting="servers"><h2>{settingRows.servers.name}</h2><span className="s-end"><button type="button" className="btn" onClick={() => setForm(blank())}><Icon name="plus"/>{say('서버 추가')}</button></span></div>
     {error && <div className="banner err" role="alert">{error}</div>}
+    {servers && !servers.length && <p className="s-muted">{say('연결한 서버가 없습니다')}</p>}
     {servers?.map(r => {
       const [dot, word] = standing(r), t = target(r)
       return <div className={'s-row mrow' + (r.on ? '' : ' off')} key={r.name}><span className="mn" title={r.name}>{r.name}</span><span className="mt" title={t}>{t}</span>

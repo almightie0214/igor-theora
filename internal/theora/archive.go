@@ -3,6 +3,7 @@ package theora
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -58,59 +59,101 @@ func archiveGit(ctx context.Context, dir string, args ...string) error {
 	return nil
 }
 
-func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, left store.Left, automatic bool) (err error) {
-	dirs, err := p.sources()
-	if err != nil {
+// resumable names an empty file beside the rows of a Task that can go on, for which its pack needs more.
+const resumable = "resumable"
+
+// shelve archives an item without its files, which stay where they are until compress packs them. That takes long, and the
+// item can come back at once until then.
+func (p archivePaths) shelve(db *store.Store, item store.ArchiveItem, left store.Left, automatic bool) error {
+	if err := resetFolder(p.loose); err != nil {
 		return err
 	}
-	if err = p.resetStage(); err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(p.stage)) }()
-	if err = os.WriteFile(filepath.Join(p.stage, "project.key"), []byte(filepath.Base(p.project)), 0600); err != nil {
-		return err
-	}
-	resumable := false
-	if p.isTask() {
-		run, e := db.TaskRun(p.id)
-		if e != nil {
-			return e
-		}
-		resumable = run != nil && run.Finished(p.id) == nil
-		if err = snapshot.BundleTask(ctx, filepath.Join(p.project, "internal.git"), p.id, filepath.Join(p.stage, "refs.bundle")); err != nil {
+	err := db.ArchiveRows(item, left, automatic, func(rows io.WriterTo) error {
+		if err := fileio.WriteFile(filepath.Join(p.loose, "project.key"), []byte(filepath.Base(p.project)), 0600); err != nil {
 			return err
 		}
-	}
-	err = db.ArchiveRows(item, left, automatic, func(rows io.WriterTo) (string, error) {
-		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
-		if err != nil {
-			return "", err
+		if p.isTask() {
+			run, err := db.TaskRun(p.id)
+			if err != nil {
+				return err
+			}
+			if run != nil && run.Finished(p.id) == nil {
+				if err := fileio.WriteFile(filepath.Join(p.loose, resumable), nil, 0600); err != nil {
+					return err
+				}
+			}
 		}
-		_, err = rows.WriteTo(f)
-		if err = errors.Join(err, f.Close()); err != nil {
-			return "", err
-		}
-		digest, err := p.writePack(ctx, dirs, resumable)
-		if err != nil {
-			return "", err
-		}
-		return digest, p.markCleanup()
+		return saveRows(filepath.Join(p.loose, "rows.jsonl"), rows)
 	})
 	if err != nil {
 		state, readErr := db.ArchiveItem(p.id)
 		if readErr == nil && state.ArchivedAt == "" {
+			readErr = fileio.RemoveAll(p.loose)
+		}
+		return errors.Join(err, readErr)
+	}
+	return nil
+}
+
+// saveRows writes what the database will have no more, and reads it again from the file.
+func saveRows(path string, rows io.WriterTo) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	written := sha256.New()
+	_, err = rows.WriteTo(io.MultiWriter(f, written))
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	_, err = rereads(path, written)
+	return err
+}
+
+// compress packs what shelve left where it was, and removes that once the pack is known to hold it. It ends early with ctx,
+// and the item stays as it was.
+func (p archivePaths) compress(ctx context.Context, db *store.Store) (err error) {
+	if err = p.readProject(filepath.Join(p.loose, "project.key")); err != nil {
+		return err
+	}
+	dirs, err := p.sources()
+	if err != nil {
+		return err
+	}
+	if err = resetFolder(p.stage); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fileio.RemoveAll(p.stage)) }()
+	if p.isTask() {
+		if err = snapshot.BundleTask(ctx, filepath.Join(p.project, "internal.git"), p.id, filepath.Join(p.stage, "refs.bundle")); err != nil {
+			return err
+		}
+	}
+	digest, err := p.writePack(ctx, dirs)
+	if err == nil {
+		err = p.markCleanup()
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		err = db.Packed(p.id, digest)
+	}
+	if err != nil {
+		state, readErr := db.ArchiveItem(p.id)
+		if readErr == nil && state.PackHash == "" {
 			return errors.Join(err, removeFile(p.pack+".cleanup"), removeFile(p.pack))
 		}
 		return errors.Join(err, readErr)
 	}
-	return p.cleanup(ctx, automatic)
+	return p.cleanup(context.WithoutCancel(ctx), true)
 }
 
-func (p archivePaths) resetStage() error {
-	if err := fileio.RemoveAll(p.stage); err != nil {
+func resetFolder(dir string) error {
+	if err := fileio.RemoveAll(dir); err != nil {
 		return err
 	}
-	return os.MkdirAll(p.stage, 0700)
+	return os.MkdirAll(dir, 0700)
 }
 func (p archivePaths) markCleanup() error {
 	return fileio.WriteFile(p.pack+".cleanup", []byte(filepath.Base(p.project)), 0600)
@@ -129,6 +172,14 @@ func (p archivePaths) cleanup(ctx context.Context, deferPrune bool) error {
 	if _, err := os.Stat(p.pack); err != nil {
 		return err
 	}
+	if err := p.removeSources(ctx, deferPrune); err != nil {
+		return err
+	}
+	return errors.Join(fileio.RemoveAll(p.loose), removeFile(p.pack+".cleanup"))
+}
+
+// removeSources removes what an item has outside of its archive.
+func (p archivePaths) removeSources(ctx context.Context, deferPrune bool) error {
 	dirs, err := p.sources()
 	if err != nil {
 		return err
@@ -139,15 +190,33 @@ func (p archivePaths) cleanup(ctx context.Context, deferPrune bool) error {
 		}
 	}
 	if p.isTask() {
-		if err = snapshot.RemoveTaskRefs(ctx, filepath.Join(p.project, "internal.git"), p.id, deferPrune); err != nil {
-			return err
-		}
+		return snapshot.RemoveTaskRefs(ctx, filepath.Join(p.project, "internal.git"), p.id, deferPrune)
 	}
-	return removeFile(p.pack + ".cleanup")
+	return nil
+}
+
+// clear removes what the archive of a live item left.
+func (p archivePaths) clear() error {
+	return errors.Join(removeFile(p.pack+".cleanup"), removeFile(p.pack), fileio.RemoveAll(p.loose))
+}
+
+// unshelve brings an item back that is not compressed yet: its files never went.
+func (p archivePaths) unshelve(db *store.Store) error {
+	rows, err := os.Open(filepath.Join(p.loose, "rows.jsonl"))
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(db.RestoreRows(p.id, rows), rows.Close()); err != nil {
+		return err
+	}
+	return p.clear()
 }
 
 func (p archivePaths) restore(ctx context.Context, db *store.Store, digest string) (err error) {
-	if err = p.resetStage(); err != nil {
+	if digest == "" {
+		return p.unshelve(db)
+	}
+	if err = resetFolder(p.stage); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(p.stage)) }()
@@ -192,7 +261,7 @@ func (p archivePaths) restore(ctx context.Context, db *store.Store, digest strin
 	if err = db.RestoreRows(p.id, rows); err != nil {
 		return err
 	}
-	return errors.Join(removeFile(p.pack+".cleanup"), removeFile(p.pack))
+	return p.clear()
 }
 
 func (p archivePaths) restoreFiles(ctx context.Context) error {
@@ -258,25 +327,57 @@ func restoreExport(ctx context.Context, dir string) error {
 	return removeFile(bundle)
 }
 
-func (p archivePaths) discard(db *store.Store) error {
+// dead ends the name of an archive that goes with its row in the database. Without the row nothing else tells of it.
+const dead = ".delete"
+
+func (p archivePaths) discard(ctx context.Context, db *store.Store) error {
 	if err := checkPending(db, p.id); err != nil {
 		return err
 	}
-	dead := p.pack + ".delete"
-	if err := fileio.Rename(p.pack, dead); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, path := range []string{p.pack, p.loose} {
+		if err := renameThere(path, path+dead); err != nil {
+			return errors.Join(err, p.undelete())
+		}
 	}
 	if err := db.DeleteArchived(p.id); err != nil {
-		return errors.Join(err, fileio.Rename(dead, p.pack))
+		return errors.Join(err, p.undelete())
 	}
-	return removeFile(dead)
+	return p.bury(ctx)
+}
+
+// undelete gives an archive its name back whose row stayed.
+func (p archivePaths) undelete() error {
+	return errors.Join(renameThere(p.pack+dead, p.pack), renameThere(p.loose+dead, p.loose))
+}
+
+// bury removes what an item leaves whose row is gone. The files of one that was not compressed yet go before what tells of them.
+func (p archivePaths) bury(ctx context.Context) error {
+	// Without this file they went already.
+	if err := p.readProject(filepath.Join(p.loose+dead, "project.key")); err == nil {
+		if err := p.removeSources(ctx, false); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return errors.Join(fileio.RemoveAll(p.loose+dead), removeFile(p.pack+dead))
+}
+
+// renameThere renames what is there.
+func renameThere(from, to string) error {
+	if _, err := os.Lstat(from); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return fileio.Rename(from, to)
 }
 
 // discard deletes an archived item for good. A conversation started without a project takes its own folder along, unless
 // one that forked off goes on in it. The folder goes after the archive, so a failure leaves no conversation without its
 // files, and names the folder left.
-func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
-	if err := p.discard(a.db); err != nil {
+func (a *consoleAPI) discard(ctx context.Context, p archivePaths, item store.ArchiveItem) error {
+	if err := p.discard(ctx, a.db); err != nil {
 		return err
 	}
 	if !config.IsPlayground(a.profile, item.Repo) {
@@ -294,7 +395,7 @@ func (a *consoleAPI) discard(p archivePaths, item store.ArchiveItem) error {
 var errActive = lang.Errorf("실행 중인 항목은 보관할 수 없습니다")
 
 // Automatic retention leaves open questions alone. Manual retention also holds
-// their writers until the pack is committed, including recently closed tabs.
+// their writers until the item is archived, including recently closed tabs.
 func (a *consoleAPI) holdForArchive(p archivePaths, automatic bool) (int, func(bool) error, error) {
 	if !automatic {
 		a.takenUp(p.id)
@@ -313,7 +414,8 @@ func (a *consoleAPI) holdForArchive(p archivePaths, automatic bool) (int, func(b
 	return n, release, err
 }
 
-// archiveItem tells how many questions on the side go with the conversation: those are not kept.
+// archiveItem archives an item at once, but for compressing its files, which the caller sees to. It tells how many questions
+// on the side go with the conversation: those are not kept.
 func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, automatic bool) (sides int, err error) {
 	p, err := itemPaths(a.home, item)
 	if err != nil {
@@ -347,7 +449,7 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, au
 	if err != nil {
 		return 0, err
 	}
-	err = p.save(ctx, a.db, item, store.Left{Said: said, Changes: files}, automatic)
+	err = p.shelve(a.db, item, store.Left{Said: said, Changes: files}, automatic)
 	now, readErr := a.db.ArchiveItem(p.id)
 	archived = now.ArchivedAt != ""
 	err = errors.Join(err, readErr, done(readErr != nil || archived))

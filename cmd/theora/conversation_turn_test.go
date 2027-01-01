@@ -261,7 +261,7 @@ func TestSRTConversationTurnBackups(t *testing.T) {
 	id := filepath.Base(c.path)
 	backup := oneArchivePath(t, c.home, "projects", "*", "conversations", id, "turns.git")
 	console.call("POST", c.path+"/archive", nil, 200)
-	pack := oneArchivePath(t, c.home, "archive", "*", id+".tar.gz")
+	pack := console.waitPack(id)
 	console.view(c.path) // opens it again
 	console.goBack(c.path, seq, "files", 200)
 	data, err := os.ReadFile(filepath.Join(c.repo, "note"))

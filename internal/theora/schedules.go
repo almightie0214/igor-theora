@@ -118,6 +118,7 @@ func (a *consoleAPI) putAway(ctx context.Context, id string) error {
 	if _, err := a.archiveItem(ctx, item, true); err != nil {
 		return err
 	}
+	a.packLater(id)
 	return a.db.RunArchived(id)
 }
 

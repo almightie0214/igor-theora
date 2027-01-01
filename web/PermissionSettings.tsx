@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request, type Project } from './api'
-import { ruleActions as actions, ruleEffects, ruleGroups as groups, ruleMaker, type Rule } from './conversation'
+import { ruleActions as actions, ruleEffects, ruleMaker, type Rule } from './conversation'
 import { Icon, IconButton } from './icons'
 import { Choices, SettingsDialog } from './SettingsControls'
-import { CheckSetting } from './Setting'
+import { CheckSetting, InnerPage, OpenRow } from './Setting'
+import { innerPath, settingRows } from './settingRows'
 import { RuleTest, type Standing } from './RuleTest'
 import { useRead } from './useRead'
 import './permissions.css'
@@ -77,7 +78,7 @@ function AddRule({projects, apps, close, saved}: {projects: Project[]; /** Progr
   </SettingsDialog>
 }
 
-export function PermissionSettings({projects, at}: {projects: Project[]; at: Standing}) {
+export function PermissionSettings({projects, at, inner, go}: {projects: Project[]; at: Standing; inner: string; go: (address: string) => void}) {
   const [revision, setRevision] = useState(0)
   const result = useRead<Settings>('/api/permissions', revision)
   const data = result?.data
@@ -96,34 +97,40 @@ export function PermissionSettings({projects, at}: {projects: Project[]; at: Sta
     finally { setBusy(false); setRemove(null); setRevision(v => v+1) }
   }
   const entries = data?.rules.map((rule,index) => ({rule,index})) || []
+  const made = (maker: ReturnType<typeof ruleMaker>) => entries.filter(({rule}) => ruleMaker(rule) === maker)
+  const table = (rows: typeof entries) => <div className="rule-groups"><table className="rules-table"><tbody>{rows.map(({rule,index}) => <tr key={index}>
+    <td className="rule-effect"><span className="rule-mark"><i className={'dot '+ruleEffects[rule.effect][1]}/>{ruleEffects[rule.effect][0]}</span></td>
+    <td className="rule-action">{actions[rule.action][0]}</td>
+    <td className="rule-target" title={rule.target}><code><bdi dir="ltr">{rule.target}</bdi></code></td>
+    <td className="rule-scope" title={rule.project}>{rule.project && <span className="priv">{projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop()}</span>}</td>
+    <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={say('{target} 규칙 지우기', {target: rule.target})} onClick={() => setRemove({rule,index})}/>}</td>
+  </tr>)}</tbody></table>{rows.some(({rule}) => rule.action === 'mcp') && onlyModels()}</div>
+  const failures = <>{result?.error && <p className="banner err" role="alert">{result.error}</p>}
+    {error && <p className="banner err" role="alert">{error}</p>}</>
+  const loading = !data && !result?.error && <Loading label={say('권한을 읽는 중…')}/>
+  const asking = <AlertDialog width={420} isOpen={!!remove} onOpenChange={open => {if (!open) setRemove(null)}}
+    title={say('이 규칙을 지울까요?')} description={remove ? [actions[remove.rule.action][0],remove.rule.target,ruleEffects[remove.rule.effect][0]].join(' ') : ''}
+    cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={drop}/>
+  if (inner === 'defaultRules' || inner === 'lockedRules') return <InnerPage title={settingRows[inner].name} back={() => go('/settings/permissions')}>
+    {failures}{loading || table(made(inner === 'defaultRules' ? 'default' : 'locked'))}{asking}</InnerPage>
+  const own = made('user')
   return <>
-    {desk && <DeskLink desk={desk} changed={setChanged}/>}
-    <div className="s-head" data-setting="rules"><div className="s-end">
-      <button className="s-text" data-setting="ruletest" onClick={() => setTesting(true)}><Icon name="check"/>{say('규칙 시험')}</button>
-      <button className="s-text" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>{say('규칙 추가')}</button></div></div>
+    {failures}
+    <section className="s-group" data-setting="rules" aria-label={settingRows.rules.name}><div className="s-head"><h2>{settingRows.rules.name}</h2><div className="s-end">
+      <button type="button" className="btn" data-setting="ruletest" onClick={() => setTesting(true)}>{say('규칙 시험')}</button>
+      <button type="button" className="btn" disabled={!data} onClick={() => setAdding(true)}><Icon name="plus"/>{say('규칙 추가')}</button></div></div>
+      {loading || (own.length ? table(own) : data && <p className="s-muted">{say('만든 규칙이 없습니다')}</p>)}</section>
     {testing && <RuleTest projects={projects} at={at} apps={apps} close={() => setTesting(false)}/>}
-    {result?.error && <p className="banner err" role="alert">{result.error}</p>}
-    {error && <p className="banner err" role="alert">{error}</p>}
-    {!data ? !result?.error && <Loading label={say('권한을 읽는 중…')}/> : <>
-      <div className="rule-groups">{Object.entries(groups).map(([key, group]) => {
-        const rows = entries.filter(({rule}) => ruleMaker(rule) === key)
-        if (!rows.length) return null
-        return <section className="s-group" key={key} aria-label={say('{group} 규칙', {group})}><div className="s-head"><h2>{key === 'locked' && <Icon name="lock"/>}{group}</h2><small>{rows.length}</small></div>
-          <table className="rules-table"><tbody>{rows.map(({rule,index}) => <tr key={index}>
-            <td className="rule-effect"><span className="rule-mark"><i className={'dot '+ruleEffects[rule.effect][1]}/>{ruleEffects[rule.effect][0]}</span></td>
-            <td className="rule-action">{actions[rule.action][0]}</td>
-            <td className="rule-target" title={rule.target}><code><bdi dir="ltr">{rule.target}</bdi></code></td>
-            <td className="rule-scope" title={rule.project}>{rule.project && <span className="priv">{projects.find(p => p.repo === rule.project)?.name || rule.project.split(/[\\/]/).pop()}</span>}</td>
-            <td className="rule-end">{!rule.locked && <IconButton name="trash" className="s-hide" label={say('{target} 규칙 지우기', {target: rule.target})} onClick={() => setRemove({rule,index})}/>}</td>
-          </tr>)}</tbody></table>{rows.some(({rule}) => rule.action === 'mcp') && onlyModels()}</section>
-      })}</div>
+    {data && <>
       {!!data.invalid?.length && <section className="s-group"><div className="s-head"><h2>{say('쓰지 않는 규칙')}</h2></div><ul className="rules-invalid">{data.invalid.map(row =>
         <li key={row.entry}><code>{JSON.stringify(row.raw)}</code> · {row.reason}</li>
       )}</ul></section>}
+      <section className="s-group"><div className="s-head"><h2>{say('Theora가 정한 규칙')}</h2></div>
+        <OpenRow of="defaultRules" page="defaultRules" note={say('필요 없는 것은 지울 수 있습니다')} end={say('{n}개', {n: made('default').length})} open={() => go(innerPath('defaultRules'))}/>
+        <OpenRow of="lockedRules" page="lockedRules" note={say('암호와 Theora 자료를 지킵니다. 바꿀 수 없습니다')} end={say('{n}개', {n: made('locked').length})} open={() => go(innerPath('lockedRules'))}/></section>
       {adding && <AddRule projects={projects} apps={apps} close={() => setAdding(false)} saved={() => {setAdding(false); setRevision(v => v+1)}}/>}
-      <AlertDialog width={420} isOpen={!!remove} onOpenChange={open => {if (!open) setRemove(null)}}
-        title={say('이 규칙을 지울까요?')} description={remove ? [actions[remove.rule.action][0],remove.rule.target,ruleEffects[remove.rule.effect][0]].join(' ') : ''}
-        cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={drop}/>
     </>}
+    {desk && <DeskLink desk={desk} changed={setChanged}/>}
+    {asking}
   </>
 }

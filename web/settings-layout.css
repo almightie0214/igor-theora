@@ -16,22 +16,29 @@
 .set-hits small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
 .set-pane [data-setting].s-row {border-radius:2px}
 .set-nav {display:flex;flex-direction:column;gap:2px;overflow:auto;min-height:0}
-.set-nav button {height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px;background:none;border:0;border-radius:6px;cursor:pointer}
+.set-nav button {display:flex;align-items:center;gap:8px;flex:none;height:32px;padding:0 8px;text-align:left;color:var(--soft);font-size:13px;background:none;border:0;border-radius:6px;cursor:pointer}
+.set-nav span {flex:1;min-width:0}
+.set-nav hr {flex:none;width:calc(100% - 16px);margin:6px 8px;border:0;border-top:1px solid var(--line)}
 .set-nav button:hover {background:var(--hover)} .set-nav button[aria-current] {background:var(--sel);color:var(--ink)}
-.set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px 48px 24px 24px;container:settings-pane / inline-size}
+.set-main {position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:12px 48px 32px 28px;container:settings-pane / inline-size}
 .set-dlg.astryx-dialog .ib {width:28px;min-width:28px;height:28px;min-height:28px}
 .set-dlg .ib.set-close {position:absolute;top:10px;right:10px;z-index:1}
 .set-pane {min-width:0;max-width:720px}
 @media (max-width:759.98px) {
   .set-dlg.astryx-dialog {width:100vw;height:100dvh;border-radius:0;border:0}
-  .set-dlg > :first-child {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .set-side {flex-direction:row;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--line);align-items:center;padding:6px 8px;margin-right:52px}
-  .set-find {flex:1;margin:0}
-  .set-side > .ib {flex:none}
-  .set-nav {flex-direction:row;scrollbar-width:none}
-  .set-nav button {white-space:nowrap;flex:none}
-  .set-dlg .ib.set-close {top:8px;right:8px}
-  .set-main {padding:12px 16px 24px}
+  /* one screen at a time: the list of sections, or a section under its name */
+  .set-dlg > :first-child {grid-template-columns:minmax(0,1fr)}
+  .set-side {border-right:0;background:none;padding:0 16px 16px}
+  .set-side h1,.set-title h1,.set-pane .s-inner > .s-head h2 {margin:0;font-size:17px;line-height:56px;font-weight:600}
+  .set-nav {gap:0}
+  .set-nav button {height:50px;padding:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);font-size:15px}
+  .set-nav button:hover {background:none}
+  .set-nav svg.i {width:16px;height:16px;color:var(--muted)}
+  .set-nav hr {margin:8px 0;border-color:transparent}
+  .set-main {padding:0 16px 24px;scrollbar-gutter:auto}
+  .set-title,.set-pane .s-inner > .s-head {position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;min-height:56px;margin:0 -16px 4px;padding:0 52px 0 4px;background:var(--raised)}
+  .set-main:has(.s-inner) .set-title {display:none}
+  .set-pane .s-inner > .s-head:has(.s-end) {flex-wrap:wrap}
 }
 .s-head{display:flex;align-items:center;gap:8px;min-height:32px}
 .s-head h2{margin:0;flex:none}
@@ -41,13 +48,43 @@
 .s-text.primary:hover{background:var(--accent);filter:brightness(1.08)} .s-text:active{background:var(--press)}
 .s-text{height:28px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .s-text.primary{background:var(--accent);color:var(--on-accent)} .s-text.danger{color:var(--err)}
-.s-group,.model-settings > .s-head{margin:0 0 16px}
+.s-group{margin:0 0 16px} .set-pane .s-group{margin:0 0 34px}
 .s-muted{color:var(--muted)}
 
-/* rows: 32 high, nothing bordered, actions show on hover or focus */
+/* rows: a name with a sentence under it where it needs one, and on the right the one thing that changes it */
 .s-row{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line);border-radius:0}
+.set-pane .s-row{gap:14px;min-height:40px;padding:5px 0}
+.set-pane .s-row.under{margin-left:16px}
+.set-pane .s-group > .s-row:last-child{border-bottom:0}
+.s-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.s-name > small{display:block;line-height:17px}
+.s-name > small:lang(ko){word-break:keep-all}
+.s-name [role=alert]{color:var(--err)}
+.s-device{margin-left:6px;padding:1px 5px;border-radius:4px;background:var(--hover);color:var(--muted);font-size:11px;font-style:normal;white-space:nowrap}
+.set-pane :is(.s-row,.s-head) > .s-end{gap:4px} .set-pane .s-row > .s-end{max-width:66%}
+.set-pane .btn{border:1px solid var(--line);color:var(--ink)}
+.set-pane .btn:disabled{opacity:.5;cursor:default}
+.set-pane .btn.primary{border-color:transparent;color:var(--on-accent)} .set-pane .btn.danger{color:var(--err)}
+.s-pick,.s-in{height:28px;max-width:100%;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
+.s-pick{appearance:auto}
+.s-in{width:230px} .s-in.short{appearance:textfield;width:64px;text-align:right;font-variant-numeric:tabular-nums}
+.s-in::-webkit-inner-spin-button{appearance:none}
+.s-in::placeholder{color:var(--muted)}
+.s-switch{appearance:none;position:relative;flex:none;width:32px;height:18px;margin:0;border-radius:9px;background:color-mix(in oklab,var(--ink) 24%,transparent);cursor:pointer;transition:background-color var(--t-fast)}
+.s-switch::before{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform var(--t-fast)}
+.s-switch:checked{background:var(--accent)} .s-switch:checked::before{transform:translateX(14px)}
+.s-switch:disabled{opacity:.5;cursor:default}
+.set-pane progress{width:130px;height:6px;accent-color:var(--accent)}
 .s-row .s-hide{opacity:0} .s-row:hover .s-hide,.s-row:focus-within .s-hide{opacity:1}
 .s-grip{cursor:grab;color:var(--muted);width:20px;height:28px;display:grid;place-items:center}
+/* a line that opens a page in the place of the section */
+.s-open {border-bottom:1px solid var(--line)}
+.s-group > .s-open:last-child {border-bottom:0}
+.set-pane .s-open > .s-row {width:100%;margin:0;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.s-open > .s-row:hover {background:var(--hover)}
+.s-open > .s-row > svg.i {flex:none;width:14px;height:14px;color:var(--muted)}
+.s-open > .s-row > .s-end {text-align:right}
+.set-pane .s-open > small[role=alert] {display:block;margin:-4px 0 6px;color:var(--err)}
 /* accounts */
 .s-account{line-height:15px}
 .account-who{width:200px;flex:none;min-width:0} .account-who b{display:block}
@@ -91,7 +128,9 @@
 .s-field input[aria-invalid=true] {border-color:var(--err)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
 .s-seg {display:flex;flex-wrap:wrap;gap:2px}
-.answer-preview {min-height:72px;margin:10px 0 0;padding:10px 12px;border-radius:8px;background:var(--recess);font-size:13px}
+.answer-preview {min-height:190px;margin:10px 0 8px;padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:var(--chat-size)}
+.answer-preview .did {margin-bottom:6px;color:var(--muted);font-size:12px}
+.answer-preview .did p {margin:2px 0 0;padding-left:12px;border-left:1px solid var(--line)}
 .s-seg button {height:28px;padding:0 10px;font-size:13px;color:var(--soft);white-space:nowrap}
 .s-seg button:hover {background:var(--hover)}
 .s-seg button[aria-pressed=true] {background:var(--sel);color:var(--ink)}
@@ -106,15 +145,14 @@ select.s-quiet:hover {background:var(--hover)}
 .hotkey .keys {display:inline-flex;margin:0}
 .hotkey [aria-pressed=true] {color:var(--accent-fg)}
 .s-row input[type=checkbox] {margin-block:0; margin-right:0}
-.s-row input[type=number] {appearance:textfield;height:28px;border:0;border-radius:6px;background:none;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
-.s-row input[type=number]:is(:hover,:focus) {background:var(--hover)}
-.s-row input::-webkit-inner-spin-button {appearance:none}
 .kmain,.mrow {line-height:15px}
 .set-pane .rules-table tr {min-height:32px}
 .set-pane .usage-table td {height:32px}
 /* Typography belongs here, independent of the order the screens load. */
 .s-head h2,.s-dialog header,.mdlg header h2,.tgroup,
 .set-pane :is(.um-list h5,.usage-table th) {font-size:13px;font-weight:700;color:var(--ink)}
+.set-pane .s-head h2 {font-size:17px;line-height:26px;font-weight:600}
+.set-pane .s-head > small {padding-top:3px}
 .set-pane,.mdlg.astryx-dialog,.s-dialog.astryx-dialog,
 .set-pane :is(.s-row,.model-pick,.um-pick,.um-search input,.account-name,.account-who b,.model-pick b,.rule-action,.rule-target code,.usage-name b,.mn,.kname),
 .s-dialog .s-row b,.mdlg :is(.kname,.swrow,.ck b,.ck code) {font-size:13px;font-weight:400;color:var(--ink)}
@@ -131,7 +169,6 @@ select.s-quiet:hover {background:var(--hover)}
 .set-pane .s-head .s-end {flex-shrink:0}
 .set-pane .s-head > small,.set-pane .s-note {line-height:1.35}
 .set-pane .s-head > small:lang(ko),.set-pane .s-note:lang(ko) {word-break:keep-all}
-.set-pane .s-row > small[role=alert] {color:var(--err)}
 .stop-dialog footer {align-items:center}
 .stop-dialog footer small {margin-right:auto;color:var(--muted);font-size:12px}
 .set-pane .quota-grid {grid-template-columns:minmax(0,1fr) 13em;gap:2px 8px}
@@ -163,11 +200,19 @@ select.s-quiet:hover {background:var(--hover)}
   .set-pane .account-use {padding:3px 0}
   .set-pane .account-use:empty {display:none}
 }
+/* Where a name and its choices do not fit beside each other, the choices take the line below. */
 @container settings-pane (width < 540px) {
-  .s-row:has(>small + .s-end) {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;line-height:15px}
-  .s-row > small + .s-end {grid-column:2;grid-row:1 / 3;justify-self:end}
-  .s-row:has(>small + .s-end) small {line-height:15px}
-  .s-row:has(>small + .s-end) > small {grid-column:1}
+  .set-pane .s-row:has(> .s-seg,> .swatches,> .s-pick,> .s-end > .s-in:not(.short)) {flex-wrap:wrap}
+  .set-pane .s-row:has(> .s-seg,> .swatches,> .s-pick,> .s-end > .s-in:not(.short)) > .s-name {flex-basis:100%}
+  .set-pane .s-row > :is(.s-seg,.swatches,.s-pick,.s-end:has(> .s-in:not(.short))) {flex:1;max-width:100%}
+  .set-pane .s-row .s-in:not(.short) {width:100%}
+  .set-pane .s-row:has(> .s-seg,> .s-pick,> .s-end > .s-in:not(.short)) {gap:6px;padding:8px 0 10px}
+  .set-pane :is(.s-row,.s-head) > .s-seg {flex-wrap:nowrap;padding:2px;border-radius:9px;background:var(--hover)}
+  .set-pane :is(.s-row,.s-head) > .s-seg button {flex:1;padding:0 4px}
+  .set-pane :is(.s-row,.s-head) > .s-seg button[aria-pressed=true] {background:var(--raised);box-shadow:0 0 0 1px var(--line)}
+  .set-pane .s-group > .s-head {flex-wrap:wrap}
+  .set-pane .s-head > .s-seg {flex:1 0 100%;margin:4px 0 8px}
+  .set-pane .s-row > .s-end > small {text-align:right}
 }
 
 /* the look: a dot for each colour, two squares for the pair of the changed lines, and a font by its name */
@@ -179,21 +224,19 @@ select.s-quiet:hover {background:var(--hover)}
 .of-blue {--c:var(--blue)} .of-teal {--c:var(--teal)} .of-green {--c:var(--green)} .of-violet {--c:var(--violet)} .of-pink {--c:var(--pink)} .of-orange {--c:var(--orange)}
 .two-colours {display:inline-block;width:22px;height:10px;margin-right:6px;vertical-align:-1px;background:linear-gradient(90deg,var(--ok) 10px,transparent 10px 12px,var(--err) 12px)}
 .two-colours.blue {background:linear-gradient(90deg,var(--added) 10px,transparent 10px 12px,var(--removed) 12px)}
-.font-name {height:28px;width:min(230px,46vw);padding:0 8px;border:0;border-radius:6px;background:var(--hover);color:var(--ink);font:13px var(--sans);text-align:right}
-.font-name:focus {background:var(--press);outline:0;text-align:left}
 
 /* Under a finger: whatever is pressed is 44 tall, a line has room for it, and text to type is 16, below which iOS magnifies the page. */
 @media (pointer:coarse),(max-width:759.98px) {
   :is(.set-pane,.s-dialog,.mdlg) :is(.s-row,.mrow),.s-list li,.skill-look>div {min-height:48px}
-  .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-quiet,button.kmain) {min-height:44px}
-  .set-nav button {padding:0 12px}
-  .s-row:has(> .s-seg) {flex-wrap:wrap}
+  .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-quiet,.s-pick,button.kmain) {min-height:44px}
+  .set-pane .s-row {min-height:52px}
+  .set-pane .s-switch {width:44px;height:26px;border-radius:13px} .s-switch::before {top:3px;left:3px;width:20px;height:20px} .s-switch:checked::before {transform:translateX(18px)}
   .set-dlg.astryx-dialog .ib,.s-grip {min-width:44px;height:44px}
-  .set-dlg .ib.set-close {top:6px;right:4px}
+  .set-dlg .ib.set-close {z-index:2;top:6px;right:4px}
   .set-pane .s-account {grid-template-columns:44px minmax(0,1fr) auto;column-gap:0}
   .set-pane .s-account > :is(.s-grip,.s-hide) {margin-top:-14px}
   .set-pane .rules-table tr {min-height:44px}
-  :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox] {width:20px;height:20px}
+  :is(.set-pane,.s-dialog,.mdlg) input[type=checkbox]:not(.s-switch) {width:20px;height:20px}
   :is(.set-side,.set-pane,.s-dialog,.mdlg) :is(input:not([type=checkbox]),select:not(.s-quiet),textarea) {min-height:44px}
   .swatches {gap:0} .swatch-pick {width:40px;height:44px}
 }

@@ -31,6 +31,7 @@
 .mdlg .s-field ::placeholder{color:var(--muted)}
 .mdlg .s-field textarea{height:52px;padding:6px 8px;font-family:var(--mono);resize:none}
 .mdlg .s-field textarea.big{height:150px}
+.mdlg .s-field textarea.report{height:min(270px,45dvh);font-size:12px;resize:vertical}
 .mdlg .xbox{height:76px}
 .swrow{display:flex;align-items:center;gap:10px;min-height:32px}
 .sw{width:32px;height:18px;border-radius:9px;border:0;background:var(--press);position:relative;cursor:pointer;flex:none;padding:0;margin-left:auto}
