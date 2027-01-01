@@ -115,7 +115,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				}
 				return lang.Say("채팅에 그림을 보임"), nil
 			}),
-		harness("canvas_put", lang.Say("대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. width는 그 화면이 쓰일 폭(픽셀)이다. 예를 들어 PC 화면은 1280, 폰 화면은 390이다. 높이는 내용에 맞추고 자리는 겹치지 않게 잡으므로 주지 않는다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다."),
+		harness("canvas_put", lang.Say("대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. 사람이 PC에서 이 대화를 보면 패널이 열리며 그 화면이 보인다. 사람에게 보일 목업과 시안은 파일로 만들었어도 path로 여기에 넣는다. html 또는 path(html·svg·png 파일) 중 하나를 준다. width는 그 화면이 쓰일 폭(픽셀)이다. 예를 들어 PC 화면은 1280, 폰 화면은 390이다. 높이는 내용에 맞추고 자리는 겹치지 않게 잡으므로 주지 않는다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다."),
 			map[string]any{"name": str, "html": str, "path": str, "width": map[string]any{"type": "integer", "minimum": frameLeastW}}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err

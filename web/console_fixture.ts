@@ -50,7 +50,7 @@ export function archivedConversation(id: string, title: string) {
   replies.set('/api/conversations', [row, ...(replies.get('/api/conversations') as Conversation[] | undefined ?? [])])
 }
 export function conversation(fields: Partial<View> = {}) {
-  const view: View = {id: 'spring', title: 'Spring planting', project: repo, folder: repo, status: 'idle', created_at: stamp, opened_at: stamp, active_at: stamp, usage, elapsed_ms: 0,
+  const view: View = {id: 'spring', title: 'Spring planting', project: repo, folder: repo, status: 'idle', created_at: stamp, opened_at: stamp, active_at: stamp, seen_at: stamp, usage, elapsed_ms: 0,
     mode: 'default', model: {provider: 'openai', model: 'fixture', effort: 'medium'}, tasks: [], items: [], words: [], todos: [], turns: [], forks: [], sides: [], allowed: 0, canvas: {frames: 0, rev: 0},
     sent: [], waiting: [], stream: [], pending: null, jobs: [], run: 'r1', ...fields}
   view.words = fields.words ?? view.items.flatMap(it => it.kind === 'human' ? [{seq: it.seq!, summary: it.text!, answer: '', recorded_at: it.recorded_at}] : [])

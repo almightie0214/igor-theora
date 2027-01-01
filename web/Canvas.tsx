@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { conversationEndpoint, request } from './api'
+import { conversationEndpoint, panelPath, request } from './api'
 import { arrange, type Placed } from './arrange'
 import { CanvasFrame, highOf, isSame, isSized, sizeOf, type Frame, type Kept, type Measured } from './CanvasFrame'
 import { CommentBubble, type AddComment } from './Code'
+import type { ToolCall, View } from './conversation'
 import { Icon, IconButton } from './icons'
 import { Pin, usePinning } from './Pin'
+import { itemOf } from './route'
 import { SaveToProject } from './SaveCanvas'
 import { toastFailure } from './Toast'
 import { useBoard, type Hold } from './useBoard'
@@ -12,10 +14,29 @@ import { useRead } from './useRead'
 import { Loading } from './Loading'
 import { say } from './text'
 
+/** What the assistant put on the canvas since the person last said or answered something, or since its last turn ended. */
+export interface Put {
+  /** The last call that did, and what ended before the first, 0 when that is further back than what was read. */
+  id: number; since: number
+  /** The frame that it put there, or the whole canvas if there are several, as the panel keeps it. */
+  item: string
+  /** The person has seen what the conversation told by then. */
+  seen: boolean
+}
+const puts = (c: ToolCall) => c.name === 'canvas_put' && !c.status
+export function lastPut(view?: View): Put | undefined {
+  const items = view?.items ?? [], last = items.findLastIndex(it => it.calls?.some(puts))
+  if (last < 0 || !view?.canvas.frames) return
+  const before = items.findLastIndex((it, i) => i < last && ['human', 'question', 'plan', 'done'].includes(it.kind))
+  const calls = items.slice(before + 1, last + 1).flatMap(it => it.calls?.filter(puts) ?? []), [name, ...others] = new Set(calls.map(c => c.target.trim()))
+  return {id: calls.at(-1)!.id, since: items[before]?.id ?? 0, seen: items[last].recorded_at <= view.seen_at,
+    item: itemOf(panelPath(view.id, 'canvas', {frame: others.length ? '' : name, put: calls[0].id}))}
+}
+
 /** The conversation's canvas: drag to move around, wheel or buttons to zoom, press a frame to see it alone, use what is in it and comment on it,
  * drag it to place it, and its right edge or its corner to resize it. Frames come as large as their content and never cover each other. */
-export function Canvas({conversation, version, frame, add}: {
-  conversation: string; version: number; frame: string; add: AddComment
+export function Canvas({conversation, version, frame, put, add}: {
+  conversation: string; version: number; /** The one to show, or all of them, and once more when put changes. */ frame: string; put: number; add: AddComment
 }) {
   const path = conversationEndpoint(conversation) + '/canvas', read = useRead<{frames: Frame[]}>(path, version)
   // Where the person has put frames since they were last read.
@@ -27,7 +48,7 @@ export function Canvas({conversation, version, frame, add}: {
   const [selected, setSelected] = useState(frame), [look, setLook] = useState({name: frame, n: 0})
   const [comment, setComment] = useState<{name: string; top: number; left: number}>()
   const [saving, setSaving] = useState(false), [pinning, setPinning] = usePinning()
-  useEffect(() => { setSelected(frame); setLook(({n}) => ({name: frame, n})) }, [frame])
+  useEffect(() => { setSelected(frame); setLook(({n}) => ({name: frame, n: n + 1})) }, [frame, put])
   const keptOf = (name: string) => kept.find(f => f.name === name)!
   const box = useRef<HTMLDivElement>(null), board = useBoard({board: box, frames: laid, chosen: look.name, again: look.n, dropped, ready: kept.every(f => isSized(f, sizes[f.name])),
     high: (f, w) => highOf(keptOf(f.name), w, sizes[f.name]),

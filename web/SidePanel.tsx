@@ -63,7 +63,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       case 'terminal': return <Suspense><TerminalView conversation={front.conversation} run={front.run} shell={front.shell} job={front.job} shells={shells} phone={phone} item={front.path} add={(quote, text = '', ask) => addComment({path: '', line: 0, range: '', quote, text}, ask)}/></Suspense>
       case 'agents': return view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={navigate}/>
       // The canvas is read again whenever its board changes, here or in another tab.
-      case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} add={addComment}/>
+      case 'canvas': return <Canvas conversation={front.conversation} version={view?.canvas.rev ?? 0} frame={front.frame} put={front.put} add={addComment}/>
       case 'visual': return <VisualView conversation={front.conversation} id={front.visual} pick={visual.pick} toCanvas={visual.toCanvas}/>
       case 'plan': return <PlanView conversation={front.conversation} event={front.plan} commented={commented} add={addComment}
         choose={id => navigate(panelPath(front.conversation, 'plan', {id}))}/>

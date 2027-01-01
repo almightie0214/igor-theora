@@ -1,4 +1,4 @@
-import { addressFor, isShared, itemOf, keyOf, readScreen, type Screen } from './route'
+import { addressFor, isShared, itemOf, keyOf, onlyBeside, readScreen, type Screen } from './route'
 
 /** What the window goes back to: whether the panel is open, what stands in front, empty for the page that lists what can be opened, and
  * the request card over it, as the address of its conversation with the card behind a #. Without `open` nobody opened or closed it. */
@@ -35,7 +35,7 @@ export const shownTab = ({tabs, at}: Layout) => tabs[at]
 export const inUse = (layout: Layout) => { const {sides, on} = shownTab(layout); return sides[on] }
 
 /** Whether something in the panel can be seen beside the sides of a tab. */
-const seen = ({sides, on}: Tab, item: string) => isShared(item) ? sides[on].startsWith('/c/') : !!item && sides.includes(readScreen(item).side)
+const seen = ({sides, on}: Tab, item: string) => isShared(item) ? sides[on].startsWith('/c/') && ['', sides[on]].includes(onlyBeside(item)) : !!item && sides.includes(readScreen(item).side)
 export const itemsOf = (tab: Tab) => tab.panel?.items.filter(item => seen(tab, item)) ?? []
 /** What stands under the one in front. In a low window, and while it is in front itself, it is one of the row. */
 export const underOf = (tab: Tab) => { const {open, at, under = ''} = tab.panel ?? {}; return open && under !== at && seen(tab, under) && tall() ? under : '' }

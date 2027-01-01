@@ -790,10 +790,11 @@ it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 �
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
   const put = vi.fn((_req: RequestInit) => Response.json({ok: true}))
-  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'PUT' ? put(req) : Response.json({frames: [
+  const frames: object[] = [
     {name: '설정', file: 'a.html', kind: 'html', width: 1280, html: '<p>settings</p>'},
     {name: '폰', file: 'b.html', kind: 'html', width: 390, html: '<p>phone</p>'},
-    {name: '옛 화면', file: 'c.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>old</p>'}]}))
+    {name: '옛 화면', file: 'c.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>old</p>'}]
+  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'PUT' ? put(req) : Response.json({frames}))
   await open(conversation({canvas: {frames: 3, rev: 1}}) + '/panel/canvas')
   const frame = (name: string) => document.querySelector<HTMLElement>(`.cframe[data-frame="${name}"]`)!
   const place = (name: string) => (['left', 'top', 'width', 'height'] as const).map(side => parseFloat(frame(name).style[side]))
@@ -839,6 +840,139 @@ it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 �
   await element('.cframe.live[data-frame="설정"]')
   expect(document.querySelectorAll('.cframe.live')).toHaveLength(1)
   expect(put).toHaveBeenCalledTimes(3)
+  // Another one that comes leaves what the person looks at in its place.
+  const look = () => document.querySelector<HTMLElement>('.world')!.style.transform, before = look()
+  frames.push({name: '새 화면', file: 'd.html', kind: 'html', w: 420, h: 280, html: '<p>new</p>'})
+  conversation({canvas: {frames: 4, rev: 2}})
+  sendEvent('canvas', {conversation: 'spring'})
+  await element('.cframe[data-frame="새 화면"]')
+  await new Promise(requestAnimationFrame)
+  expect(look()).toBe(before)
+})
+
+it('모델이 캔버스에 넣은 화면과 사람에게 넘긴 페이지는 패널이 열리며 보이고, 사람이 패널을 닫거나 쓰는 동안과 다른 대화에서는 그대로 둔다', async () => {
+  const at = (minute: number) => `2026-12-01T12:${String(minute).padStart(2, '0')}:00Z`, names: string[] = []
+  const said = (id: number): Item => ({id, kind: 'human', seq: id, text: 'Draw it.', recorded_at: at(id)})
+  const put = (id: number, name: string): Item => {
+    if (!names.includes(name)) names.push(name)
+    return {id, kind: 'tools', recorded_at: at(id), calls: [call(id, 'other', name, {name: 'canvas_put'})]}
+  }
+  for (const id of ['spring', 'autumn']) reply('/api/conversations/' + id + '/canvas', () => Response.json({frames: names.map(name => ({name, file: name + '.html', kind: 'html', html: '<p>' + name + '</p>'}))}))
+  const items = [said(1)], show = async (...more: Item[]) => {
+    items.push(...more)
+    conversation({title: 'Draft ' + items.at(-1)!.id, status: 'working', items: [...items], canvas: {frames: names.length, rev: names.length}})
+    sendEvent('turn', {conversation: 'spring'})
+    await element('main h1', 'Draft ' + items.at(-1)!.id)
+  }
+  const shut = async () => { await element('aside[inert]'); expect(document.querySelector('aside:not([inert])')).toBeNull() }
+  const close = async () => { (await element('aside:not([inert]) button[aria-label="패널 닫기"]')).click(); await shut() }
+  /** It would have opened by now. */
+  const stays = async () => { await new Promise(resolve => setTimeout(resolve, 30)); await shut() }
+  const chosen = () => document.querySelector('.cframe.sel .cn')?.textContent
+
+  conversation({id: 'autumn', title: 'Autumn harvest'})
+  await open(conversation({status: 'working', items}))
+  await shut()
+  const box = await element('textarea[aria-label="메시지"]'), entries = history.length
+  box.focus()
+  await show(put(2, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  await vi.waitFor(() => expect(chosen()).toBe('설정'))
+  expect(document.activeElement).toBe(box)
+  expect(history.length).toBe(entries)
+  // Several are shown together.
+  await show(put(3, '폰'))
+  await element('.cframe[data-frame="폰"]')
+  await vi.waitFor(() => expect(chosen()).toBeUndefined())
+  // Another conversation has the panel as the person left it, and this one has the canvas again.
+  ;(await element('nav button', 'Autumn harvest')).click()
+  await element('main h1', 'Autumn harvest')
+  await shut()
+  ;(await element('nav button', 'Draft 3')).click()
+  await visible('aside .otab.on', '캔버스')
+
+  await close()
+  await show(put(4, '규칙'))
+  await stays()
+  ;(await element('nav button', 'Autumn harvest')).click()
+  await element('main h1', 'Autumn harvest')
+  ;(await button('패널 열기')).click()
+  await visible('aside .nrow')
+  expect(document.querySelector('aside .otab.on')).toBeNull()
+  await close()
+  ;(await element('nav button', 'Draft 4')).click()
+  await element('main h1', 'Draft 4')
+  await shut()
+  await show(said(5), put(6, '폰'))
+  await visible('aside .otab.on', '캔버스')
+  await vi.waitFor(() => expect(chosen()).toBe('폰'))
+
+  // What the person uses in the panel stays in front.
+  ;(await element('aside .otab.on button[aria-label="닫기 · 캔버스"]')).click()
+  await shut()
+  ;(await button('패널 열기')).click()
+  ;(await visible('aside .nrow', '할 일')).click()
+  const todo = await visible('aside [data-view=todos] input, aside [data-view=todos] textarea')
+  todo.focus()
+  await show(said(7), put(8, '설정'))
+  await visible('aside .otab:not(.on)', '캔버스')
+  expect((await visible('aside .otab.on')).textContent).toContain('할 일')
+  expect(document.activeElement).toBe(todo)
+  await close()
+  // Shut with its tab, what came over a shut panel leaves it shut, whatever else is open there.
+  await show(said(9), put(10, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  ;(await element('aside .otab.on button[aria-label="닫기 · 캔버스"]')).click()
+  await shut()
+
+  // Nothing came where it failed, and beside another conversation nothing opens by itself.
+  await show(said(11), {id: 12, kind: 'tools', recorded_at: at(12), calls: [call(12, 'other', '설정', {name: 'canvas_put', status: 'failed'})]})
+  await stays()
+  const split = () => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '\\', code: 'Backslash', ctrlKey: true, bubbles: true}))
+  split()
+  await element('.panes > :nth-child(2)')
+  ;(await element('.panes [data-at="word-11"]')).dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))
+  await show(said(13), put(14, '설정'))
+  await stays()
+  split()
+  await vi.waitFor(() => expect(document.querySelector('.panes > :nth-child(2)')).toBeNull())
+  await stays()
+
+  // A plan that waits for an answer goes before it. In a window as narrow as a phone it would lie over the conversation.
+  await show(said(15), put(16, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  setWidth(400)
+  await shut()
+  setWidth(1440)
+  await visible('aside .otab.on', '캔버스')
+  const plan = {id: 'plan', kind: 'plan' as const, tool: 'plan', name: 'Draw again', summary: '', rule: null, action: '', target: ''}
+  reply('/api/conversations/spring/plans/17', {title: 'Draw again', body: 'First the phone.', versions: [{id: 17, at: stamp, version: 1}]})
+  conversation({status: 'asking', pending: plan, items: [...items, {id: 17, kind: 'plan', text: 'Draw again', version: 1, recorded_at: at(17), data: plan}], canvas: {frames: 3, rev: 3}})
+  sendEvent('plan', {conversation: 'spring'})
+  await visible('aside .otab.on', '계획')
+  await visible('aside .otab:not(.on)', '캔버스')
+
+  // In a new window it comes if nobody has seen it, and not on a phone.
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}})
+  await open('/c/spring')
+  await visible('aside .otab.on', '캔버스')
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}, seen_at: at(16)})
+  await open('/c/spring')
+  await element('.chat')
+  await stays()
+  setWidth(400)
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}})
+  await open('/c/spring')
+  await element('.chat')
+  await stays()
+
+  setWidth(1440)
+  reply('/api/conversations/spring/pages', {run: 'b1', pages: [{id: 'p1', local: false, address: 'https://shop.example/login', title: 'Shop', from: 'model', by: 'person', wants: true}], none: false})
+  await open(conversation({status: 'idle', seen_at: at(9), items: [said(1), {id: 9, kind: 'tools', recorded_at: at(9), calls: [call(9, 'browser', 'shop.example/login', {name: 'browser', did: 'handover', page: 'p1'})]}]}))
+  await visible('aside .otab.on', 'Shop')
+  await close()
+  sendEvent('page', {conversation: 'spring'})
+  await stays()
 })
 
 const seedCommand = 'sort seeds.txt'

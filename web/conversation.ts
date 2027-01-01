@@ -47,7 +47,7 @@ export interface LiveConversation extends Named {
   answer?: string; branch?: string; changed?: Changed
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
-  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
+  active_at: string; /** Up to when the person has seen what it told. */ seen_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
   answered?: Target[]
 }
 /** One that is not archived. */

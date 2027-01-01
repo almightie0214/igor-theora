@@ -38,7 +38,8 @@ const snap = (n: number) => Math.round(n / 8) * 8
 interface Held<F> { x: number; y: number; pointer: number; camera: Camera; moved: boolean; frame?: F; by?: Hold; from: F[]; now?: F[] }
 
 /** What part of a board is seen, and what the pointer does on it: it draws the board along, or moves and resizes a frame.
- * ready says that the frames have their sizes, chosen is the one to show first, and once more when again changes. high is how tall a frame gets at a width.
+ * ready says that the frames have their sizes, chosen is the one to show first, and once more when again changes. Another frame that comes
+ * is shown with them, unless the person looks at a part of their own choice. high is how tall a frame gets at a width.
  * A frame that grows pushes the others aside, one dropped on another goes to the nearest free place; dropped is told where all of them lie then. */
 export function useBoard<F extends Placed>({board, frames, ready, chosen, again, press, high, dropped}: {
   board: RefObject<HTMLDivElement | null>; frames: F[]; ready: boolean; chosen: string; again: number
@@ -47,16 +48,17 @@ export function useBoard<F extends Placed>({board, frames, ready, chosen, again,
   const [camera, setCamera] = useState<Camera>({x: 0, y: 0, k: 1}), [ease, setEase] = useState(false), [open, setOpen] = useState(false)
   const [live, setLive] = useState<{name: string; now: F[]}>()
   // Fit once the frames and the board's size are known: the chosen frame, or all of them.
-  const fitted = useRef(''), any = !!frames.length, due = [chosen, again, frames.length].join('\n')
+  const fitted = useRef({due: '', count: 0}), own = useRef(false), any = !!frames.length, due = chosen + '\n' + again
   useLayoutEffect(() => {
-    const b = board.current
-    if (!b || !ready || !frames.length || fitted.current === due) return
+    const b = board.current, last = fitted.current
+    if (!b || !ready || !frames.length || last.due === due && (last.count === frames.length || own.current)) return
     const update = () => {
       if (b.clientWidth < 100) return
       const first = frames.find(f => f.name === chosen)
       setCamera(first ? fitOne(b, first) : fit(b, bounds(frames), 24))
       setOpen(true)
-      fitted.current = due
+      fitted.current = {due, count: frames.length}
+      own.current = false
       watch.disconnect()
     }
     const watch = new ResizeObserver(update)
@@ -70,13 +72,18 @@ export function useBoard<F extends Placed>({board, frames, ready, chosen, again,
     const wheel = (e: WheelEvent) => {
       e.preventDefault()
       const r = b.getBoundingClientRect()
-      setEase(false)
-      setCamera(c => zoomAt(c, c.k * wheelZoom(e.deltaY), e.clientX - r.left, e.clientY - r.top))
+      go(c => zoomAt(c, c.k * wheelZoom(e.deltaY), e.clientX - r.left, e.clientY - r.top))
     }
     b.addEventListener('wheel', wheel, {passive: false})
     return () => b.removeEventListener('wheel', wheel)
   }, [any])
-  function show(camera: Camera | ((c: Camera) => Camera)) { setEase(true); setCamera(camera) }
+  /** The person goes to another part of the board. */
+  function go(to: Camera | ((c: Camera) => Camera), ease = false) {
+    own.current = true
+    setEase(ease)
+    setCamera(to)
+  }
+  const show = (to: Camera | ((c: Camera) => Camera)) => go(to, true)
 
   const held = useRef<Held<F>>(undefined), {k} = camera
   /** A finger, and a frame too large to be seen whole, draw the board along: that is how the rest of it is reached. */
@@ -113,8 +120,7 @@ export function useBoard<F extends Placed>({board, frames, ready, chosen, again,
     roll(name: string, {how, by: [dx, dy], at}: Roll) {
       const f = frames.find(f => f.name === name), b = board.current
       if (!f || !b) return
-      setEase(false)
-      setCamera(c => how === 'touch' ? {...c, x: c.x + dx, y: c.y + dy}
+      go(c => how === 'touch' ? {...c, x: c.x + dx, y: c.y + dy}
         : how === 'wheel' && f.h * c.k > b.clientHeight ? readOn(c, f, dy, b.clientHeight)
         : zoomAt(c, c.k * wheelZoom(dy), c.x + (f.x + at[0]) * c.k, c.y + (f.y + at[1]) * c.k))
     },
@@ -133,8 +139,8 @@ export function useBoard<F extends Placed>({board, frames, ready, chosen, again,
         if (!h.moved && Math.hypot(dx, dy) < 4) return
         if (!h.moved && h.by !== 'edge' && h.by !== 'corner') e.currentTarget.classList.add('pan')
         h.moved = true
+        if (!h.by) return go({...h.camera, x: h.camera.x + dx, y: h.camera.y + dy})
         setEase(false)
-        if (!h.by) return setCamera({...h.camera, x: h.camera.x + dx, y: h.camera.y + dy})
         h.now = draw(h, dx / k, dy / k)
         setLive({name: h.frame!.name, now: h.now})
       },

@@ -30,7 +30,7 @@ export function readScreen(address: string) {
   const archive = path === '/archive', start = Number(/^\/new\/(\d+)$/.exec(path)?.[1]) || 0, compare = /^\/compare\/(C-\d+)$/.exec(path)?.[1] ?? ''
   const side = !match && !archive && !start && !compare ? '' : conversation ? conversationPath(conversation) : id ? taskPath(id) : archive ? '/archive' : compare ? path : startPath(start)
   return {side, path: id || view ? path + search : side, archive, compare, start, hash, conversation, id, piece, view,
-    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', page: query.get('page') || '', own: query.get('own') || '', url: query.get('url') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
+    file: view ? query.get('path') || '' : '', frame: query.get('frame') || '', /** The call that put on the canvas what is to be seen there. */ put: Number(query.get('put')) || 0, visual: view === 'visual' ? item : 0, plan: view === 'plan' ? item : 0, name: query.get('name') || '', page: query.get('page') || '', own: query.get('own') || '', url: query.get('url') || '', shell: Number(query.get('shell')) || 0, job: Number(query.get('job')) || 0, run: query.get('run') || '', chat: view === 'side' ? query.get('chat') || '' : '', line: Number(query.get('line')) || 0, to: Number(query.get('to')) || 0, old: query.get('old') === '1', range: query.get('range') || 'all',
     tab: match?.[3] || match?.[5] || (piece ? 'talk' : 'progress'), session: query.get('session'), /** What was said in a Task: all of it when empty, or between the orchestrator and one part. */ said: query.get('said')}
 }
 export type Screen = ReturnType<typeof readScreen>
@@ -38,6 +38,12 @@ export type Screen = ReturnType<typeof readScreen>
 const shared = ['agents', 'changes', 'todos', 'canvas', 'time', 'pr']
 /** Whether something in the panel is a view of the whole conversation, which shows the same of another one, and not one thing of it. */
 export const isShared = (item: string) => shared.includes(item.split('?')[0])
+/** The side that such a view stands beside alone, if it does not go from one to another: the canvas as the assistant put something there, for
+ * most other conversations have none. */
+export function onlyBeside(item: string) {
+  const asked = new URLSearchParams(item.split('?')[1])
+  return asked.has('put') ? conversationPath(asked.get('of')!) : ''
+}
 /** What an address opens in the panel, as the panel keeps it: a view of the conversation without its address, where `of` names the one
  * that the rest of it is meant of, and anything else with it. Empty when it opens nothing: a terminal is one shell or one command. */
 export function itemOf(address: string) {
