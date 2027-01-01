@@ -52,6 +52,7 @@ foreach ($copy in @(@('srt-win.exe','srt-win.exe','@SRT@'),@('theora-setup.exe',
     try { $file.Write($bytes,0,$bytes.Length) } finally { $file.Dispose() }
 }
 [IO.File]::Delete([IO.Path]::Combine($dest,'failure.txt'))
+[IO.File]::Delete([IO.Path]::Combine($dest,'git-failure.txt'))
 if ([string]::IsNullOrWhiteSpace($Actions)) { exit 0 }
 $exe = [IO.Path]::Combine($dest,'theora-admin.exe')
 $start = [Diagnostics.ProcessStartInfo]::new($exe, "admin $Actions")

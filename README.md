@@ -173,7 +173,7 @@ Linux에서는 [소스에서 실행](#소스에서-실행)한 뒤 터미널에 �
 <details>
 <summary>필요한 프로그램과 설치 오류</summary>
 
-- **[Node.js](https://nodejs.org/dist/v24.24.0/) 22.12.0 이상**과 **[Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2) 2.31 이상**이 필요하다. 없으면 공식 설치 파일을 받고, 이미 설치된 버전이 낮으면 Theora 전용 폴더에 별도로 설치한다.
+- **[Node.js](https://nodejs.org/dist/v24.24.0/) 22.12.0 이상**과 **[Git for Windows](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2) 2.31 이상**이 필요하다. 없으면 공식 설치 파일을 받고, 이미 설치된 버전이 낮으면 Theora 전용 폴더에 별도로 설치한다. PC 전체용 Git 설치에 실패하면 원인을 알리고 Theora 전용 MinGit을 받아 검증한다. MinGit을 사용할 수 있으면 다시 설치할 필요가 없다. 다음 설치나 업데이트 때도 공용 Git이 없으면 전용 사본을 다시 쓴다.
 - **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)**는 앱 창을 표시한다. 없으면 Microsoft 설치 도우미로 설치한다.
 - **[Theora용 샌드박스](core/sandbox/srt-version.txt)**가 없거나 버전이 다르면 동봉된 파일로 설치한다.
 

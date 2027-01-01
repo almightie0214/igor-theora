@@ -167,7 +167,7 @@ func removeAdmin() error {
 		return err
 	}
 	// The installer grants DELETE but no writes or child creation.
-	for _, name := range []string{"failure.txt", "download.txt", "theora-admin.exe", "srt-win.exe"} {
+	for _, name := range []string{"failure.txt", gitFailure, "download.txt", "theora-admin.exe", "srt-win.exe"} {
 		err = errors.Join(err, removeFile(filepath.Join(dir, name)))
 	}
 	return errors.Join(err, removeFile(dir))

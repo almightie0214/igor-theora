@@ -52,7 +52,7 @@ function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source)
     Assert-Path "$root\bin\theora.exe" $false
     $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
     foreach ($path in $tools.node,$tools.git,$tools.srt) { Assert-Path $path }
-    if ($tools.node -ne (Get-Command node.exe).Source -or $tools.git -ne $ExpectedGit) {
+    if ($tools.git_error -or $tools.node -ne (Get-Command node.exe).Source -or $tools.git -ne $ExpectedGit) {
         throw 'Unexpected Node or Git selection'
     }
     foreach ($pair in @(@('theora-admin.exe','theora-setup.exe'),@('srt-win.exe','srt-win.exe'))) {
@@ -220,23 +220,47 @@ $originalPath = $env:Path
 $old = New-Item -Type Directory "$env:RUNNER_TEMP\unsupported"
 Copy-Item "$env:SystemRoot\System32\where.exe" "$old\git.exe"
 try {
-    # An unusable Git and an unreachable download must not block npm or registration.
-    $env:Path = "$old;$originalPath"
-    # Only on this disposable runner, fail resolution of the Git release host.
-    $hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
-    $original = [IO.File]::ReadAllBytes($hostsFile)
+    # Hide the runner's Git and block the official install directory with a file.
+    # Both downloads can fail without blocking npm or registration.
+    $git = "$env:ProgramFiles\Git"
+    $saved = "$git.runner"
+    Assert-Path $saved $false
+    $gitDirs = (Get-Command git.exe -All).Source | ForEach-Object { Split-Path $_ }
+    $env:Path = (($originalPath -split ';') | Where-Object { $_.TrimEnd('\') -notin $gitDirs }) -join ';'
+    Rename-Item -LiteralPath $git -NewName 'Git.runner'
     try {
-        [IO.File]::AppendAllText($hostsFile,"`r`n127.0.0.1 github.com`r`n::1 github.com`r`n")
-        Clear-DnsClientCache
-        Invoke-Wizard $setup '/PROFILE=0' offline
+        New-Item -Type File -Path $git | Out-Null
+        # Only on this disposable runner, fail resolution of the Git release host.
+        $hostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
+        $original = [IO.File]::ReadAllBytes($hostsFile)
+        try {
+            [IO.File]::AppendAllText($hostsFile,"`r`n127.0.0.1 github.com`r`n::1 github.com`r`n")
+            Clear-DnsClientCache
+            Invoke-Wizard $setup '/PROFILE=0 /LANG=en' offline
+        } finally {
+            [IO.File]::WriteAllBytes($hostsFile,$original)
+            Clear-DnsClientCache
+        }
+        $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
+        Assert-Path $app
+        Assert-Path $tools.srt
+        if ($tools.git -or $tools.git_error -notmatch '/Git-.*-64-bit\.exe' -or $tools.git_error -notmatch 'MinGit-' -or
+            !(Get-SandboxStatus).user.cred_present) { throw 'Failed to isolate Git error' }
+        Invoke-Wizard $setup '/PROFILE=0 /LANG=en' fallback -Text 'Git installation failed', $git, 'Git features are ready to use.'
+        Assert-Installed $false "$root\git\cmd\git.exe"
+        Assert-Path "$admin\git-failure.txt" $false
+        if (Select-String -Quiet -LiteralPath "$env:RUNNER_TEMP\fallback.log" -Pattern 'administrator step did not finish|Fix the problems below') {
+            throw 'Setup treated a recovered Git failure as fatal'
+        }
+        Invoke-Wizard $setup '/PROFILE=0 /LANG=en' reuse
+        if (Select-String -Quiet -LiteralPath "$env:RUNNER_TEMP\reuse.log" -SimpleMatch -Pattern 'Downloads and verifies Git') {
+            throw 'Setup tried to install shared Git again instead of reusing MinGit'
+        }
     } finally {
-        [IO.File]::WriteAllBytes($hostsFile,$original)
-        Clear-DnsClientCache
+        if (Test-Path -LiteralPath $git -PathType Leaf) { Remove-Item -LiteralPath $git }
+        Rename-Item -LiteralPath $saved -NewName 'Git'
     }
-    $tools = Get-Content "$root\config\tools.json" -Raw | ConvertFrom-Json
-    Assert-Path $app
-    Assert-Path $tools.srt
-    if ($tools.git_error -notmatch 'MinGit-' -or !(Get-SandboxStatus).user.cred_present) { throw 'Failed to isolate Git error' }
+    $env:Path = "$old;$originalPath"
     Invoke-Wizard $setup '/PROFILE=0' restricted
     Assert-Installed $false "$root\git\cmd\git.exe"
     # Re-create the account through the same protected command the app uses.
