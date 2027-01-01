@@ -459,14 +459,14 @@ it('폰의 음성 막대는 화면에 관한 안내를 잠시만 보이고 한 �
   await open(conversation());await startVoice()
   await element('.voice-bar-notice','화면을 켜 두세요')
   await vi.advanceTimersByTimeAsync(8000)
-  expect(told()).toBeNull()
+  await vi.waitFor(()=>expect(told()).toBeNull()) // It is drawn after the timer.
   const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true)
   document.dispatchEvent(new Event('visibilitychange'))
   hidden.mockReturnValue(false)
   document.dispatchEvent(new Event('visibilitychange'))
   await element('.voice-bar-notice','듣기를 멈췄습니다')
   await vi.advanceTimersByTimeAsync(8000)
-  expect(told()).toBeNull()
+  await vi.waitFor(()=>expect(told()).toBeNull()) // It is drawn after the timer.
   expect(mic.track.enabled).toBe(true)
 })
 

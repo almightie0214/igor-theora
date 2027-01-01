@@ -157,6 +157,7 @@ func TestModelsChosenForAccounts(t *testing.T) {
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
 	there, _ := testdir.Home(t)
 	c = startConsole(t, there, profile, server)
+	c.waitCleanup()
 	before, _ := c.autoModels()
 	var brought struct{ Import string }
 	if err := json.Unmarshal(c.call("POST", "/api/settings/moved", wire{"text": file, "take": []string{"roles"}}, 200), &brought); err != nil {

@@ -109,6 +109,7 @@ func voiceMultipart(t *testing.T, c *testConsole) {
 
 func voiceMovedSettings(t *testing.T, c *testConsole, address string) {
 	t.Helper()
+	c.waitCleanup()
 	exported := c.call("GET", "/api/settings/moved", nil, 200)
 	var file struct{ Console map[string]any }
 	if err := json.Unmarshal(exported, &file); err != nil {
