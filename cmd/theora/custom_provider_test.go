@@ -70,6 +70,7 @@ func TestCustomProviderSharedProfile(t *testing.T) {
 }
 
 func TestCustomProviderCatalogScope(t *testing.T) {
+	t.Parallel()
 	for _, change := range []struct{ name, path, format string }{
 		{"address", "/b/v1", "chat_completions"},
 		{"format", "/a/v1", "responses"},

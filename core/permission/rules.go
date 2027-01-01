@@ -193,6 +193,8 @@ func (r Rule) tooWide() error {
 	switch {
 	case r.Action == "mcp" && r.Effect != "deny":
 		return lang.Errorf("MCP는 거부 규칙만 저장할 수 있습니다")
+	case r.Action == "computer" && r.Effect != "deny":
+		return lang.Errorf("PC의 앱은 거부 규칙만 저장할 수 있습니다")
 	case r.Action == "write" && r.Effect == "allow":
 		return lang.Errorf("쓰기 허용은 저장할 수 없습니다")
 	case r.Action == "theora" && r.Target == "git_push" && r.Effect == "allow":
@@ -202,7 +204,7 @@ func (r Rule) tooWide() error {
 }
 
 func (r *Rules) append(rule Rule) error {
-	if !slices.Contains([]string{"read", "write", "web", "mcp", "theora"}, rule.Action) ||
+	if !slices.Contains([]string{"read", "write", "web", "mcp", "computer", "theora"}, rule.Action) ||
 		priority(rule.Effect) == 0 || strings.TrimSpace(rule.Target) == "" {
 		return lang.Errorf("권한 규칙의 동작, 대상, 효과를 확인하세요")
 	}

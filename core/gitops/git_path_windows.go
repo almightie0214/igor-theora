@@ -14,9 +14,11 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// hideWindow has Git make no console. One that is only hidden is still a window that the desktop keeps, and each takes time.
+// hideWindow starts Git without a console. CREATE_NO_WINDOW would start a conhost.exe beside every Git, which takes longer
+// than most of these commands. A hidden one is also a window that the desktop keeps. Git and its sh give what they start
+// a console that the desktop does not see.
 func hideWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 }
 
 func installedGitPaths() []string {

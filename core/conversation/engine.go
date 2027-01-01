@@ -17,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/browser"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/desktop"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
@@ -118,6 +119,7 @@ type Engine struct {
 	canvasLocks sync.Map
 	terms       terminals
 	Browser     *browser.Browser
+	Desk        desktop.Desk
 	attentionMu sync.Mutex
 	attention   map[string]Attention // what each live item was last told to show
 	alarm       *time.Timer          // see setAlarm
@@ -165,6 +167,7 @@ type live struct {
 	approvedPlan    *store.Schedule // that the person let the assistant make
 	letGo           letGo           // the push that git_push was let do
 	browsing        browsing        // what the browser tool was let do
+	computing       computing       // what the tool for programs was let do
 	mode            string
 	planning        bool              // the conversation only reads
 	held            *heldTurn         // the turn that a schedule began, nil for a session with a person
@@ -205,10 +208,6 @@ func (e *Engine) judge() session.Provider {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.judgeModel
-}
-
-func playgroundAdvice() string {
-	return lang.Say("이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. 사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. 그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다.")
 }
 
 func (l *live) assistantContract() string {
@@ -468,6 +467,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		anew := errors.Is(err, errSessionAnew) && e.ctx.Err() == nil // It took words that it answers nowhere, and rested before.
 		l.ended(err, anew)
 		delete(e.active, c.ID)
+		e.Desk.Rest(c.ID) // A session that failed never came to rest.
 		cancel(nil)
 		// A word sent to a session that then ended is answered by a new one.
 		if e.ctx.Err() == nil && !errors.Is(err, errSessionEnd) && (anew || l.wordsWait()) {

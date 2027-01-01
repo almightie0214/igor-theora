@@ -1,5 +1,6 @@
 import type { Attention } from './attention'
 import { say } from './text'
+import { consoleFetch } from './login'
 const roleNames: Record<string, string> = {
   orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화#역할'), reader: say('읽기#역할'),
   judge: say('판정#역할'), 'design-review': say('설계 판정'), review: say('변경 검토'), side: say('곁질문'),
@@ -115,32 +116,16 @@ export function dismissAccountLogin(failedProvider?:string) {
   return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
 }
 
-let loginMessage = ''
-export const loginNotice = () => loginMessage
-export function onLoginRequired(listener: () => void) {
-  window.addEventListener('theora-login-required', listener)
-  return () => window.removeEventListener('theora-login-required', listener)
-}
-
 // How long ago the person last touched this screen goes with every request: the console holds back the phone while they are at it.
 let touched = -Infinity
 for (const kind of ['pointerdown', 'keydown', 'wheel']) addEventListener(kind, () => { touched = Date.now() }, {capture: true, passive: true})
 
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST', keepalive = false): Promise<T> {
-  if (loginMessage) throw new Error(loginMessage)
-  const response = await fetch(path, {
+  const response = await consoleFetch(path, {
     cache: 'no-store', signal, method, keepalive,
     headers: {...Number.isFinite(touched) && {'Theora-Idle': String(Math.round((Date.now() - touched) / 1000))}, ...body !== undefined && !(body instanceof Blob) && {'Content-Type': 'application/json'}},
     ...body !== undefined && {body: body instanceof Blob ? body : JSON.stringify(body)},
   })
-  if (response.status === 401) {
-    const data = await response.json().catch(() => null)
-    if (!loginMessage) {
-      loginMessage = typeof data?.error === 'string' && data.error ? data.error : say('콘솔에 다시 로그인해 주세요.')
-      window.dispatchEvent(new Event('theora-login-required'))
-    }
-    throw new Error(loginMessage)
-  }
   if (!response.ok) {
     const error = await response.text()
     let problem

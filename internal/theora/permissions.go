@@ -14,9 +14,34 @@ func (a *consoleAPI) permissionRoutes(mux *http.ServeMux) {
 		"GET /api/permissions/check":  a.checkRules,
 		"POST /api/permissions":       a.addRule,
 		"DELETE /api/permissions/{n}": a.deleteRule,
+		"GET /api/desk":               a.desk,
+		"PUT /api/desk":               a.setDesk,
 	} {
 		mux.HandleFunc(route, a.jsonHandler(fn))
 	}
+}
+
+// desk tells whether the windows of this computer can be worked, and of the link that some desktops need for that.
+func (a *consoleAPI) desk(r *http.Request) (any, error) {
+	desk := &a.conversations.Desk
+	link := desk.Link(r.Context())
+	return struct {
+		Works   bool   `json:"works"`
+		Desktop string `json:"desktop,omitempty"`
+		On      bool   `json:"on"`
+		Why     string `json:"why,omitempty"`
+	}{desk.Works(), link.Desktop, link.On, link.Why}, nil
+}
+
+func (a *consoleAPI) setDesk(r *http.Request) (any, error) {
+	var b struct{ On bool }
+	if err := decode(r, &b, 1<<10); err != nil {
+		return nil, err
+	}
+	if err := a.conversations.Desk.SetLink(r.Context(), b.On); err != nil {
+		return nil, err
+	}
+	return a.desk(r)
 }
 
 func (a *consoleAPI) checkRules(r *http.Request) (any, error) {

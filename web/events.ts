@@ -1,4 +1,5 @@
 import { request } from './api'
+import { loginNotice, onLoginChange } from './login'
 import type { Attention } from './attention'
 import { listenBehind } from './behind'
 import { tellProject } from './projectEvents'
@@ -86,7 +87,7 @@ type Hooks = {
 export function connectEvents(hooks: Hooks) {
   let stream: EventSource | null = null, behind: (() => void) | undefined, gone = false
   let cursor = ''
-  let reconnecting = false
+  let reconnecting = false, reopened = false
 
   let frame: number | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
@@ -180,7 +181,7 @@ export function connectEvents(hooks: Hooks) {
 
   // In the background a tab hears only of new states and of sounds. A phone hears nothing: its battery counts, and it gets notices.
   function open() {
-    if (gone) return
+    if (gone || loginNotice()) return
     if (document.hidden) {
       if (!matchMedia('(hover: none)').matches) behind = listenBehind(hear)
       return
@@ -193,7 +194,13 @@ export function connectEvents(hooks: Hooks) {
       interrupted()
       hooks.connection('error')
       // EventSource hides the HTTP status. Check the same authenticated origin.
-      void request('/api/health').catch(() => {})
+      void request('/api/health').then(() => {
+        if (stream === source && source.readyState === EventSource.CLOSED && !reopened) {
+          reopened = true
+          close()
+          open()
+        }
+      }).catch(() => {})
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
@@ -260,6 +267,7 @@ export function connectEvents(hooks: Hooks) {
           dirtyTasks = seen()
         }
         reconnecting = false
+        reopened = false
         hooks.connection('open')
       } else if (event.type === 'reset') {
         resetPending = true
@@ -283,6 +291,7 @@ export function connectEvents(hooks: Hooks) {
   }
 
   function visibility() {
+    reopened = false
     close()
     open()
   }
@@ -294,11 +303,17 @@ export function connectEvents(hooks: Hooks) {
     visibility()
   }
 
+  const unsubscribe = onLoginChange(() => {
+    const notice = loginNotice()
+    if (notice && !notice.checking) close()
+    if (!notice && !stream && !behind) open()
+  })
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('pagehide', turn)
   window.addEventListener('pageshow', turn)
   open()
   return () => {
+    unsubscribe()
     document.removeEventListener('visibilitychange', visibility)
     window.removeEventListener('pagehide', turn)
     window.removeEventListener('pageshow', turn)

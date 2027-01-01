@@ -59,6 +59,8 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 		return "web", call.Name, nil
 	case browserTool: // What it is about, only the page tells.
 		return browserTool, "", nil
+	case computerTool: // The window tells.
+		return computerTool, "", nil
 	case "web_read":
 		host, err := hostOf(a.URL)
 		return "web", host, err
@@ -164,6 +166,8 @@ func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, 
 		return l.permitFetch(ctx, p)
 	case browserTool:
 		return l.permitBrowse(ctx, p)
+	case computerTool:
+		return l.permitComputer(ctx, p)
 	}
 	if p.Action == "mcp" {
 		p.fixed, p.once = only, l.merges(p.Target)
@@ -183,6 +187,7 @@ var askTools = map[string]func() string{
 	"web_search":   func() string { return lang.Say("웹 검색") },
 	"mcp":          func() string { return lang.Say("MCP") },
 	browserTool:    func() string { return lang.Say("브라우저") },
+	computerTool:   func() string { return lang.Say("PC의 앱") },
 	"task_add":     func() string { return lang.Say("Task 등록") },
 	"task_run":     func() string { return lang.Say("Task 다시 실행") },
 	"task_stop":    func() string { return lang.Say("Task 멈춤") },

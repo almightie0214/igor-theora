@@ -128,6 +128,7 @@ func (l *live) recordDelta(ev codex.StreamEvent) {
 func (l *live) recordIdle(interrupted bool) {
 	l.steps, l.step = map[string]*Step{}, &Step{}
 	l.Browser.Rest(l.c.ID)
+	l.Desk.Rest(l.c.ID)
 	l.mu.Lock()
 	l.stream = nil
 	l.preparing = false

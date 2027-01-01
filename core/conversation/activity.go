@@ -142,6 +142,7 @@ var toolActions = map[string]func() string{
 	"shell_output":  func() string { return lang.Say("명령 출력 확인 중") },
 	"shell_stop":    func() string { return lang.Say("명령 중지 중") },
 	browserTool:     func() string { return lang.Say("브라우저 쓰는 중") },
+	computerTool:    func() string { return lang.Say("PC의 앱 쓰는 중") },
 	"web_search":    func() string { return lang.Say("웹 검색 중") },
 	"web_read":      func() string { return lang.Say("웹 페이지 읽는 중") },
 	"recall":        func() string { return lang.Say("대화 기록 찾는 중") },

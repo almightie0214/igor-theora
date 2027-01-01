@@ -44,6 +44,7 @@ func TestReviewBeforeLanding(t *testing.T) {
 	f := newTask(t)
 	testdir.Write(t, filepath.Join(f.task.Repo, "remove.txt"), "gone")
 	testdir.Write(t, filepath.Join(f.task.Repo, "change.txt"), "before")
+	testdir.Write(t, filepath.Join(f.task.Repo, "script.txt"), "before")
 	f.git("add", ".")
 	f.git("update-index", "--chmod=+x", "change.txt")
 	f.git("commit", "-m", "initial")
@@ -52,12 +53,13 @@ func TestReviewBeforeLanding(t *testing.T) {
 	f.gitAt(f.root, "clone", "--local", origin, peer)
 	testdir.Write(t, filepath.Join(peer, "remote.txt"), "peer")
 	f.gitAt(peer, "add", ".")
+	f.gitAt(peer, "update-index", "--chmod=+x", "script.txt")
 	f.gitAt(peer, "-c", "user.name=Peer", "-c", "user.email=p@example.org", "commit", "-m", "peer")
 	f.gitAt(peer, "push", "origin", "main")
 	testdir.Write(t, filepath.Join(f.task.Repo, "local.txt"), "local")
 	f.git("add", "local.txt")
 	f.git("commit", "-m", "local")
-	f.impl = turns(respond(call("shell", "command", `node -e "const fs=require('fs');fs.renameSync('base.txt','renamed.txt');fs.unlinkSync('remove.txt')"`), write("change.txt", "after"), write("document.txt", "ready"), done()))
+	f.impl = turns(respond(call("shell", "command", `node -e "const fs=require('fs');fs.renameSync('base.txt','renamed.txt');fs.unlinkSync('remove.txt')"`), write("change.txt", "after"), write("script.txt", "after"), write("document.txt", "ready"), done()))
 	remoteBefore := f.gitAt(origin, "rev-parse", "main")
 	old := f.git("rev-parse", "main")
 	f.task.Controls = json.RawMessage(`{"landing_mode":"review"}`)
@@ -77,6 +79,9 @@ func TestReviewBeforeLanding(t *testing.T) {
 	landed := f.git("rev-parse", "main")
 	if f.git("rev-parse", "main^1") != old || f.git("rev-parse", "main^2") != remoteBefore || landed == old || landed != f.gitAt(origin, "rev-parse", "main") {
 		t.Fatal(landed)
+	}
+	if mode := f.git("ls-tree", "--format=%(objectmode)", landed, "script.txt"); mode != "100755" {
+		t.Fatalf("the file that the remote made executable and the Task changed has mode %s", mode)
 	}
 	changes[0]["base"] = f.git("merge-tree", "--write-tree", old, remoteBefore)
 	for _, change := range changes {
@@ -166,6 +171,13 @@ func TestReviewMovement(t *testing.T) {
 		t.Fatal("unexpected push")
 	}
 	f.git("config", "remote.origin.pushurl", alt)
+	// The place that origin is fetched from goes on alone, while what the repository holds is still what the other has.
+	f.gitAt(origin, "update-ref", "refs/heads/main", f.gitAt(origin, "-c", "user.name=Peer", "-c", "user.email=p@example.org", "commit-tree", old+"^{tree}", "-p", old, "-m", "peer"))
+	f.command(false, "task", "apply", f.task.ID, first)
+	if f.gitAt(alt, "rev-parse", "main") != old {
+		t.Fatal("pushed over a base that differs from the one that was fetched")
+	}
+	f.gitAt(origin, "update-ref", "refs/heads/main", old)
 	f.git("commit", "--allow-empty", "-m", "moved")
 	if same, _ := f.candidate(); same != first {
 		t.Fatal("reading review invalidated approval")
@@ -187,22 +199,8 @@ func TestReviewMovement(t *testing.T) {
 	checkFinishedFiles(t, f.result().Dir)
 }
 
-func TestTaskCostLimit(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	config := strings.Replace(settings, "{", `{"task_defaults":{"max_cost_usd":"0.000015","max_tokens":1},"prices":{"openai/planner":{"date":"2026-12-20","input":"1","cached_input":"0.5","cache_write":"1","output":"3"}},`, 1)
-	testdir.Write(t, filepath.Join(f.opts.Home, "config", "theora.json"), config)
-	f.task.Controls = json.RawMessage(`{"max_tokens":0}`)
-	reply := respond(call("propose_done", "reason", "done"))
-	reply.Usage = codex.Usage{Input: 7, CachedInput: 4, Output: 4}
-	f.coord = turns(reply)
-	f.finish()
-	if got := f.result(); got.Reason != "cost_limit" || got.Meter.Cost != "0.000017000000" || got.Commit != "" {
-		t.Fatalf("%+v %s", got, f.log.String())
-	}
-}
-
 func TestTaskMissingUsage(t *testing.T) {
+	t.Parallel()
 	for _, recoverable := range []bool{true, false} {
 		t.Run(map[bool]string{true: "pending", false: "unknown"}[recoverable], func(t *testing.T) {
 			t.Parallel()

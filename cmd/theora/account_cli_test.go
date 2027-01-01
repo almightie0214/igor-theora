@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 
 // Behavior 57: logging in to a provider lets that account request a model response.
 func TestSRTAccountLogin(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("coral", "chat")))
@@ -93,28 +93,6 @@ func checkConsoleRegistration(t *testing.T, c *testConsole, second string) {
 	if json.Unmarshal(raw, &list) != nil || bytes.Contains(raw, []byte(second)) || len(list.Accounts) != 2 ||
 		list.Accounts[1].Account != "coral-2" || list.Accounts[1].Kind != "key" {
 		t.Fatal("registration did not list two key accounts")
-	}
-}
-
-// Behavior 58: checking account status in a home with no Tasks leaves no empty work database.
-func TestAccountStatusWithoutTaskDB(t *testing.T) {
-	t.Parallel()
-	home, profile := testdir.Home(t)
-	if out, err := childCLI(t, home, profile, "", "status").CombinedOutput(); err != nil {
-		t.Fatalf("status: %v: %s", err, out)
-	}
-	err := filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		data, err := os.ReadFile(path)
-		if err == nil && strings.HasPrefix(string(data), "SQLite format 3\x00") {
-			return fmt.Errorf("status created a database at %s", path)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 

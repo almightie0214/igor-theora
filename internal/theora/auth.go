@@ -2,6 +2,7 @@ package theora
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -28,7 +29,7 @@ func (a *consoleAPI) loginHelp(r *http.Request) error {
 		why = lang.Errorf("이 브라우저의 로그인 정보가 이 콘솔과 맞지 않습니다.")
 	}
 	if a.inApp {
-		return lang.Errorf("%w PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰에서 접속’의 QR 코드를 다시 열어 스캔하세요. 앱 창은 닫았다가 다시 열어 주세요.", why)
+		return lang.Errorf("%w PC에서는 알림 영역의 Theora 메뉴에서 ‘브라우저로 열기’를 선택하세요. 폰에서는 PC 앱의 설정 → 일반 → ‘폰에서 접속’의 QR 코드를 다시 열어 스캔하세요.", why)
 	}
 	return lang.Errorf("%w 개발용 터미널에서 같은 홈으로 theora console link를 실행하세요. PC에서는 새 주소를 열고, 폰에서는 Tailscale Serve 주소 뒤에 새 폰용 경로를 붙이세요.", why)
 }
@@ -120,7 +121,38 @@ func (c *loginCodes) consume(code string) bool {
 	return ok
 }
 
+func (a *consoleAPI) requireLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	help := a.loginHelp(r)
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		a.respond(w, nil, &apiError{401, help})
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	if r.Method == http.MethodGet && r.URL.Path != "/login" && !strings.Contains(r.URL.Path, ".") {
+		loginPage(w, help)
+		return
+	}
+	io.WriteString(w, `<!doctype html><html lang="`+string(lang.Current())+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+lang.Say("콘솔 연결")+`</title><main><h1>`+lang.Say("연결")+`</h1><p>`+help.Error()+`</p></main></html>`)
+}
+
+func (a *consoleAPI) serveSignedIn(w http.ResponseWriter, r *http.Request, identity string, next http.Handler) {
+	if expected := r.Header.Get("Theora-Console"); expected != "" && expected != identity {
+		w.Header().Set("Cache-Control", "no-store")
+		a.respond(w, nil, &apiError{401, lang.Errorf("다른 콘솔에 연결되었습니다. 원래 콘솔에 연결한 뒤 다시 확인하세요.")})
+		return
+	}
+	w.Header().Set("Theora-Console", identity)
+	a.touch(r)
+	next.ServeHTTP(w, r)
+}
+
 func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
+	// This public identifier keeps a page from saving its drafts into another console at the same address.
+	// It never grants access; the browser must still send the login cookie.
+	sum := sha256.Sum256([]byte("theora-console-id:" + token))
+	identity := hex.EncodeToString(sum[:16])
 	matches := func(value string) bool { return subtle.ConstantTimeCompare([]byte(value), []byte(token)) == 1 }
 	signedIn := func(r *http.Request) bool {
 		c, err := r.Cookie(loginCookie)
@@ -158,17 +190,9 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 				return
 			}
 		} else if signedIn(r) {
-			a.touch(r)
-			next.ServeHTTP(w, r)
+			a.serveSignedIn(w, r, identity, next)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			a.respond(w, nil, &apiError{401, a.loginHelp(r)})
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `<!doctype html><html lang="`+string(lang.Current())+`"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+lang.Say("콘솔 연결")+`</title><main><h1>`+lang.Say("연결")+`</h1><p>`+a.loginHelp(r).Error()+`</p></main></html>`)
+		a.requireLogin(w, r)
 	})
 }

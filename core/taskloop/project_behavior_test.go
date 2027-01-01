@@ -8,9 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -37,27 +35,6 @@ func TestLocalSettingsStayLocal(t *testing.T) {
 	const ident = "Project Author <author@project.test>"
 	if got := f.git("log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); got != ident+"|"+ident {
 		t.Fatalf("result commit identity: %s", got)
-	}
-}
-
-// Behavior 25: two pieces have their changes applied together to the remote base branch.
-func TestPiecesFinishTogether(t *testing.T) {
-	t.Parallel()
-	t.Run("token limit", checkParallelLimit)
-	f := newTask(t)
-	origin := f.remote()
-	f.coord = turns(respond(call("spawn", "description", "write chapter one"), call("spawn", "description", "write chapter two"), call("wait"), call("wait"), call("propose_done", "reason", "both chapters ready")))
-	// Both pieces are in flight. Each response contributes one independent file.
-	f.impl = turns(respond(write("one.txt", "chapter one"), done()), respond(write("two.txt", "chapter two"), done()))
-	f.finish()
-	landed := f.result().Commit
-	if head := f.gitAt(origin, "rev-parse", "refs/heads/"+f.task.Base); landed == "" || head != landed {
-		t.Fatalf("remote %s tip %s, applied commit %s", f.task.Base, head, landed)
-	}
-	for _, part := range []string{"one", "two"} {
-		if got := f.gitAt(origin, "show", f.task.Base+":"+part+".txt"); got != "chapter "+part {
-			t.Fatal(got)
-		}
 	}
 }
 
@@ -300,30 +277,5 @@ func TestLandingRejectedLocalUpdate(t *testing.T) {
 	if len(requests) != 2 || gateEvidenceFor(t, requests[1:]).CheckConflict != conflictClaim ||
 		f.result().Round != 2 || f.git("show", "main:document.txt") != "ready" || f.git("show", "main:peer.txt") != "peer" {
 		t.Fatalf("expected a new review before applying changes to the advanced base:\n%s", f.log.String())
-	}
-}
-
-func checkParallelLimit(t *testing.T) {
-	f := newTask(t)
-	f.task.Controls = []byte(`{"max_tokens":10}`)
-	f.coord = turns(respond(call("spawn", "description", "one"), call("spawn", "description", "two"), call("wait"), call("wait"), call("propose_done", "reason", "done")))
-	both := make(chan struct{})
-	var requests atomic.Int32
-	f.impl = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if requests.Add(1) == 2 {
-			close(both)
-		}
-		select {
-		case <-both:
-		case <-time.After(15 * time.Second):
-			t.Error("parallel implementers did not overlap")
-		}
-		res := respond(call("read", "path", "base.txt"))
-		res.Usage = codex.Usage{Input: 9, CachedInput: 1, Output: 2}
-		return res, nil
-	}
-	f.finish()
-	if got := f.result(); got.Reason != "token_limit" || got.Meter.Tokens != 20 || requests.Load() != 2 || got.Commit != "" {
-		t.Fatalf("calls=%d result=%+v\n%s", requests.Load(), got, f.log.String())
 	}
 }

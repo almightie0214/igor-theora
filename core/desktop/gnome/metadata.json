@@ -1,0 +1,7 @@
+{
+  "uuid": "theora@almightie0214.github.io",
+  "name": "Theora",
+  "description": "Lets Theora see and work the windows that you let it use. It does nothing while Theora is off.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "url": "https://github.com/almightie0214/igor-theora"
+}

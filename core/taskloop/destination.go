@@ -19,18 +19,6 @@ func (t targetBase) binding(branch string) store.Target {
 	return result
 }
 
-func (r *run) destination(ctx context.Context, expected string) (string, error) {
-	address, _, err := gitops.PushAddress(ctx, r.task.Repo)
-	if err != nil {
-		return "", err
-	}
-	head, err := r.readRemote(ctx, address)
-	if err != nil || head != expected {
-		return "", lang.Errorf("전송 대상의 브랜치를 확인할 수 없거나 가져온 커밋과 다릅니다")
-	}
-	return address, nil
-}
-
 func masked(address string) string {
 	if address == "" {
 		return lang.Say("로컬만")

@@ -1,7 +1,105 @@
 import { expect, it, vi } from 'vitest'
-import { archivedConversation, button, ConsoleSocket, conversation, element, open, press, reply, sendEvent, stamp, task, visible, write } from './console_fixture'
+import { archivedConversation, button, ConsoleSocket, conversation, element, open, press, reply, sendEvent, setWidth, stamp, task, visible, write } from './console_fixture'
 
 const message = async () => await visible('textarea[aria-label="메시지"]') as HTMLTextAreaElement
+it('설정 위에서 대화 알림을 누르면 폰과 PC 모두 해당 대화가 바로 보인다', async () => {
+  const worker = new EventTarget()
+  const binding = Object.getOwnPropertyDescriptor(navigator,'serviceWorker')
+  Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:worker})
+  try {
+    const spring = conversation({stream:[{text:'봄 소식',at:stamp}]})
+    const winter = conversation({id:'winter',stream:[{text:'겨울 소식',at:stamp}]})
+    for (const phone of [true,false]) {
+      setWidth(phone ? 390 : 1440)
+      await open(spring)
+      for (const [path,text] of [[spring,'봄 소식'],[winter,'겨울 소식']]) {
+        history.pushState(null,'','/settings/general')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        await visible('.set-dlg')
+        if (phone) {
+          const ack = vi.fn()
+          worker.dispatchEvent(new MessageEvent('message',{origin:location.origin,data:{notice:path},ports:[{postMessage:ack} as unknown as MessagePort]}))
+          expect(ack).toHaveBeenCalledWith(true)
+        } else {
+          history.pushState({},'',path)
+          window.dispatchEvent(new PopStateEvent('popstate'))
+        }
+        await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
+        await visible('main p',text)
+        expect(location.pathname).toBe(path)
+      }
+    }
+  } finally {
+    if (binding) Object.defineProperty(navigator,'serviceWorker',binding)
+    else Reflect.deleteProperty(navigator,'serviceWorker')
+  }
+})
+
+it('화면을 숨길 때 거절된 초안은 복귀 후 다른 기기의 글을 보존하고 저장한다', async () => {
+  let hidden = false
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
+  const path = conversation({})
+  await open(path)
+  const mine = '여기서 쓰던 글', other = '다른 기기의 글'
+  let text = other, aside = '', writes = 0, checks = 0
+  reply('/api/health', () => { checks++; return Response.json({ok:true}) })
+  reply('/api/conversations/spring/drafts', (req:RequestInit) => {
+    if (req.method === 'PUT') {
+      if (++writes === 1) return Response.json({error:'QR 로그인'}, {status:401})
+      const body = JSON.parse(String(req.body))
+      text = body.input.text
+      aside = body.stash?.text
+    }
+    return Response.json({input:{text,files:[],comments:[]},stash:[]})
+  })
+  write(await message(),mine)
+  hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(writes).toBe(1))
+  expect(checks).toBe(0)
+  hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect([text,aside]).toEqual([mine,other]))
+  expect((await message()).value).toBe(mine)
+  expect(document.querySelector('.login-required')).toBeNull()
+  await open(path,true)
+  await vi.waitFor(async () => expect((await message()).value).toBe(mine))
+})
+
+it('다른 조회가 성공한 뒤 예전 전송 거절이 와도 정상 대화를 막지 않는다', async () => {
+  await open(conversation({}))
+  let deny: () => void
+  reply('/api/conversations/spring/messages', () => new Promise<Response>(resolve => {
+    deny = () => resolve(Response.json({error:'QR 로그인'}, {status:401}))
+  }))
+  write(await message(),'늦은 응답')
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(deny).toBeDefined())
+  conversation({stream:[{text:'최신 답변',at:stamp}]})
+  sendEvent('list',{conversation:'spring'})
+  await visible('main p','최신 답변')
+  const check = vi.fn(() => Response.json({error:'QR 로그인'}, {status:401}))
+  reply('/api/health',check)
+  deny!()
+  await visible('[role=alert]', '요청을 처리하지 못했습니다')
+  expect(check).not.toHaveBeenCalled()
+  expect(document.querySelector('.login-required')).toBeNull()
+})
+
+it('전송 거절 뒤 연결이 돌아와도 메시지는 다시 보내지 않고 입력칸에 둔다',async () => {
+  await open(conversation({}))
+  const send = vi.fn(() => Response.json({error:'QR 로그인'}, {status:401}))
+  const check = vi.fn(() => Response.json({ok:true}))
+  reply('/api/health',check)
+  reply('/api/conversations/spring/messages',send)
+  write(await message(),'한 번만 보내기')
+  ;(await button('보내기')).click()
+  await visible('[role=alert]', '요청을 처리하지 못했습니다')
+  expect((await message()).value).toBe('한 번만 보내기')
+  expect(send).toHaveBeenCalledOnce()
+  expect(check).toHaveBeenCalledOnce()
+})
+
 // Opens a conversation beside the one that is shown, which takes it into use.
 const beside = async (title: string) => {
   (await visible('.conv .srow', title)).dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2}))

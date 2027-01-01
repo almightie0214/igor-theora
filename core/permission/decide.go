@@ -71,6 +71,8 @@ func (r *Rules) matches(rule Rule, q request) bool {
 			return rule.Target == q.target
 		}
 		return webMatches(rule.Target, q.target)
+	case "computer":
+		return rule.Target == "*" || program(rule.Target) == program(q.target)
 	default:
 		return rule.Target == "*" || rule.Target == q.target
 	}
@@ -156,7 +158,13 @@ func Unruled(mode string) string {
 	return "ask"
 }
 
+// program is the name of a program however it is written.
+func program(name string) string { return strings.TrimSuffix(strings.ToLower(name), ".exe") }
+
 func modeDecision(mode string, q request) Decision {
+	if q.action == "computer" { // The person lets each program be used, in every mode.
+		return Decision{Effect: "ask"}
+	}
 	if q.action == "mcp" || q.action == "browser" || q.action == "theora" && q.target == "git_push" { // No rule lets these through, see tooWide.
 		return Decision{Effect: Unruled(mode)}
 	}

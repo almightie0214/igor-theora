@@ -28,30 +28,33 @@ func (r *Repo) SetExportBase(dir string, local []string) {
 	}
 	r.ignoreDir = dir
 	r.local = make(map[string]bool, len(local))
-	r.ignores = &baseIgnores{known: make(map[string]bool)}
+	r.pinned = &pinnedBase{known: make(map[string]bool)}
 	for _, name := range local {
 		key := pathKey(name)
 		r.local[key] = true
 		// Snapshots record copied local files although the rules ignore them.
-		r.ignores.known[key] = false
+		r.pinned.known[key] = false
 		for dir := path.Dir(key); dir != "."; dir = path.Dir(dir) {
-			r.ignores.known[dir+"/"] = false
+			r.pinned.known[dir+"/"] = false
 		}
 	}
 }
 
-// baseIgnores remembers which work-folder paths the pinned base ignores, so a
-// snapshot asks Git only about paths it has not seen before.
-type baseIgnores struct {
-	mu    sync.Mutex
-	known map[string]bool // pathKey, with a trailing slash for directories
+// pinnedBase remembers what Git said of the pinned base, which stays put until
+// SetExportBase: which work-folder paths it ignores, so a snapshot asks only
+// about paths it has not seen before, and which of its files are executable.
+type pinnedBase struct {
+	mu          sync.Mutex
+	known       map[string]bool // ignored paths: pathKey, with a trailing slash for directories
+	executables []string
+	listed      bool // executables holds those of the base
 }
 
 // ignored returns the names that snapshots skip under the pinned base rules.
 // The check reads the base checkout's index: a file tracked in the base, and a
 // directory holding one, is never skipped. Without a base nothing is skipped.
 func (r *Repo) ignored(ctx context.Context, names []string, dirs bool) (map[string]bool, error) {
-	c := r.ignores
+	c := r.pinned
 	if c == nil || len(names) == 0 {
 		return nil, nil
 	}
@@ -257,7 +260,12 @@ func (r *Repo) writeTree(ctx context.Context, layers ...map[string]entry) (tree 
 }
 
 // ExportPatch compares the same projected trees as ExportDiff without rename pairing.
-func (r *Repo) ExportPatch(ctx context.Context, base, candidate string) ([]byte, error) {
+func (r *Repo) ExportPatch(ctx context.Context, base, candidate string) (patch []byte, err error) {
+	release, err := r.HoldObjects(ctx) // nothing refers to the two trees
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	from, err := r.exportTree(ctx, base)
 	if err != nil {
 		return nil, err
@@ -289,19 +297,33 @@ func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result D
 // Windows checkouts cannot represent the executable bit. Apply the same
 // base-index modes to both review trees that git add retains when applying changes.
 func (r *Repo) exportModes(ctx context.Context, files map[string]entry) error {
-	raw, err := r.baseCommand(ctx, "ls-files", "--stage", "-z").Output()
-	if err != nil {
-		return lang.Errorf("기준 파일 모드 읽기 실패: %w", err)
-	}
-	for row := range strings.SplitSeq(string(raw), "\x00") {
-		if !strings.HasPrefix(row, "100755 ") {
-			continue
-		}
-		_, path, _ := strings.Cut(row, "\t")
+	executables, err := r.baseExecutables(ctx)
+	for _, path := range executables {
 		if f, ok := files[path]; ok && f.mode == "100644" {
 			f.mode = "100755"
 			files[path] = f
 		}
 	}
-	return nil
+	return err
+}
+
+func (r *Repo) baseExecutables(ctx context.Context) ([]string, error) {
+	c := r.pinned
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.listed {
+		return c.executables, nil
+	}
+	raw, err := r.baseCommand(ctx, "ls-files", "--stage", "-z").Output()
+	if err != nil {
+		return nil, lang.Errorf("기준 파일 모드 읽기 실패: %w", err)
+	}
+	for row := range strings.SplitSeq(string(raw), "\x00") {
+		if strings.HasPrefix(row, "100755 ") {
+			_, path, _ := strings.Cut(row, "\t")
+			c.executables = append(c.executables, path)
+		}
+	}
+	c.listed = true
+	return c.executables, nil
 }

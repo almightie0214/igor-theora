@@ -17,6 +17,7 @@ import (
 )
 
 func TestTaskProviderCost(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"hive", "vertex", "gemini", "custom:local"} {
 		t.Run(provider, func(t *testing.T) {
 			t.Parallel()
@@ -171,6 +172,7 @@ func TestTaskMissingUsageInterruptedStop(t *testing.T) {
 }
 
 func TestSRTNetworkUsageAfterLimit(t *testing.T) {
+	t.Parallel()
 	for _, target := range []config.Target{jevTarget, {Provider: "google", Model: "gemini-decision-1"}} {
 		t.Run(target.Provider, func(t *testing.T) {
 			t.Parallel()

@@ -19,7 +19,7 @@ Theora는 내 컴퓨터의 프로젝트를 열어 인공지능 모델과 코드�
 
 ### Windows 앱 설치
 
-1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.5.1`의 설치 파일 이름은 `Theora-0.5.1-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
+1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.6.0`의 설치 파일 이름은 `Theora-0.6.0-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
 2. 일반 사용자로 설치 파일을 실행한다. 모델의 명령을 격리하는 샌드박스를 등록할 때 관리자 승인이 필요하다. **공유 PC에서는 ‘내 프로필의 개발 도구와 설정 읽기 허용’을 끈다.** 다른 사용자의 샌드박스에서도 내 설정 파일에 든 인증 정보를 읽을 수 있다.
 3. 시작 메뉴에서 **Theora**를 연다. 설치나 권한 설정에 문제가 있으면 [Windows 설치와 제거](#windows-설치와-제거)를 참고한다.
 
@@ -70,6 +70,7 @@ Linux에서는 [소스에서 실행](#소스에서-실행)한 뒤 터미널에 �
 
 - **터미널**은 모델의 샌드박스가 아니라 내 셸이다. 열린 대화의 입력창에 `!git status`처럼 쓰면 직접 실행한다. 실행 결과가 입력창에 붙으면 내용을 확인하고 보낸다.
 - **브라우저**는 이 PC에 설치된 Edge, Chrome 또는 Chromium으로 페이지를 연다. 개발 서버를 열어 폰·태블릿·PC 폭으로 확인하고 **골라 넣기**로 문제 부분을 대화에 붙인다. 모델과 함께 쓰는 페이지에서 직접 조작하려면 **내가 하기**를 누른다.
+- **이 PC의 앱**: “계산기에서 확인해 줘”처럼 부탁하면 모델이 열려 있는 앱의 창을 보고 누르고 글을 쓴다. 내 커서와 초점은 거의 건드리지 않으므로 PC를 계속 쓸 수 있다. 필요하면 창이 잠깐 앞으로 나온다. 앱마다 처음 한 번, 전송·삭제처럼 되돌리기 어려운 동작은 매번 묻는다. **허락한 창에 보이는 내용은 모델에 전송된다.** 터미널과 Theora는 쓸 수 없고 웹 브라우저의 창은 읽기만 한다. 특정 앱을 늘 막으려면 **설정 → 권한 → 규칙 추가**에서 **PC의 앱**을 고른다. Linux에서는 X11, GNOME, KDE Plasma에서 쓴다. Wayland로 도는 GNOME과 KDE에서는 먼저 **설정 → 권한**에서 **GNOME 연결**이나 **KDE 연결**을 켠다. GNOME은 처음 켠 뒤 로그아웃했다가 다시 로그인해야 한다.
 - **GitHub** 저장소에서는 변경 요청(PR) 탭의 **연결하기**로 GitHub 도구를 제공하는 MCP 서버를 설정한다. 현재 브랜치의 변경 요청을 만들거나 검사 결과와 리뷰 댓글을 확인하고, 권한이 있으면 병합할 수 있다. 모델의 MCP 호출 규칙과 사람이 화면에서 직접 하는 일은 별개다. 대화에서 PR을 만들지 못하면 **설정 → MCP**에서 GitHub 서버의 연결 상태를 누른다. 서버가 제공하는데 선택에서 빠진 경우 **대화 도구 고르기 → PR 변경 도구 선택 → 저장**을 누른다. 서버 목록에 없다면 읽기 전용 설정과 저장소 권한을 확인하고 **다시 연결**한다. 대화를 전체 권한으로 바꿔도 GitHub 계정 권한은 늘어나지 않는다.
 - **설정 → 기억과 지침**에서 모든 프로젝트에 알릴 내용과 이 프로젝트에만 알릴 내용을 나눠 적는다. 새 대화부터 적용된다. **스킬/플러그인**과 **MCP**에서는 반복해서 쓸 지침과 외부 도구를 관리한다.
 
@@ -394,9 +395,9 @@ go build -ldflags '-H=windowsgui' -o "$appHome\bin\theora-app.exe" ./cmd/theora-
 <details>
 <summary>Windows 설치 파일 빌드와 배포</summary>
 
-Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.5.1`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.5.1-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.6.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.6.0-x64.exe`다. srt 판을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.5.1`은 제품 버전 `0.5.1`과 Windows 파일 버전 `0.5.1.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.5.1 릴리스 노트](docs/releases/v0.5.1.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.6.0`은 제품 버전 `0.6.0`과 Windows 파일 버전 `0.6.0.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.6.0 릴리스 노트](docs/releases/v0.6.0.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
 
 공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 판 번호는 `0.0.0`이다.
 

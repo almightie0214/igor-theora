@@ -28,45 +28,17 @@ import (
 
 var fixtureDir string
 
+// programs are what else the copied binary is, by its name.
+var programs = map[string]func(){
+	"agy": runAgentFixture, "grok": runAgentFixture, "fixture-acp": runAgentFixture, "claude": runAgentFixture, "codex": runAgentFixture,
+	"explorer": runFileManager, "xdg-open": runFileManager, "srt-win": runPermissionHelper, "model-theora": runModelCLI,
+}
+
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
 	testdir.TaskMain()
-	switch strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") {
-	case "agy", "grok", "fixture-acp", "claude", "codex":
-		runAgentFixture()
-		return
-	case "explorer", "xdg-open":
-		runFileManager()
-		return
-	case "srt-win":
-		runPermissionHelper()
-		return
-	case "model-theora":
-		prepareCLIProcess()
-		ctx, stop := context.WithCancel(context.Background())
-		if len(os.Args) > 1 && os.Args[1] == "console" && os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
-			go func() {
-				var b [1]byte
-				if _, err := os.Stdin.Read(b[:]); err == nil {
-					stop()
-				}
-			}()
-		}
-		args := os.Args[1:]
-		lang.Set(config.CurrentLanguage())
-		home, profile, err := cli.Locate(args)
-		if err == nil {
-			var client *http.Client
-			client, err = testdir.ModelClient(os.Getenv("THEORA_TEST_CLI_MODEL"))
-			if err == nil {
-				err = cli.Command(ctx, args, home, profile, client, os.Stdout)
-			}
-		}
-		stop()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+	if run := programs[strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")]; run != nil {
+		run()
 		return
 	}
 	if err := testdir.IsolateTools(); err != nil {
@@ -84,11 +56,40 @@ func TestMain(m *testing.M) {
 	} else {
 		code = m.Run()
 	}
-	if err := testdir.RemoveInstallation(fixtureDir); err != nil {
+	if err := testdir.Finish(fixtureDir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}
 	os.Exit(code)
+}
+
+// runModelCLI is the command with a model of the test.
+func runModelCLI() {
+	prepareCLIProcess()
+	ctx, stop := context.WithCancel(context.Background())
+	if len(os.Args) > 1 && os.Args[1] == "console" && os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
+		go func() {
+			var b [1]byte
+			if _, err := os.Stdin.Read(b[:]); err == nil {
+				stop()
+			}
+		}()
+	}
+	args := os.Args[1:]
+	lang.Set(config.CurrentLanguage())
+	home, profile, err := cli.Locate(args)
+	if err == nil {
+		var client *http.Client
+		client, err = testdir.ModelClient(os.Getenv("THEORA_TEST_CLI_MODEL"))
+		if err == nil {
+			err = cli.Command(ctx, args, home, profile, client, os.Stdout)
+		}
+	}
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
 
 // binaryPath names a program in the temporary installation for this platform.

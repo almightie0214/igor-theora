@@ -16,6 +16,7 @@ import (
 // A person goes back to before one of their words, also past a compaction and with a console that starts anew. The model
 // gets nothing of what was gone back over and reads the rest from its cache. No word of the person's is lost.
 func TestChatRewind(t *testing.T) {
+	t.Parallel()
 	home, profile := configuredHome(t)
 	provider := make(chatProvider)
 	s := chatConnect(t, home, profile, projectRepo(t), provider.chatServe)

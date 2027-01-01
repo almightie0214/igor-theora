@@ -16,17 +16,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// Land writes a result commit for the user's base in the private base copy
-// and keeps it in the store. ident holds the GIT_AUTHOR_* and GIT_COMMITTER_*
+// Land commits a tree of CommitExport in the private base copy and keeps the
+// commit in the store. ident holds the GIT_AUTHOR_* and GIT_COMMITTER_*
 // names and emails the user's Git gives in the target repository. The caller
 // brings the commit into that repository.
-func (r *Repo) Land(ctx context.Context, id, base, message string, ident []string, parents ...string) (commit string, err error) {
+func (r *Repo) Land(ctx context.Context, tree, message string, ident []string, parents ...string) (commit string, err error) {
 	release, err := r.HoldObjects(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	oid, err := r.commitExport(ctx, id, base, message, ident, parents)
+	oid, err := r.commitInBase(ctx, tree, message, ident, parents)
 	// Snapshots use SHA-1. The private base copy also retains the original
 	// native commit when the target uses SHA-256.
 	if err != nil || len(oid) != 40 {
@@ -38,16 +38,48 @@ func (r *Repo) Land(ctx context.Context, id, base, message string, ident []strin
 
 // CommitExport writes a Theora commit of a snapshot's export set in the
 // private base copy. Catch-up compares such commits; none reaches a user branch.
-func (r *Repo) CommitExport(ctx context.Context, id, base, message string) (commit string, err error) {
+// Until Land, the commit is what keeps the tree of a candidate under review: an
+// archive takes only what refs name.
+func (r *Repo) CommitExport(ctx context.Context, id, base, message string) (commit, tree string, err error) {
+	tree, err = r.landingTree(ctx, id, base)
+	if err != nil {
+		return "", "", err
+	}
+	commit, err = r.commitInBase(ctx, tree, message, []string{"GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost"}, []string{base})
+	return commit, tree, err
+}
+
+// commitInBase commits a tree that the private base copy holds.
+func (r *Repo) commitInBase(ctx context.Context, tree, message string, ident, parents []string) (string, error) {
+	args := []string{"commit-tree", tree, "-m", message}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	run := func(args ...string) (string, error) {
+		cmd := r.baseCommand(ctx, args...)
+		cmd.Env = slices.Concat(r.env, ident, []string{"GIT_ATTR_SOURCE=" + gitops.EmptyTree(tree)})
+		out, err := cmd.Output()
+		if e, ok := errors.AsType[*exec.ExitError](err); ok {
+			return "", gitops.CommandError(args, err, e.Stderr)
+		}
+		return strings.TrimSpace(string(out)), err
+	}
+	oid, err := run(args...)
+	if err != nil {
+		return "", err
+	}
+	_, err = run("update-ref", "refs/theora/landing", oid)
+	return oid, err
+}
+
+// landingTree writes a snapshot's export set into the private base copy as it
+// goes on the base commit, by the way "git add" takes files.
+func (r *Repo) landingTree(ctx context.Context, id, base string) (tree string, err error) {
 	release, err := r.HoldObjects(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	return r.commitExport(ctx, id, base, message, []string{"GIT_AUTHOR_NAME=Theora", "GIT_COMMITTER_NAME=Theora", "GIT_AUTHOR_EMAIL=theora@localhost", "GIT_COMMITTER_EMAIL=theora@localhost"}, nil)
-}
-
-func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident, parents []string) (commit string, err error) {
 	if r.ignoreDir == "" {
 		return "", errors.New("export base is not set")
 	}
@@ -72,7 +104,6 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 		return strings.HasPrefix(v, "GIT_DIR=") || strings.HasPrefix(v, "GIT_ATTR_SOURCE=")
 	})
 	git.env = append(git.env, "GIT_INDEX_FILE="+filepath.Join(tmp, "index"), "GIT_TERMINAL_PROMPT=0")
-	git.env = append(git.env, ident...)
 	run := func(input string, args ...string) (string, error) {
 		cmd := git.command(ctx, args...)
 		cmd.Dir, cmd.Stdin = work, strings.NewReader(input)
@@ -88,15 +119,10 @@ func (r *Repo) commitExport(ctx context.Context, id, base, message string, ident
 		return run(input, append(slices.Clip(flags), args...)...)
 	}
 	git.env = append(git.env, "GIT_ATTR_SOURCE="+gitops.EmptyTree(base))
-	oid, err := commitTree(local, files, base, message, parents)
-	if err != nil {
-		return "", err
-	}
-	_, err = local("", "update-ref", "refs/theora/landing", oid)
-	return oid, err
+	return addTree(local, files, base)
 }
 
-func commitTree(local func(input string, args ...string) (string, error), files map[string]entry, base, message string, parents []string) (string, error) {
+func addTree(local func(input string, args ...string) (string, error), files map[string]entry, base string) (string, error) {
 	// The base index supplies executable bits on Windows.
 	if _, err := local("", "read-tree", base); err != nil {
 		return "", err
@@ -129,18 +155,7 @@ func commitTree(local func(input string, args ...string) (string, error), files 
 			return "", err
 		}
 	}
-	tree, err := local("", "write-tree")
-	if err != nil {
-		return "", err
-	}
-	if len(parents) == 0 {
-		parents = []string{base}
-	}
-	args := []string{"commit-tree", tree}
-	for _, p := range parents {
-		args = append(args, "-p", p)
-	}
-	return local("", append(args, "-m", message)...)
+	return local("", "write-tree")
 }
 
 // MergeExport overlays a projected merge onto the full candidate snapshot.

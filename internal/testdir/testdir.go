@@ -210,9 +210,17 @@ func cleanupDirs(t *testing.T) {
 	dirsMu.Lock()
 	dirs := testDirs[t]
 	delete(testDirs, t)
+	srt := usesSRT(t.Name())
+	if !srt {
+		for _, dir := range dirs {
+			plainDirs[dir] = t.Name()
+		}
+	}
 	dirsMu.Unlock()
 
-	CheckGrants(t, dirs)
+	if srt {
+		CheckGrants(t, dirs)
+	}
 	for _, dir := range slices.Backward(dirs) {
 		if err := releaseDrive(dir); err != nil {
 			t.Error(err)
@@ -302,10 +310,15 @@ func WriteMCPServers(t *testing.T, home, profile string, servers map[string]conf
 	WriteJSON(t, filepath.Join(home, "config", "turned-on.json"), map[string]any{"mcp": slices.Sorted(maps.Keys(servers))})
 }
 
-// RemoveInstallation unlinks the built files by name before removing the seed repository.
+// Finish checks what the tests left and removes the installation that they shared. TestMain calls it once after them.
+func Finish(installation string) error {
+	return errors.Join(checkPlainGrants(), removeInstallation(installation))
+}
+
+// removeInstallation unlinks the built files by name before removing the seed repository.
 // On Windows, a scanner can still hold an image after all test processes exit.
 // Go's recursive unlinkat forces an image-section check even when DeleteFile succeeds.
-func RemoveInstallation(dir string) error {
+func removeInstallation(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err

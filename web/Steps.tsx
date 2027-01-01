@@ -47,6 +47,7 @@ export function deeds(calls: ToolCall[]) {
     [say('{n}번 찾음', {n: of('search').length}), of('search').length],
     [say('웹 {n}곳 읽음', {n: pagesOf(done).length}), pagesOf(done).length],
     [say('브라우저 {n}번', {n: of('browser').length}), of('browser').length],
+    [say('PC의 앱 {n}번', {n: of('computer').length}), of('computer').length],
     [say('도구 {n}번', {n: tools}), tools],
     [say('올림'), pushes],
   ] as const
@@ -76,11 +77,11 @@ const toolNames: Record<string, string> = {
   decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
   git_push: say('올리기'), git_fetch: say('원격 읽기'), show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }
-const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), mcp: 'MCP', other: say('도구'), think: say('생각')}
+const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), computer: say('PC의 앱'), mcp: 'MCP', other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 /** What the model did in the browser. The name of what it pressed is the page's own. */
 const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), taken: say('사람이 넘겨받음'), failed: say('실패')}
-export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', mcp: 'plug', other: 'plug', think: 'think'}
+export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', computer: 'screen', mcp: 'plug', other: 'plug', think: 'think'}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['refused', say('하지 말라고 함')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
 const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}
@@ -126,6 +127,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
       const cut = c.target.indexOf('/')
       return line(shape, cut > 0 ? c.target.slice(0, cut) : nameOf(c), c.target.slice(cut + 1), lasted(ms))
     }
+    case 'computer': return line(shape, c.app || nameOf(c), c.did === 'look' ? say('창 봄') : c.did ? deed[c.did](c.target) : '', lasted(ms))
     case 'browser': return line(shape, nameOf(c), c.did ? deed[c.did](c.target) : '', lasted(ms))
     case 'think': return line(shape, thought([c]), '')
     default: return pushed(c) ? line('up', done ? say('올림') : say('올리지 못함'), c.target, done && !!c.commits && say('커밋 {n}개', {n: c.commits}), lasted(ms))
@@ -184,7 +186,7 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
     if (c.kind === 'web' && !c.status && c.pages) return <><div className="asked">{String(d.input?.question ?? '')}</div>
       {!!c.pages.length && <div className="pages">{c.pages.map(url => <PageLink url={url} key={url}/>)}</div>}<Found text={d.output}/></>
     // What the page of another site says came from the model that read it.
-    if (c.kind === 'browser') return <><Values input={d.input}/><Found text={d.output}/></>
+    if (c.kind === 'browser' || c.kind === 'computer') return <><Values input={d.input}/><Found text={d.output}/></>
     if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>
     return <>{copy}<Output text={d.output} numbers={c.kind === 'read' && !!c.first_line}/></>
   }

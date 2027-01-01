@@ -32,7 +32,7 @@ type Repo struct {
 	env                 []string
 	ignoreDir           string
 	local               map[string]bool
-	ignores             *baseIgnores // nil until SetExportBase
+	pinned              *pinnedBase // nil until SetExportBase
 	excludes            map[string]bool
 	held                map[string]bool // set by Project
 	memo                *runMemo
@@ -206,9 +206,6 @@ func Open(ctx context.Context, workDir, gitDir, ref string, excludes []string) (
 		return nil, errors.New("snapshot store inside work directory must be excluded")
 	}
 	if err := r.initStore(ctx); err != nil {
-		return nil, err
-	}
-	if _, err := r.output(ctx, "check-ref-format", ref); err != nil {
 		return nil, err
 	}
 	return r, nil

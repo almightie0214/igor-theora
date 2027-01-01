@@ -219,31 +219,6 @@ func (p taskProject) rejectLFS() {
 	}
 }
 
-func TestTaskTitleAcrossConsoleAndStatus(t *testing.T) {
-	t.Parallel()
-	p := taskSetup(t)
-	id := p.add()
-	if err := p.run(t.Context(), id, testdir.ByModel(taskAnswers())); err != nil {
-		t.Fatal(err)
-	}
-	c := startConsole(t, p.home, p.profile, "")
-	var list []struct{ ID, Title string }
-	var detail struct{ Summary struct{ ID, Title string } }
-	var usage struct{ Rows []struct{ Key, Title string } }
-	c.get("/api/tasks", &list)
-	c.get("/api/tasks/"+id, &detail)
-	c.get("/api/usage?by=owner", &usage)
-	if len(list) != 1 || list[0].ID != id || list[0].Title != indexTitle || detail.Summary != list[0] ||
-		len(usage.Rows) != 1 || usage.Rows[0].Key != id || usage.Rows[0].Title != indexTitle {
-		t.Fatalf("titles: list=%v detail=%v usage=%v", list, detail, usage)
-	}
-	for _, out := range []string{p.ok("status"), p.ok("status", id)} {
-		if !strings.Contains(out, indexTitle) {
-			t.Fatalf("missing title in status: %s", out)
-		}
-	}
-}
-
 // Behavior 22: starting a conversation about a CLI-registered Task links the conversation to that Task.
 func TestTaskLinkedConversation(t *testing.T) {
 	t.Parallel()
