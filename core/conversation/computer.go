@@ -204,6 +204,7 @@ func (l *live) permitProgram(ctx context.Context, p Pending, w desktop.Window) (
 	if w.Reach == desktop.Words {
 		p.does = lang.Say("%s (%s)\n%s 창에 보이는 글을 읽는 모델이 읽고 답만 대화의 모델에게 줍니다.\n‘이번만’은 이번 응답이 끝날 때까지입니다.", w.Name, w.App, may)
 	}
+	p.asks = lang.Say("‘%s’ 앱을 써도 될까요?", w.Name)
 	if refused, err := l.askOf(ctx, p); refused != "" || err != nil {
 		return refused, err
 	}
@@ -259,10 +260,13 @@ func (l *live) permitDeed(ctx context.Context, p Pending, a *computing) (string,
 	switch a.Action {
 	case "click":
 		p.does = lang.Say("%s에서 “%s” 누름", a.window.Name, name)
+		p.asks = lang.Say("%s에서 “%s” 단추를 눌러도 될까요?", a.window.Name, name)
 	case "type":
+		p.asks = lang.Say("%s의 “%s” 칸에 글을 써도 될까요?", a.window.Name, name)
 		p.does, p.Summary = lang.Say("%s의 “%s”에 씀", a.window.Name, name), a.Text
 	case "key":
 		l.step.Target = a.Key
+		p.asks = lang.Say("%s에서 %s 키를 눌러도 될까요?", a.window.Name, a.Key)
 		p.does = lang.Say("%s에서 %s 누름", a.window.Name, a.Key)
 		if name != "" {
 			p.does = lang.Say("%s의 “%s”에서 %s 누름", a.window.Name, name, a.Key)

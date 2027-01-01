@@ -29,7 +29,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	readFiles := `cd "notes dir" && ` + read + "first.txt second.txt"
 	risk := testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 		state := actionState(t, q)
-		checkScoreSchema(t, q, "asked", "critical", "export", "loss", "refused", "system")
+		checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "refused", "system")
 		if state.Command != command || state.Project == "" {
 			t.Errorf("automatic review state: %+v", state)
 		}

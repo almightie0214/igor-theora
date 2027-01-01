@@ -38,13 +38,25 @@ type Pending struct {
 	// Change is what a file tool would do, and Judge the scores that led to the question. Only the open card shows them.
 	Change *linediff.Change `json:"change,omitempty"`
 	Judge  *judge.Ruling    `json:"judge,omitempty"`
+	Plain  *Plain           `json:"plain,omitempty"`
+	Ease   bool             `json:"ease,omitzero"` // the person may have the conversation stop asking of commands and files
 	Call   int64            `json:"call,omitzero"` // where the transcript has the plan
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
 	arguments string
 	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
 	why       error
 	does      string // what the call does, where its target alone does not say it
+	about     string // the Task that it is for
+	asks      string // the same as a question, where it acts in a page, a program or another conversation
 	fixed     bool   // the person answers this one each time
+	at        places // what it may change that is kept right before it does, so far as Theora can
+	still     bool   // the judge is sure that it changes nothing, so it does not wait for a backup of its own
+	whole     bool   // the project is backed up, whatever a command changes there
+	free      bool   // no sandbox holds the command
+	creates   bool   // one does, to making new files in a folder without a repository
+	place     string // the real path of a file to write
+	beyond    bool   // which lies outside the folder of the conversation
+	unkept    bool   // that failed, so nothing brings it back
 	writes    bool   // the model says that the command has to change files
 	once      bool   // no leave for longer covers it
 	change    func(context.Context) *linediff.Change
@@ -87,15 +99,14 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	ans := make(chan askResult, 1)
 	summary, status := p.Summary, lang.Say("답 기다림")
 	record := *p
+	var deed *judge.Deed
 	if p.Kind == "permission" {
 		l.describe(p)
 		p.Keep = p.keeping()
 		summary, status = lang.Say("%s · 허락 묻기", p.Name), lang.Say("허락 기다림")
 		record = *p
 		record.Judge = nil
-		if p.change != nil {
-			p.Change = p.change(ctx)
-		}
+		deed = l.fill(ctx, p)
 	}
 	l.mu.Lock()
 	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, record)
@@ -107,6 +118,11 @@ func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
 	l.mu.Unlock()
 	if err != nil {
 		return "", err
+	}
+	if deed != nil {
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		l.wg.Go(func() { l.explain(ctx, p.ID, *deed) })
 	}
 	select {
 	case reply := <-ans:
@@ -150,9 +166,12 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	p := l.pending
 	data["id"], data["decision"] = p.ID, decision
 	// A permission answer's record names the ask; the screen adds the decision.
-	text := p.Name
+	text := p.said()
 	if p.Kind == "question" {
 		text = lang.Say("%s 답 %s", p.Tool, decision)
+	}
+	if p.Plain != nil && p.Plain.Failed == "" {
+		data["asked"] = p.Plain.Ask
 	}
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err

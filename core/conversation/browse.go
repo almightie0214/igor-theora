@@ -212,13 +212,16 @@ func (l *live) permitOutside(ctx context.Context, p Pending, a browsing) (string
 	switch a.Action {
 	case "click":
 		p.does = lang.Say("%s에서 “%s” 누름", a.at, a.thing.Name)
+		p.asks = lang.Say("%s에서 “%s” 단추를 눌러도 될까요?", a.at, a.thing.Name)
 	case "type":
+		p.asks = lang.Say("%s의 “%s” 칸에 글을 써도 될까요?", a.at, a.thing.Name)
 		p.does, p.Summary = lang.Say("%s의 “%s”에 씀", a.at, a.thing.Name), a.Text
 		if a.Enter {
 			p.does = lang.Say("%s의 “%s”에 쓰고 Enter 누름", a.at, a.thing.Name)
 		}
 		args["text"], args["enter"] = a.Text, a.Enter
 	case "key":
+		p.asks = lang.Say("%s에서 %s 키를 눌러도 될까요?", a.at, a.Key)
 		p.does = lang.Say("%s에서 %s 누름", a.at, a.Key)
 		if a.thing.Name != "" {
 			p.does = lang.Say("%s의 “%s”에서 %s 누름", a.at, a.thing.Name, a.Key)

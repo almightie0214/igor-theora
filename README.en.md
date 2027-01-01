@@ -43,8 +43,8 @@ Press `Shift+Tab` in the message box to switch modes. These defaults apply to Th
 | Mode | Files and commands |
 |---|---|
 | **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections and Claude Code. |
-| **Ask** | Ask before writing files or running commands not classified as read-only. Commands run in the sandbox. Without a judge model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
-| **Auto** | Edit files in the working folder and run sandboxed commands within the allowed scope. A judge model evaluates requests such as writes outside that folder. |
+| **Ask** | Before writing files or running commands not classified as read-only, say in plain words what is about to happen and ask. Commands run in the sandbox. Without a judge model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
+| **Auto** | Do what can be undone without asking. Files are backed up before they change, and commands run in the sandbox. A judge model evaluates requests such as changes outside the working folder. |
 | **Full access** | After the judge checks a shell command, it runs **as your user, without file or network isolation**. |
 
 Use **Settings → Permissions → Test rules** to check a file path, web address, or MCP tool. Even sandboxed commands can reach local servers on this computer. Reverting files cannot undo requests already sent or changes to external services.

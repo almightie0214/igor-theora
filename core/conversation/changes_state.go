@@ -63,6 +63,10 @@ func savedState(f turnFile) state {
 		return state{missing: true}
 	case f.Link != "":
 		return heldState(linkMode, []byte(f.Link))
+	case f.Blob != "" && f.Mode&os.ModeSymlink != 0:
+		return state{mode: linkMode, id: f.Blob, size: -1}
+	case f.Blob != "":
+		return state{mode: gitMode(f.Mode), id: f.Blob, size: -1}
 	}
 	return heldState(gitMode(f.Mode), f.Data)
 }
@@ -89,9 +93,7 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 	if b.files {
 		saved := map[string]turnFile{}
 		_, err := fileio.ReadJSON(b.path(c.Dir), &saved, false)
-		for path, f := range saved {
-			s.files[displayPath(c.Folder, path)] = savedState(f)
-		}
+		s.takes(c, saved)
 		return s, err
 	}
 	if _, err := fileio.ReadJSON(b.path(c.Dir), &s.turn, false); err != nil {
@@ -104,6 +106,12 @@ func loadSource(ctx context.Context, c store.Conversation, b backup) (source, er
 	return s, err
 }
 
+func (s source) takes(c store.Conversation, saved map[string]turnFile) {
+	for path, f := range saved {
+		s.files[displayPath(c.Folder, path)] = savedState(f)
+	}
+}
+
 // comparison holds the sources of one range: [i, j) give each file's start, the
 // sources from j on and then the work tree or disk its end.
 type comparison struct {
@@ -114,24 +122,35 @@ type comparison struct {
 	now *source
 }
 
-func (e *Engine) compare(ctx context.Context, c store.Conversation, list []backup, i, j int, file string) (*comparison, error) {
+// compare reads the range [i, j) of some backups, back when the files are to go back to its start.
+func (e *Engine) compare(ctx context.Context, c store.Conversation, list []backup, i, j int, file string, back bool) (*comparison, error) {
 	cmpr := &comparison{c: c}
-	first, err := cmpr.loadStart(ctx, list[i:j])
+	first, err := cmpr.loadStart(ctx, list[i:j], back)
 	if err == nil {
 		err = cmpr.loadEnd(ctx, list[j:], first != nil)
 	}
-	if err != nil || first == nil || len(cmpr.end) > 0 && cmpr.end[len(cmpr.end)-1].git {
+	if err != nil || first == nil || slices.ContainsFunc(cmpr.end, func(s source) bool { return s.git }) {
 		return cmpr, err
 	}
 	return cmpr, e.scanNow(ctx, cmpr, *first, file)
 }
 
 // loadStart reads the range's backups and returns its first Git backup, if any. Later
-// Git backups add nothing to the start: the first one already speaks for every file.
-func (cmpr *comparison) loadStart(ctx context.Context, list []backup) (*source, error) {
+// Git backups add nothing to the start: the first one already speaks for every file. Of the files outside only those go
+// back that nobody else changed since, and no further than that.
+func (cmpr *comparison) loadStart(ctx context.Context, list []backup, back bool) (*source, error) {
 	first := -1
+	if back {
+		own, _, err := ownOutside(cmpr.c.Dir, list)
+		if err != nil {
+			return nil, err
+		}
+		s := source{files: map[string]state{}}
+		s.takes(cmpr.c, own)
+		cmpr.start = append(cmpr.start, s)
+	}
 	for _, b := range list {
-		if !b.files && first >= 0 {
+		if !b.files && first >= 0 || back && b.outside {
 			continue
 		}
 		s, err := loadSource(ctx, cmpr.c, b)
@@ -151,19 +170,19 @@ func (cmpr *comparison) loadStart(ctx context.Context, list []backup) (*source, 
 
 // loadEnd reads the backups after the range up to the first Git backup, which speaks
 // for every project file; without a Git start it stops once each listed file has an end.
+// What the turns after that found outside the project no Git backup tells.
 func (cmpr *comparison) loadEnd(ctx context.Context, list []backup, git bool) error {
+	whole := false
 	for _, b := range list {
-		if !git && b.files && cmpr.resolved() {
-			return nil
+		if !b.outside && (whole || !git && b.files && cmpr.resolved()) {
+			continue
 		}
 		s, err := loadSource(ctx, cmpr.c, b)
 		if err != nil {
 			return err
 		}
 		cmpr.end = append(cmpr.end, s)
-		if s.git {
-			return nil
-		}
+		whole = whole || s.git
 	}
 	return nil
 }

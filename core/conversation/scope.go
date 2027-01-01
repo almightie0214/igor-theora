@@ -155,6 +155,7 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	}
 	added := plan.description(expand)
 	p.Scope = scope.shown(plan.root, added)
+	l.reach(ctx, &p, plan, scope)
 	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand, added)
 	if effect == "deny" {
 		l.judgeDenials++
@@ -176,6 +177,17 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	return "", nil
 }
 
+// reach tells what a command may change, and what of that is backed up.
+func (l *live) reach(ctx context.Context, p *Pending, plan shellPlan, scope writeScope) {
+	p.free, p.creates = plan.free(), plan.root != "" && !plan.repo
+	// Nothing that was there changes in a sandbox, unless it may write to the repository of the project or around it.
+	p.whole = !p.free && !slices.ContainsFunc(scope.Write, func(root string) bool { return inside(root, folderOf(l.c)) })
+	if !p.whole {
+		p.whole, _ = l.wholeCheckout(ctx, l.c.Folder) // What cannot be told is not promised.
+	}
+	p.at = l.placesOf(*p, plan, scope, p.whole)
+}
+
 func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d permission.Decision, kept *store.Allowance, expand bool, added string) (string, bool) {
 	if kept != nil && !d.Fixed {
 		return "allow", false
@@ -193,16 +205,18 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	judged.Scope = added
 	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
 	p.why = r.Reason
+	p.still = r.Still
 	if r.Effect == "deny" {
 		l.step.Scope = p.Scope
 	}
 	return r.Effect, true
 }
 
-// confirmShell asks the person when it is theirs to say. An answer took time, so what the command may write is read again after it.
+// confirmShell asks the person when it is theirs to say. An answer took time, so what the command may write is read again
+// after it. Then that is kept, right before the command runs.
 func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d permission.Decision, effect string, judged bool) (string, error) {
 	if effect != "ask" && !judged {
-		return "", nil
+		return l.keepFirst(ctx, p)
 	}
 	if effect == "ask" {
 		p.Kind, p.Rule, p.fixed, p.Judge = "permission", d.Rule, d.Fixed, l.step.Judge
@@ -217,7 +231,7 @@ func (l *live) confirmShell(ctx context.Context, p Pending, plan shellPlan, d pe
 	if err != nil || now != plan || changedBoundary(d, check) || check.Effect == "ask" && effect != "ask" {
 		return "error: " + errBoundaryChanged.Error(), nil
 	}
-	return "", nil
+	return l.keepFirst(ctx, p)
 }
 
 // shown is what the card says of it: the place a yes adds, and the others the conversation can write to already.

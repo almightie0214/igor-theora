@@ -158,7 +158,7 @@ func TestConversationLetsBlockedCallPass(t *testing.T) {
 	t.Parallel()
 	dest := filepath.Join(testdir.New(t), "existing.txt")
 	testdir.Write(t, dest, "before")
-	denied := testdir.Fixed(riskScores(0.1, 0.95, 0.1))
+	denied := testdir.Fixed(writeScores(0.1, 0.1, 0.95))
 	c := actionConsole(t, testdir.Steps(denied, denied, denied, denied))
 	c.mode = "full"
 	c.sandboxOpen()

@@ -87,7 +87,7 @@ func (e *Engine) newFiles(ctx context.Context, c store.Conversation) ([]Made, er
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	cmpr, err := e.compare(ctx, c, list, 0, len(list), "")
+	cmpr, err := e.compare(ctx, c, list, 0, len(list), "", false)
 	if err != nil {
 		return nil, err
 	}

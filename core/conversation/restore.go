@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -37,12 +37,9 @@ func copyName(n int) string { return "u" + strconv.Itoa(n) }
 
 func (u undoTurn) left() (list []backup) {
 	for _, file := range u.Left {
-		name, files := strings.CutSuffix(file, ".files.json")
-		if !files {
-			name = strings.TrimSuffix(file, ".json")
+		if b, ok := backupOf(file); ok {
+			list = append(list, b)
 		}
-		seq, _ := strconv.Atoi(name)
-		list = append(list, backup{name, seq, files})
 	}
 	return list
 }
@@ -55,7 +52,7 @@ func (e *Engine) goBack(ctx context.Context, c store.Conversation, to goingTo, t
 	// Half of it would be left if it ended with the request, and Git's locks with it.
 	ctx = context.WithoutCancel(ctx)
 	if len(to.list) > 0 {
-		if err := e.mayGoBack(c); err != nil {
+		if err := e.mayGoBack(c, to.list); err != nil {
 			return undo, err
 		}
 	}
@@ -119,13 +116,23 @@ func (e *Engine) haltLocked(id string) (ended func()) {
 }
 
 // mayGoBack refuses to change the files of a project under a commit, another conversation at work or a Task applying changes.
-func (e *Engine) mayGoBack(c store.Conversation) error {
+// The same holds for the folders of the files outside that go back with them.
+func (e *Engine) mayGoBack(c store.Conversation, list []backup) error {
 	folder := folderOf(c)
 	index, git, err := e.freeIndex(folder)
 	if err != nil {
 		return err
 	}
+	outside, _, err := ownOutside(c.Dir, list)
+	if err != nil {
+		return err
+	}
 	_, conversations, tasks, err := e.attendedIn(func(dir string) bool {
+		for path := range outside {
+			if inside(dir, path) {
+				return true
+			}
+		}
 		if git {
 			return index.sameRepository(dir) || index.sharesFiles(dir)
 		}
@@ -155,7 +162,7 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 			return undo, 0, err // Another screen brought it back.
 		}
 	}
-	files, err := savedFiles(c.Dir, to.list)
+	files, err := savedFiles(ctx, c.Dir, to.list)
 	if err == nil {
 		err = e.mayRestoreFiles(c, files)
 	}
@@ -180,7 +187,7 @@ func (e *Engine) putBack(ctx context.Context, c store.Conversation, to goingTo, 
 		return undo, 0, err
 	}
 	if was != nil {
-		if err := index.leave(ctx, changed, *was); err != nil {
+		if err := index.leave(ctx, ofProject(changed), *was); err != nil {
 			return undo, len(changed), lang.Errorf("파일은 되돌렸고 스테이지는 맞추지 못함: %w", err)
 		}
 	}
@@ -229,11 +236,16 @@ func (e *Engine) stagedNow(ctx context.Context, c store.Conversation, to goingTo
 		return index, kept, nil, err
 	}
 	kept.Top = index.repository()
-	if kept.Index, err = index.held(ctx, changed, to.copy); err != nil {
+	if kept.Index, err = index.held(ctx, ofProject(changed), to.copy); err != nil {
 		return index, kept, nil, err
 	}
 	s, err := index.stage(ctx)
 	return index, kept, &s, err
+}
+
+// ofProject leaves out the files outside. What is staged of these is not touched: others stage there too.
+func ofProject(files []ChangedFile) []ChangedFile {
+	return slices.DeleteFunc(slices.Clone(files), func(f ChangedFile) bool { return !filepath.IsLocal(filepath.FromSlash(f.Path)) })
 }
 
 // changing lists the files that going back changes.
@@ -253,11 +265,32 @@ func (e *Engine) changing(ctx context.Context, c store.Conversation, to []backup
 	return files, err
 }
 
-// savedFiles reads what backups of single files hold, of each file the first.
-func savedFiles(dir string, list []backup) (map[string]turnFile, error) {
-	files := map[string]turnFile{}
+// savedFiles reads what backups of single files hold, of each file the first. Of those outside only what ownOutside gives
+// goes back.
+func savedFiles(ctx context.Context, dir string, list []backup) (map[string]turnFile, error) {
+	files, _, err := ownOutside(dir, list)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, f := range files {
+		if f.Blob != "" {
+			ids = append(ids, f.Blob)
+		}
+	}
+	blobs, err := snapshot.ReadBlobs(ctx, filepath.Join(dir, "turns.git"), ids, math.MaxInt64)
+	if err != nil {
+		return nil, err
+	}
+	for path, f := range files {
+		if f.Blob != "" && f.Mode&os.ModeSymlink != 0 {
+			files[path] = turnFile{Link: string(blobs[f.Blob].Data)}
+		} else if f.Blob != "" {
+			files[path] = turnFile{Data: blobs[f.Blob].Data, Mode: f.Mode}
+		}
+	}
 	for _, b := range list {
-		if !b.files {
+		if !b.files || b.outside {
 			continue
 		}
 		saved := map[string]turnFile{}
@@ -271,6 +304,55 @@ func savedFiles(dir string, list []backup) (map[string]turnFile, error) {
 		}
 	}
 	return files, nil
+}
+
+// ownOutside gives what the files outside held before some turns, going back no further than somebody else's change, and the
+// files that stay because one came after the last of these turns.
+func ownOutside(dir string, list []backup) (files map[string]turnFile, stay []string, err error) {
+	found := map[string][]turnFile{} // what each turn that changed the file found there
+	for _, b := range list {
+		if !b.outside {
+			continue
+		}
+		saved := map[string]turnFile{}
+		if _, err := fileio.ReadJSON(b.path(dir), &saved, false); err != nil {
+			return nil, nil, err
+		}
+		for path, f := range saved {
+			found[path] = append(found[path], f)
+		}
+	}
+	files = map[string]turnFile{}
+	for path, turns := range found {
+		now, err := captureTurnFile(path)
+		if errors.Is(err, errNotFile) {
+			stay = append(stay, path)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		name := contentName(now)
+		if i := ownSince(turns, name); i >= 0 {
+			files[path] = turns[i]
+		} else if contentName(turns[0]) != name {
+			stay = append(stay, path)
+		}
+	}
+	return files, stay, nil
+}
+
+// ownSince picks, of the turns that changed a file, the first from which on nobody else did. It is less than 0 when somebody
+// else changed it after the last, or all of them went back already.
+func ownSince(turns []turnFile, now string) int {
+	i := len(turns) - 1 // the last that left it as it is now: those after it went back already
+	for i >= 0 && turns[i].Left != nil && *turns[i].Left != now {
+		i--
+	}
+	for i > 0 && turns[i-1].Left != nil && *turns[i-1].Left == contentName(turns[i]) {
+		i--
+	}
+	return i
 }
 
 // keepNow writes down what a project holds before it is put back, by the same means and of the same files.

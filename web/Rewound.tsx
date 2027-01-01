@@ -53,7 +53,7 @@ function Gone({item: it, conversation}: {item: Item; conversation: string}) {
     case 'compact': return <Packed item={it}><Kept path={conversationEndpoint(conversation) + '/compactions/' + it.id}/></Packed>
     case 'switch': return <Switched item={it}/>
     case 'plan': return it.data && 'tool' in it.data ? <div className="flow"><Icon name="plan"/><span>{say('계획')}</span><b>{it.text}</b></div> : null
-    case 'permission': return it.data && 'decision' in it.data ? <div className="flow"><Icon name="shield"/><span>{decisions[it.data.decision] || it.data.decision}</span><code>{hideSecrets(it.text ?? '')}</code></div> : null
+    case 'permission': return it.data && 'decision' in it.data ? <div className="flow"><Icon name="shield"/><span>{decisions[it.data.decision] || it.data.decision}</span>{it.data.asked ? <span>{hideSecrets(it.data.asked)}</span> : <code>{hideSecrets(it.text ?? '')}</code>}</div> : null
     case 'task': return <div className="flow"><Icon name="cube"/><b>{it.task}</b></div>
     case 'done': return null
     default: return it.text ? <div className="flow">{it.text}</div> : null

@@ -253,7 +253,8 @@ func (l *live) describe(p *Pending) {
 	case p.Action == "theora":
 		p.Name = name
 		if json.Unmarshal(args["id"], &id) == nil {
-			p.Name += " · " + l.taskName(id)
+			p.about = l.taskName(id)
+			p.Name += " · " + p.about
 			delete(args, "id")
 		}
 	case p.Target == p.Tool || p.Tool == "past": // where the records are says nothing of what is looked for
@@ -373,11 +374,14 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		return "", err
 	}
 	if d.Effect == "ask" || d.Effect == "judge" {
-		if kept, err := l.kept(l.c, p); err != nil || kept != nil && !d.Fixed {
+		if kept, err := l.kept(l.c, p); err != nil {
 			return "", err
+		} else if kept != nil && !d.Fixed {
+			d.Effect = "allow"
 		}
 	}
 	judged := d.Effect == "judge"
+	l.locate(&p, d)
 	d, err = l.reviewDecision(ctx, p, d, mode)
 	if err != nil {
 		return "", err
@@ -393,7 +397,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	if judged && l.judgeDenials > 0 {
 		l.judgeDenials, l.judgeChanged = 0, true
 	}
-	return "", nil
+	return l.keepFirst(ctx, p)
 }
 
 var errBoundaryChanged = lang.Errorf("권한 또는 대상 경로가 바뀌어 거부됨")

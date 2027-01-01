@@ -59,6 +59,12 @@ type Step struct {
 	// Kept is what later conversations take in that the call wrote, told when the step is read: user or project for a
 	// memory, skill/ and a name for one of skills/.
 	Kept string `json:"kept,omitempty"`
+
+	// What was kept right before the call that the backup of its turn leaves out: checkouts, what single files held, and those
+	// of the project that are written down with what Theora's own tools change.
+	tops []string
+	was  map[string]turnFile
+	own  []string
 }
 
 type stepChange struct {
@@ -176,6 +182,9 @@ func (l *live) recordTool(ev session.Event) error {
 	step := l.steps[item.CallID]
 	delete(l.steps, item.CallID)
 	l.step = &Step{}
+	if step != nil {
+		defer l.settleOutside(l.ctx, step)
+	}
 	if step == nil || step.Name == "" {
 		return nil // The turn ended before this call's turn came, so it never ran.
 	}

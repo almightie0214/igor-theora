@@ -23,6 +23,7 @@ type Attention struct {
 	Goes  string `json:"goes,omitempty"`  // the next time at which something of it goes by itself
 	late  string // the last time that passed without that
 	side  bool   // a question on the side, which shows it where it was asked and tells the person nowhere else
+	mute  bool   // the question is not in plain words yet, and is told when it is
 	news  int64  // what last told the person something: the event of the open question, the error or the last answer, or the end of the Task
 	asked string // the last question that waited, of which the person was told. One of a conversation that they put off shows before it brings that back
 }
@@ -49,7 +50,7 @@ func (a Attention) tells(before Attention) bool {
 	case came(before.Until) || a.Kind == "error" && came(before.Goes):
 		return true
 	case a.Ask != "":
-		return a.Ask != before.asked
+		return !a.mute && a.Ask != before.asked
 	case a.Kind == "late":
 		return a.late > before.late
 	}
@@ -96,7 +97,7 @@ func (e *Engine) attend(ids []string, restored bool) error {
 		before, had := e.attention[id]
 		news := !restored && a.tells(before)
 		a.news, a.asked = max(a.news, before.news), before.asked // At work it tells nothing, and what it told stays told.
-		if a.State == "wait" && a.Ask != "" {
+		if a.State == "wait" && a.Ask != "" && !a.mute {
 			a.asked = a.Ask
 		}
 		if before == a {
@@ -224,7 +225,7 @@ func (e *Engine) conversationAttention(c store.Conversation, running []string) A
 	pending, _, progress := e.snapshot(&c)
 	switch {
 	case pending != nil:
-		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID}
+		return Attention{State: "wait", Kind: pending.Kind, Since: c.StatusAt, Line: pending.line(), Ask: pending.ID, news: c.StatusID, mute: pending.unsaid()}
 	case c.SandboxPending || c.Status == "working" || c.Status == "preparing" || c.Status == "asking" || c.Status == "rewinding":
 		since := c.StatusAt
 		if !progress.WorkingSince.IsZero() {
@@ -281,6 +282,8 @@ func (p *Pending) line() string {
 	switch {
 	case p.Kind == "question":
 		text = p.Questions[0].Question
+	case p.Plain != nil && p.Plain.Failed == "":
+		text = p.Plain.Ask
 	case p.Kind == "plan":
 		text = lang.Say("계획 · %s", p.Name)
 	case p.Action == "shell" || p.Action == "write":

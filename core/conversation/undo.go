@@ -51,15 +51,16 @@ func undoPath(dir string, n int) string {
 }
 
 // contentName tells what a file holds.
-func contentName(f turnFile) string {
-	switch s := savedState(f); {
+func contentName(f turnFile) string { return contentID(savedState(f)) }
+
+func contentID(s state) string {
+	switch {
 	case s.missing:
 		return ""
-	case f.Link != "":
+	case s.mode == linkMode:
 		return "link " + s.id
-	default:
-		return s.id
 	}
+	return s.id
 }
 
 func undoNumbers(dir string) ([]int, error) {

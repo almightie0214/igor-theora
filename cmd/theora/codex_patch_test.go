@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -21,7 +22,55 @@ func TestCodexCLIProjectPatch(t *testing.T) {
 	c.waitReply(events, path, "patch verified")
 }
 
-func (a *fixtureAgent) codexPatches() {
+// Behavior: the person has back what an agent changed by itself, all the files of one change, also where the backup of the turn
+// does not hold them: in a folder without Git, and in one that Git ignores.
+func TestCodexCLIChangesGoBack(t *testing.T) {
+	t.Parallel()
+	for name, git := range map[string]bool{"without Git": false, "ignored by Git": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home, profile := testdir.Home(t)
+			repo := projectRepo(t)
+			if git {
+				testdir.Write(t, filepath.Join(repo, ".gitignore"), "out/\n")
+			} else if err := os.RemoveAll(filepath.Join(repo, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			one, two := filepath.Join(repo, "out", "one.txt"), filepath.Join(repo, "out", "two.txt")
+			testdir.Write(t, one, "one")
+			testdir.Write(t, two, "two")
+			c := codexProjectConsole(t, home, profile, repo)
+			c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
+			events := c.events(t.Context(), "")
+			path := c.createWithModel(repo, "auto-patch two files", "auto", asCodex("astra"))
+			c.waitReply(events, path, "changed both")
+			checkOutside(t, "the change", map[string]string{one: "changed", two: "changed"})
+			c.goBack(path, changedTurn(t, c.view(path), "auto-patch two files"), "files", 200)
+			checkOutside(t, "taken back", map[string]string{one: "one", two: "two"})
+		})
+	}
+}
+
+func (a *fixtureAgent) codexTwoFiles() {
+	var changes []wire
+	for _, name := range []string{"one", "two"} {
+		changes = append(changes, wire{"path": "out/" + name + ".txt", "kind": wire{"type": "update", "move_path": nil}, "diff": "@@ -1 +1 @@\n-" + name + "\n+changed\n"})
+	}
+	item := wire{"id": "patch-1", "type": "fileChange", "changes": changes, "status": "inProgress"}
+	a.codexNotify("item/started", wire{"item": item})
+	a.codexApproval("fileChange", "patch-1", "accept", wire{})
+	for _, name := range []string{"one", "two"} {
+		mustFixture(os.WriteFile(filepath.Join("out", name+".txt"), []byte("changed"), 0600))
+	}
+	item["status"] = "completed"
+	a.codexNotify("item/completed", wire{"item": item})
+}
+
+func (a *fixtureAgent) codexPatches(prompt string) string {
+	if strings.Contains(prompt, "two files") {
+		a.codexTwoFiles()
+		return "changed both"
+	}
 	dir, err := os.Getwd()
 	mustFixture(err)
 	path := filepath.Join(dir, "run.py")
@@ -50,4 +99,5 @@ func (a *fixtureAgent) codexPatches() {
 	if os.Symlink(filepath.Dir(dir), "link") == nil {
 		check(7, nil, "decline", add(path), add("link/out"))
 	}
+	return "patch verified"
 }

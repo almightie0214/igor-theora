@@ -401,6 +401,20 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
 .permit .judge{margin-top:6px}
 .permit select{height:30px;padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
 .card-acts input.mono{font-family:var(--mono)}
+.plainly h3{align-items:flex-start;font-size:16px;line-height:1.45}
+.plainly h3 .dot{margin-top:8px}
+.plainly.folded h3{align-items:center;font-size:13px}
+.plainly.folded h3 .dot{margin-top:0}
+.card-words{display:grid;gap:6px;margin:0}
+.card-words dt{font-size:12px;color:var(--muted)}
+.card-words dd{margin:0}
+.plainly :is(.ask-title,dd):lang(ko){overflow-wrap:break-word;word-break:keep-all}
+.card-words .good{color:var(--ok)}.card-words .part{color:var(--warn)}.card-words .bad{color:var(--err)}
+.card-call{margin-top:8px;border-top:1px solid var(--line)}
+.card-call>summary{width:fit-content}
+.card-acts .quiet{color:var(--soft)}
+.plainly .card-acts p{flex-basis:100%;margin:0;font-size:12px}
+@media(max-width:759.98px){.plainly .card-acts .btn{flex:1}.plainly .card-acts .quiet{flex-basis:100%}}
 .allowed-head{margin:12px 6px 4px;font-size:13px;font-weight:600}
 .allowed{table-layout:auto}
 .allowed td{padding:5px 6px;border:0;border-top:1px solid var(--line);vertical-align:top;overflow:visible}

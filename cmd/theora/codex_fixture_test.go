@@ -188,8 +188,7 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 	}
 	switch {
 	case strings.Contains(prompt, "auto-patch"):
-		a.codexPatches()
-		return "patch verified"
+		return a.codexPatches(prompt)
 	case strings.Contains(prompt, "ask-card"):
 		a.codexCards()
 		return "approved"

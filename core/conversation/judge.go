@@ -3,6 +3,7 @@ package conversation
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -55,6 +56,10 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	if d.Effect == "read_only" {
 		return checker.ReadOnly(ctx, action)
 	}
+	action.Home, action.Recoverable = l.Home, p.Action == "write" && !p.at.none()
+	if p.Action == "shell" {
+		action.Repositories, action.Copies, action.Unkept = p.at.repositories, p.at.files, !p.whole
+	}
 	if l.judgeDenials >= judgeDenialLimit {
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
 	}
@@ -72,37 +77,37 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
-	return l.reviewKept(ctx, checker, p, action)
+	return checker.ReviewAction(ctx, action)
 }
 
-// reviewKept has the judge look at a call, and where it may lose something outside the project keeps that first: the turn
-// has no backup of it. A command is looked at again once what it names is kept.
-func (l *live) reviewKept(ctx context.Context, checker judge.Checker, p Pending, action judge.Action) judge.Ruling {
-	k := &keeping{}
-	var failed error
-	if action.Exists != nil && *action.Exists {
-		if action.Recoverable = l.recoverable(ctx, action.Path); !action.Recoverable {
-			failed = l.keepFile(k, action.Path)
-			action.Recoverable = failed == nil
-		}
+// keepFirst keeps what an allowed call may change, and asks the person where that fails: nothing would bring it back.
+func (l *live) keepFirst(ctx context.Context, p Pending) (string, error) {
+	failed := l.keep(ctx, p)
+	if failed == nil || ctx.Err() != nil {
+		return "", ctx.Err()
 	}
-	r := checker.ReviewAction(ctx, action)
-	if r.LossAlone && p.Action == "shell" {
-		if failed = l.keepNamed(ctx, k, p); len(k.repositories)+len(k.files) > 0 {
-			action.Repositories, action.Copies = k.repositories, k.files
-			r = checker.ReviewAction(ctx, action)
-		}
+	p.Kind, p.ID, p.Judge, p.why = "permission", rand.Text(), nil, lang.Errorf("실행 전 백업 실패: %w", failed)
+	p.fixed, p.unkept = true, true
+	out, err := l.ask(ctx, &p)
+	if errors.Is(err, errWords) || errors.Is(err, errAlone) {
+		return "error: " + err.Error(), nil
 	}
-	if r.Effect == "deny" {
-		if failed = errors.Join(failed, l.dropKept(ctx, k)); failed != nil {
-			r.Reason = lang.Errorf("%w · 실행 전 백업 실패: %w", r.Reason, failed)
-		}
-		return r
+	return out, err
+}
+
+// locate tells where the file is that a tool writes, and that it is to be kept before when it lies outside the folder of the
+// conversation.
+func (l *live) locate(p *Pending, d permission.Decision) {
+	if p.Action != "write" {
+		return
 	}
-	if err := l.tellKept(k); err != nil {
-		return judge.Ruling{Effect: "deny", Reason: errors.Join(err, l.dropKept(ctx, k))}
+	p.place, p.beyond = filepath.Join(onDisk(filepath.Dir(d.Path)), filepath.Base(d.Path)), d.Outside
+	if entry, err := turnFilePath(l.c.Folder, p.Target); err == nil {
+		p.place = entry // A link is replaced itself.
 	}
-	return r
+	if p.beyond && keepable(p.place) {
+		p.at = places{files: []string{p.place}}
+	}
 }
 
 func (l *live) recentJudgeWords(ctx context.Context) ([]judge.Word, error) {

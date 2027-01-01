@@ -1081,6 +1081,10 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt')]}, seedAsk, seedAnswer(4, 'allow_once')]
   await open(conversation({items, status: 'working'}))
   expect(told(await element('.flow', '이번만 허용함'))).toBe('이번만 허용함' + seedCommand)
+  const plain = seedAnswer(4, 'allow_once')
+  conversation({items: [...items.slice(0, 2), {...plain, data: {...plain.data!, asked: '씨앗을 정리해도 될까요?'}}], status: 'working'})
+  sendEvent('turn', {conversation: 'spring', role: 'tool'})
+  expect(told(await element('.flow', '씨앗을 정리해도 될까요?'))).toBe('이번만 허용함씨앗을 정리해도 될까요?')
   const summary = await element('.toolsum', '파일 1개 읽음')
   conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [call(5, 'shell', seedCommand)]}]})
   sendEvent('turn', {conversation: 'spring', role: 'tool'})
@@ -1110,9 +1114,17 @@ it('판정이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출�
 it('behavior 84: the shell permission card shows the working directory, input and environment', async () => {
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/ask', post)
-  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation',
+  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation', plain: {ask: '시험을 돌려도 될까요?', does: '고친 것이 맞는지 봅니다.', loses: '지난 결과', undo: 'some', undoing: '이 폴더만 됩니다.'},
     scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', stdin: 'first line\nlast line', env: {LANG: 'ko_KR'}, summary: '시간 제한(초): 5\n뒤에서 실행', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
+  expect(told(card.querySelector('h3')!)).toBe('시험을 돌려도 될까요?')
+  expect(told(card.querySelector('.card-words')!)).toBe('하는 일고친 것이 맞는지 봅니다.사라지는 것지난 결과되돌리기일부만 됩니다. 이 폴더만 됩니다.')
+  // The command is for who reads it, and stays open for the next card then.
+  const raw = card.querySelector('.card-call') as HTMLDetailsElement
+  expect(raw.open).toBe(false)
+  raw.querySelector('summary')!.click()
+  await vi.waitFor(() => expect(raw.open).toBe(true))
+  expect(localStorage.getItem('theora.card.raw')).toBe('true')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
   expect(card.textContent).toContain('first line\nlast line')
@@ -1120,7 +1132,7 @@ it('behavior 84: the shell permission card shows the working directory, input an
   expect(card.textContent).toContain('시간 제한(초): 5\n뒤에서 실행')
   expect(card.textContent).toContain('이번만 허용')
   // Only the same command can be meant, so there is nothing more to fill in.
-  const longer = Array.from(card.querySelectorAll('button')).find(b => b.textContent?.includes('이 대화 동안 허용'))!
+  const longer = Array.from(card.querySelectorAll('button')).find(b => b.textContent?.includes('똑같은 명령은 이 대화에서 그만 묻기'))!
   longer.click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toMatchObject({decision: 'conversation', rule: {action: 'shell', target: 'go test'}})

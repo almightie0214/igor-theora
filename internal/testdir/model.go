@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -70,6 +71,11 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 			WriteModelResponse(t, w, Text("Named"))
 			return
 		}
+		// It puts permission cards in plain words too. These repeat what it was given.
+		if len(req.Tools) == 1 && req.Tools[0].Name == explainTool {
+			WriteModelResponse(t, w, explanation(t, req))
+			return
+		}
 		res, err := answer(r, req)
 		if e, ok := err.(*HTTPError); ok {
 			for k, v := range e.Header {
@@ -85,6 +91,24 @@ func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
 		}
 		WriteModelResponse(t, w, res)
 	}
+}
+
+const explainTool = "submit_explanation"
+
+func explanation(t *testing.T, req codex.Request) codex.Response {
+	deed, err := JSONInput[struct {
+		Call    struct{ Command, File, Host, Function string }
+		Scripts []struct{ Path, Text string }
+		Said    string
+	}](req)
+	if err != nil {
+		t.Errorf("what is to be explained: %v", err)
+	}
+	var scripts []string
+	for _, s := range deed.Scripts {
+		scripts = append(scripts, s.Text)
+	}
+	return CallReply(explainTool, "ask", "May it: "+deed.Call.Command+deed.Call.File+deed.Call.Host+deed.Call.Function, "does", deed.Said, "changes", strings.Join(scripts, " "), "loses", "")
 }
 
 // ReadModelRequest decodes a Responses request and leaves the raw JSON readable from its body.
@@ -216,12 +240,13 @@ func titleRequest(raw []byte) bool {
 }
 
 // ProviderServer serves a provider that a test writes by hand, in any protocol. It turns away the request for a
-// conversation's name, which no test's script counts; the conversation keeps its first name.
+// conversation's name and that for a card in plain words, which no test's script counts; the conversation keeps its first
+// name and the card shows the call itself.
 func ProviderServer(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	return Server(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
-		if err != nil || titleRequest(raw) {
+		if err != nil || titleRequest(raw) || bytes.Contains(raw, []byte(explainTool)) {
 			http.Error(w, `{"error":{"message":"no name"}}`, http.StatusBadRequest)
 			return
 		}

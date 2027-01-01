@@ -141,7 +141,7 @@ type live struct {
 	fileTurn      bool
 	judgeDenials  int
 	judgeChanged  bool
-	recovers      map[string]string // by the path of a file outside the project its contents that are not lost with it, see recoverable
+	beyond        outside // what was kept of other folders in the last turn that changed some
 	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
 	steps map[string]*Step
 	step  *Step

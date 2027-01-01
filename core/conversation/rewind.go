@@ -130,19 +130,25 @@ func (e *Engine) silent(id string) bool {
 
 // backTo picks the backups that hold a project as it was at the start of a turn. A Git backup holds every file, so the
 // first at or after the turn does: in the turns before it no model changed any. Backups of single files hold only what
-// their turn changed, so those before it count too, or all without one. None says that no model changed a file since.
+// their turn changed, so those before it count too, or all without one, and of files outside those of all turns. None says
+// that no model changed a file since.
 func (e *Engine) backTo(c store.Conversation, seq int) ([]backup, error) {
 	list, err := backups(c.Dir)
 	if err != nil {
 		return nil, err
 	}
-	list = slices.DeleteFunc(list, func(b backup) bool { return b.seq < seq })
-	whole := slices.IndexFunc(list, func(b backup) bool { return !b.files })
-	if whole >= 0 {
-		list = list[:whole+1]
-	}
+	whole := 0 // the turn of the Git backup
+	list = slices.DeleteFunc(list, func(b backup) bool {
+		if b.seq < seq || !b.outside && whole > 0 {
+			return true
+		}
+		if !b.files {
+			whole = b.seq
+		}
+		return false
+	})
 	lost, err := e.Store.TurnsWithoutBackup(c.ID)
-	if err == nil && slices.ContainsFunc(lost, func(n int) bool { return n >= seq && (whole < 0 || n < list[whole].seq) }) {
+	if err == nil && slices.ContainsFunc(lost, func(n int) bool { return n >= seq && (whole == 0 || n < whole) }) {
 		err = errNoBackup
 	}
 	return list, err
@@ -398,7 +404,7 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 	for _, f := range files {
 		look.Files = append(look.Files, backFile{f, !slices.Contains(wrote, f.Path)})
 	}
-	if err := look.keeps(d, wrote); err != nil {
+	if err := look.keeps(ctx, d, wrote); err != nil {
 		return err
 	}
 	slices.SortStableFunc(look.Files, func(a, b backFile) int {
@@ -413,23 +419,31 @@ func (e *Engine) lookAtFiles(ctx context.Context, c store.Conversation, seq int,
 	if look.Git, err = e.moves(ctx, c, list); err != nil {
 		return err
 	}
-	if err := e.mayGoBack(c); err != nil && (len(look.Files) > 0 || look.Git.Moved) {
+	if err := e.mayGoBack(c, list); err != nil && (len(look.Files) > 0 || look.Git.Moved) {
 		look.Stuck = err.Error()
 	}
 	return nil
 }
 
-// keeps names the files that a tool wrote and the backup of a whole project does not hold: what Git ignores, those of other
-// repositories, and those outside the project.
-func (look *RewindLook) keeps(d *turnChanges, wrote []string) error {
-	if !slices.ContainsFunc(d.list, func(b backup) bool { return !b.files }) {
-		return nil
-	}
-	files, err := savedFiles(d.c.Dir, d.list)
+// keeps names the files that stay as they are: those outside that somebody else changed since, and what a tool wrote and the
+// backup of a whole project does not hold, as Git ignores it or another repository has it.
+func (look *RewindLook) keeps(ctx context.Context, d *turnChanges, wrote []string) error {
+	_, stay, err := ownOutside(d.c.Dir, d.list)
 	if err != nil {
 		return err
 	}
 	saved := map[string]bool{}
+	for _, path := range stay {
+		look.Kept.add(displayPath(d.c.Folder, path))
+		saved[displayPath(d.c.Folder, path)] = true
+	}
+	if !slices.ContainsFunc(d.list, func(b backup) bool { return !b.files }) {
+		return nil
+	}
+	files, err := savedFiles(ctx, d.c.Dir, d.list)
+	if err != nil {
+		return err
+	}
 	for path := range files {
 		saved[displayPath(d.c.Folder, path)] = true
 	}
