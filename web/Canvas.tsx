@@ -1,63 +1,71 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { conversationEndpoint, request } from './api'
+import { arrange, type Placed } from './arrange'
+import { CanvasFrame, highOf, isSame, isSized, sizeOf, type Frame, type Kept, type Measured } from './CanvasFrame'
 import { CommentBubble, type AddComment } from './Code'
 import { Icon, IconButton } from './icons'
 import { Pin, usePinning } from './Pin'
-import { GetDrawing, Render } from './Render'
 import { SaveToProject } from './SaveCanvas'
 import { toastFailure } from './Toast'
-import { useBoard, type Place } from './useBoard'
+import { useBoard, type Hold } from './useBoard'
 import { useRead } from './useRead'
 import { Loading } from './Loading'
 import { say } from './text'
 
-export interface Frame extends Place { name: string; file: string; kind: 'html' | 'svg' | 'png'; html?: string; image?: string; error?: string }
-
-/** The conversation's canvas: drag to move around, wheel or buttons to zoom, press a frame to see it alone and comment on it,
- * drag its name or its corner to place it. */
+/** The conversation's canvas: drag to move around, wheel or buttons to zoom, press a frame to see it alone, use what is in it and comment on it,
+ * drag it to place it, and its right edge or its corner to resize it. Frames come as large as their content and never cover each other. */
 export function Canvas({conversation, version, frame, add}: {
   conversation: string; version: number; frame: string; add: AddComment
 }) {
   const path = conversationEndpoint(conversation) + '/canvas', read = useRead<{frames: Frame[]}>(path, version)
   // Where the person has put frames since they were last read.
-  const [placed, setPlaced] = useState<Record<string, Place>>({})
-  useEffect(() => setPlaced({}), [read?.data])
-  const frames = useMemo(() => (read?.data?.frames ?? []).map(f => ({...f, ...placed[f.name]})), [read?.data, placed])
-  const [selected, setSelected] = useState(frame)
+  const [moved, setMoved] = useState<Record<string, Kept>>({}), [sizes, setSizes] = useState<Record<string, Measured>>({})
+  useEffect(() => setMoved({}), [read?.data])
+  const kept = useMemo(() => (read?.data?.frames ?? []).map(({x, y, w, h, ...f}): Frame => ({...f, ...(moved[f.name] ?? {x, y, w, h})})), [read?.data, moved])
+  const laid = useMemo(() => arrange(kept.map(f => ({name: f.name, x: f.x, y: f.y, ...sizeOf(f, sizes[f.name])}))), [kept, sizes])
+  // look is the frame to show; n counts how often it was asked for.
+  const [selected, setSelected] = useState(frame), [look, setLook] = useState({name: frame, n: 0})
   const [comment, setComment] = useState<{name: string; top: number; left: number}>()
   const [saving, setSaving] = useState(false), [pinning, setPinning] = usePinning()
-  useEffect(() => { setSelected(frame) }, [frame])
-  const box = useRef<HTMLDivElement>(null), board = useBoard({board: box, frames, chosen: frame, place,
+  useEffect(() => { setSelected(frame); setLook(({n}) => ({name: frame, n})) }, [frame])
+  const keptOf = (name: string) => kept.find(f => f.name === name)!
+  const box = useRef<HTMLDivElement>(null), board = useBoard({board: box, frames: laid, chosen: look.name, again: look.n, dropped, ready: kept.every(f => isSized(f, sizes[f.name])),
+    high: (f, w) => highOf(keptOf(f.name), w, sizes[f.name]),
     press: name => { setSelected(name); setComment(undefined); board.frame(name) }})
   const {camera: {x, y, k}} = board
-  function place(name: string, at: Place | undefined, dropped: boolean) {
-    const put = (at?: Place) => setPlaced(({[name]: _, ...rest}) => at ? {...rest, [name]: at} : rest)
-    put(at)
-    if (at && dropped) request(path + '/' + encodeURIComponent(name), at, undefined, 'PUT').catch(e => { put(); toastFailure(e) })
+  function dropped(now: Placed[], name: string, by: Hold) {
+    place(now, name, by === 'move' ? undefined : f => by === 'edge' ? {w: f.w, h: keptOf(name).h} : {w: f.w, h: f.h})
+  }
+  /** Keeps every frame where it is seen, so none jumps when another one moves. size is the one the person gives the named frame. */
+  function place(now: Placed[], name: string, size?: (f: Placed) => Kept) {
+    const places = Object.fromEntries(now.map(f => {
+      const {w, h} = f.name === name && size ? size(f) : keptOf(f.name)
+      return [f.name, {x: f.x, y: f.y, w, h}]
+    }))
+    setMoved(places)
+    request(path, {places}, undefined, 'PUT').catch(e => { setMoved({}); toastFailure(e) })
   }
   function openComment(name: string, button: HTMLElement) {
     const b = box.current!.getBoundingClientRect(), r = button.closest('.cframe')!.getBoundingClientRect()
     setComment({name, left: Math.max(8, Math.min(r.right - b.left - 280, b.width - 288)), top: Math.max(8, Math.min(r.top - b.top + 8, b.height - 120))})
   }
   const about = (name: string, text: string) => ({canvas: name, path: '', line: 0, range: '', quote: '', text})
+  const actions = (f: Frame) => <>
+    {f.name === selected && <button className="ib cplus" title={say('이 화면에 댓글')} aria-label={say('{name}에 댓글', {name: f.name})} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
+    {!f.error && !!(f.w || f.h) && <IconButton name="fit" label={say('내용 크기에 맞추기')} onClick={() => { place(laid, f.name, () => ({})); setLook(({n}) => ({name: f.name, n: n + 1})) }}/>}</>
   return <>
-    <div className="fbar">{!!frames.length && <IconButton name="point" label={pinning ? say('짚기 끄기') : say('짚어서 댓글')} aria-pressed={pinning} onClick={() => { setComment(undefined); setPinning(!pinning) }}/>}
-      <span className="what" aria-live="polite">{pinning ? say('한 곳을 누르거나 네모로 끄세요') : say('화면 {n}개', {n: frames.length})}</span>
-      <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!frames.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button></div>
+    <div className="fbar">{!!kept.length && <IconButton name="point" label={pinning ? say('짚기 끄기') : say('짚어서 댓글')} aria-pressed={pinning} onClick={() => { setComment(undefined); setPinning(!pinning) }}/>}
+      <span className="what" aria-live="polite">{pinning ? say('한 곳을 누르거나 네모로 끄세요') : kept.some(f => f.name === selected) ? say('안을 눌러 쓰고, 이름을 끌어 옮기세요') : say('화면 {n}개', {n: kept.length})}</span>
+      <button className="s-text" title={say('프로젝트 폴더에 복사')} disabled={!kept.length} onClick={() => setSaving(true)}><Icon name="save"/>{say('프로젝트에 저장')}</button></div>
     <div className="pbody flush">
       {read?.error && <div role="alert" className="interp">{read.error}</div>}
       {!read && <Loading/>}
-      {read?.data && !frames.length && <div className="dim fnote">{say('캔버스에 화면이 없음')}</div>}
-      {!!frames.length && <div className={pinning ? 'board pinning' : 'board'} ref={box} {...board.pointer} style={{backgroundSize: `${20 * k}px ${20 * k}px`, backgroundPosition: `${x}px ${y}px`}}>
-        <div className={'world' + (board.ease ? ' ease' : '')} style={{transform: `translate(${x}px,${y}px) scale(${k})`, '--k': k} as CSSProperties}>
-          {frames.map(f => <div key={f.file} className={'cframe' + (f.name === selected ? ' sel' : '')} data-frame={f.name} style={{left: f.x, top: f.y, width: f.w, height: f.h, '--w': f.w} as CSSProperties}>
-            <div className="ctop"><span className="cn">{f.name}</span>
-              {f.name === selected && <button className="ib cplus" title={say('이 화면에 댓글')} aria-label={say('{name}에 댓글', {name: f.name})} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
-              {!f.error && <GetDrawing title={f.name} html={f.html} image={f.image} width={f.w}/>}</div>
-            <div className="cb">{f.error ? <div role="alert" className="interp">{f.error}</div>
-              : f.image ? <img src={f.image} alt={f.name}/> : <Render html={f.html || ''} title={f.name} size="clip"/>}
-              {pinning && <Pin label={say('캔버스 {name} 댓글', {name: f.name})} add={(at, text) => { setPinning(false); add({...about(f.name, text), at}) }}/>}</div>
-            <i className="corner"/></div>)}
+      {read?.data && !kept.length && <div className="dim fnote">{say('캔버스에 화면이 없음')}</div>}
+      {!!kept.length && <div className={pinning ? 'board pinning' : 'board'} ref={box} {...board.pointer} style={{backgroundSize: `${(k < .5 ? 80 : 20) * k}px ${(k < .5 ? 80 : 20) * k}px`, backgroundPosition: `${x}px ${y}px`}}>
+        <div className={'world' + (board.ease ? ' ease' : '') + (board.open ? '' : ' unseen')} style={{transform: `translate(${x}px,${y}px) scale(${k})`, '--k': k} as CSSProperties}>
+          {kept.map((f, i) => <CanvasFrame key={f.file} frame={f} at={board.frames[i]} selected={f.name === selected} live={f.name === selected && !pinning} roll={r => board.roll(f.name, r)} moving={f.name === board.moving} actions={actions(f)}
+            measured={m => setSizes(all => isSame(all[f.name], m) ? all : {...all, [f.name]: m})}>
+            {pinning && <Pin label={say('캔버스 {name} 댓글', {name: f.name})} add={(at, text) => { setPinning(false); add({...about(f.name, text), at}) }}/>}</CanvasFrame>)}
         </div>
         <div className="zoombar"><IconButton name="minus" label={say('축소')} onClick={() => board.zoom(.8)}/>
           <button className="qbtn" title={say('100%로')} aria-label={say('100%로')} onClick={() => board.zoom()}>{Math.round(k * 100)}%</button>
@@ -66,6 +74,6 @@ export function Canvas({conversation, version, frame, add}: {
           save={text => { add(about(comment.name, text)); setComment(undefined) }} close={() => setComment(undefined)}/>}
       </div>}
     </div>
-    {saving && <SaveToProject conversation={conversation} frames={frames} selected={frames.some(f => f.name === selected) ? selected : ''} close={() => setSaving(false)}/>}
+    {saving && <SaveToProject conversation={conversation} frames={kept} selected={kept.some(f => f.name === selected) ? selected : ''} close={() => setSaving(false)}/>}
   </>
 }

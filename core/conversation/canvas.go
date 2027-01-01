@@ -32,26 +32,28 @@ const (
 	canvasDir   = "canvas"
 	canvasBoard = "canvas/board.json"
 	canvasLimit = 4 << 20
-	frameW      = 420
-	frameH      = 280
-	// A frame stays large enough to be taken hold of, and on a board that can be shown whole.
-	frameLeastW, frameLeastH, boardEdge = 120, 80, 20000
+	// A frame stays large enough to be taken hold of, and within reach of the others.
+	frameLeastW, frameLeastH, boardEdge = 120, 80, 100000
 )
 
 // Frame is one screen on the board. Name is what people and the assistant call it; File is
-// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board.
+// the name Theora made for its content, <stem>.<html|svg|png>, unique on the board. Width is
+// what the assistant says the screen is made for.
 type Frame struct {
-	Name string `json:"name"`
-	File string `json:"file"`
+	Name  string  `json:"name"`
+	File  string  `json:"file"`
+	Width float64 `json:"width,omitempty"`
 	Place
 }
 
-// Place is where a frame lies on the board and how large it is, in pixels.
+// Place is where a person has a frame lie on the board and how large they made it, in pixels.
+// Only the console knows how much room the content takes, so what nobody chose is left out
+// and the console lays the frame out in the size of its content.
 type Place struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
+	X *float64 `json:"x,omitempty"`
+	Y *float64 `json:"y,omitempty"`
+	W float64  `json:"w,omitempty"`
+	H float64  `json:"h,omitempty"`
 }
 
 // CanvasFrame is a frame as the console draws it: markup for html and svg, a data URL for
@@ -201,14 +203,18 @@ func (e *Engine) Canvas(id string) ([]CanvasFrame, error) {
 }
 
 // PutCanvas adds a frame, or replaces the content of the frame with the same name in place.
-// A frame whose kind changes gets a new file and its old file is removed.
-func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
+// A frame whose kind changes gets a new file and its old file is removed. Without a width
+// (0) a frame keeps the one it has.
+func (e *Engine) PutCanvas(id, name, kind string, data []byte, width float64) (string, error) {
 	name, err := frameName(name)
 	if err != nil {
 		return "", err
 	}
 	if len(data) > canvasLimit {
 		return "", lang.Errorf("캔버스 화면은 4MiB 이하여야 함")
+	}
+	if width != 0 && (width < frameLeastW || width > boardEdge) {
+		return "", lang.Errorf("캔버스 화면을 둘 수 없는 자리나 크기임")
 	}
 	if kind == "png" && !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
 		return "", lang.Errorf("PNG 파일이 아님")
@@ -221,10 +227,13 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 		old := ""
 		i := frameIndex(b, name)
 		if i < 0 {
-			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind, Place: freeSlot(b.Frames)})
+			b.Frames = append(b.Frames, Frame{Name: name, File: fileStem(b.Frames, name) + "." + kind})
 			i = len(b.Frames) - 1
 		} else if f := &b.Frames[i]; kindOf(f.File) != kind {
 			old, f.File = f.File, strings.TrimSuffix(f.File, filepath.Ext(f.File))+"."+kind
+		}
+		if width != 0 {
+			b.Frames[i].Width = width
 		}
 		path = filepath.Join(c.Dir, canvasDir, b.Frames[i].File)
 		if err := fileio.WriteFile(path, data, 0600); err != nil {
@@ -243,30 +252,27 @@ func (e *Engine) PutCanvas(id, name, kind string, data []byte) (string, error) {
 	})
 }
 
-// freeSlot is the first cell of a two-column grid that no frame reaches into, wherever the person put them.
-func freeSlot(frames []Frame) Place {
-	for n := 0; ; n++ {
-		at := Place{X: float64(n % 2 * (frameW + 60)), Y: float64(n / 2 * (frameH + 70)), W: frameW, H: frameH}
-		if !slices.ContainsFunc(frames, func(f Frame) bool {
-			return f.X < at.X+at.W && at.X < f.X+f.W && f.Y < at.Y+at.H && at.Y < f.Y+f.H
-		}) {
-			return at
-		}
-	}
+// fits tells whether a frame can have the place: a spot, and a size unless it follows the content.
+func (p Place) fits() bool {
+	return p.X != nil && p.Y != nil && max(math.Abs(*p.X), math.Abs(*p.Y), p.W, p.H) <= boardEdge &&
+		(p.W == 0 || p.W >= frameLeastW) && (p.H == 0 || p.H >= frameLeastH)
 }
 
-// PlaceFrame puts a frame where the person dropped it, in the size they gave it. Every frame has a place of its own,
-// so this holds whatever else happened to the board meanwhile.
-func (e *Engine) PlaceFrame(id, name string, at Place) error {
-	if at.W < frameLeastW || at.H < frameLeastH || max(math.Abs(at.X), math.Abs(at.Y), at.W, at.H) > boardEdge {
-		return lang.Errorf("캔버스 화면을 둘 수 없는 자리나 크기임")
+// PlaceFrames puts frames where the person sees them after moving or resizing one, which may
+// have pushed others aside. Every frame has a place of its own, so this holds whatever else
+// happened to the board meanwhile; a frame the assistant removed meanwhile needs none.
+func (e *Engine) PlaceFrames(id string, places map[string]Place) error {
+	for _, at := range places {
+		if !at.fits() {
+			return lang.Errorf("캔버스 화면을 둘 수 없는 자리나 크기임")
+		}
 	}
 	err := e.withBoard(id, func(_ store.Conversation, root *os.Root, b *board) error {
-		i := frameIndex(b, name)
-		if i < 0 {
-			return lang.Errorf("캔버스에 %q 화면이 없음", name)
+		for name, at := range places {
+			if i := frameIndex(b, name); i >= 0 {
+				b.Frames[i].Place = at
+			}
 		}
-		b.Frames[i].Place = at
 		return writeBoard(root, b)
 	})
 	if err == nil && e.CanvasChanged != nil {
@@ -429,7 +435,7 @@ func (e *Engine) PutVisual(ctx context.Context, id string, event int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := e.PutCanvas(id, v.Title, "html", []byte(v.HTML)); err != nil {
+	if _, err := e.PutCanvas(id, v.Title, "html", []byte(v.HTML), 0); err != nil {
 		return err
 	}
 	return e.notice(id, lang.Say("사람이 그림 %q을 캔버스에 넣음", strings.TrimSpace(v.Title)), nil)

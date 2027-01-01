@@ -195,7 +195,10 @@ iframe.rend { display: block; width: 100%; border: 0; height: 200px; background:
 .board.pan { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .world.ease { transition: transform var(--t-slow) ease-out; }
+/* until the frames have told their sizes */
+.world.unseen { visibility: hidden; }
 .cframe { position: absolute; }
+.cframe.moving { z-index: 1; }
 /* What is said and pressed on a frame stays as large at every size of the board. */
 .ctop { position: absolute; bottom: 100%; left: 0; display: flex; align-items: center; gap: 2px; box-sizing: border-box; width: calc(var(--w) * var(--k) * 1px); height: 28px; padding-bottom: 4px; transform: scale(calc(1 / var(--k))); transform-origin: 0 100%; cursor: grab; }
 .board.pinning .ctop { pointer-events: none; }
@@ -203,12 +206,16 @@ iframe.rend { display: block; width: 100%; border: 0; height: 200px; background:
 .frame .ctop .ib { flex: none; width: 24px; min-width: 24px; height: 24px; min-height: 24px; }
 .ctop .ib:not(.cplus) { opacity: 0; }
 .cframe:is(:hover, :focus-within, .sel) .ctop .ib { opacity: 1; }
-.corner { position: absolute; right: -5px; bottom: -5px; width: 14px; height: 14px; border-radius: 4px; transform: scale(calc(1 / var(--k))); cursor: nwse-resize; }
-.cframe:hover .corner { background: var(--raised); border: 1px solid var(--line-strong); box-sizing: border-box; }
-.pinning .corner { display: none; }
+.edge { position: absolute; top: 0; right: -6px; width: 12px; height: 100%; transform: scaleX(calc(1 / var(--k))); cursor: ew-resize; }
+.corner { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 4px; transform: scale(calc(1 / var(--k))); cursor: nwse-resize; }
+.cframe:is(:hover, .sel) .corner { background: var(--raised); border: 1px solid var(--line-strong); box-sizing: border-box; }
+.pinning :is(.edge, .corner) { display: none; }
 .cframe .cb { position: relative; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; background: var(--raised); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .cframe iframe.rend { pointer-events: none; height: 100%; }
+/* A pressed frame is used like the page it is; its name still moves it. */
+.cframe.live iframe.rend { pointer-events: auto; }
 .cframe img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.cframe:is(:hover, .moving) .cb { outline: calc(1px / var(--k)) solid var(--line-strong); }
 .cframe.sel .cb { outline: 2px solid var(--accent-fg); outline-offset: 3px; }
 .cframe.sel .cn { color: var(--accent-fg); }
 .frame .ctop .cplus { display: grid; place-items: center; background: var(--accent); color: var(--on-accent); cursor: pointer; }

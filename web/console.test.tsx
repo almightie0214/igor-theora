@@ -786,6 +786,61 @@ it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화�
   await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull())
 })
 
+it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 옮겨지고, 키우면 옆 화면이 비켜나고, 누르면 그 안을 쓸 수 있다', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+  const put = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'PUT' ? put(req) : Response.json({frames: [
+    {name: '설정', file: 'a.html', kind: 'html', width: 1280, html: '<p>settings</p>'},
+    {name: '폰', file: 'b.html', kind: 'html', width: 390, html: '<p>phone</p>'},
+    {name: '옛 화면', file: 'c.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>old</p>'}]}))
+  await open(conversation({canvas: {frames: 3, rev: 1}}) + '/panel/canvas')
+  const frame = (name: string) => document.querySelector<HTMLElement>(`.cframe[data-frame="${name}"]`)!
+  const place = (name: string) => (['left', 'top', 'width', 'height'] as const).map(side => parseFloat(frame(name).style[side]))
+  // What the page in a frame tells about itself, as the browser would pass it on.
+  const tells = (name: string, seen: number[], whole: number[], grown = false) => {
+    const page = frame(name).querySelector('iframe')!
+    window.dispatchEvent(new MessageEvent('message', {data: {rendH: whole[1], seen, whole, grown}, source: page.contentWindow}))
+  }
+  await element('.cframe[data-frame="폰"] iframe')
+  expect(document.querySelector('.world.unseen')).not.toBeNull()
+  tells('설정', [1280, 800], [1280, 1500])
+  tells('폰', [390, 844], [390, 844])
+  // A place from before frames followed their content stays as it was kept; the others come below it, none cut and none covered.
+  await vi.waitFor(() => expect(place('설정')).toEqual([0, 472, 1280, 1500]))
+  expect(place('옛 화면')).toEqual([0, 0, 420, 280])
+  expect(place('폰')).toEqual([1328, 472, 390, 844])
+  await vi.waitFor(() => expect(document.querySelector('.world.unseen')).toBeNull())
+  // A part as high as the window must not make its frame grow without end.
+  tells('설정', [1280, 1500], [1280, 2200])
+  expect(place('설정')[3]).toBe(1500)
+
+  const zoom = () => Number(document.querySelector<HTMLElement>('.world')!.style.getPropertyValue('--k'))
+  const drag = (on: Element, x: number, y: number) => {
+    const k = zoom()
+    for (const [type, at] of [['pointerdown', 0], ['pointermove', 1], ['pointerup', 1]] as const)
+      on.dispatchEvent(new PointerEvent(type, {clientX: 100 + at * x * k, clientY: 100 + at * y * k, pointerId: 1, pointerType: 'mouse', bubbles: true}))
+  }
+  const sent = (call: number) => JSON.parse(String(put.mock.calls[call][0].body)).places
+  drag(frame('폰').querySelector('.cb')!, 400, 0)
+  await vi.waitFor(() => expect(place('폰')).toEqual([1728, 472, 390, 844]))
+  expect(sent(0)).toEqual({'설정': {x: 0, y: 472}, '폰': {x: 1728, y: 472}, '옛 화면': {x: 0, y: 0, w: 420, h: 280}})
+  drag(frame('옛 화면').querySelector('.corner')!, 400, 400)
+  await vi.waitFor(() => expect(place('옛 화면')).toEqual([0, 0, 824, 680]))
+  expect(place('설정')).toEqual([0, 872, 1280, 1500])
+  expect(sent(1)['옛 화면']).toEqual({x: 0, y: 0, w: 824, h: 680})
+  // Dropped on another, a frame goes to a free place beside it.
+  drag(frame('폰').querySelector('.cb')!, -1000, 600)
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(3))
+  const [x, y, w, h] = place('폰'), [sx, sy, sw, sh] = place('설정')
+  expect(x < sx + sw && sx < x + w && y < sy + sh && sy < y + h).toBe(false)
+
+  drag(frame('설정').querySelector('.cb')!, 0, 0)
+  await element('.cframe.live[data-frame="설정"]')
+  expect(document.querySelectorAll('.cframe.live')).toHaveLength(1)
+  expect(put).toHaveBeenCalledTimes(3)
+})
+
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}

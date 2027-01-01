@@ -118,7 +118,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			return okResult(a.conversations.AllowStep(id, event))
 		})),
 		"POST /api/conversations/{id}/canvas":             a.look(a.putCanvas),
-		"PUT /api/conversations/{id}/canvas/{frame}":      a.look(a.placeFrame),
+		"PUT /api/conversations/{id}/canvas":              a.look(a.placeFrames),
 		"POST /api/conversations/{id}/canvas/save":        a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/messages":           a.onlyToWhatIsThere(a.sendWord),
 		"PUT /api/conversations/{id}/words":               a.open(a.orderWords),
@@ -459,13 +459,13 @@ func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
 	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
 }
 
-// placeFrame moves a frame of the canvas, or gives it another size.
-func (a *consoleAPI) placeFrame(r *http.Request) (any, error) {
-	var at conversation.Place
-	if err := decode(r, &at, 1<<10); err != nil {
+// placeFrames moves frames of the canvas, or gives them another size.
+func (a *consoleAPI) placeFrames(r *http.Request) (any, error) {
+	var b struct{ Places map[string]conversation.Place }
+	if err := decode(r, &b, 1<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.PlaceFrame(r.PathValue("id"), r.PathValue("frame"), at))
+	return okResult(a.conversations.PlaceFrames(r.PathValue("id"), b.Places))
 }
 
 // byEvent serves a reader of something a conversation keeps under an event id.
