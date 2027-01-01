@@ -48,7 +48,10 @@ $licenses = "$stage\licenses"
 New-Item -Type Directory $licenses | Out-Null
 Copy-Item LICENSE "$licenses\Theora.txt"
 Copy-Item "$(go env GOROOT)\LICENSE" "$licenses\Go.txt"
-$modules = go list -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/theora-app ./cmd/theora-worker ./installer/windows
+# Without production, Wails asks Git for its own version at every start, and Windows opens a terminal for it.
+# devtools keeps the developer tools of the pages in the app.
+$tags = 'production,devtools'
+$modules = go list -tags $tags -deps -f '{{with .Module}}{{if not .Main}}{{.Dir}}{{end}}{{end}}' ./cmd/theora-app ./cmd/theora-worker ./installer/windows
 if ($LASTEXITCODE) { throw 'go list failed' }
 $cache = go env GOMODCACHE
 foreach ($module in ($modules | Where-Object { $_ } | Sort-Object -Unique)) {
@@ -81,7 +84,7 @@ Invoke-BuildStep go @('build','-trimpath','-buildvcs=false','-overlay',"$stage\o
 $code = (Get-FileHash "$stage\code.exe").Hash + (Get-FileHash "$PSScriptRoot\bootstrap.ps1").Hash
 Write-Host 'administrator code' $code
 Invoke-BuildStep go @('build','-ldflags',"$flags -X main.adminCode=$code",'-o',"$out\theora-setup.exe",'./installer/windows')
-Invoke-BuildStep go @('build','-ldflags',"-s -w -H=windowsgui -X github.com/almightie0214/igor-theora/internal/theora.Version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
+Invoke-BuildStep go @('build','-tags',$tags,'-ldflags',"-s -w -H=windowsgui -X github.com/almightie0214/igor-theora/internal/theora.Version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')
 Invoke-BuildStep go @('build','-ldflags','-s -w','-o',"$out\theora-worker.exe",'./cmd/theora-worker')
 $helper = (Get-FileHash "$out\srt-win.exe").Hash
 $admin = (Get-FileHash "$out\theora-setup.exe").Hash
