@@ -46,20 +46,22 @@ import { showWaiting } from './badge'
 import { DesktopStatus, inApp, useDesktop } from './Desktop'
 import { useOwnPages } from './ownPages'
 import { NextButton, TitleBar } from './TitleBar'
-import { GeneralSettings } from './GeneralSettings'
+import { ScreenSettings } from './ScreenSettings'
 import { VoiceBar } from './VoiceBar'
 import { useVoice } from './useVoice'
 import { PreferencesContext, useSavedPreferences } from './preferences'
 import { draftOf, emptyStart, hasUnsavedDraft, hasWords, startOf, type Unsent } from './draft'
 import { PaneHead, Pane, Panes } from './Panes'
-import { ProblemBanners, type Problems } from './Problems'
+import { ProblemBanners, problemLines, type Problems } from './Problems'
 import { rereadPulls } from './pulls'
 import { SettingsModal } from './Settings'
+import { innerPath } from './settingRows'
 import { MemorySettings } from './MemorySettings'
 import { McpSettings } from './McpSettings'
 import { SkillSettings } from './SkillSettings'
-import { StateSettings } from './StateSettings'
-import { NotifySettings } from './NotifySettings'
+import { AppSettings } from './AppSettings'
+import { StorageSettings } from './StorageSettings'
+import { AlertSettings } from './AlertSettings'
 import { Overview } from './Overview'
 import { newSchedulePath, schedulesPath } from './schedule'
 import { Schedules } from './Schedules'
@@ -114,13 +116,15 @@ const draftFor = ({conversation, start, id}: Screen) => conversation ? draftOf(c
 const sideKey = (route: Screen) => route.conversation || route.id || (route.archive || route.compare ? route.side : draftFor(route).key)
 
 function App({desktop}: {desktop: boolean}) {
-  const {layout, now, schedules, settings: settingsPage, hash} = usePage()
+  const {layout, now, schedules, settings, inner, hash} = usePage(), viewWidth = useViewWidth(), phone = viewWidth < 760
+  // Where the list of sections is always in sight, its address opens the first of them.
+  const settingsPage = settings === 'list' && !phone ? 'screen' : settings
   const [voicePinned, setVoicePinned] = useState(false)
   const toggleVoice = useEffectEvent(async () => {
     const result = await voice.toggle()
     if (result === 'started' || result === 'failed') setVoicePinned(true)
     else if (result === 'stopped') setVoicePinned(false)
-    else if (result === 'setup') navigate('/settings/general#voice')
+    else if (result === 'setup') navigate(innerPath('speech'))
   })
   useEffect(() => {
     const toggle = () => {void toggleVoice()}
@@ -136,7 +140,6 @@ function App({desktop}: {desktop: boolean}) {
   // The folder a new conversation starts in: the last chosen, an empty string for no project, or none chosen yet.
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project'))
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
-  const viewWidth = useViewWidth(), phone = viewWidth < 760
   // The conversation alone, or the panel over it. Neither changes what the tab holds.
   const [alone, setAlone] = useState(false), [wide, setWide] = useState(false)
   const plain = () => {setAlone(false); setWide(false)}
@@ -456,7 +459,7 @@ function App({desktop}: {desktop: boolean}) {
     side: sideVisible ? collapse : openSidebar,
     closeTab: !phone && (() => { if (now) uncover(); else if (inPanel()) panel.closeFront(); else tabs.close() }),
     focus: !phone && (() => {setAlone(!zen); setWide(false)}), bigPanel: !phone && togglePanel && widen,
-    archived: () => navigate('/archive'), schedules: () => navigate(schedulesPath), newSchedule: () => navigate(newSchedulePath), settings: () => navigate('/settings/general'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/notify'), keys: () => toggle('keys'), guide: () => toggle('guide'),
+    archived: () => navigate('/archive'), schedules: () => navigate(schedulesPath), newSchedule: () => navigate(newSchedulePath), settings: () => navigate('/settings'), hide: () => setLook({hide: !lookNow().hide}), notices: () => navigate('/settings/alerts'), keys: () => toggle('keys'), guide: () => toggle('guide'),
   })
   // A question for the assistant goes in the message box, after what is there; the person sends it.
   function ask(question: string, about: File) {
@@ -581,18 +584,19 @@ function App({desktop}: {desktop: boolean}) {
         {notices}
         {errors}
       </Overview></Guard>}
-      {settingsPage && <SettingsModal section={settingsPage} line={hash.slice(1)} go={navigate} close={uncover}><ProblemBanners section={settingsPage} problems={problems?.data}/><Guard name={say('설정')} of={settingsPage}>
+      {settingsPage && <SettingsModal section={settingsPage} inner={inner} line={hash.slice(1)} mend={problemLines(problems?.data).map(([, section]) => section)} go={navigate} close={uncover}>{settingsPage !== 'list' && <ProblemBanners section={settingsPage} problems={problems?.data}/>}<Guard name={say('설정')} of={settingsPage}>
         {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
-          settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
+          settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh} inner={inner} go={navigate}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
-          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}}/> :
+          settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}} inner={inner} go={navigate}/> :
           settingsPage === 'memory' ? <MemorySettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} projects={projects?.data || []} start={repo} go={navigate}
             talk={async (repo, text) => { chooseRepo(repo); (await openNew(repo)).add(text) }}/> :
-          settingsPage === 'mcp' ? <McpSettings version={settingsVersion} open={hash}/> :
-          settingsPage === 'skills' ? <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/> :
-          settingsPage === 'notify' ? <NotifySettings/> :
-          settingsPage === 'state' ? <StateSettings projects={projects?.data || []} problems={problems?.data} archive={archive} go={navigate}/> :
-          <GeneralSettings/>}
+          settingsPage === 'tools' ? <>{!/^#text-/.test(hash) && <McpSettings version={settingsVersion} open={hash}/>}
+            <SkillSettings version={settingsVersion} open={/^#text-(.+)/.exec(hash)?.[1] ?? ''} go={navigate} talk={async words => (await openNew(repo)).add(words)}/></> :
+          settingsPage === 'alerts' ? <AlertSettings inner={inner} go={navigate}/> :
+          settingsPage === 'app' ? <AppSettings inner={inner} problems={problems?.data} go={navigate}/> :
+          settingsPage === 'storage' ? <StorageSettings projects={projects?.data || []} problems={problems?.data} archive={archive} go={navigate}/> :
+          settingsPage === 'screen' && <ScreenSettings inner={inner} go={navigate}/>}
       </Guard></SettingsModal>}
       {over && <Guard name={over === 'keys' || over === 'guide' ? say('도움말') : say('찾기')} of={over} close={() => setOver('')}><Suspense fallback={null}>{over === 'keys' || over === 'guide' ? <Help tab={over} choose={setOver} ask={ask} close={() => setOver('')}/> :
         over === 'projects' ? <Projects projects={projects?.data || []} chosen={project} none={{name: say('모든 프로젝트'), icon: 'folders'}} pick={selectProject} close={() => setOver('')}/> :

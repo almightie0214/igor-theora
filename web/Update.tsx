@@ -59,5 +59,5 @@ export function UpdateSetting() {
   return <Setting of="update" note={[say('지금 판 {version}', {version: own}), note].filter(Boolean).join(' · ')}>
     <span className="s-end">{newer && <Notes version={latest!}/>}
       <button type="button" className="s-text" disabled={!!step} onClick={() => send('update check')}><Icon name="refresh" className={step === 'check' ? 'spin' : ''}/>{say('확인')}</button>
-      {newer && !barred && <button type="button" className="s-text" disabled={!!step} onClick={() => send('update load')}>{say('업데이트')}</button>}</span></Setting>
+      {newer && !barred && <button type="button" className="s-text primary" disabled={!!step} onClick={() => send('update load')}>{say('업데이트')}</button>}</span></Setting>
 }

@@ -13,7 +13,7 @@ it('설정 위에서 대화 알림을 누르면 폰과 PC 모두 해당 대화�
       setWidth(phone ? 390 : 1440)
       await open(spring)
       for (const [path,text] of [[spring,'봄 소식'],[winter,'겨울 소식']]) {
-        history.pushState(null,'','/settings/general')
+        history.pushState(null,'','/settings')
         window.dispatchEvent(new PopStateEvent('popstate'))
         await visible('.set-dlg')
         if (phone) {

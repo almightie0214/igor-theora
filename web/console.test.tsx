@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending, ToolCall } from './conversation'
-import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
+import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, openRole, reply, select, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
   ;(await element('nav button.quota')).click()
@@ -48,7 +48,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const names = () => rows().map(row => row.querySelector('.ell')!.textContent)
   const pick = async (name: string) => (await element('.pick-pop [role="option"]',name)).click()
   await open('/settings/models')
-  await element('.set-dlg .model-group', '조율자')
+  await openRole('구현자')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
   expect(document.querySelector('[aria-label="구현자 1번째 우선 처리"]')).toBeNull()
   ;(await button('구현자 모델 추가')).click()
@@ -64,6 +64,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   expect(fast.getAttribute('aria-pressed')).toBe('false')
   fast.click()
   await vi.waitFor(() => expect(writes[1]?.implementer).toEqual([base,{...target,service_tier:'priority'}]))
+  await openRole('읽기')
   ;(await button('읽기 모델 추가')).click()
   await pick('open')
   await vi.waitFor(() => expect(writes[2]?.reader).toEqual([{provider:'coral',model:'open',effort:'high'}]))
@@ -72,15 +73,16 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   effort.dispatchEvent(new Event('input',{bubbles:true}))
   effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
   await vi.waitFor(() => expect(writes[3]?.reader).toEqual([{provider:'coral',model:'open',effort:'max'}]))
-  ;(await element('section[aria-labelledby="role-reader"] .model-pick','open')).click()
+  ;(await element('.model-group .model-pick','open')).click()
   // Refresh the same row while its menu is open. Wait for the new settings to render.
   await element('.pick-pop [role="option"]','quiet')
   readerProblem = '이 모델은 max를 지원하지 않음'
   sendEvent('settings',{})
-  await element('section[aria-labelledby="role-reader"] .model-error',readerProblem)
+  await element('.model-group .model-error',readerProblem)
   await pick('quiet')
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
-  await element('section[aria-labelledby="role-reader"] .model-pick','quiet')
+  await element('.model-group .model-pick','quiet')
+  await openRole('대화 대체')
   ;(await button('대화 대체 모델 추가')).click()
   await pick('quiet')
   await vi.waitFor(() => expect(writes[5]?.assistant).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
@@ -91,7 +93,8 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   roles = {...roles,implementer:[base,priority],reader:[]}
   const before = roles
   sendEvent('settings',{})
-  await vi.waitFor(() => expect(document.querySelector('section[aria-labelledby="role-reader"] .model-pick')).toBeNull())
+  await openRole('구현자')
+  await element('.model-group .model-pick','spring')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   const size = await element('dialog input[inputmode="numeric"]') as HTMLInputElement
   expect(size.closest('dialog')?.textContent).toContain('100,000')
@@ -106,12 +109,15 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   ;(await button('provider 값으로')).click()
   await vi.waitFor(() => expect(writes[1]).toEqual(before))
+  await openRole('리뷰어')
   moveDownAndBack(await button('리뷰어 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
   await vi.waitFor(() => expect(writes.slice(2).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
   roles = {...roles,orchestrator:[]}
   sendEvent('settings',{})
-  await element('.model-group','없으면 Task를 돌릴 수 없음')
+  await openRole('조율자')
+  await element('.s-inner .s-head','없으면 Task를 돌릴 수 없음')
   expect(document.body.textContent).not.toContain('새 대화의 기본값')
+  await openRole('판정')
   ;(await button('판정 모델 추가')).click()
   // A model shows without its hyphens; the full id stays in the title.
   expect((await element('.pick-pop [role="option"]','jev latest')).title).toBe('jev-latest')
@@ -125,11 +131,14 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev,{...target,effort:'low'}]))
   reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
     ? Response.json({role:'reviewer',error:'리뷰어 · 중복 대상'},{status:400}) : Response.json({roles}))
+  await openRole('조율자')
   ;(await button('조율자 모델 추가')).click()
   await pick('spring')
-  const problem = await element('[aria-labelledby="role-reviewer"] [role="alert"]','리뷰어 · 중복 대상')
-  expect(problem.textContent).toBe('리뷰어 · 중복 대상')
-  expect(document.querySelector('[aria-labelledby="role-orchestrator"] [role="alert"]')).toBeNull()
+  // What was pressed here says why it was not kept, and the list tells which role has to change.
+  expect((await element('.model-group [role="alert"]','리뷰어 · 중복 대상')).textContent).toBe('리뷰어 · 중복 대상')
+  ;(await button('뒤로')).click()
+  await element('[data-setting="reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  expect(document.querySelector('[data-setting="orchestrator"] [role="alert"]')).toBeNull()
 })
 
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
@@ -291,7 +300,7 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
 })
 
 it('설정에서 각 언어의 표시 이름으로 언어 선택을 찾는다', async () => {
-  await open('/settings/general')
+  await open('/settings/screen')
   const search = await element('input[aria-label="설정 찾기"]') as HTMLInputElement
   for (const name of ['简体中文', '日本語', 'English', '한국어']) {
     write(search, name)
@@ -299,15 +308,48 @@ it('설정에서 각 언어의 표시 이름으로 언어 선택을 찾는다', 
     write(search, '')
     await vi.waitFor(() => expect(document.querySelector('#set-hits')).toBeNull())
   }
+  // A line that stands on a page inside a section is found by its name as well.
+  write(search, '코드 줄바꿈')
+  ;(await element('#set-hits [role="option"]', '화면과 대화 › 답이 보이는 모양')).click()
+  const wrap = await element('[data-setting="wrap"] input')
+  await vi.waitFor(() => expect(document.activeElement).toBe(wrap))
+  expect(location.pathname + location.hash).toBe('/settings/screen/answers')
+  wrap.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+  const line = await element('[data-page="answers"]')
+  await vi.waitFor(() => expect(document.activeElement).toBe(line))
+  expect(location.pathname).toBe('/settings/screen')
+})
+
+it('폰의 설정은 구역 목록부터 보이고, 구역과 그 안쪽 화면에서 차례로 돌아온다', async () => {
+  setWidth(390)
+  reply('/api/problems', {files: [{name: 'desktop.json', path: '/home/config/desktop.json', reason: '읽기 실패'}], here: true})
+  await open('/settings')
+  await element('[data-section="app"]')
+  await vi.waitFor(() => expect(document.querySelector('[data-section="app"] [aria-label="고칠 것이 있습니다"]')).not.toBeNull())
+  expect(document.querySelectorAll('.set-nav button')).toHaveLength(10)
+  expect(document.querySelector('.set-pane')).toBeNull()
+  ;(await element('.set-nav button', '화면과 대화')).click()
+  await element('.set-title h1', '화면과 대화')
+  expect(document.querySelector('.set-nav')).toBeNull()
+  // The width of the words is for a wide screen.
+  expect(document.querySelector('[data-setting="width"]')).toBeNull()
+  ;(await element('[data-page="answers"]')).click()
+  ;(await element('.s-inner button[aria-label="뒤로"]')).click()
+  await element('[data-page="answers"]')
+  ;(await element('.set-title button')).click()
+  const row = await element('.set-nav button', '화면과 대화')
+  await vi.waitFor(() => expect(document.activeElement).toBe(row))
+  ;(await button('설정 닫기')).click()
+  await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
 })
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
   await open('/')
-  await openSection('일반')
-  expect(location.pathname).toBe('/settings/general')
+  await openSection('화면과 대화')
+  expect(location.pathname).toBe('/settings/screen')
   ;(await button('다크')).click()
   await open('/')
-  await openSection('일반')
+  await openSection('화면과 대화')
   expect((await button('다크')).getAttribute('aria-pressed')).toBe('true')
 })
 
@@ -1250,13 +1292,13 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(rows[1]).toEqual(['opusAnthropic', '1k', '300', '600', '100', '40', '60%'])
   expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
-  ;(await element('[aria-label="묶는 기준"] button', '계정')).click()
+  select(await element('select[aria-label="묶는 기준"]'), 'account')
   await element('.set-dlg table', '연구용')
   expect(document.querySelector('.set-dlg table th')?.textContent).toBe('계정')
   expect(document.querySelector('.set-dlg tbody tr:nth-child(2)')?.textContent).toContain('openaiOpenAI · API 키')
   expect(document.querySelector('.set-dlg tbody tr:nth-child(3)')?.textContent).toContain('연구용Anthropic · API 키')
   expect(document.querySelector('.set-dlg table a')).toBeNull()
-  ;(await element('[aria-label="묶는 기준"] button','역할')).click()
+  select(await element('select[aria-label="묶는 기준"]'), 'role')
   await element('.usage-name b','대화')
   expect((await element('[role="alert"]', '일부만 집계')).textContent).toContain('T-1.tar.gz: 읽기 실패')
   expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건',
@@ -1592,7 +1634,7 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   await vi.waitFor(() => expect(saved).toEqual([{action:'web', target:'github.com', effect:'allow', project:''}]))
   await vi.waitFor(() => expect(document.querySelector('.s-dialog')).toBeNull())
   await vi.waitFor(() => expect(document.activeElement).toBe(add))
-  const row = await element('.set-dlg section[aria-label="사용자 규칙"] tr','github.com')
+  const row = await element('.set-dlg section[aria-label="내가 만든 규칙"] tr','github.com')
   expect(row.textContent).toContain('허용')
 
   const warning = '샌드박스 정리 중입니다. 잠시 뒤에 다시 시도하세요.'
@@ -1604,7 +1646,8 @@ it('MCP 호출을 한 번 허용하고 권한 설정과 서버 연결 시험에�
   const readOnly = {...git, name:'reviews', read_only:true, available:git.offers}
   reply('/api/mcp',() => Response.json({servers:[desk,remote,git,readOnly]}))
   reply('/api/mcp/test',() => Response.json({error:warning},{status:409}))
-  await open('/settings/mcp')
+  reply('/api/skills',{skills:[],plugins:[],size:0,dir:'',ready:[]})
+  await open('/settings/tools')
   ;(await button('desk 아직 연결하지 않음')).click()
   ;(await button('다시 연결')).click()
   await visible('.mdlg [role=alert]',warning)
@@ -1696,11 +1739,11 @@ it('스킬 설정은 설치된 스킬과 플러그인을 보이고, 둘 다 끄�
     {harness: 'Claude Code', kind: 'skill', name: 'notes', path: '/p/.claude/skills/notes', description: 'Notes.'},
     {harness: 'Codex', kind: 'skill', name: 'NOTES', path: '/p/.agents/skills/notes'},
     {harness: 'Codex', kind: 'skill', name: 'review', path: '/p/.agents/skills/review'}]})
+  reply('/api/mcp', {servers: []})
   await open('/')
-  await openSection('스킬/플러그인')
-  await element('.set-nav [aria-current]', '스킬/플러그인')
+  await openSection('MCP와 스킬')
   await element('.kparts', '스킬 1: review · 규칙 1 · 시작 훅 1 · Theora가 쓰지 않음: 훅 PostToolUse')
-  expect(document.querySelector('section[aria-label="스킬/플러그인"] p')).toBeNull()
+  expect(document.querySelector('section[aria-label="스킬과 플러그인"] p')).toBeNull()
   ;(await button('kit 끄기')).click()
   await vi.waitFor(() => expect(writes).toEqual([{path: '/api/plugins/kit', method: 'PUT', body: {on: false}}]))
   await button('kit 켜기')

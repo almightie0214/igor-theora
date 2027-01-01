@@ -1,7 +1,9 @@
 import { conversationPath, startPath, taskPath } from './api'
 import { say } from './text'
 
-export const sections = {accounts:say('계정'), models:say('모델'), permissions:say('권한'), memory:say('기억과 지침'), mcp:'MCP', skills:say('스킬/플러그인'), tokens:say('토큰 분석'), notify:say('알림'), general:say('일반'), state:say('상태')} as const
+/** The sections of the settings by what changes with them: what the person sees and hears, what models do, and this PC with what it keeps.
+ * There are ten at most: a new setting finds its line, its group or a page inside one of these. */
+export const sections = {screen:say('화면과 대화'), alerts:say('알림과 음성'), accounts:say('계정'), models:say('모델'), permissions:say('권한'), memory:say('기억과 지침'), tools:say('MCP와 스킬'), app:say('앱과 상태'), storage:say('저장과 정리'), tokens:say('토큰 분석')} as const
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */
@@ -9,8 +11,10 @@ export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'vi
 
 /** What lies over the screen, by the address of the page. */
 export function readOver(path = location.pathname) {
-  const page = path.split('#')[0], section = /^\/settings\/([^/]+)\/?$/.exec(page)?.[1] ?? null, schedules = page === '/now/schedules'
-  return {now: page === '/now' || schedules, /** The overview shows what runs by itself. */ schedules, settings: isSection(section) ? section : undefined}
+  const page = path.split('#')[0], [, section = null, inner = ''] = /^\/settings\/([^/]+)(?:\/([^/]+))?\/?$/.exec(page) ?? [], schedules = page === '/now/schedules'
+  return {now: page === '/now' || schedules, /** The overview shows what runs by itself. */ schedules,
+    /** The list is for a phone, where the sections are a screen of their own. */ settings: isSection(section) ? section : page === '/settings' ? 'list' as const : undefined,
+    /** The page inside the section, by the line that opens it. */ inner}
 }
 
 /** Reads the address of a screen: a conversation, a new one, a Task or the archive, and what the panel shows beside it.

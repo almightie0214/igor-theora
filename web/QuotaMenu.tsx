@@ -9,7 +9,7 @@ import { say } from './text'
 import { problemLines, type Problems } from './Problems'
 import { toast } from './Toast'
 
-const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {accounts:'user', models:'cube', permissions:'shield', memory:'book', mcp:'plug', skills:'puzzle', tokens:'chart', notify:'bell', general:'sliders', state:'progress'}
+const sectionIcons: Record<Section, Parameters<typeof Icon>[0]['name']> = {screen:'sliders', alerts:'bell', accounts:'user', models:'cube', permissions:'shield', memory:'book', tools:'plug', app:'progress', storage:'archive', tokens:'chart'}
 
 /** The quota panel shares the settings menu's lifetime but scrolls independently. */
 export function QuotaMenu({accounts, providers, problems: found, navigate}: {accounts: Account[]; providers: AccountProvider[]; problems?: Problems; navigate: (path: string) => void}) {

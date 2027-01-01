@@ -38,6 +38,7 @@
 
 
 /* Two checks for each kind of notice. */
+.notify-kinds { border-bottom: 1px solid var(--line) }
 .notify-kinds th { width: 88px; padding: 0 8px; border: 0; text-align: center; white-space: nowrap }
 .notify-kinds thead th:first-child { width: auto }
 .notify-kinds tbody th { width: auto; height: auto; padding: 6px 0; border-top: 1px solid var(--line); text-align: left; font: inherit; color: inherit }

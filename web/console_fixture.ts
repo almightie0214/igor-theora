@@ -240,6 +240,18 @@ export function setWidth(width: number) {
   browser.setViewport({width})
 }
 
+// Open the models of a role, from the list of roles or from another role.
+export async function openRole(name: string) {
+  document.querySelector<HTMLButtonElement>('.s-inner button[aria-label="뒤로"]')?.click()
+  ;(await element('.s-open button', name)).click()
+  await element('.s-inner h2', name)
+}
+// Choose in a list the browser draws itself.
+export function select(list: HTMLElement, value: string) {
+  (list as HTMLSelectElement).value = value
+  list.dispatchEvent(new Event('change', {bubbles: true}))
+}
+
 // Press all four shortcuts on whichever handle the preceding move left focused.
 export function moveDownAndBack(handle:HTMLElement, identity:(row:Element)=>string) {
   const row = handle.closest('[data-order-row]')!
