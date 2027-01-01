@@ -1,24 +1,27 @@
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
+import { atHand } from './attach'
 import { download } from './download'
 import { CopyButton, IconButton } from './icons'
+import { Uploading } from './Loading'
 import { asPng, copyPicture, savePicture } from './picture'
 import { Pin, PictureComments, usePinning } from './Pin'
 import { say } from './text'
 import { toastFailure } from './Toast'
 
 /** about is what a comment calls it, where its name says too little. */
-export interface Picture { url: string; name: string; about?: string }
+export interface Picture { url: string; name: string; about?: string; /** It is on its way to the server. */ arriving?: boolean }
 
 /** Thumbnails that open a full-screen viewer. */
 export function ImageViewer({images, namesOnly, remove}: {
   images: Picture[]; namesOnly?: boolean; remove?: (index: number) => void
 }) {
   const [index, setIndex] = useState<number>()
-  return <><div className="thumbs">{images.map(({url, name}, i) => <span key={i}>
+  return <><div className="thumbs">{images.map(({url, name, arriving}, i) => <span key={i}>
     <button className={namesOnly ? 'btn' : 'thumbnail'} onClick={() => setIndex(i)}>
-      {namesOnly ? name : <img src={url} alt={name}/>}
+      {namesOnly ? name : <img src={atHand(url)} alt={name}/>}
     </button>
+    {arriving && <Uploading name={name}/>}
     {remove && <IconButton name="close" className="thumb-remove" label={say('{name} 빼기', {name})} onClick={() => remove(i)}/>}
   </span>)}</div>
     {index !== undefined && images[index] && <Viewer images={images} start={index} close={() => setIndex(undefined)}/>}
@@ -46,13 +49,14 @@ function Over({picture, children}: {picture: RefObject<HTMLImageElement | null>;
 
 /** The whole screen for one picture at a time. It fits a fixed stage, so the viewer never changes size. paper puts a drawing on the page's own ground. */
 export function Viewer({images, start = 0, paper, close}: {images: Picture[]; start?: number; paper?: boolean; close: () => void}) {
-  const [index, setIndex] = useState(start)
+  // One that the server did not take leaves the pictures, also while it is shown.
+  const [at, setIndex] = useState(start), index = Math.min(at, images.length - 1)
   const [zoom, setZoom] = useState(1)
   const picture = useRef<HTMLImageElement>(null), comment = useContext(PictureComments), [pinning, setPinning] = usePinning()
   // The width it has when it fits, which the zoom multiplies.
   const fitted = useRef(0)
-  const image = images[index], drawing = image.url.startsWith('data:image/svg')
-  const png = () => asPng(image.url, paper ? getComputedStyle(picture.current!).backgroundColor : undefined)
+  const image = images[index], url = atHand(image.url), drawing = image.url.startsWith('data:image/svg')
+  const png = () => asPng(url, paper ? getComputedStyle(picture.current!).backgroundColor : undefined)
   const multiple = images.length > 1
   function move(offset: number) {
     setZoom(1)
@@ -87,7 +91,7 @@ export function Viewer({images, start = 0, paper, close}: {images: Picture[]; st
       e.preventDefault()
     }}>
     {/* A mouse drag on the picture is a swipe, not the browser's picture drag, which would swallow the pointer events. */}
-    <div className={zoom > 1 ? 'viewer-stage zoomed' : 'viewer-stage'}><img ref={picture} src={image.url} alt={image.name} className={paper ? 'paper' : undefined} draggable={false}
+    <div className={zoom > 1 ? 'viewer-stage zoomed' : 'viewer-stage'}><img ref={picture} src={url} alt={image.name} className={paper ? 'paper' : undefined} draggable={false}
       style={zoom === 1 ? undefined : {width: fitted.current * zoom, maxWidth: 'none', maxHeight: 'none'}}/>
       {pinning && <Over key={index} picture={picture}><Pin label={say('{name}에 댓글', {name: image.name})} add={(at, text) => { close(); comment!(image.about ?? image.name, at, text) }}/></Over>}</div>
     {multiple && <><IconButton className="viewer-prev" name="left" label={say('이전 이미지')} onClick={() => move(-1)}/>

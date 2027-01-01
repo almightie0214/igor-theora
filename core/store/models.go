@@ -16,8 +16,9 @@ import (
 
 func (s *Store) LoadModels(ctx context.Context, p codex.Provider) (map[string]codex.Model, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.model, coalesce(context_window,0), coalesce(provider_window,0),
- configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null'), coalesce(CASE WHEN efforts IS NULL THEN results END,'null')
- FROM provider_models m LEFT JOIN measured_efforts e USING(provider,model) WHERE m.provider=?`, p.CatalogKey())
+ configured_window IS NOT NULL, listed=0, coalesce(efforts,'null'), coalesce(service_tiers,'null'), coalesce(CASE WHEN efforts IS NULL THEN results END,'null'),
+ coalesce(line,''), coalesce(released,0), coalesce(rank,0), coalesce(hidden,0)
+ FROM provider_models m LEFT JOIN measured_efforts e USING(provider,model) LEFT JOIN model_lines l USING(provider,model) WHERE m.provider=?`, p.CatalogKey())
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +28,8 @@ func (s *Store) LoadModels(ctx context.Context, p codex.Provider) (map[string]co
 		var name string
 		var info codex.Model
 		var efforts, tiers, measured []byte
-		if err := rows.Scan(&name, &info.Window, &info.ProviderWindow, &info.Configured, &info.ManualOnly, &efforts, &tiers, &measured); err != nil {
+		if err := rows.Scan(&name, &info.Window, &info.ProviderWindow, &info.Configured, &info.ManualOnly, &efforts, &tiers, &measured,
+			&info.Line, &info.Released, &info.Rank, &info.Hidden); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(efforts, &info.Efforts); err != nil {
@@ -81,10 +83,15 @@ func (s *Store) SaveModels(ctx context.Context, p codex.Provider, catalog map[st
 	}
 	defer tx.Rollback()
 	if catalog != nil {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM provider_models WHERE provider=?", key); err != nil {
-			return err
+		for _, table := range []string{"provider_models", "model_lines"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE provider=?", key); err != nil {
+				return err
+			}
 		}
 		for model, info := range catalog {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO model_lines VALUES (?,?,?,?,?,?)", key, model, info.Line, info.Released, info.Rank, info.Hidden); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO provider_models(provider,model,listed,provider_window,efforts,service_tiers)
 VALUES (?,?,1,nullif(?,0),nullif(?,'null'),nullif(?,'null'))`, key, model, info.ProviderWindow, jsonText{info.Efforts}, jsonText{info.ServiceTiers}); err != nil {
 				return err
@@ -165,7 +172,7 @@ func (s *Store) ApplyModelWindows(ctx context.Context, registry provider.Registr
 			active = append(active, p.CatalogKey())
 		}
 	}
-	for _, table := range []string{"provider_models", "measured_efforts"} {
+	for _, table := range []string{"provider_models", "measured_efforts", "model_lines"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE provider GLOB 'custom:*'
  AND provider NOT IN (SELECT value FROM json_each(?))`, jsonText{active}); err != nil {
 			return err

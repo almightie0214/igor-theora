@@ -155,6 +155,7 @@ func (e *Engine) keepThen(ctx context.Context, c store.Conversation, n *newWorkt
 // backupAfter finds the backup that holds all files as they were after a turn. None says that they have not changed since.
 func (e *Engine) backupAfter(c store.Conversation, seq int) (*backup, error) {
 	later, err := e.backTo(c, seq+1)
+	later = slices.DeleteFunc(later, func(b backup) bool { return b.outside }) // These lie elsewhere, or where Git ignores them.
 	if errors.Is(err, errNoBackup) || len(later) > 1 || len(later) == 1 && later[0].files {
 		return nil, errFilesUnknown
 	}

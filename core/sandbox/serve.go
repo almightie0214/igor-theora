@@ -14,6 +14,7 @@ import (
 )
 
 type server struct {
+	pages   TakePages
 	env     map[string]string
 	state   string
 	spawned map[uint64]*spawned
@@ -23,14 +24,14 @@ type server struct {
 	mu      sync.Mutex
 }
 
-func Serve(pipe string) error {
+func Serve(pipe string, pages TakePages) error {
 	input, err := openInput(pipe)
 	if err != nil {
 		return err
 	}
 	defer input.Close()
 	in := json.NewDecoder(input)
-	s := server{out: json.NewEncoder(os.Stdout), spawned: make(map[uint64]*spawned)}
+	s := server{out: json.NewEncoder(os.Stdout), spawned: make(map[uint64]*spawned), pages: pages}
 	if err := s.out.Encode("ready"); err != nil {
 		return err
 	}
@@ -207,11 +208,11 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 func (s *server) dispatchFile(req request) error {
 	run := func() error {
 		res := response{ID: req.ID}
-		err := fileRequest(req, &res)
+		err := s.fileRequest(req, &res)
 		return s.respond(res, err)
 	}
 	switch req.Op {
-	case "read", "lines", "search":
+	case "read", "lines", "pages", "search":
 		// The session bounds file queries and drains them before any write.
 		s.wg.Go(func() { run() })
 		return nil
@@ -235,7 +236,7 @@ func readFile(path string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-func fileRequest(req request, res *response) error {
+func (s *server) fileRequest(req request, res *response) error {
 	switch req.Op {
 	case "read":
 		var err error
@@ -253,6 +254,10 @@ func fileRequest(req request, res *response) error {
 	case "search":
 		var err error
 		res.Search, err = searchSource(req)
+		return err
+	case "pages":
+		pages, err := s.pages(req.Path, req.First, req.Last, req.Limit)
+		res.Pages = &pages
 		return err
 	case "lines":
 		data, cut, err := readLines(req)

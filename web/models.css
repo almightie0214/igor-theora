@@ -2,7 +2,7 @@
 .model-row { display:grid; grid-template-columns:20px 14px 28px minmax(0,1fr) 72px 48px 28px; gap:4px }
 .model-order { text-align:right }
 .model-pick {
-  display:inline-flex; align-items:center; gap:6px; min-width:0; height:28px; padding:0 6px;
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 6px; min-width:0; min-height:28px; padding:0 6px; text-align:left;
   background:transparent; border:none; border-radius:6px; cursor:pointer
 }
 .model-pick:hover { background:var(--hover) }
@@ -28,8 +28,10 @@
 }
 .um-pick:hover, .um-pick[aria-expanded=true] { background:var(--hover) }
 .um-count { flex:none; font-variant-numeric:tabular-nums }
-.um-pop { width:min(480px, calc(100vw - 32px)); display:flex; flex-direction:column; max-height:min(400px, calc(100dvh - 180px)) }
-.role-models { width:min(340px, calc(100vw - 32px)) }
+.um-pop { width:min(620px, calc(100vw - 32px)); display:flex; flex-direction:column; max-height:min(400px, calc(100dvh - 180px)) }
+.role-models { width:min(460px, calc(100vw - 32px)) }
+/* Where a name and how it is reached do not fit beside each other, the latter stands below. */
+.role-models .pick-row { flex-wrap:wrap }
 .role-models .pick-list { max-height:min(360px, calc(100dvh - 180px)) }
 .um-search { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line) }
 .um-search input { flex:1; min-width:0; height:28px; border:0; background:none; outline:none }
@@ -45,6 +47,13 @@
 .um-group[aria-expanded=false] svg { transform:rotate(-90deg) }
 .um-group small { margin-left:auto; font-variant-numeric:tabular-nums }
 .um-empty { grid-column:1/-1; padding:12px 4px }
+.um-older {
+  grid-column:1/-1; display:flex; align-items:center; gap:6px; min-height:28px; margin:0 -8px; padding:0 8px; border:0; border-radius:6px;
+  background:none; color:var(--muted); font-size:12px; text-align:left; cursor:pointer
+}
+.um-older:hover { background:var(--hover) }
+.um-older svg { transition:transform 120ms }
+.um-older[aria-expanded=false] svg { transform:rotate(-90deg) }
 .um-item {
   display:grid; grid-column:1/-1; grid-template-columns:subgrid; align-items:center; margin:0 -8px; padding:0 8px;
   border-radius:6px; cursor:pointer

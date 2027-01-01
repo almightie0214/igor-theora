@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -53,8 +54,9 @@ type consoleAPI struct {
 	packSlots              chan struct{}
 	portErr                error
 	rolesMu                sync.Mutex
-	rolesUnread            bool       // theora.json could not be read when the models were last bound
-	consoleSettingsMu      sync.Mutex // also from reading how long archives are kept until one is deleted
+	bindMu                 sync.Mutex  // the models of conversations are bound by one at a time
+	rolesUnread            atomic.Bool // theora.json could not be read when the models were last bound
+	consoleSettingsMu      sync.Mutex  // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob

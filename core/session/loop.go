@@ -277,6 +277,9 @@ func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause 
 	if s.briefOnly() {
 		return Failed, lang.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
 	}
+	if s.Role == "assistant" {
+		return Failed, cause // No other session goes on for it, so the person reads why.
+	}
 	return ContextFull, nil
 }
 
@@ -523,7 +526,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 	} else if reason != "" {
 		return s.toolEnds(report, reason)
 	}
-	s.appendImages()
+	s.appendMedia()
 	if s.idle >= noProgressLimit {
 		return nil, NoProgress, nil
 	}
@@ -541,11 +544,11 @@ func (s *conversation) toolEnds(report *Report, reason Reason) (*Report, Reason,
 	return report, reason, s.log.err
 }
 
-func (s *conversation) appendImages() {
-	for _, item := range s.images {
+func (s *conversation) appendMedia() {
+	for _, item := range s.media {
 		s.appendItem("harness", item)
 	}
-	s.images = nil
+	s.media = nil
 }
 
 func (s *conversation) instructions() string {
@@ -598,7 +601,7 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 
 func (s *conversation) finishCall(ctx context.Context, call codex.Item, completed *toolRun, last bool) (*Report, Reason, error) {
 	result, report, err := &completed.result, completed.report, completed.err
-	s.work, s.toolImage = completed.work, completed.image
+	s.work, s.toolMedia = completed.work, completed.media
 	var line string
 	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {
 		line = s.usageLine()
@@ -622,10 +625,10 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, complete
 	if err != nil {
 		row.Error = err.Error()
 	}
-	if s.toolImage != nil {
-		row.Image = s.toolImage
-		s.images = append(s.images, *s.toolImage)
-		s.toolImage = nil
+	if s.toolMedia != nil {
+		row.Media = s.toolMedia
+		s.media = append(s.media, *s.toolMedia)
+		s.toolMedia = nil
 	}
 	id := s.log.write(row)
 	if s.log.err != nil {

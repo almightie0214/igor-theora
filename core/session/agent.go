@@ -190,19 +190,28 @@ func (a *agentTurn) runCall(ctx context.Context, call codex.Item) agentcli.ToolR
 	batch := a.nextBatch(ctx, []codex.Item{call}, false)
 	if ctx.Err() != nil && a.ctx.Err() == nil {
 		// Record what the agent got: no result.
-		batch[0].result, batch[0].report, batch[0].err, batch[0].image = ToolResult{Failed: true, Text: "error: " + lang.Say("에이전트가 결과를 기다리지 않고 도구 호출을 끊음")}, nil, nil, nil
+		batch[0].result, batch[0].report, batch[0].err, batch[0].media = ToolResult{Failed: true, Text: "error: " + lang.Say("에이전트가 결과를 기다리지 않고 도구 호출을 끊음")}, nil, nil, nil
 		batch[0].cut = true
 	}
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
 	out := agentcli.ToolResult{Text: batch[0].result.Text, Failed: batch[0].result.Failed}
-	if img := batch[0].image; img != nil && a.err == nil && ctx.Err() == nil {
+	if media := batch[0].media; media != nil && a.err == nil && ctx.Err() == nil {
 		// MCP replies immediately, not at the next direct API tool batch.
-		// Persist the same images now for resume and cross-provider handoff.
-		out.Images = img.Images
-		a.appendImages()
+		// Persist the same media now for resume and cross-provider handoff.
+		out.Images = media.Images
+		a.appendMedia()
 		a.err = a.log.err
+		a.handOver(media.Files)
 	}
 	return out
+}
+
+// handOver has the turn begin again with the PDFs among the files in its input. No agent gives its model one that came with a
+// tool's result: Claude Code puts a copy in the account's folder and tells only where, and Codex passes the bytes on as letters.
+func (a *agentTurn) handOver(files []codex.File) {
+	if a.err == nil && slices.ContainsFunc(files, isPDF) {
+		a.anew()
+	}
 }
 
 // arrived hands the agent what came while it works. A CLI agent runs a whole turn as one model
@@ -216,6 +225,7 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 	if err != nil || len(pending) == 0 {
 		return err
 	}
+	var files []codex.File
 	for _, m := range pending {
 		before := len(a.tail)
 		a.appendMessage(m)
@@ -227,10 +237,16 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 			label = lang.Say("[하네스 알림]")
 		}
 		out.Text += "\n\n" + label + "\n" + m.Text
+		for _, f := range m.Files {
+			if !isPDF(f) {
+				out.Text += "\n\n" + f.Text()
+			}
+		}
 		out.Images = append(out.Images, m.Images...)
-		out.Files = append(out.Files, m.Files...)
+		files = append(files, m.Files...)
 	}
 	a.record(Event{Received: true})
+	a.handOver(files)
 	return a.log.err
 }
 

@@ -43,7 +43,7 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
   return <Dialog isOpen width={520} className="mdlg compare-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb"><div className="models">{rows.map(({m, same, off, side}) => {
-      const n = at(same), name = modelLabel(m.model, m.provider), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]
+      const n = at(same), name = modelLabel(m.model), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]
       const shut = n < 0 && (!!off || full)
       return <div key={key(m)} className={shut ? 'off' : undefined}>
         <label title={key(m)}><input type="checkbox" checked={n >= 0} disabled={shut} onChange={() => setPicked(n < 0 ? [...picked, asTarget(m, value?.effort)] : picked.toSpliced(n, 1))}/><span>{name}</span></label>
@@ -60,4 +60,4 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
 
 /** Stands in the message box for the models that are to be compared. */
 export const Comparing = ({models, open, disabled}: {models: Target[]; open: () => void; disabled: boolean}) => <button type="button" className="pickb models" aria-haspopup="dialog" disabled={disabled}
-  title={models.map(t => [modelLabel(t.model, t.provider), t.effort].filter(Boolean).join(' ')).join('\n')} onClick={open}>{modelCount(models.length)}</button>
+  title={models.map(t => [modelLabel(t.model), t.effort].filter(Boolean).join(' ')).join('\n')} onClick={open}>{modelCount(models.length)}</button>

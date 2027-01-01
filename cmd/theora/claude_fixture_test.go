@@ -185,6 +185,9 @@ func (a *fixtureAgent) claudeReply(key, prompt string) string {
 	switch {
 	case a.role == "assistant":
 		require("read", "write", "search", "edit", "shell", "shell_output", "shell_stop", "recall", "todo", "task_add", "task_stop", "canvas_put", "ask_human", "web_read")
+		if answer, ok := a.claudePlans(prompt); ok {
+			return answer
+		}
 		return a.claudeAssistant(key, prompt)
 	case a.role == "orchestrator", a.role == "reader":
 		entries, err := os.ReadDir(".")
@@ -322,6 +325,51 @@ func (a *fixtureAgent) claudeCards() string {
 	// Theora serves the next call only after it has ended the one left behind.
 	a.invoke("todo", wire{"items": []wire{{"body": "after card", "status": "done"}}})
 	return "left"
+}
+
+// claudePlans plays the turns about PDFs as Claude Code 2.1.353 does. Its model sees one only in the input of a turn. Without
+// one that the API would not take it goes on by itself, and a turn that is too long for the model ends.
+func (a *fixtureAgent) claudePlans(prompt string) (answer string, ok bool) {
+	holds := func(name string) bool {
+		return strings.Contains(prompt, `"type":"document"`) && strings.Contains(prompt, base64.StdEncoding.EncodeToString(testPDF(name)))
+	}
+	told := func(name string) bool {
+		return strings.Contains(prompt, "[첨부 파일] "+name+"\\n모델 제공자가 이 PDF를 받지 않아")
+	}
+	read := func(name string) {
+		a.mcp("tools/call", wire{"name": "read", "arguments": wire{"path": name}})
+		panic("the turn went on without " + name)
+	}
+	switch {
+	case strings.Contains(prompt, "read-long") && holds("long.pdf"):
+		claudeEvent(wire{"type": "result", "is_error": true, "subtype": "success", "result": "Prompt is too long · the request is ~250000 tokens (limit 200000)"})
+		return "", true
+	case strings.Contains(prompt, "read-long") && !told("long.pdf"):
+		read("long.pdf")
+	case strings.Contains(prompt, "read-long"):
+		insist(holds("plan.pdf") && holds("sent.pdf"), "lost the plans the model had")
+		return "long plan missed", true
+	case strings.Contains(prompt, "odd-attached") && holds("odd.pdf"):
+		claudeEvent(wire{"type": "assistant", "error": "invalid_request", "message": wire{"content": []wire{{"type": "text", "text": "API Error: a document in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it."}}}})
+		time.Sleep(200 * time.Millisecond)
+		return "went on alone", true
+	case strings.Contains(prompt, "odd-attached"):
+		insist(told("odd.pdf"), prompt)
+		a.invoke("todo", wire{"items": []wire{{"body": "ask for the odd plan as text", "status": "done"}}})
+		return "odd plan missed", true
+	case strings.Contains(prompt, "sent-meanwhile"):
+		insist(holds("sent.pdf"), "the plan that came meanwhile is missing")
+		return "sent plan read", true
+	case strings.Contains(prompt, "ask-first"):
+		// The card closes for the words that come, and they go along with its result.
+		a.mcp("tools/call", wire{"name": "ask_human", "arguments": wire{"questions": []wire{{"question": "Which plan?", "header": "Plan", "options": []wire{}}}}})
+		panic("the turn went on without the plan that came meanwhile")
+	case strings.Contains(prompt, "read-plan") && !holds("plan.pdf"):
+		read("plan.pdf")
+	case strings.Contains(prompt, "read-plan"):
+		return "plan read", true
+	}
+	return "", false
 }
 
 func (a *fixtureAgent) claudeReadAndEdit() {

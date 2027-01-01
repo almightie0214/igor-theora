@@ -68,6 +68,9 @@ func TestConversationAgentGraph(t *testing.T) {
 	if got := fmt.Sprintf("%s %s %+v", task.ID, task.Reason, task.Pieces); got != id+" passed [{ID:p1 Status:done Reviews:0}]" {
 		t.Fatalf("Task and pieces: %s", got)
 	}
+	if task.Model != "review" || task.Provider != "openai" {
+		t.Fatalf("what answered last in the Task: %s by %s", task.Model, task.Provider)
+	}
 	// Each session with its piece, the model of its last answer, and whether it ended.
 	var sessions []string
 	for _, s := range task.Sessions {

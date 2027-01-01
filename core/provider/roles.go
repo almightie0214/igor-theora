@@ -2,6 +2,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,8 @@ type Roles struct {
 	Orchestrator, Implementer, Reviewer, Reader *Role
 	assistant, judge                            *Role
 	pool                                        *accounts
+	auto                                        Auto
+	autoAssistant                               bool  // Theora chose who takes a conversation over, not the person
 	Unread                                      error // why theora.json gives no roles; the models of conversations still answer
 }
 
@@ -42,13 +45,27 @@ func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 	}
 	role := roles.Target("assistant", t.Target)
 	if roles.assistant != nil {
-		for _, next := range roles.assistant.targets {
+		others := slices.Clone(roles.assistant.targets)
+		if roles.autoAssistant { // What was said goes to no other company before the best model of its own.
+			slices.SortStableFunc(others, func(a, b config.Target) int {
+				return cmp.Compare(roles.foreign(a, p), roles.foreign(b, p))
+			})
+		}
+		for _, next := range others {
 			if next.Provider != t.Provider || next.Model != t.Model {
 				role.targets = append(role.targets, next)
 			}
 		}
 	}
 	return role, nil
+}
+
+// foreign is 1 for a model of another company than that of p.
+func (roles Roles) foreign(t config.Target, p codex.Provider) int {
+	if own, _ := roles.pool.providers.Find(t.Provider); own.Group() == p.Group() {
+		return 0
+	}
+	return 1
 }
 
 func (roles Roles) Target(name string, t config.Target) *Role {
@@ -90,10 +107,16 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	for _, a := range signedIn {
 		providers = append(providers, a.Provider)
 	}
+	var auto Auto
+	autoAssistant := len(configured.Assistant) == 0
 	if unread == nil {
 		if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
 			return Roles{}, err
 		}
+		if auto, err = registry.Auto(context.Background(), home, dir, states); err != nil {
+			return Roles{}, err
+		}
+		configured = auto.Fill(configured)
 	}
 	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress, home: home}
 	bind := func(name string, targets []config.Target) *Role {
@@ -105,8 +128,44 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, Unread: unread,
+		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, auto: auto, autoAssistant: autoAssistant, Unread: unread,
 	}, nil
+}
+
+// LoadWork is Load for a command. The console reads the lists of models, which a person who signed in from the terminal may
+// never have opened, so while a role of a Task has no model this reads the list of each account that has none.
+func LoadWork(ctx context.Context, home, profile string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
+	roles, err := Load(home, profile, progress, client, states)
+	if err != nil || roles.Unread != nil || roles.Orchestrator != nil && roles.Implementer != nil && roles.Reviewer != nil {
+		return roles, err
+	}
+	pool, asked := roles.pool, map[string]bool{}
+	signedIn, _, err := pool.providers.Accounts(pool.dir)
+	if err != nil {
+		return Roles{}, err
+	}
+	for _, a := range signedIn {
+		p, ok := pool.providers.Find(a.Provider)
+		if !ok || p.JudgeOnly || asked[p.ID] {
+			continue
+		}
+		asked[p.ID] = true
+		known, err := states.LoadModels(ctx, p)
+		if err != nil {
+			return Roles{}, err
+		}
+		if len(known) > 0 {
+			continue
+		}
+		problem, err := pool.refreshCatalog(ctx, p, "", false)
+		if err != nil {
+			return Roles{}, err
+		}
+		if problem != nil {
+			pool.report(problem)
+		}
+	}
+	return Load(home, profile, progress, client, states)
 }
 
 func ReadCheckedRoles(home string) (config.Roles, error) {

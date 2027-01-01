@@ -69,7 +69,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			if p := s.view(s.path).Pending; p.Name != name || p.Summary != "" {
 				t.Fatalf("stop card: %q, %q", p.Name, p.Summary)
 			}
-			if at := s.waitAttention(s.events, s.path, "wait"); at.Kind != "permission" || at.Line != name {
+			if at := s.waitAttention(s.events, s.path, "wait"); at.Kind != "permission" || at.Line != "실행 중인 Task를 멈춰도 될까요? · "+id+" Edition note" {
 				t.Fatalf("list: %+v", at)
 			}
 			c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)

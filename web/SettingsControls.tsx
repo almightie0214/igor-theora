@@ -115,7 +115,8 @@ export function OrderHandle({label,index,count,move}: {label:string; index:numbe
       const list = e.currentTarget.closest('[data-order-row]')?.parentElement
       // React may move the focused node or reuse its position for another item.
       flushSync(() => move(index,next))
-      list?.querySelectorAll<HTMLButtonElement>(':scope > [data-order-row] .s-grip')[next]?.focus()
+      // A row may hold a list of its own, whose handles come after the one of the row.
+      list?.querySelectorAll(':scope > [data-order-row]')[next]?.querySelector<HTMLButtonElement>('.s-grip')?.focus()
     }}
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return

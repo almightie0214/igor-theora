@@ -204,6 +204,8 @@ func TestAccountRefreshQuotas(t *testing.T) {
 			if unavailable.Load() {
 				balance = "21.00"
 			}
+		case "Bearer token-3":
+			balance = "7.25"
 		default:
 			http.Error(w, "unknown account", http.StatusForbidden)
 			return
@@ -211,6 +213,10 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		fmt.Fprintf(w, `{"balance":%s}`, balance)
 	})
 	c := startConsole(t, home, profile, model)
+	// The service is known by its address too, whatever the person calls it.
+	reef := config.CustomProvider{ID: "custom:reef", Format: "responses", BaseURL: "https://inference.coralbricks.ai/v1"}
+	c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{reef}}, 200)
+	c.call("POST", "/api/accounts", map[string]string{"provider": reef.ID, "key": "token-3"}, 200)
 	refresh := func() map[string]string {
 		t.Helper()
 		var result struct{ Errors map[string]string }
@@ -224,6 +230,7 @@ func TestAccountRefreshQuotas(t *testing.T) {
 	}
 	accountWantQuota(t, c, "coral", "$19.50")
 	accountWantQuota(t, c, "coral-2", "$30.00")
+	accountWantQuota(t, c, reef.ID, "$7.25")
 	c.heldRefresh(usedModelsPath+"/refresh", started, release, func() {
 		unavailable.Store(true)
 		if failures := refresh(); len(failures) != 1 || failures["coral"] == "" {

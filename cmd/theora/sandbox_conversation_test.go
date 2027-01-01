@@ -94,13 +94,14 @@ func (c *sandboxChat) sandboxAnswer(p conversation.Pending, decision string) {
 
 // The shell of a conversation in a linked checkout commits there. It reaches neither what decides which programs Git runs, nor
 // the project folder with its HEAD and what is staged, nor another checkout, also once the sandbox of a conversation in the
-// project folder closed, which shares some of the files that are kept.
+// project folder closed, which shares some of the files that are kept. Only the person may read these folders.
 func TestSRTLinkedCheckoutShell(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	c := sandboxConsole(t)
 	c.mode = "auto"
-	checkouts := testdir.New(t)
+	c.repo = projectIn(t, ownFolder(t))
+	checkouts := ownFolder(t)
 	repo, linked, other := c.repo, filepath.Join(checkouts, "linked"), filepath.Join(checkouts, "other")
 	for _, dir := range []string{linked, other} {
 		if out, err := testdir.Git(repo, "worktree", "add", "-b", "at/"+filepath.Base(dir), dir); err != nil {

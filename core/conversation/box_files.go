@@ -86,6 +86,7 @@ func (x *executor) openBox(life context.Context, scope writeScope, policy sandbo
 	env.Home, env.Profile = l.Home, l.Profile
 	policy.AllowWrite = append(slices.Clip(record.Write), env.State, env.Cache)
 	policy.AllowCreate = record.Create
+	policy.ReadOnly = l.readGrants(home, record, policy)
 	policy.Stall = x.stall
 	worker, err := sandbox.Start(life, l.Worker, l.c.Folder, policy, env)
 	if err != nil {

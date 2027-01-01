@@ -173,6 +173,15 @@ func TestSRTChatImageQuestion(t *testing.T) {
 	if got := s.call("GET", items[asked].Images[0], nil, 200); !bytes.Equal(got, pic.Data) {
 		t.Fatal("attachment differs from the original PNG")
 	}
+	// A browser that has the picture does not read it again each time the conversation opens.
+	resp, err := s.client.Get(s.base + items[asked].Images[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if keep := resp.Header.Get("Cache-Control"); !strings.Contains(keep, "immutable") {
+		t.Fatalf("the browser may not keep the picture: Cache-Control %q", keep)
+	}
 	var large bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
 	if err := encoder.Encode(&large, image.NewGray16(image.Rect(0, 0, 2560, 2048))); err != nil {

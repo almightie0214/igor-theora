@@ -4,7 +4,7 @@ import { say } from './text'
 export class VoiceSpeech {
   private serial = 0
   private timer?: ReturnType<typeof setTimeout>
-  private done?: () => void
+  private done?: (failed?: string) => void
   unlock() {
     if (!window.speechSynthesis) return
     const utterance = new SpeechSynthesisUtterance(' ')
@@ -17,9 +17,9 @@ export class VoiceSpeech {
     window.speechSynthesis?.cancel()
     this.done?.(); this.done = undefined
   }
-  speak(text: string, language: string): Promise<void> {
+  /** Ends with what kept the browser from speaking, if anything did. */
+  speak(text: string, language: string): Promise<string | undefined> {
     this.cancel()
-    if (!window.speechSynthesis) return Promise.resolve()
     const serial = this.serial
     const clean = text.replace(/```[\s\S]*?```/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*#`|_]/g, '')
     const sentences = clean.match(/[^.!?。！？]+[.!?。！？]?/g) ?? [clean]
@@ -30,12 +30,17 @@ export class VoiceSpeech {
         if (serial !== this.serial) return
         clearTimeout(this.timer)
         const chunk = chunks.shift()
-        if (!chunk) {this.done = undefined; resolve(); return}
+        if (!chunk) {this.done = undefined; resolve(undefined); return}
         const utterance = new SpeechSynthesisUtterance(chunk.trim())
         utterance.lang = language
         let ended = false
         const finish = () => { if (!ended) {ended = true; next()} }
-        utterance.onend = finish; utterance.onerror = finish
+        utterance.onend = finish
+        utterance.onerror = event => {
+          if (ended || serial !== this.serial) return
+          ended = true; clearTimeout(this.timer); this.done = undefined
+          resolve(event.error)
+        }
         this.timer = setTimeout(() => {window.speechSynthesis.cancel(); finish()}, Math.max(7000, chunk.length * 180))
         window.speechSynthesis.speak(utterance)
       }

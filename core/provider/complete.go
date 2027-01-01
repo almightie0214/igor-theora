@@ -213,15 +213,11 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 			failure = codex.DescribeFailure(failure)
 		}
 	}()
-	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil && !codex.IsCLI(r.targets[0].Provider) {
-		return codex.Response{}, err
-	}
 	order, _, err := readOrder(r.accounts.dir)
 	if err != nil {
 		return codex.Response{}, err
 	}
 	var tried []codex.Tried
-	var last error
 	var blocked Blocked
 	var left *codex.Left
 	var attempted bool
@@ -233,6 +229,17 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		return codex.Response{}, err
 	}
 	blocked.loose = loose
+	// A model that cannot search the web leaves the search to the next one that can. Without one it is the reason.
+	unable := func(t config.Target) error {
+		if codex.IsCLI(t.Provider) {
+			return nil
+		}
+		return req.CheckBuiltin(t.Provider)
+	}
+	var last error
+	for _, t := range r.targets {
+		last = cmp.Or(last, unable(t))
+	}
 	for _, candidate := range list {
 		t, f := candidate.target, candidate.file
 		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
@@ -241,6 +248,9 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 		}
 		target := [2]string{t.Provider, t.Model}
 		if skipped[f.key] || refused[target] {
+			continue
+		}
+		if unable(t) != nil {
 			continue
 		}
 		var res codex.Response
@@ -331,9 +341,6 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	client, err := a.available(t, f, r.accounts.http)
 	if err != nil {
 		return codex.Response{}, err, true
-	}
-	if err := req.CheckBuiltin(t.Provider); err != nil {
-		return codex.Response{}, err, false
 	}
 	if err := r.checkTarget(ctx, client, a, t, f); err != nil {
 		if r.accounts.skipTarget(err) {

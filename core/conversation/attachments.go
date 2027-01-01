@@ -1,10 +1,7 @@
 package conversation
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/binary"
-
 	"errors"
 	"fmt"
 	"io"
@@ -14,10 +11,9 @@ import (
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -89,11 +85,11 @@ func fileKind(f *codex.File) (string, error) {
 	if ext := extensions[http.DetectContentType(f.Data)]; ext != "" {
 		return ext, nil
 	}
-	if bytes.HasPrefix(f.Data, []byte("%PDF-")) {
+	if fileio.IsPDF(f.Data) {
 		f.Mime = codex.MimePDF
 		return pdfExt, nil
 	}
-	text, ok := decodeText(f.Data)
+	text, ok := fileio.Text(f.Data)
 	if !ok {
 		return "", lang.Errorf("%s: 이미지(PNG·JPEG·GIF·WebP)도 PDF도 텍스트(UTF-8·UTF-16)도 아니어서 붙일 수 없음", f.Name)
 	}
@@ -124,31 +120,6 @@ func fileName(name string) string {
 		name = string(runes[:120])
 	}
 	return cmp.Or(name, lang.Say("이름 없는 파일"))
-}
-
-// decodeText reads UTF-8, or UTF-16 that starts with a byte order mark, and drops the mark.
-func decodeText(data []byte) (string, bool) {
-	switch {
-	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
-		data = data[3:]
-	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}), bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
-		if len(data)%2 != 0 {
-			return "", false
-		}
-		var order binary.ByteOrder = binary.LittleEndian
-		if data[0] == 0xFE {
-			order = binary.BigEndian
-		}
-		units := make([]uint16, 0, len(data)/2-1)
-		for i := 2; i < len(data); i += 2 {
-			units = append(units, order.Uint16(data[i:]))
-		}
-		data = []byte(string(utf16.Decode(units)))
-	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return "", false
-	}
-	return string(data), true
 }
 
 // saveWord copies a word's attachments from the drafts they were attached to into the conversation folder, which it creates.

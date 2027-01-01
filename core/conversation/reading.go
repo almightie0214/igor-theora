@@ -95,13 +95,14 @@ func (h held) Exchange(ctx context.Context, req codex.Request, run provider.RunC
 	return h.Provider.Exchange(ctx, req, run)
 }
 
-// answering keeps which agent has the turn, for one that runs commands of its own cannot be held to reading in the middle.
+// answering keeps which agent has the turn. One that runs commands of its own cannot be held to reading in the middle.
 func (l *live) answering(run provider.RunCLI) provider.RunCLI {
 	if run == nil {
 		return nil
 	}
 	return func(ctx context.Context, cmd agentcli.Command, req *codex.Request) (codex.Response, error) {
 		l.mu.Lock()
+		l.running = config.Target{Provider: cmd.Provider.ID, Model: req.Model, Effort: req.Effort}
 		req.ReadOnly = l.readsLocked() != nil
 		if !cmd.Provider.Held() && !req.ReadOnly {
 			l.loose = cmd.Provider.Name
@@ -109,7 +110,7 @@ func (l *live) answering(run provider.RunCLI) provider.RunCLI {
 		l.mu.Unlock()
 		defer func() {
 			l.mu.Lock()
-			l.loose = ""
+			l.loose, l.running = "", config.Target{}
 			l.mu.Unlock()
 		}()
 		return run(ctx, cmd, req)

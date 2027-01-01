@@ -19,9 +19,9 @@ export const leaveOf = ({mode, planning}: {mode: Mode; planning?: boolean}): Lea
 export const leaveIcons: Record<Leave,Shape> = {plan: 'plan', default: 'shield', auto: 'fast', full: 'alert'}
 export const leaveHelp: Record<Leave,string> = {
   plan: say('읽기만 하면서 계획을 씁니다. 승인하면 고치기 시작합니다'),
-  default: say('파일 수정은 묻습니다. 셸은 읽기 전용 판정이면 바로 실행하고, 그 밖에는 새로 쓸 범위와 명령을 보여 주고 묻습니다. 판정할 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.'),
-  auto: say('격리 안에서 셸을 실행합니다. 시작 위치 안과 해당 저장소에는 바로 쓸 수 있습니다. 그 밖으로 셸 쓰기 범위를 넓히거나 시작 위치 밖 파일을 수정할 때는 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
-  full: say('격리 없이 사용자 권한으로 실행합니다. 셸과 시작 위치 밖 파일 수정은 판정 모델이 확인합니다. 치명적인 작업은 묻습니다.'),
+  default: say('파일을 고치거나 무언가를 바꾸는 명령을 실행하기 전에, 무엇을 하려는지 쉬운 말로 보여 주고 묻습니다. 읽기만 하는 명령은 바로 실행합니다. 판정할 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.'),
+  auto: say('되돌릴 수 있는 일은 묻지 않고 합니다. 파일은 바꾸기 전에 백업하고, 셸은 격리 안에서 실행합니다. 내려받은 라이브러리처럼 Git이 무시하는 폴더는 백업하지 않습니다. 되돌릴 수 없는 일은 시키신 일인지 판정 모델이 확인하고, 치명적인 작업은 묻습니다.'),
+  full: say('격리 없이 사용자 권한으로 실행합니다. 파일은 바꾸기 전에 백업하지만, 명령에 적히지 않은 곳이나 Git이 무시하는 폴더에서 바뀐 것은 되돌리지 못할 수 있습니다. 되돌릴 수 없는 일은 시키신 일인지 판정 모델이 확인하고, 치명적인 작업은 묻습니다.'),
 }
 export type Mode = keyof typeof modes
 export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
@@ -47,7 +47,7 @@ export interface LiveConversation extends Named {
   answer?: string; branch?: string; changed?: Changed
   /** Where the person put it: among the pinned, under a label, and in which place there. */
   pinned?: boolean; label?: Label; place?: number
-  active_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
+  active_at: string; /** Up to when the person has seen what it told. */ seen_at: string; draft?: boolean; usage: UsageTotals; elapsed_ms: number; mode: Mode; /** It only reads until the person lets a plan begin. */ planning?: boolean; model: Target
   answered?: Target[]
 }
 /** One that is not archived. */
@@ -91,6 +91,10 @@ export interface Pending {
   reason?: string; stdin?: string; env?: Record<string,string>; dir?: string; scope?: string
   /** How long it can be allowed; without it only this once. */
   keep?: 'conversation' | 'always'
+  /** The card in words for who reads no code. undo: whether going back takes it back; without it nothing changes. writing: a model is at it. failed: why none wrote it. */
+  plain?: {ask: string; does?: string; changes?: string; loses?: string; undo?: 'all' | 'some' | 'none'; undoing?: string; writing?: boolean; failed?: string}
+  /** The person can have it stop asking of commands and files. */
+  ease?: boolean
   /** What a file tool would change, and the scores that led to the question. */
   change?: {added: number; deleted: number; patch?: string; truncated?: boolean}; judge?: ToolCall['judge']
   /** The Tasks that it asks to register. */
@@ -99,7 +103,7 @@ export interface Pending {
   schedule?: Schedule
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
-export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; file_names?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}
+export interface Answer {id: string; decision: string; /** The question of the card, where it was in plain words. */ asked?: string; reason?: string; answers?: Record<string,string[]>; file_names?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}
 /** What a person decided about something the assistant asked to do. */
 export const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 /** One tool call. What went in and came out is read by its id when a person opens it. */

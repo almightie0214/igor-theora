@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -25,6 +26,13 @@ type Model struct {
 	// Window is the effective size read from storage; ProviderWindow is the original size.
 	Configured bool
 	ManualOnly bool // The model has an override but was absent from the provider catalog.
+	// Line is the family the provider says the model is of, Released when it came out in Unix seconds, and Rank its place
+	// among those the provider recommends, 1 first. Each is empty where the list does not say.
+	Line     string
+	Released int64
+	Rank     int
+	// Hidden marks a model that the provider's own apps leave out, or that no new person may use.
+	Hidden bool
 }
 
 // MeasuredEffort is the outcome of a request sent to the model with one effort level.
@@ -51,8 +59,32 @@ type listedModel struct {
 		ID string `json:"id"`
 	} `json:"service_tiers"`
 	Capabilities struct {
-		Effort *effortLevels `json:"effort"`
+		Effort    *effortLevels `json:"effort"`
+		Reasoning any           `json:"reasoning_effort"`
 	} `json:"capabilities"`
+	// Lists that share these names do not agree on what is in them, so another kind of value counts as none.
+	Line       any `json:"line"`
+	Lifecycle  any `json:"lifecycle"`
+	Visibility any `json:"visibility"`
+	Priority   any `json:"priority"`
+	Created    any `json:"created"`
+	CreatedAt  any `json:"created_at"`
+	WordPrice  any `json:"completion_text_token_price"`
+}
+
+// released reads when a model came out. The epoch stands for a date nobody knows.
+func (m listedModel) released() int64 {
+	for _, v := range []any{m.Created, m.CreatedAt} {
+		switch v := v.(type) {
+		case float64:
+			return max(0, int64(v))
+		case string:
+			if at, err := time.Parse(time.RFC3339, v); err == nil {
+				return max(0, at.Unix())
+			}
+		}
+	}
+	return 0
 }
 
 type effortLevels []string
@@ -93,18 +125,35 @@ func (levels *effortLevels) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (m listedModel) metadata() Model {
-	info := Model{ProviderWindow: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)}
+// efforts are the levels of a model, in whichever of the three ways its list tells them.
+func (m listedModel) efforts() (efforts []string) {
 	if m.ReasoningLevels != nil {
-		info.Efforts = make([]string, 0, len(m.ReasoningLevels))
+		efforts = make([]string, 0, len(m.ReasoningLevels))
 		for _, level := range m.ReasoningLevels {
 			if level.Effort != "" {
-				info.Efforts = append(info.Efforts, level.Effort)
+				efforts = append(efforts, level.Effort)
 			}
 		}
 	} else if m.Capabilities.Effort != nil {
-		info.Efforts = *m.Capabilities.Effort
+		efforts = *m.Capabilities.Effort
+	} else if levels, ok := m.Capabilities.Reasoning.([]any); ok {
+		for _, level := range levels {
+			if effort, _ := level.(string); effort != "" {
+				efforts = append(efforts, effort)
+			}
+		}
 	}
+	return efforts
+}
+
+func (m listedModel) metadata() Model {
+	info := Model{ProviderWindow: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt), Released: m.released()}
+	info.Line, _ = m.Line.(string)
+	if rank, ok := m.Priority.(float64); ok && rank > 0 {
+		info.Rank = int(rank)
+	}
+	info.Hidden = m.Visibility == "hide" || m.Visibility == "none" || m.Lifecycle == "deprecated" || m.Lifecycle == "retired"
+	info.Efforts = m.efforts()
 	if m.Tiers != nil {
 		info.ServiceTiers = make([]string, 0, len(m.Tiers))
 		for _, tier := range m.Tiers {
@@ -125,9 +174,13 @@ type modelPage struct {
 	LastID          string        `json:"last_id"`
 }
 
-func (page modelPage) collect(models map[string]Model) {
+// collect adds the models of a page. writers: the list prices the words that a model writes, and has models of pictures too.
+func (page modelPage) collect(models map[string]Model, writers bool) {
 	for _, entries := range [][]listedModel{page.Data, page.Models, page.PublisherModels} {
 		for _, m := range entries {
+			if writers && m.WordPrice == nil {
+				continue
+			}
 			id := cmp.Or(m.ID, m.Slug)
 			if id == "" && m.Name != "" {
 				id = path.Base(m.Name)
@@ -187,7 +240,7 @@ func (c *Client) listModels(ctx context.Context, endpoint *url.URL, model string
 		if len(data) > limit || json.Unmarshal(data, &page) != nil || (page.Data == nil && page.Models == nil && page.PublisherModels == nil) {
 			return nil, errors.New("invalid model catalog page")
 		}
-		page.collect(models)
+		page.collect(models, c.auth.Provider == "xai")
 		query := endpoint.Query()
 		switch {
 		case page.Next != "":

@@ -52,8 +52,8 @@ func (env Env) validate(p Policy, executable string) error {
 		}
 		path = normalizedRoot(path)
 		for _, base := range writable {
-			if underRoot(path, base) || underRoot(base, path) {
-				return fmt.Errorf("ReadOnly path %q overlaps AllowWrite root %q", root, base)
+			if underRoot(path, base) {
+				return fmt.Errorf("ReadOnly path %q lies in AllowWrite root %q", root, base)
 			}
 		}
 	}

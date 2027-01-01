@@ -174,6 +174,9 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, []StreamPart, Progre
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	c.SandboxPending = l.pending == nil && l.exec != nil && l.exec.starting != nil
+	if now := l.answers(); now.Model != "" {
+		c.Answered = append(slices.DeleteFunc(c.Answered, func(t config.Target) bool { return t.Provider == now.Provider && t.Model == now.Model }), now)
+	}
 	pending := l.pending
 	if pending != nil && len(pending.Tasks) > 0 {
 		// Approval replaces the controls on the live specifications. Readers

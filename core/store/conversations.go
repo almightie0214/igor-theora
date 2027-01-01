@@ -37,7 +37,8 @@ type Conversation struct {
 	Planning bool `json:"planning,omitzero"`
 	// Side is a question on the side of the conversation it forked off, which only reads.
 	Side bool `json:"side,omitzero"`
-	// Model is the person's choice. Answered lists the models that answered here in order of their last turn.
+	// Model is the person's choice, which any account of its company may answer. Answered lists what did, by how it was
+	// reached, in order of the last turn of each. The engine adds what answers in the turn at work.
 	Model    config.ChatTarget `json:"model"`
 	Answered []config.Target   `json:"answered,omitempty"`
 	Dir      string            `json:"-"`

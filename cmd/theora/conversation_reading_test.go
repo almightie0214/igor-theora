@@ -200,7 +200,7 @@ func (c *sandboxChat) heldMeanwhile(looking chatProvider) {
 		c.sandboxSend("Meanwhile", testdir.CallReply("write", "path", outside, "content", "made"))
 		look := receive(c.t, looking, c.eventsCh, "look of the judge")
 		c.call("PUT", c.path+"/mode", mode, 200)
-		look.reply <- riskScores(0.1, 0.1, 0.1)
+		look.reply <- writeScores(0.1, 0.1, 0.1)
 		if mode["planning"] == nil {
 			c.sandboxAnswer(c.sandboxPending(), "deny")
 		}

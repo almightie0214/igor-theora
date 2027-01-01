@@ -54,7 +54,10 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 				return "", err
 			}
 			p := webPage{live: l, host: host, site: domain, read: &r}
-			tool = harness("fetch", lang.Say("같은 사이트의 글을 읽는다. offset은 글자 단위다."), map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
+			defer func() { l.leftover(p.drop()) }()
+			number := map[string]string{"type": "integer"}
+			tool = showing("fetch", lang.Say("같은 사이트의 글이나 PDF를 읽는다. offset은 글자 단위다. PDF는 앞 20쪽과 전체 쪽수를 주며, 다른 쪽은 start_page와 end_page로 고른다. 한 번에 20쪽까지다."),
+				map[string]any{"url": str, "offset": number, "start_page": number, "end_page": number}, []string{"url"}, p.fetch)
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)
 		if err != nil {

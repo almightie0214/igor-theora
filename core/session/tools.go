@@ -30,6 +30,7 @@ type Executor interface {
 	WriteFile(path string, data []byte) error
 	Search(path, pattern, glob string, around int) (*sandbox.SearchResult, error)
 	ReadLines(path string, first, last int) (string, bool, error)
+	ReadPages(path string, first, last int, limit int64) (sandbox.PDFPages, error)
 	EditMany(path string, edits []sandbox.Edit) error
 }
 
@@ -84,7 +85,7 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = editSchema.Schema()
 			case "patch":
 				properties[key] = patchSchema.Schema()
-			case "id", "section", "start_line", "end_line", "read_id":
+			case "id", "section", "start_line", "end_line", "start_page", "end_page", "read_id":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
@@ -107,6 +108,8 @@ type arguments struct {
 	background  bool
 	verify      bool
 	first, last int
+	firstPage   int
+	lastPage    int
 	edits       []sandbox.Replacement
 	readID      int
 	patch       []lineChange
@@ -149,7 +152,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		return a.setFlag(key, value)
 	case "context_lines":
 		return a.setContextLines(value)
-	case "start_line", "end_line", "edits", "read_id", "patch":
+	case "start_line", "end_line", "start_page", "end_page", "edits", "read_id", "patch":
 		return a.sourceOption(key, value)
 	case "id", "section":
 		return a.setIndex(key, value)
@@ -216,7 +219,7 @@ func (s *conversation) executeBuiltin(ctx context.Context, call codex.Item) (Too
 		result, err = s.stopBackground(a.id)
 		result = cmp.Or(result, "ok")
 	case "recall":
-		result, err = s.log.recall(a)
+		result, err = s.recall(a)
 	case "report":
 		var report *Report
 		report, err = a.report(s.Tools)

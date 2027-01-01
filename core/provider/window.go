@@ -188,7 +188,7 @@ func (pool *accounts) queryCatalog(ctx context.Context, catalog *Catalog, p code
 			lookupErr = failure
 			continue
 		}
-		_, err = save([]accountFile{f}, listed, nil)
+		_, err = save([]accountFile{f}, sized(p, listed), nil)
 		if errors.Is(err, ErrNoAccount) {
 			lookupErr = err
 			continue

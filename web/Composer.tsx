@@ -21,7 +21,7 @@ import { Jobs } from './Jobs'
 import { lookedAt, useLookedAt } from './looking'
 import { Permission } from './Permission'
 import { QuestionCard } from './Question'
-import { attachAll, hasWords, useDraft, type Draft, type DraftFile } from './draft'
+import { hasWords, useDraft, type Draft, type DraftFile } from './draft'
 import { Pick } from './Pick'
 import { PlanCard } from './Plan'
 import { BranchPick } from './BranchPick'
@@ -44,7 +44,7 @@ import type { Run } from './typing'
 import { PullRow, PullWindow, canPull } from './Pull'
 import { WaitingWords } from './WaitingWords'
 import { WordBox } from './WordBox'
-import { toast } from './Toast'
+import { toast, toastFailure } from './Toast'
 import { Dictation } from './Dictation'
 
 const PastWords = lazy(() => import('./PastWords'))
@@ -93,12 +93,11 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   /** What goes on in the conversation while the panel lies over it, and the way back to it. */
   standing?: Attention; unfold: () => void
 }) {
-  const {words, stash, error: draftError, sending: busy, start} = useDraft(draft, view?.rewind)
+  const {words, stash, arriving, error: draftError, sending: busy, start} = useDraft(draft, view?.rewind)
   const {text,files,comments} = words
   const filled = hasWords(words)
   const {send: sendKey, looking} = usePreferences()
   const [error,setError] = useState('')
-  const [reading,setReading] = useState(0)
   const [choosing,setChoosing] = useState(false)
   const [wide,setWide] = useState(false)
   const [modesOpen,setModesOpen] = useState(false)
@@ -133,6 +132,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const several = apart?.models, comparable = !view && !cli && !!branch
   const loose = (several ?? [model]).map(m => looseModel(models?.data?.models ?? [], m)).find(Boolean) ?? ''
   const unready = !view && (!newMode || !model && !several)
+  // Words sent now would leave without a file that is still on its way.
+  const held = unready || arriving.length > 0
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
@@ -140,23 +141,20 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
     if (value !== repo) draft.choose({apart: null})
     selectRepo(value); setChoosing(false); setError('')
   }
-  async function attachments(list: File[]) {
-    setReading(n => n+1)
-    const {kept,error} = await attachAll(list,draft.attach)
-    setReading(n => n-1)
-    setError(error)
-    draft.change({files: [...draft.read().words.files,...kept]})
-  }
+  const attachments = (list: File[]) => draft.attach(list, why => {
+    if (alive.current) setError(why)
+    else if (why) toastFailure(why)
+  })
   function attachWords(pasted: string) {
     const n = pasted.trimEnd().split(/\r\n?|\n/).length
     if (n <= longLines && pasted.length <= longLetters) return false
-    void attachments([new File([pasted], say('붙여 넣은 글 {n}줄', {n}))])
+    attachments([new File([pasted], say('붙여 넣은 글 {n}줄', {n}))])
     return true
   }
   const remove = (file: DraftFile) => {if (!busy) draft.change({files: files.filter(f => f !== file)})}
   async function send(how: '' | 'later' | 'stay' = '', at?: string) {
     if (command && text.slice(1).trim()) return runCommand()
-    if (unready || busy || modeBusy || reading || !filled) return
+    if (held || busy || modeBusy || !filled) return
     setError('')
     try {
       const seen = view && lookedAt(view.id)
@@ -267,7 +265,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   const sendLabel = command ? say('터미널에서 실행') : working ? say('바로 전달') : say('보내기')
   const wideLabel = wide ? say('입력창 되돌리기') : say('입력창 넓히기')
   const timed = filled && !command && !unready
-  const sendLater = (pressed: Element) => timed && openUnder(pressed,say('나중에 보내기'),sendTimes({later: working ? () => send('later') : undefined, free: several ? undefined : freeAgain(model,accounts), send: at => send('',at), pick: () => setTiming(true)}))
+  const sendLater = (pressed: Element) => timed && !held && openUnder(pressed,say('나중에 보내기'),sendTimes({later: working ? () => send('later') : undefined, free: several ? undefined : freeAgain(model,accounts), send: at => send('',at), pick: () => setTiming(true)}))
   const hold = useLongPress<HTMLButtonElement>(sendLater)
   const widen = () => {setWide(!wide); back()}, attach = () => {if (!busy) input.current?.click()}
   // Where the box is narrow this holds what has no room beside the model and the buttons that send.
@@ -287,16 +285,16 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       <IconButton name="trash" label={say('지우기')} disabled={busy} onClick={() => draft.drop(aside)}/></div>)}
     {view && <PullRow view={view}/>}
     {!!view?.waiting.length && <WaitingWords view={view} refresh={refresh} fail={setError} keep={draft.add}/>}
-    <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) void attachments(list)})}>
+    <div className={'cbox' + (command ? ' command' : '')} {...takesFiles(list => {if (!busy) attachments(list)})}>
     {menu.list}
     {view && <Looking conversation={view.id}/>}
     {!!comments.length && <div className="cchips" data-words={comments.some(c => ask?.kind !== 'plan' || !c.plan || c.sent) || undefined}>{comments.map((c,i) => <span className="cchip" key={i}>
       <button className="go" title={firstWords(commentLine(c)+'\n\n'+commentWords(c))} onClick={() => !c.sent && (c.path || c.canvas || c.plan) ? openComment(c) : setQuoted(c)}>{!c.path && !c.canvas && <Icon name={commentIcon(c)}/>}{c.path ? <code>{commentLine(c)}</code> : <b>{commentLine(c)}</b>}{!!(c.text || c.quote || c.page) && <span>· {oneLine(c.text || c.quote || c.page!.code)}</span>}</button>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => draft.change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}
-    <Attachments files={files} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
+    <Attachments files={files} arriving={arriving} link={draft.link} remove={remove} unfold={(file,words) => {remove(file); draft.add(words); back()}}/>
     {command && <Icon name="term"/>}<WordBox {...menu.input} value={text} command={command} skills={menu.skills} conversation={view?.id} aria-label={say('메시지')} readOnly={busy}
       placeholder={(touch || under) && ask?.kind === 'plan' ? say('고칠 것이 있으면 여기에') : touch || under ? view || cli ? say('메시지 · Task에 전할 말도 여기에') : say('설계, 질문, Task 등록') : hint(sendKey,view,ask?.id === folded ? null : ask)}
-      attach={list => void attachments(list)} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
+      attach={attachments} pasteWords={attachWords} onChange={e => {shown.current = null; menu.input.onChange(e)}}
       onBlur={() => {menu.input.onBlur(); draft.save()}} onKeyDown={type}/>
     <div className={'row' + (filled ? ' filled' : '') + (filled && stoppable ? ' crowded' : '')}><IconButton name="plus" className="more-ways" label={say('더 보기')} aria-haspopup="menu" onClick={e => more(e.currentTarget)}/>
       <span className="mode-now" aria-live="polite"><Pick label={say('권한 모드')} value={leaves[leave]} icon={leaveIcons[leave]} title={label(say('권한 모드'),'mode')} className="modes" disabled={locked} open={modesOpen} setOpen={setModesOpen}>
@@ -306,7 +304,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       {several ? <Comparing models={several} open={() => setPicking(true)} disabled={locked}/>
         : <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} compare={comparable ? () => setPicking(true) : undefined} save={value => void changeModel(value)} back={back}/>}
       <input type="file" hidden multiple ref={input}
-        onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
+        onChange={e => {attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>
       {view && (view.worktree ? <WorktreeButton view={view} branch={branch || view.worktree.branch}/> : branch && <BranchPick repo={view.folder} branch={branch} className="branch-now"/>)}
       {view && <ContextRing view={view}/>}
@@ -314,10 +312,10 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
       <IconButton name="clip" className="attach" label={say('파일 붙이기')} title={say('파일 붙이기 · 이미지, PDF, 텍스트')} onClick={attach}/>
       <Dictation disabled={locked} insert={words => { const before = draft.read().words.text; draft.type(before + (before && !/\s$/.test(before) ? ' ' : '') + words); back() }}/>
       {stoppable && <IconButton name="stop" label={say('응답 멈춤')} title={label(say('응답 멈춤'),'stop')} onClick={stop}/>}
-      {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} onClick={() => void send('later')}/>}
-      {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={unready} onClick={() => void send('stay')}/>}
-      {timed && <IconButton name="down" className="send-when" label={say('나중에 보내기')} aria-haspopup="menu" onClick={e => sendLater(e.currentTarget)}/>}
-      {(!working || filled) && <IconButton name="send" className="send" disabled={unready} label={sendLabel} title={label(sendLabel,'send')} onContextMenu={hold.contextMenu} onPointerDown={hold.start} onPointerMove={hold.move} onPointerUp={hold.cancel} onPointerCancel={hold.cancel}
+      {working && filled && !command && <IconButton name="later" label={say('끝나면 전달')} title={label(say('끝나면 전달'),'later')} disabled={held} onClick={() => void send('later')}/>}
+      {staying && filled && <IconButton name="keep" label={say('보내고 여기 남기')} title={label(say('보내고 여기 남기'),'stay')} disabled={held} onClick={() => void send('stay')}/>}
+      {timed && <IconButton name="down" className="send-when" label={say('나중에 보내기')} aria-haspopup="menu" disabled={held} onClick={e => sendLater(e.currentTarget)}/>}
+      {(!working || filled) && <IconButton name="send" className="send" disabled={held && !command} label={sendLabel} title={label(sendLabel,'send')} onContextMenu={hold.contextMenu} onPointerDown={hold.start} onPointerMove={hold.move} onPointerUp={hold.cancel} onPointerCancel={hold.cancel}
         onClick={() => {if (hold.suppressClick.current) hold.suppressClick.current = false; else void send()}}/>}
     </div></div></>
   const projectLine = <><div className={repo ? 'ctx-lines two' : 'ctx-lines'}><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
@@ -330,8 +328,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}
-    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} projects={projects} conversations={conversations}
-      words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
+    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} problem={Object.values(models.data.problems)[0]} repo={repo} projects={projects} conversations={conversations}
+      words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} navigate={navigate}/>}
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && (last?.error || defaults?.error) && <div role="alert">{last?.error || defaults?.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {picking && <CompareModels models={models?.data?.models ?? []} accounts={accounts} conversations={conversations} value={model} chosen={several} reads={leave === 'plan'} close={() => {setPicking(false); if (!touch) back()}}

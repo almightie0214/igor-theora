@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { accountName, roleName, subscriptionName, type Account, type AccountProvider, type UsageTotals } from './api'
+import { accountName, roleName, type Account, type AccountProvider, type UsageTotals } from './api'
+import { connectionOf } from './connection'
 import { csv } from './csv'
 import { IconButton } from './icons'
 import { useNow } from './Quota'
@@ -19,7 +20,7 @@ type Report = {rows: Row[]; total: UsageTotals; /** There once any model has a p
 const groupings = {provider: say('프로바이더'), model: say('모델#하나'), account: say('계정#하나'), role: say('역할'), owner: say('대화·Task'), date: say('날짜')} as const
 type Grouping = keyof typeof groupings
 const periods = [[say('오늘'), 1], [say('7일'), 7], [say('30일'), 30], [say('전체'), 0]] as const
-const kinds: Record<string, string> = {cli:'CLI', no_key: say('키 없음'), key: say('API 키'), service_account: say('서비스 계정')}
+const kinds: Record<string, string> = {no_key: say('키 없음'), key: say('API 키'), service_account: say('서비스 계정')}
 
 function Count({n}: {n: number}) {
   return <span title={n.toLocaleString()}>{compact(n)}</span>
@@ -54,17 +55,19 @@ export function Usage({project, version, providers, accounts}: {project: string;
   const result = useRead<Report>(read(by, start, day ? dayBefore(start!.getTime(), -1) : undefined), version)
   const bars = useRead<Report>(days > 1 ? read('date', first) : '', version)
   const report = result?.data
-  const providerName = (id = '') => providers.find(p => p.id === id)?.name || id
+  /** A provider and how it is reached, or what its account has for a key. */
+  function reached(id = '', kind = ''): [string, string] {
+    const p = providers.find(p => p.id === id)
+    return [p?.name || id, kinds[kind] ?? (p ? connectionOf(p) : '')]
+  }
   const today = dayKey(new Date(now))
   function name(r: Row): [string, string] {
     switch (by) {
-      case 'provider': return [providerName(r.key), '']
-      case 'model': return [r.key, providerName(r.provider)]
+      case 'provider': return reached(r.key)
+      case 'model': return [r.key, reached(r.provider).filter(Boolean).join(' · ')]
       case 'account': {
         const account = accounts.find(a => a.account === r.key && a.provider === r.provider)
-        const kind = account?.kind
-        const via = account && kind === 'subscription' ? say('{name} · 직접 연결', {name: subscriptionName(account.provider)}) : [providerName(r.provider), kind && kinds[kind]].filter(Boolean).join(' · ')
-        return [account ? accountName(account) : r.key, via]
+        return [account ? accountName(account) : r.key, reached(r.provider, account?.kind).filter(Boolean).join(' · ')]
       }
       case 'role': return [roleName(r.key), '']
       case 'owner': return [r.kind === 'task' ? [r.key, r.title].filter(Boolean).join(' ') : r.title || r.key, [!project && r.repo?.split(/[\\/]/).pop(), r.archived && say('보관됨')].filter(Boolean).join(' · ')]

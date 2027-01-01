@@ -57,6 +57,7 @@ func (l *live) permitPush(ctx context.Context, p Pending) (string, error) {
 		p.Summary += "\n" + lang.Say("외 %d개", more)
 	}
 	p.Request = fingerprint(p.Tool, address, out.Branch)
+	p.asks = lang.Say("커밋 %d개를 %s에 올려도 될까요?", out.Count, out.Place)
 	args, err := json.Marshal(map[string]any{"address": gitops.ShownAddress(address), "branch": out.Branch, "new_branch": out.New, "commits": titles})
 	if err != nil {
 		return "", err

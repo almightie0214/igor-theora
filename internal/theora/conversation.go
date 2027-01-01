@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,8 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 }
 
 func (a *consoleAPI) loadConversationRoles() error {
+	a.bindMu.Lock()
+	defer a.bindMu.Unlock()
 	roles, err := provider.Load(a.home, a.profile, io.Discard, a.providerClient, a.db)
 	// Typed nil roles must stay nil interfaces.
 	var reader, design session.Provider
@@ -62,7 +65,7 @@ func (a *consoleAPI) loadConversationRoles() error {
 	}
 	checker := judge.Checker{Home: a.home, Roles: roles, Unread: err, Problems: &a.judgeProblems}
 	a.conversations.SetProviders(chat, reader, design, checker, err)
-	a.rolesUnread = roles.Unread != nil
+	a.rolesUnread.Store(roles.Unread != nil)
 	return cmp.Or(err, roles.Unread)
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
@@ -352,15 +355,65 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 }
 func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
 	mode, model, err := a.conversations.Defaults(r.Context(), r.URL.Query().Get("project"))
-	if err == nil && model != nil {
-		if problem := a.checkChatModel(r.Context(), model); problem != nil {
-			if _, unavailable := problem.(*apiError); !unavailable {
-				return nil, problem
-			}
-			model = nil
-		}
+	if err == nil {
+		model, err = a.firstModel(r.Context(), model)
 	}
 	return map[string]any{"mode": mode, "model": model}, clientError(err)
+}
+
+// firstModel is the model that a new conversation begins with: the one used last or, once that is an earlier version, the
+// latest of its family. Without one it is the main model of the first company.
+func (a *consoleAPI) firstModel(ctx context.Context, last *config.ChatTarget) (*config.ChatTarget, error) {
+	c, err := a.readUsedModels(ctx, noLookup)
+	if err != nil {
+		return nil, err
+	}
+	auto, err := a.auto(ctx)
+	if err != nil {
+		return nil, err
+	}
+	candidates := c.inPlaceOf(last)
+	for _, company := range auto {
+		if company.Main.Model != "" {
+			t := company.Main
+			t.Effort = company.Talk
+			candidates = append(candidates, config.ChatTarget{Target: t, Endpoint: company.Endpoint})
+		}
+	}
+	for _, t := range candidates {
+		if c.checkChat(&t) == nil {
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+
+// inPlaceOf is the model that was used last, if it is still offered, and then the latest of its family.
+func (c *usedCatalog) inPlaceOf(last *config.ChatTarget) (candidates []config.ChatTarget) {
+	if last == nil {
+		return nil
+	}
+	at := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.Provider == last.Provider && m.Model == last.Model })
+	if at < 0 {
+		return nil
+	}
+	was := c.Models[at]
+	if was.Used {
+		candidates = append(candidates, *last)
+	}
+	for _, same := range []bool{true, false} { // the connection that was used before the others of the company
+		for _, m := range c.Models {
+			if (m.Provider == was.Provider) != same || m.Group != was.Group || m.Family != was.Family || !m.Used || m.Older {
+				continue
+			}
+			next := config.ChatTarget{Target: config.Target{Provider: m.Provider, Model: m.Model, Effort: provider.EffortNear(m.Efforts, last.Effort, m.Transport == "cli" || m.Endpoint != "")}, Endpoint: m.Endpoint}
+			if m.checkTier(last.ServiceTier) == nil {
+				next.ServiceTier = last.ServiceTier
+			}
+			candidates = append(candidates, next)
+		}
+	}
+	return candidates
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
 	list, err := a.conversations.Folders(r.URL.Query().Get("path"))
@@ -443,7 +496,9 @@ func (a *consoleAPI) conversationFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // attached writes an attachment under the type it was stored as, never one the browser guesses.
+// What a stored name holds never changes, so a browser that has it does not read it again.
 func attached(w http.ResponseWriter, mime string, data []byte) {
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))

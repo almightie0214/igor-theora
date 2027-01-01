@@ -34,7 +34,7 @@ function Stages({detail, open}: {detail: Detail; open: (piece: string) => void})
   return <><Strip detail={detail}/>{detail.pieces.length > 0 && <div className="stage-pieces">{detail.pieces.map(p => {
     const model = detail.sessions.findLast(s => s.piece === p.id && s.role === 'implementer')?.model
     return <button type="button" key={p.id} onClick={() => open(p.id)}><i className={'dot ' + pieceDot(p, live)}/><b>{pieceName(p.id)}</b><span className="tt">{unmarked(p.description)}</span>
-      {model && <small>{modelLabel(model, '')}</small>}<small>{pieceLabels[p.status] ?? p.status}</small></button>
+      {model && <small>{modelLabel(model)}</small>}<small>{pieceLabels[p.status] ?? p.status}</small></button>
   })}</div>}</>
 }
 

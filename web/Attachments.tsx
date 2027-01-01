@@ -1,4 +1,5 @@
 import type { DragEvent } from 'react'
+import type { Arriving } from './attach'
 import type { DraftFile } from './draft'
 import { FileChips } from './FileChips'
 import { ImageViewer } from './ImageViewer'
@@ -19,12 +20,16 @@ export const takesFiles = (take: (files: File[]) => void) => ({
   onDrop: (e: DragEvent) => {e.preventDefault(); if (!fromPage(e.dataTransfer)) take(Array.from(e.dataTransfer.files))},
 })
 
-/** Files attached to words not sent yet. */
-export function Attachments({files, link, remove, unfold}: {
-  files: DraftFile[]; link: (file: DraftFile) => string; remove: (file: DraftFile) => void; unfold?: (file: DraftFile, text: string) => void
+/** Files attached to words not sent yet, and after them those on their way to the server. */
+export function Attachments({files, arriving, link, remove, unfold}: {
+  files: DraftFile[]; arriving: Arriving[]; link: (file: DraftFile) => string; remove: (file: DraftFile) => void; unfold?: (file: DraftFile, text: string) => void
 }) {
-  const images = files.filter(isPicture), papers = files.filter(f => !isPicture(f))
-  const shown = (list: DraftFile[]) => list.map(f => ({name: f.name, url: link(f)}))
-  return <>{!!images.length && <ImageViewer images={shown(images)} remove={i => remove(images[i])}/>}
-    {!!papers.length && <FileChips files={shown(papers)} remove={i => remove(papers[i])} unfold={unfold && ((i, text) => unfold(papers[i], text))}/>}</>
+  const pictures = files.filter(isPicture), papers = files.filter(f => !isPicture(f))
+  const row = (there: DraftFile[], coming: Arriving[]) => ({
+    shown: [...there.map(f => ({name: f.name, url: link(f)})), ...coming.map(a => ({name: a.from.name, url: a.url, arriving: !a.file}))],
+    off: (i: number) => i < there.length ? remove(there[i]) : coming[i - there.length].stop(),
+  })
+  const images = row(pictures, arriving.filter(a => a.url)), chips = row(papers, arriving.filter(a => !a.url))
+  return <>{!!images.shown.length && <ImageViewer images={images.shown} remove={images.off}/>}
+    {!!chips.shown.length && <FileChips files={chips.shown} remove={chips.off} unfold={unfold && ((i, text) => unfold(papers[i], text))}/>}</>
 }

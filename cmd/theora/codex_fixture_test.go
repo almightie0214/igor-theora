@@ -169,7 +169,7 @@ func (a *fixtureAgent) codexPrompt(key string) {
 	turn["status"] = "completed"
 	var answer string
 	if a.role == "reader" {
-		a.codexReader(p["input"].([]any)[0].(wire)["text"].(string))
+		a.codexReader(p["input"].([]any)[0].(wire)["text"].(string), prompt)
 	} else if a.role != "assistant" {
 		a.codexTask()
 	} else {
@@ -188,8 +188,7 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 	}
 	switch {
 	case strings.Contains(prompt, "auto-patch"):
-		a.codexPatches()
-		return "patch verified"
+		return a.codexPatches(prompt)
 	case strings.Contains(prompt, "ask-card"):
 		a.codexCards()
 		return "approved"
@@ -222,6 +221,25 @@ func (a *fixtureAgent) codexReply(key, prompt string, turn wire) string {
 	return "answer from " + key
 }
 
+// codexPlan plays the turns about a PDF, which Codex does not take.
+func (a *fixtureAgent) codexPlan(prompt string) (answer string, ok bool) {
+	switch {
+	case strings.Contains(prompt, "plan-attached"):
+		insist(strings.Contains(prompt, "[첨부 파일] plan.pdf\\n모델 제공자가 이 PDF를 받지 않아"), prompt)
+		if !strings.Contains(prompt, "after-plan") {
+			a.codexTodo("ask for the plan as text")
+			return "plan missed", true
+		}
+		// Another thread gets all of the record.
+		insist(!a.resumed && strings.Contains(prompt, "first-message") && strings.Contains(prompt, "ask for the plan as text") && strings.Contains(prompt, "plan missed"), prompt)
+		if strings.Contains(prompt, "after-plan-again") {
+			return "plan still missed", true
+		}
+		return "plan remembered", true
+	}
+	return "", false
+}
+
 func (a *fixtureAgent) codexRecovered(key, prompt string) string {
 	insist(!a.resumed && key == codexID && a.model == "second", prompt)
 	for _, text := range []string{"first-message", "native evidence", "할 일 목록을 저장함", "resumed", "changed"} {
@@ -240,12 +258,19 @@ func (a *fixtureAgent) codexTodo(body string) {
 	insist(strings.Contains(out, "할 일 목록을 저장함"), out)
 }
 
-func (a *fixtureAgent) codexReader(text string) {
+func (a *fixtureAgent) codexReader(text, prompt string) {
 	var brief struct{ URL, Question string }
 	mustFixture(json.Unmarshal([]byte(text), &brief))
 	a.codexApproval("commandExecution", "native", "decline", wire{"command": "pwd"})
 	result := wire{"found": true, "title": "Codex evidence"}
-	if brief.URL != "" {
+	if strings.HasSuffix(brief.URL, "/plan.pdf") {
+		if !strings.Contains(prompt, "[도구 결과]") {
+			a.codexHost("fetch", wire{"url": brief.URL})
+			panic("the turn went on without the PDF")
+		}
+		insist(strings.Contains(prompt, "[첨부 파일] plan.pdf\\n모델 제공자가 이 PDF를 받지 않아"), prompt)
+		result = wire{"found": false, "items": []string{"Codex reads no PDF"}}
+	} else if brief.URL != "" {
 		insist(brief.Question == "Opening time?", brief)
 		a.tools("result", "fetch")
 		out := a.codexHost("fetch", wire{"url": brief.URL})
@@ -333,7 +358,7 @@ func (a *fixtureAgent) codexCards() {
 	a.codexApproval("commandExecution", "exec-2", "decline", wire{"command": "echo blocked"})
 }
 
-// codexCut plays the turns that a person cuts, by a stop or by words to be heard now.
+// codexCut plays the turns that a person cuts, by a stop or by words to be heard now, and those of codexPlan.
 func (a *fixtureAgent) codexCut(prompt string) (answer string, ok bool) {
 	switch {
 	case strings.Contains(prompt, "interrupt-now"):
@@ -344,7 +369,7 @@ func (a *fixtureAgent) codexCut(prompt string) (answer string, ok bool) {
 	case strings.Contains(prompt, "mid-command"):
 		a.codexCommand()
 	default:
-		return "", false
+		return a.codexPlan(prompt)
 	}
 	return "", true
 }

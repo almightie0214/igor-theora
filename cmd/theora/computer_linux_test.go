@@ -117,6 +117,9 @@ func (d *linuxDesk) active(program string) bool {
 	return string(state) == "active"
 }
 
+// ranApart has nothing to do, for each desktop here is of the test alone.
+func ranApart(*testing.T) bool { return false }
+
 func testDesks() map[string]func(*testing.T) testDesk {
 	return map[string]func(*testing.T) testDesk{"X11": x11Desk, "GNOME": gnomeDesk, "KDE": kdeDesk}
 }
@@ -132,7 +135,7 @@ func x11Desk(t *testing.T) testDesk {
 		t.Fatal(err)
 	}
 	t.Cleanup(conn.Close)
-	return testDesk{env: d.env, orange: true, begin: func(*sandboxChat) {}, end: func(*sandboxChat) {}, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
+	return testDesk{env: d.env, orange: true, front: true, begin: func(*sandboxChat) {}, end: func(*sandboxChat) {}, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
 		t.Helper()
 		title := d.show(program)
 		d.until("the person's window in front", func() bool { return d.active("person") })
@@ -205,7 +208,7 @@ func gnomeDesk(t *testing.T) testDesk {
 			t.Errorf("the link left %v, %v", left, err)
 		}
 	}
-	return testDesk{env: d.env, orange: true, begin: begin, end: end, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
+	return testDesk{env: d.env, orange: true, front: true, begin: begin, end: end, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
 		t.Helper()
 		d.show(program)
 		return 0
@@ -248,7 +251,7 @@ func kdeDesk(t *testing.T) testDesk {
 			t.Errorf("the link left %v", left)
 		}
 	}
-	return testDesk{env: d.env, orange: true, begin: begin, end: end, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
+	return testDesk{env: d.env, orange: true, front: true, begin: begin, end: end, inFront: func(int) bool { return d.active("fixture-desk") }, show: func(t *testing.T, program string) int {
 		t.Helper()
 		d.show(program)
 		d.until("the person's window in front", func() bool { return d.active("person") })

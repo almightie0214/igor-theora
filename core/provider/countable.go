@@ -52,7 +52,7 @@ func Reread(id string, tokens int, p config.Price) *big.Rat {
 // Messages decoder already requires cache creation counts for known input.
 func implicitCacheWrites(id string) bool {
 	switch id {
-	case "openai", "hive", "vertex", "gemini":
+	case "openai", "meta", "hive", "vertex", "gemini":
 		return true
 	}
 	return strings.HasPrefix(id, "custom:")

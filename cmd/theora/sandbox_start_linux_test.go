@@ -309,3 +309,8 @@ setInterval(()=>console.log("still writing"),50)`)
 		})
 	}
 }
+
+// A sandbox here reads what the person reads, and changes no permissions.
+func ownFolder(t *testing.T) string { return testdir.New(t) }
+
+func grantSecurity(*testing.T, string) string { return "" }

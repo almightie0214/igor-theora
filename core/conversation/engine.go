@@ -141,7 +141,7 @@ type live struct {
 	fileTurn      bool
 	judgeDenials  int
 	judgeChanged  bool
-	recovers      map[string]string // by the path of a file outside the project its contents that are not lost with it, see recoverable
+	beyond        outside // what was kept of other folders in the last turn that changed some
 	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
 	steps map[string]*Step
 	step  *Step
@@ -173,6 +173,7 @@ type live struct {
 	held            *heldTurn         // the turn that a schedule began, nil for a session with a person
 	under           bounds            // what the call at work was let run under
 	loose           string            // the agent that has the turn, when it runs commands of its own
+	running         config.Target     // the model of the agent CLI that has the turn
 	model           config.ChatTarget // guarded by Engine.mu
 	answered        codex.Destination // what answered last by that model's choice, guarded by Engine.mu
 	posted          bool

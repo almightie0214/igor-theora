@@ -12,8 +12,9 @@ import (
 )
 
 // Judges are the models that judge, in order: those the settings name or, while none of them has an account, a model of
-// each judge-only provider that has one and then the models of work, which are at it already. For a text to write, a
-// judge-only model counts as one without an account.
+// each judge-only provider that has one and then, for each model of work, the quick one of its company and that model
+// itself. What is judged so goes to no company that the work does not go to. For a text to write, a judge-only model
+// counts as one without an account.
 func (roles Roles) Judges(ctx context.Context, home string, work *Role, write bool) ([]config.Target, error) {
 	settings, err := ReadCheckedRoles(home)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -41,10 +42,7 @@ func (roles Roles) Judges(ctx context.Context, home string, work *Role, write bo
 			others = append(others, config.Target{Provider: p.ID, Model: p.Models[0]})
 		}
 	}
-	if work != nil {
-		others = append(others, work.targets...)
-	}
-	for _, t := range others {
+	for _, t := range append(others, roles.atHand(work)...) {
 		able, err := serving(t)
 		if err != nil {
 			return nil, err
@@ -63,6 +61,21 @@ func (roles Roles) Judges(ctx context.Context, home string, work *Role, write bo
 		judges = append(judges, t)
 	}
 	return judges, nil
+}
+
+// atHand has, for each model of work, the quick one of its company and the model itself.
+func (roles Roles) atHand(work *Role) (models []config.Target) {
+	if work == nil {
+		return nil
+	}
+	for _, t := range work.targets {
+		p, _ := roles.pool.providers.Find(t.Provider)
+		if quick := roles.auto.quick(p.Group()); quick.Model != "" && quick.Model != t.Model {
+			models = append(models, quick)
+		}
+		models = append(models, t)
+	}
+	return models
 }
 
 // Decision returns the response and the account that produced it. A rejected

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -63,6 +64,16 @@ func (s *Store) RequestContext(id string, first int) ([]RequestPart, error) {
  ORDER BY r.id`, func(r *sql.Rows, p *RequestPart) error {
 		return r.Scan(&p.Earlier, &p.ThisTurn, (*[]byte)(&p.Card), (*[]byte)(&p.Answer))
 	}, id, first)
+}
+
+// LastSaid is where the transcript has what the assistant said last, if it said anything since the person's last word.
+func (s *Store) LastSaid(id string) (offset int64, found bool, err error) {
+	err = s.db.QueryRow(`SELECT data->>'offset' FROM events WHERE conversation_id=?1 AND kind='turn' AND role='assistant'
+ AND id>(SELECT max(id) FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human') ORDER BY id DESC LIMIT 1`, id).Scan(&offset)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return offset, err == nil, err
 }
 
 // RecentWord is where a message of the person or the assistant is, or with a card what the person said to it.

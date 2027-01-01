@@ -1,11 +1,12 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { errorText, request, conversationEndpoint, startPath } from './api'
+import { arrived, attachAll, type Arriving } from './attach'
 import type { Target } from './ChatModel'
 import type { PanelComment } from './Code'
 import type { Mode } from './conversation'
 import { renamed } from './page'
 import { say } from './text'
-import { toast } from './Toast'
+import { toast, toastFailure } from './Toast'
 import { afterLogin, LoginRefused, unsaved } from './login'
 
 /** A file attached to words not sent yet. It went to the server when it was attached. */
@@ -24,21 +25,11 @@ export interface Apart { branch: string; changes: boolean; /** Each of these get
 export interface Unsent { id: number; text: string; attached: number; project: string; task?: string }
 interface Kept { input: Words & {id?: number}; stash: Aside[]; start?: Start }
 
-const maxBytes = 10*1024*1024
-/** Sends files to the server and tells which it kept and why it refused the others. */
-export async function attachAll(files: File[], post: (file: File) => Promise<DraftFile>) {
-  // The server refuses a larger file by breaking the upload off, and the browser would show only that.
-  const results = await Promise.allSettled(files.map(async file => {
-    if (file.size > maxBytes) throw new Error(say('{name} · 파일 하나는 10MiB까지 붙일 수 있습니다', {name: file.name}))
-    return post(file)
-  }))
-  return {kept: results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), error: results.flatMap(r => r.status === 'rejected' ? [errorText(r.reason)] : []).join('\n')}
-}
-
 const none: Words = {text: '', files: [], comments: []}
 const wordsOf = ({text, files, comments}: Words): Words => ({text, files, comments})
 export const hasWords = (w: Words) => !!w.text.trim() || w.files.length > 0 || w.comments.length > 0
 const joined = (a: Words, b: Words): Words => ({text: [a.text, b.text].filter(Boolean).join('\n'), files: [...a.files, ...b.files], comments: [...a.comments, ...b.comments]})
+const tellFailure = (why: string) => { if (why) toastFailure(why) }
 
 let made = 0
 /** The words in one conversation's message box, kept on the server so that a reload and another device find them. */
@@ -46,7 +37,7 @@ class Draft {
   /** Tells the boxes of new conversations apart while the page lives. */
   readonly key = 'new' + ++made
   /** What the person chose for a new conversation, or what the server kept. The rest follows the last conversation. */
-  private state = {words: none, stash: [] as Aside[], error: '', sending: false, start: {} as Partial<Start>}
+  private state = {words: none, stash: [] as Aside[], arriving: [] as Arriving[], error: '', sending: false, start: {} as Partial<Start>}
   private listeners = new Set<() => void>()
   private timer?: ReturnType<typeof setTimeout>
   /** Requests go one after another, so an older save never lands on a newer one. */
@@ -181,11 +172,7 @@ class Draft {
   /** Adds words after the ones in the box, with a file they are about. */
   add = (text: string, about?: File) => {
     this.change({text: [this.state.words.text.trimEnd(), text].filter(Boolean).join('\n')})
-    // Sending waits for the queue, so the words never leave without their file.
-    if (about) this.run(async () => {
-      const file = await this.attach(about)
-      this.change({files: [...this.state.words.files, file]})
-    })
+    if (about) this.attach([about], tellFailure)
   }
   /** Adds what the person picked in a drawing, in place of what they picked there before. Nothing takes it out again. */
   pick = (picture: string, event: number, text: string) => {
@@ -221,14 +208,22 @@ class Draft {
   /** Attaches files dropped on the conversation's row, after the words it already has. */
   take(files: File[]) {
     this.load()
-    this.run(async () => {
-      const {kept, error} = await attachAll(files, this.attach)
-      this.change({files: [...this.state.words.files, ...kept]})
-      if (error) toast(error)
-    })
+    void this.queue.then(() => this.attach(files, tellFailure))
   }
 
-  attach = (file: File) => request<DraftFile>(this.path + '/files?name=' + encodeURIComponent(file.name), file)
+  /** Shows files in the box at once and adds each to the words when the server has it. tell hears why it did not take the others. The box
+   * sends nothing while any is on its way: the words would leave without it. */
+  attach = (files: File[], tell: (why: string) => void) => {
+    const post = (file: File, signal: AbortSignal) => request<DraftFile>(this.path + '/files?name=' + encodeURIComponent(file.name), file, signal)
+    attachAll(files, post, edit => {
+      const {files, arriving} = arrived(edit(this.state.arriving))
+      this.set({arriving})
+      if (!files.length) return
+      this.change({files: [...this.state.words.files, ...files]})
+      // The person may have left the box meanwhile, which saved it without them.
+      this.save()
+    }, tell)
+  }
   link = (file: DraftFile) => this.path + '/files/' + file.stored
 
   /** Sends the words. The server takes them out of the box with the same step that records them.

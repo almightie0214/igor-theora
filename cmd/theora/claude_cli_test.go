@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -74,7 +75,7 @@ func TestClaudeCLIAssistant(t *testing.T) {
 		}
 	}
 	models := string(c.call("GET", "/api/models/used", nil, 200))
-	for _, word := range []string{`"model":"claude-sonnet-5-5"`, `"model":"claude-opus-5-5"`, `"model":"claude-haiku-5-5"`, `"transport":"cli","isolation":"theora-srt"`} {
+	for _, word := range []string{`"model":"claude-sonnet-5-5"`, `"model":"claude-opus-5-5"`, `"model":"claude-haiku-5-5"`, `"transport":"cli","subscription":true,"isolation":"theora-srt"`} {
 		if !strings.Contains(models, word) {
 			t.Fatal(models)
 		}
@@ -93,6 +94,43 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	if rows := c.call("GET", "/api/accounts", nil, 200); !bytes.Contains(rows, []byte("로그인 상태 확인 실패")) || bytes.Contains(rows, []byte(`"logged_in":true`)) {
 		t.Fatal(string(rows))
 	}
+}
+
+// Claude Code shows its model a PDF only in the input of a turn. So the turn begins again with one that the model read or that
+// the person sent while it worked. One that the API would not take, or that is too long for the model, leaves the record alone:
+// the turn goes on without it, those before it stay, and the person reads why.
+func TestClaudeCLIReadPDF(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	c := claudeConsole(t, home, profile, "")
+	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
+	repo := projectRepo(t)
+	for _, name := range []string{"plan.pdf", "long.pdf"} {
+		testdir.Write(t, filepath.Join(repo, name), string(testPDF(name)))
+	}
+	events := c.events(t.Context(), "")
+	path := c.createWithModel(repo, "read-plan", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
+	c.waitReply(events, path, "plan read")
+	send := func(text, name string) {
+		t.Helper()
+		c.call("POST", path+"/messages", wire{"text": text, "files": c.attach(path, codex.File{Name: name, Data: testPDF(name)})}, 200)
+	}
+	c.sendMessage(path, "ask-first")
+	waitConsole(t, events, "question card", func() bool { return c.view(path).Pending != nil })
+	send("sent-meanwhile", "sent.pdf")
+	c.waitReply(events, path, "sent plan read")
+	send("odd-attached", "odd.pdf")
+	c.waitReply(events, path, "odd plan missed")
+	c.sendMessage(path, "read-long")
+	c.waitReply(events, path, "long plan missed")
+	for name, why := range map[string]string{"odd.pdf": "could not be processed", "long.pdf": "Prompt is too long"} {
+		if !slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool {
+			return i.Kind == "notice" && strings.Contains(i.Text, "기록에서 뺌: PDF "+name+" ·") && strings.Contains(i.Text, why)
+		}) {
+			t.Errorf("no notice of %s", name)
+		}
+	}
+	checkClaudeClean(t, claudeHome(profile, claudeID))
 }
 
 func checkClaudeUsage(t *testing.T, c *testConsole) {
@@ -119,6 +157,10 @@ func TestClaudeCLIApprovalAndInterrupt(t *testing.T) {
 	order := c.turnOrder(path)
 	if card.Action != "write" || card.Target != "approved.txt" || !slices.Equal(order, []string{"checking", "tools", "asking", "permission"}) || c.streamText(path) != "" {
 		t.Fatal(card, order, c.streamText(path))
+	}
+	// The lists tell what answers while the first turn still goes on.
+	if got := c.answeredBy(path); !slices.Equal(got, []string{claudeID}) {
+		t.Fatal("what answers in the first turn: ", got)
 	}
 	chat.sandboxAnswer(card, "allow_once")
 	c.waitReply(events, path, "approved")
@@ -233,10 +275,14 @@ func TestCompanyAccountOrder(t *testing.T) {
 	path := c.createWithModel(projectRepo(t), "company-order first", "full", modelTarget("anthropic", "chat"))
 	c.waitReply(events, path, "direct reply")
 	// Claude Code takes any model ID of its company, so the model only the API lists runs on both.
+	type reached struct {
+		Transport    string
+		Subscription bool
+	}
 	var used struct {
 		Models []struct {
 			Provider, Model string
-			Via             []string
+			Via             []reached
 		}
 	}
 	if err := json.Unmarshal(c.call("POST", "/api/models/used/refresh", wire{}, 200), &used); err != nil {
@@ -244,11 +290,27 @@ func TestCompanyAccountOrder(t *testing.T) {
 	}
 	if i := slices.IndexFunc(used.Models, func(m struct {
 		Provider, Model string
-		Via             []string
+		Via             []reached
 	}) bool {
 		return m.Provider == "anthropic" && m.Model == "chat"
-	}); i < 0 || !slices.Equal(used.Models[i].Via, []string{"cli", "direct"}) {
+	}); i < 0 || !slices.Equal(used.Models[i].Via, []reached{{"cli", true}, {"direct", false}}) {
 		t.Fatal(used)
+	}
+	var known struct {
+		Providers []struct {
+			ID string
+			reached
+		}
+	}
+	if err := json.Unmarshal([]byte(rows), &known); err != nil {
+		t.Fatal(err)
+	}
+	ways := map[string]reached{}
+	for _, p := range known.Providers {
+		ways[p.ID] = p.reached
+	}
+	if ways[claudeID] != (reached{"cli", true}) || ways["claude"] != (reached{"direct", true}) || ways["anthropic"] != (reached{"direct", false}) {
+		t.Fatal("how each provider is reached: ", ways)
 	}
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{"anthropic"}}, 400)
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": []string{claudeID, "anthropic"}}, 200)
@@ -256,7 +318,29 @@ func TestCompanyAccountOrder(t *testing.T) {
 	c.waitReply(events, path, "direct reply")
 	next := c.createListedConversation(projectRepo(t), "company-order second", "full", modelTarget("anthropic", "chat"))
 	c.waitReply(events, next, "company claude-cli chat")
+	// Both have the model of the API list, and the lists tell what answered each of them.
+	for path, provider := range map[string]string{path: "anthropic", next: claudeID} {
+		if got := c.answeredBy(path); !slices.Equal(got, []string{provider}) {
+			t.Errorf("%s was answered by %v, want %s", path, got, provider)
+		}
+	}
 	c.call("DELETE", "/api/accounts/"+claudeID, nil, 200)
+}
+
+// answeredBy are the providers that the list of conversations says answered one of them.
+func (c *testConsole) answeredBy(path string) (providers []string) {
+	c.t.Helper()
+	var rows []conversation.ListEntry
+	c.get("/api/conversations", &rows)
+	for _, row := range rows {
+		if !strings.HasSuffix(path, "/"+row.ID) {
+			continue
+		}
+		for _, t := range row.Answered {
+			providers = append(providers, t.Provider)
+		}
+	}
+	return providers
 }
 
 func TestClaudeCLIAccountFallback(t *testing.T) {
@@ -362,8 +446,7 @@ func TestClaudeCLITask(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("login: %s %v", out, err)
 	}
-	role := []config.Target{modelTarget(claudeID, "claude-sonnet-5-5")}
-	writeSettings(t, home, config.Roles{Orchestrator: role, Implementer: role, Reviewer: role})
+	// Nobody chose a model, and no console was open to read the lists.
 	id := registerTask(t, home, profile, repo, "write edition.txt", "edition is approved")
 	run := taskRunner(t, home, profile, id, testdir.Fixed(testdir.Text("unexpected direct call")))
 	if err := run(t.Context()); err != nil {

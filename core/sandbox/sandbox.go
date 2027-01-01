@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +25,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
+// Policy grants reads on ReadOnly paths. Keep them out of AllowWrite roots, which may lie inside them.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
 	Stall                                                  time.Duration
@@ -107,6 +108,7 @@ type request struct {
 
 type response struct {
 	Search   *SearchResult `json:",omitempty"`
+	Pages    *PDFPages     `json:",omitempty"`
 	Finished uint64        `json:",omitzero"`
 	Printed  uint64        `json:",omitzero"` // the command whose output Data carries
 	ID       uint64
@@ -396,11 +398,15 @@ func (policy Policy) secretPaths(executable, dir, home string) ([]string, error)
 	if !filepath.IsAbs(home) {
 		return nil, lang.Errorf("user profile must be absolute: %q", home)
 	}
-	secrets := append([]string{}, policy.DenyRead...)
-	for _, name := range append(append(profileSecrets, ".codex", ".claude"), config.ProfileSecrets...) {
-		secrets = append(secrets, filepath.Join(home, filepath.FromSlash(name)))
+	return slices.Concat(policy.DenyRead, Secrets(home)), nil
+}
+
+// Secrets lists what no sandbox may read in a user profile.
+func Secrets(profile string) (paths []string) {
+	for _, name := range slices.Concat(profileSecrets, []string{".codex", ".claude"}, config.ProfileSecrets) {
+		paths = append(paths, filepath.Join(profile, filepath.FromSlash(name)))
 	}
-	return secrets, nil
+	return paths
 }
 
 // BeginClose includes the final background output transfer in shutdown monitoring.

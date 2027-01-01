@@ -5,6 +5,7 @@ import { conversationEndpoint, conversationPath, errorText, isRunning, panelPath
 import type { Attentions, Item } from './attention'
 import { Chat, type CardContent, type VisualActions } from './Chat'
 import { ChatError } from './ChatError'
+import { lastPut } from './Canvas'
 import { useChatModels } from './ChatModel'
 import type { Finding } from './ChatFind'
 import { commentKey, type PanelComment } from './Code'
@@ -144,7 +145,9 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   const defaultTask = useRef('')
   if (!tasks.some(t => t.id === defaultTask.current && !t.archived)) defaultTask.current = (tasks.find(isRunning) || tasks.findLast(t => !t.archived))?.id ?? ''
   const shells = useShells(conv, panel.open && (choosing || panel.shells.length > 0), version + '/' + terminalsVersion, panel.shells, lost)
-  const pages = usePages(conv, panel.open && (choosing || panel.pages), pagesVersion, closed => lost(item => closed.includes(readScreen(item).page)), page => follow(pagePath(conv, page), page.from))
+  // A page that the assistant handed over is one to look for also while the panel is shut.
+  const handed = view?.items.some(it => it.calls?.some(c => c.did === 'handover' && !c.status))
+  const pages = usePages(conv, handed || panel.open && (choosing || panel.pages), pagesVersion, closed => lost(item => closed.includes(readScreen(item).page)), page => follow(pagePath(conv, page), page.from))
   const models = useChatModels(around.version), barred = noQuestion(models, view)
   // One closed on another screen leaves this one too. One that was just asked can be missing from a list that was read before.
   const asked = view?.sides.map(({id}) => id).join(), last = useRef<string[]>(undefined)
@@ -156,9 +159,9 @@ export function Side({around, route, draft, pane, panel, repo, selectRepo, findi
   }, [asked])
   const [card, setCard] = useState<CardContent>()
   const todo = view?.todos.filter(t => t.status !== 'done').length ?? 0
-  const pr = useKnownPull(view?.folder ?? '')
+  const pr = useKnownPull(view?.folder ?? ''), wanting = pages?.pages.find(p => p.wants)
   const stance: Stance = {ready: !!view, here: !!view?.can_reveal, first: !conv ? route.id && route.path : defaultTask.current ? taskPath(defaultTask.current, conv) : view?.todos.length ? 'todos' : '',
-    waiting: view?.pending?.id, plan: waitingPlan(view), card: card && {id: card.id, title: card.title}, todo, pull: pr?.pull?.number ?? (pr?.new && 0), shells, pages: pages?.pages, sides: view?.sides ?? [], barred}
+    waiting: view?.pending?.id, due: waitingPlan(view) || wanting && pagePath(conv, wanting), put: lastPut(view), card: card && {id: card.id, title: card.title}, todo, pull: pr?.pull?.number ?? (pr?.new && 0), shells, pages: pages?.pages, sides: view?.sides ?? [], barred}
   const told = JSON.stringify(stance)
   useLayoutEffect(() => {
     tell(route.side, JSON.parse(told))

@@ -15,7 +15,7 @@ import (
 // Refused names the attachments a provider would not take. The session took them
 // out of its record, so no later request carries them.
 type Refused struct {
-	PDFs   []string // File names, in the order the person attached them.
+	PDFs   []string // File names, in the order they came.
 	Images int
 	Cause  error // The provider's rejection of the request that carried them.
 }
@@ -38,10 +38,15 @@ type refusal struct {
 	Images bool `json:"images,omitzero"`
 }
 
+func isPDF(f codex.File) bool { return f.Mime == codex.MimePDF }
+
+func holdsPDF(items []codex.Item) bool {
+	return slices.ContainsFunc(items, func(i codex.Item) bool { return slices.ContainsFunc(i.Files, isPDF) })
+}
+
 // strip returns the item without the refused kinds. A line in their place tells
-// the model what the person attached and that it never arrived.
+// the model what was attached and that it never arrived.
 func (k refusal) strip(item codex.Item, out *Refused) codex.Item {
-	isPDF := func(f codex.File) bool { return f.Mime == codex.MimePDF }
 	if k.PDF && slices.ContainsFunc(item.Files, isPDF) {
 		item.Files = slices.Clone(item.Files)
 		for i, f := range item.Files {
@@ -68,20 +73,22 @@ func (k refusal) stripAll(items []codex.Item, out *Refused) []codex.Item {
 }
 
 // Keep only the messages changed by an attachment refusal. Their original
-// wording is in the accepted request, also when compaction brings one back.
-func (s *conversation) keepStripped(k refusal, sent []codex.Item) {
+// wording is in the accepted request, also when compaction brings one back. The
+// request ends with the first asked items of the tail. An agent's calls while it
+// answered come after those.
+func (s *conversation) keepStripped(k refusal, sent []codex.Item, asked int) {
 	if s.log.stripped == nil {
 		s.log.stripped = make(map[int]codex.Item)
 	}
-	for i, id := range s.ids {
+	for i, id := range s.ids[:asked] {
 		item := s.tail[i]
-		if k.Images && len(item.Images) > 0 || k.PDF && slices.ContainsFunc(item.Files, func(f codex.File) bool { return f.Mime == codex.MimePDF }) {
-			s.tail[i] = sent[len(sent)-len(s.ids)+i]
+		if k.Images && len(item.Images) > 0 || k.PDF && slices.ContainsFunc(item.Files, isPDF) {
+			s.tail[i] = sent[len(sent)-asked+i]
 			s.log.stripped[id] = s.tail[i]
 		}
 	}
 	// The active instructions are the last items of memory, in ledger order.
-	at := len(sent) - len(s.ids)
+	at := len(sent) - asked
 	for _, d := range slices.Backward(s.compacted.Instructions) {
 		if d.Status == "유효" && at > 0 {
 			at--
@@ -94,6 +101,7 @@ func (s *conversation) keepStripped(k refusal, sent []codex.Item) {
 
 // attachmentRefused reports a provider turning the request itself down. An
 // overloaded or failing provider, a bad login and a full window are other answers.
+// A full window can still come of a PDF, which omissions tells.
 func attachmentRefused(err error) bool {
 	var rejected *codex.ErrRequestRejected
 	if !errors.As(err, &rejected) {
@@ -106,25 +114,52 @@ func attachmentRefused(err error) bool {
 	return false
 }
 
-// retryWithout resends a rejected request without its PDFs, then without its
-// pictures, then without both. They leave the record only when the provider takes
-// the request without them. Otherwise the record stays whole and the first
-// rejection stands.
+// omission is what a request goes without: the kinds, in the items from one of the tail on. From the first on, the
+// memory ahead of the tail goes without them too.
+type omission struct {
+	refusal
+	from int
+}
+
+// omissions are what a request its provider would not take is tried without, in turn. The PDFs that came since the last
+// answer go first where older ones were taken. A request too long for the model is so by what came since, and a picture
+// takes little of it.
+func (s *conversation) omissions(cause error) []omission {
+	pdf, newest := refusal{PDF: true}, min(s.recent, len(s.tail))
+	long := errors.Is(cause, codex.ErrContextOverflow)
+	var list []omission
+	if holdsPDF(s.tail[newest:]) && (long || holdsPDF(s.tail[:newest]) || holdsPDF(s.memory)) {
+		list = append(list, omission{pdf, newest})
+	}
+	if long {
+		return list
+	}
+	return append(list, omission{refusal: pdf}, omission{refusal: refusal{Images: true}}, omission{refusal: refusal{PDF: true, Images: true}})
+}
+
+// retryWithout resends a rejected request without what omissions says. What is left
+// out leaves the record only when the provider takes the request without it.
+// Otherwise the record stays whole and the first rejection stands.
 func (s *conversation) retryWithout(ctx context.Context, first codex.Response, firstIDs []int, cause error) (codex.Response, []int, error) {
 	tail, memory := s.tail, s.memory
-	for _, kinds := range []refusal{{PDF: true}, {Images: true}, {PDF: true, Images: true}} {
+	for _, kinds := range s.omissions(cause) {
 		out := Refused{Cause: cause}
-		s.tail, s.memory = kinds.stripAll(tail, &out), kinds.stripAll(memory, &out)
+		s.tail, s.memory = slices.Concat(tail[:kinds.from], kinds.stripAll(tail[kinds.from:], &out)), memory
+		if kinds.from == 0 {
+			s.memory = kinds.stripAll(memory, &out)
+		}
 		if (kinds.PDF && len(out.PDFs) == 0) || (kinds.Images && out.Images == 0) {
 			continue
 		}
-		req := s.modelRequest()
+		req, asked := s.modelRequest(), len(tail)
 		resp, err := s.call(ctx, req, s.runCLI)
+		// What an agent did while it answered stays, however it ended.
+		tail = slices.Concat(tail, s.tail[asked:])
 		if err == nil {
 			// The row precedes the reply, so a restart reads the record as the provider took it.
-			s.log.writeEntry(entry[any]{Source: "refused", Refusal: &kinds})
+			s.log.writeEntry(entry[any]{Source: "refused", Refusal: &kinds.refusal})
 			s.tail = tail
-			s.keepStripped(kinds, req.Items)
+			s.keepStripped(kinds.refusal, req.Items, asked)
 			s.record(Event{Refused: &out})
 		}
 		s.observe(resp, err, false)

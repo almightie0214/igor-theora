@@ -22,6 +22,10 @@ func verifyGrantTarget(string, string) (bool, error) {
 }
 
 func CheckVolumeWrite(string) error { return nil }
+
+// A sandbox on Linux reads what the person reads.
+func NeedsReadGrant(string) bool { return false }
+
 func directoryID(string) (string, error) {
 	return "", lang.Errorf("Windows에서만 사용할 수 있습니다")
 }

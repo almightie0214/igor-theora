@@ -50,6 +50,9 @@ func (a *consoleAPI) attentionChanged(changed map[string]conversation.AttentionC
 		if !c.News && c.Now != nil && c.Now.State == "wait" {
 			continue
 		}
+		a.mu.Lock()
+		delete(a.notices, id) // What was told of it waits no more. A new question may not be told yet.
+		a.mu.Unlock()
 		if stop := a.telling[id]; stop != nil {
 			stop()
 			delete(a.telling, id)

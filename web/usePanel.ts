@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useActions } from './actions'
 import { conversationEndpoint, panelPath, request } from './api'
+import type { Put } from './Canvas'
 import type { SideQuestion } from './conversation'
 import { findInTree } from './FileTree'
 import { readPage, settle } from './page'
@@ -25,8 +26,10 @@ export interface Stance {
   first: string
   /** The request that waits for an answer, and what of it the panel can show. */
   waiting?: string; card?: {id: string; title: string}
-  /** The address of a plan that waits for an answer. */
-  plan?: string
+  /** The address of what the person has to see to: a plan that waits for an answer, or a page that the assistant handed over. */
+  due?: string
+  /** What the assistant put on the canvas last, for the person to look at. */
+  put?: Put
   /** The steps left to do. */
   todo: number
   /** The number of the pull request of its branch, 0 while one can be made. */
@@ -62,9 +65,12 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   const cards = sides.flatMap(side => { const {card} = stances[side] ?? {}; return card ? [{...card, side, key: side + '#' + card.id}] : [] })
   const card = cards.find(({id, key}) => panel?.card === key || one && !phone && !dismissed.has(id))
+  // What the assistant put on the canvas of each conversation that was in sight, as far as it came here, and what of it stands in front by itself. `left`: the person
+  // closed that or turned to something else. It is never kept in the layout before they do, so the panel beside another conversation stays as they left it.
+  const [came, setCame] = useState<Record<string, {id: number; item: string; left?: boolean}>>({}), news = one && !phone && came[side]?.item || ''
   // Until the person opens or closes something, what belongs beside the one conversation is there by itself.
-  const own = panel?.open === undefined && one && (!phone || !conv) ? stances[side]?.first ?? '' : ''
-  const shown = own ? show(tab, {open: true, at: own, card: panel?.card}) : tab
+  const first = panel?.open === undefined && one && (!phone || !conv) ? stances[side]?.first ?? '' : ''
+  const own = [first, news].filter(Boolean), shown = own.reduce((tab, at) => show(tab, {open: true, at, card: panel?.card}), tab)
   useSyncExternalStore(onResize, tall)
   const under = !!shown.panel?.open, open = under || !!card, at = under ? shown.panel!.at : '', low = underOf(shown), items = itemsOf(shown).filter(item => item !== low)
   const inFront = under && !card && !zen
@@ -72,10 +78,12 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   /** The layout, where what opened by itself is kept like the rest: the person is about to change it, and going back shows it again. */
   function held() {
     const layout = readPage().layout!
-    if (!own || shownTab(layout) !== tab) return layout
+    if (!own.length || shownTab(layout) !== tab) return layout
     settle({...layout, tabs: layout.tabs.with(layout.at, shown)})
+    leave()
     return readPage().layout!
   }
+  function leave() { if (news) setCame(all => ({...all, [side]: {...all[side], item: '', left: true}})) }
   function turn(how: Partial<Look>) {
     move(change(held(), how))
     if (how.open || how.card) unhide()
@@ -224,7 +232,9 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     const layout = held(), items = shownTab(layout).panel?.items ?? [], within = !!document.activeElement?.closest('.panel')
     const shut = gone.filter(item => !readScreen(item).shell).map(item => ({address: addressFor(item, side), before: items[items.indexOf(item) + 1]})), asked = shut.filter(({address}) => readScreen(address).chat)
     remember(...shut)
-    settle(sweep(layout, item => gone.includes(item)))
+    const swept = sweep(layout, item => gone.includes(item))
+    // The person had the panel shut before this came by itself.
+    settle(panel?.open === false && news && gone.includes(news) ? change(swept, {open: false}) : swept)
     if (asked.length) toast(say('곁질문을 닫았습니다. 10분 뒤에 지웁니다'), async () => { for (const one of asked) await reopen(one) })
     if (within) focusPanel()
   }
@@ -241,13 +251,30 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     const i = items.indexOf(at)
     if (items.length) turn({open: true, at: items[i < 0 ? by < 0 ? items.length - 1 : 0 : (i + by + items.length) % items.length]})
   }
-  // A plan that waits comes to the front beside the one conversation, once: what the person puts there after it stays.
-  const [offered] = useState(() => new Set<string>()), plan = one && !phone ? stances[side]?.plan : ''
+  // What the person has to see to comes to the front beside the one conversation, once: what they put there after it stays.
+  const [offered] = useState(() => new Set<string>()), due = one && !phone ? stances[side]?.due ?? '' : ''
   useEffect(() => {
-    if (!plan || offered.has(plan)) return
-    offered.add(plan)
-    settle(change(readPage().layout!, {open: true, at: plan}))
-  }, [plan, offered])
+    // A page is still the same one when it goes elsewhere.
+    const what = readScreen(due).page || due, layout = readPage().layout!
+    if (!due || offered.has(what)) return
+    offered.add(what)
+    settle(change(news ? change(layout, {open: true, at: news}) : layout, {open: true, at: due}))
+    leave()
+  }, [due, offered])
+  // What the assistant puts on the canvas does too, until the person leaves it: then nothing more does before they say something again.
+  useEffect(() => {
+    const {ready, put} = stances[side] ?? {}, was = came[side]
+    if (!ready || was && (!put || put.id <= was.id)) return
+    const note = (item = '', left = false) => setCame(all => ({...all, [side]: {id: put?.id ?? 0, item, left}}))
+    // What was there before this window showed the conversation is news only to who has not seen it.
+    if (!put || !was && put.seen || !one || phone) return note(was?.item, was?.left)
+    if (was?.left && put.since <= was.id) return note('', true)
+    // It waits behind what the person uses or has to see to.
+    const {open, at: front = ''} = shownTab(readPage().layout!).panel ?? {}
+    if (!document.activeElement?.closest('.panel:not([inert])') && !(due && open && keyOf(front) === keyOf(due))) return note(put.item)
+    if (![low, ...items].some(item => keyOf(item) === keyOf(put.item))) settle(addItem(held(), put.item, front, false))
+    note(was?.item)
+  }, [side, stances, one, phone])
   // An answered request leaves nothing over the panel to come back to.
   useEffect(() => {
     const [of, id] = panel?.card?.split('#') ?? [], stance = of && stances[of]
@@ -262,7 +289,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
   }
   useActions(now ? {} : {
     question: conv && question,
-    panel: (conv || own || open || stances[side]?.first) && toggle,
+    panel: (conv || own.length > 0 || open || stances[side]?.first) && toggle,
     agents: view('agents'), changes: view('changes'), canvas: view('canvas'), todos: view('todos'), time: view('time'), pr: view('pr'), browser: conv && toPage,
     files: conv && (() => inFront && isFile(at) ? toggle() : openFiles()), findText: conv && openFiles,
     terminal: conv && toTerminal, toggleTerminal: conv && toTerminal, newTerminal: conv && (() => void openTerminal(true)),
@@ -286,7 +313,7 @@ export function usePanel({layout, now, phone, zen, plain, unhide, stances, prefe
     /** Puts in a page that one which is open here opened: in front if that one is in sight. One of the model stays behind. */
     follow(to: string, from?: string) {
       const {layout} = readPage(), {items = [], at: front, under, open} = layout ? shownTab(layout).panel ?? {} : {}, by = items.find(item => { const {page, own} = readScreen(item); return (page || own) === from })
-      if (by || from === 'model' && items.length) settle(addItem(held(), to, by ?? items.at(-1)!, !!by && !!open && (front === by || under === by)))
+      if (by || from === 'model' && items.length) settle(addItem(by ? held() : layout!, to, by ?? items.at(-1)!, !!by && !!open && (front === by || under === by)))
     },
     /** Puts one under what is in front, or back in front. */
     lower(item: string, down: boolean) {

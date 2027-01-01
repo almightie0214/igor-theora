@@ -3,8 +3,11 @@ package codex
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -58,26 +61,39 @@ func ChatOptions(base string) Options {
 	return Options{URL: base + "/chat/completions", ModelsURL: base + "/models", Encode: completionsBody, Decode: decodeCompletions, Limit: codexBodyLimit}
 }
 
-func CoralOptions() Options {
-	return Options{
-		URL:       "https://inference.coralbricks.ai/v1/responses",
-		ModelsURL: "https://inference.coralbricks.ai/v1/models",
-		QuotaURL:  "https://inference.coralbricks.ai/v1/quota",
-		Quota:     coralQuota,
-		Reject: func(status int, raw []byte, message string) error {
-			if status == http.StatusNotFound {
-				switch responseErrorCode(raw) {
-				case "model_not_accepted", "model_retired":
-					return &ErrModelUnsupported{Status: status, Body: message}
-				}
+// services are what Theora knows of a service beyond the format it is called in: how it tells that the credit ran out,
+// where it tells the balance, and what it wants in a request. A service is known by the host of its address, which is the
+// same whether Theora has a name for it or the person wrote it down.
+var services = map[string]func(o *Options, format string){
+	"inference.coralbricks.ai": coral,
+	"tokenharbor.ai":           tokenHarbor,
+	"api-cdn.thehive.ai":       hive,
+}
+
+// AtAddress adds to the options of a format what the service at the address does in its own way.
+func (o Options) AtAddress(base, format string) Options {
+	if address, err := url.Parse(base); err == nil {
+		if own := services[strings.ToLower(address.Hostname())]; own != nil {
+			own(&o, format)
+		}
+	}
+	return o
+}
+
+func coral(o *Options, format string) {
+	o.QuotaURL, o.Quota = "https://inference.coralbricks.ai/v1/quota", coralQuota
+	o.Reject = func(status int, raw []byte, message string) error {
+		if status == http.StatusNotFound {
+			switch responseErrorCode(raw) {
+			case "model_not_accepted", "model_retired":
+				return &ErrModelUnsupported{Status: status, Body: message}
 			}
-			return nil
-		},
-		Encode: func(req Request) ([]byte, error) { return responsesBody(req, "coral") },
-		Decode: decodeWithoutReasoning,
-		Limit: func(_ http.Header, body []byte) error {
-			return LimitCodeError(responseErrorCode(body))
-		},
+		}
+		return nil
+	}
+	if format == "responses" {
+		o.Encode = func(req Request) ([]byte, error) { return responsesBody(req, "coral") }
+		o.Decode = decodeWithoutReasoning
 	}
 }
 
@@ -87,40 +103,37 @@ func decodeWithoutReasoning(r io.Reader, stream Stream) (Response, error) {
 	return result, err
 }
 
-func TokenHarborOptions() Options {
-	return Options{
-		URL:       "https://tokenharbor.ai/v1/responses",
-		ModelsURL: "https://tokenharbor.ai/v1/models",
-		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "tokenharbor") },
-		Decode:    decodeWithoutReasoning,
-		Headers:   map[string]string{"x-th-confirm-spend": "true"},
-		Reject: func(status int, _ []byte, message string) error {
-			if status == http.StatusUnauthorized || status == http.StatusForbidden {
-				return nil
-			}
-			return &ErrCreditExhausted{Status: status, Body: message}
-		},
-		Limit: func(header http.Header, _ []byte) error {
-			if header.Get("Retry-After") != "" {
-				return nil
-			}
-			return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
-		},
+func tokenHarbor(o *Options, format string) {
+	o.Headers = maps.Clone(o.Headers)
+	if o.Headers == nil {
+		o.Headers = map[string]string{}
+	}
+	// It turns down a call that may take more than half of the balance unless the caller says yes to it.
+	o.Headers["x-th-confirm-spend"] = "true"
+	o.Reject = func(status int, _ []byte, message string) error {
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			return nil
+		}
+		return &ErrCreditExhausted{Status: status, Body: message}
+	}
+	o.Limit = func(header http.Header, _ []byte) error {
+		if header.Get("Retry-After") != "" {
+			return nil
+		}
+		return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
+	}
+	if format == "responses" {
+		o.Encode = func(req Request) ([]byte, error) { return responsesBody(req, "tokenharbor") }
+		o.Decode = decodeWithoutReasoning
 	}
 }
 
-func HiveOptions() Options {
-	return Options{
-		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
-		ModelsURL: "https://api-cdn.thehive.ai/api/v3/models",
-		Encode:    completionsBody,
-		Decode:    decodeCompletions,
-		Reject: func(status int, _ []byte, message string) error {
-			if status == http.StatusMethodNotAllowed {
-				return &ErrCreditExhausted{Status: status, Body: message}
-			}
-			return nil
-		},
+func hive(o *Options, _ string) {
+	o.Reject = func(status int, _ []byte, message string) error {
+		if status == http.StatusMethodNotAllowed {
+			return &ErrCreditExhausted{Status: status, Body: message}
+		}
+		return nil
 	}
 }
 
@@ -148,7 +161,7 @@ func VertexOptions() Options {
 func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",
-		ModelsURL:        "https://api.x.ai/v1/language-models",
+		ModelsURL:        "https://api.x.ai/v1/models", // that of language-models tells no context size
 		Limit:            codexBodyLimit,
 		QuotaFromHeaders: xaiQuotaHeaders,
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "xai") },

@@ -180,10 +180,11 @@ func TestCustomProviderConversationAddress(t *testing.T) {
 	})
 	c.stop()
 	c = startConsole(t, home, profile, server)
-	var defaults struct{ Model *config.Target }
+	// A new conversation begins at the address that there is now. What was said to the other one goes nowhere by itself.
+	var defaults struct{ Model *config.ChatTarget }
 	c.get("/api/conversations/defaults", &defaults)
-	if defaults.Model != nil {
-		t.Fatal("stale conversation default")
+	if m := defaults.Model; m == nil || m.Model != "chat" || m.Endpoint == "" || m.Endpoint == c.view(completed).Model.Endpoint {
+		t.Fatalf("first model at the new address: %+v", m)
 	}
 	for _, old := range []string{path, completed} {
 		if !bytes.Contains(c.call("POST", old+"/messages", map[string]string{"text": "next"}, 400), []byte("다시")) {

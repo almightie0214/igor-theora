@@ -36,8 +36,9 @@ type ToolResult struct {
 	Failed          bool
 	Text            string
 	End             Reason
-	InstructionFrom string // Set by the harness only when a sender actually supplied this output.
-	Picture         []byte // A JPEG that goes with the text.
+	InstructionFrom string      // Set by the harness only when a sender actually supplied this output.
+	Picture         []byte      // A JPEG that goes with the text.
+	PDF             *codex.File // One that goes with the text.
 }
 
 type HarnessTool struct {
@@ -188,7 +189,7 @@ func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]T
 				return nil, err
 			}
 			asks[i].Read = func(path string) (string, bool) {
-				text, err := s.read(e, path)
+				text, err := s.read(e, path, 0, 0)
 				if err != nil {
 					return "error: " + err.Error(), true
 				}
@@ -211,10 +212,8 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 				return ToolResult{Failed: true, Text: "error: " + lang.Say("invalid JSON arguments")}, nil, nil
 			}
 			output, err := s.runHarness(ctx, h, args)
-			if err == nil && output.Picture != nil {
-				if wrong := s.addImage(call.Name, "jpeg", output.Picture); wrong != nil {
-					output.Text += "\nerror: " + wrong.Error()
-				}
+			if err == nil {
+				s.addMedia(call.Name, &output)
 			}
 			return output, nil, err
 		}

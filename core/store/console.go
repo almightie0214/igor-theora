@@ -39,16 +39,16 @@ const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage 
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 
-const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
+var consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
  'model',(SELECT model FROM usage WHERE session_id=s.id ORDER BY rowid DESC LIMIT 1),'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
 
 const pieceRounds = `(SELECT json_group_array(round ORDER BY round) FROM piece_rounds WHERE task_id=p.task_id AND piece_id=p.id)`
 
-const pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',description,
+var pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',description,
  'usage',` + pieceTotals + `, 'usage_by_round',(SELECT json_group_object(round,json(total)) FROM
    (SELECT round,` + usageTotals + ` AS total FROM usage WHERE task_id=p.task_id AND piece_id=p.id GROUP BY round)), 'status',status`
 
-const consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
+var consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
  'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
  'last_command',(SELECT json_object('summary',summary)` + sessionEvents + `
  AND e.piece_id=p.id AND e.kind='function_call_output' AND

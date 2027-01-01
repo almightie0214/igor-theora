@@ -54,11 +54,11 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		if body.Key != "" || body.Service != nil {
 			return nil, &apiError{400, lang.Errorf("CLI 인증 정보는 공식 명령에서만 입력하세요")}
 		}
-		if err = provider.Login(r.Context(), dir, p, nil, nil); err != nil {
+		if err = provider.Join(a.home, dir, func() error { return provider.Login(r.Context(), dir, p, nil, nil) }); err != nil {
 			return nil, &apiError{400, lang.Errorf("%w · 터미널에서 theora login %s 실행", err, p.ID)}
 		}
 	} else {
-		err = provider.RegisterKey(r.Context(), dir, p, body.Key, body.Service)
+		err = provider.Join(a.home, dir, func() error { return provider.RegisterKey(r.Context(), dir, p, body.Key, body.Service) })
 	}
 	if errors.Is(err, provider.ErrEmptyKey) {
 		return nil, &apiError{400, err}
@@ -67,9 +67,15 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		return nil, &apiError{400, lang.Errorf("provider와 등록할 자격 정보를 확인하세요")}
 	}
 	if err == nil {
-		a.settingsChanged()
+		err = a.accountsChanged()
 	}
 	return map[string]bool{"ok": true}, err
+}
+
+// accountsChanged binds the roles again, which use what the accounts offer, and tells every screen.
+func (a *consoleAPI) accountsChanged() error {
+	defer a.settingsChanged()
+	return a.loadConversationRoles()
 }
 
 func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
@@ -125,7 +131,7 @@ func (a *consoleAPI) orderAccounts(r *http.Request) (any, error) {
 		return nil, &apiError{400, err}
 	}
 	if err == nil {
-		a.settingsChanged()
+		err = a.accountsChanged()
 	}
 	return map[string]bool{"ok": true}, err
 }
@@ -191,13 +197,18 @@ func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 
 func (a *consoleAPI) runLogin(ctx context.Context, dir string, device bool, login *accountLogin, ready chan<- loginView) {
 	defer login.cancel()
-	err := provider.LoginSubscription(ctx, dir, login.view.Provider, device, a.providerClient, func(url, code string) error {
-		a.loginMu.Lock()
-		defer a.loginMu.Unlock()
-		login.view.URL, login.view.Code = url, code
-		ready <- login.view
-		return ctx.Err()
+	err := provider.Join(a.home, dir, func() error {
+		return provider.LoginSubscription(ctx, dir, login.view.Provider, device, a.providerClient, func(url, code string) error {
+			a.loginMu.Lock()
+			defer a.loginMu.Unlock()
+			login.view.URL, login.view.Code = url, code
+			ready <- login.view
+			return ctx.Err()
+		})
 	})
+	if err == nil {
+		err = a.loadConversationRoles()
+	}
 	a.loginMu.Lock()
 	if err != nil && ctx.Err() == nil {
 		login.view.URL, login.view.Code = "", ""

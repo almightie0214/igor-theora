@@ -49,7 +49,7 @@ func (c *client) codexModels(models map[string]codex.Model) error {
 			NextCursor string
 			Data       []struct {
 				ID, Model                 string
-				Hidden                    bool
+				Hidden, IsDefault         bool
 				SupportedReasoningEfforts []struct{ ReasoningEffort string }
 				ServiceTiers              []struct{ ID string }
 			}
@@ -63,6 +63,9 @@ func (c *client) codexModels(models map[string]codex.Model) error {
 				continue
 			}
 			model := codex.Model{Efforts: []string{}, ServiceTiers: []string{}}
+			if m.IsDefault {
+				model.Rank = 1
+			}
 			for _, option := range m.SupportedReasoningEfforts {
 				if option.ReasoningEffort != "" {
 					model.Efforts = append(model.Efforts, option.ReasoningEffort)

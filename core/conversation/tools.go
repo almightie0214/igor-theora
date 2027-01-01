@@ -18,7 +18,16 @@ type toolArgs struct {
 }
 type toolFunc func(context.Context, toolArgs) (string, error)
 
+// harness is a tool that gives words alone.
 func harness(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (string, error)) session.HarnessTool {
+	return showing(name, description, properties, required, func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
+		text, err := run(ctx, raw)
+		return session.ToolResult{Text: text}, err
+	})
+}
+
+// showing is a tool that can also give a picture or a PDF.
+func showing(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (session.ToolResult, error)) session.HarnessTool {
 	spec, _ := json.Marshal(map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false})
 	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var fields map[string]json.RawMessage
@@ -39,11 +48,11 @@ func harness(name, description string, properties map[string]any, required []str
 		if err := ctx.Err(); err != nil {
 			return session.ToolResult{}, err
 		}
-		text, err := run(ctx, raw)
+		out, err := run(ctx, raw)
 		if err != nil {
 			return session.ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 		}
-		return session.ToolResult{Text: text}, nil
+		return out, nil
 	}}
 }
 func array(items any) map[string]any { return map[string]any{"type": "array", "items": items} }
@@ -82,7 +91,7 @@ func (l *live) tools() []session.HarnessTool {
 	}
 	ts = append(ts, l.workspaceTools()...)
 	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), append(l.browseTools(), l.computerTools()...)...)
-	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 자료를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
+	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 웹 페이지나 PDF를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
 }
 
 // visualTools draw in the chat and on the conversation's canvas. A drawing is HTML (SVG
@@ -115,7 +124,7 @@ func (l *live) visualTools() []session.HarnessTool {
 				}
 				return lang.Say("채팅에 그림을 보임"), nil
 			}),
-		harness("canvas_put", lang.Say("대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. width는 그 화면이 쓰일 폭(픽셀)이다. 예를 들어 PC 화면은 1280, 폰 화면은 390이다. 높이는 내용에 맞추고 자리는 겹치지 않게 잡으므로 주지 않는다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다."),
+		harness("canvas_put", lang.Say("대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. 사람이 PC에서 이 대화를 보면 패널이 열리며 그 화면이 보인다. 사람에게 보일 목업과 시안은 파일로 만들었어도 path로 여기에 넣는다. html 또는 path(html·svg·png 파일) 중 하나를 준다. width는 그 화면이 쓰일 폭(픽셀)이다. 예를 들어 PC 화면은 1280, 폰 화면은 390이다. 높이는 내용에 맞추고 자리는 겹치지 않게 잡으므로 주지 않는다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다."),
 			map[string]any{"name": str, "html": str, "path": str, "width": map[string]any{"type": "integer", "minimum": frameLeastW}}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err

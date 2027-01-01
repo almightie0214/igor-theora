@@ -618,8 +618,26 @@ func prepareGrantDirectory(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sid := user.User.Sid.String()
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;0x1301bf;;;AU)(A;OICI;FA;;;SY)")
+	openFolder(t, path, "AU", "0x1301bf")
+	return user.User.Sid.String()
+}
+
+// ownFolder makes a folder that only the person may read, as those in their profile are.
+func ownFolder(t *testing.T) string {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := testdir.New(t)
+	openFolder(t, dir, user.User.Sid.String(), "FA")
+	return dir
+}
+
+// openFolder leaves a folder and what is made in it to one account or group and to the system.
+func openFolder(t *testing.T, path, who, rights string) {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;" + rights + ";;;" + who + ")(A;OICI;FA;;;SY)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +648,6 @@ func prepareGrantDirectory(t *testing.T, path string) string {
 	if err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
 		t.Fatal(err)
 	}
-	return sid
 }
 
 // A repository is kept by conversations, independently of which worker

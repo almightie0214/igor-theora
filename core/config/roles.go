@@ -7,6 +7,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -37,7 +38,10 @@ type Thresholds struct {
 }
 
 type Roles struct {
-	Assistant    []Target `json:"assistant"`
+	Assistant []Target `json:"assistant"`
+	// Alone says that the person took out every model that would take a conversation over. Where nobody chose any yet the list
+	// is empty too, and Theora fills it.
+	Alone        bool     `json:"alone,omitempty"`
 	Orchestrator []Target `json:"orchestrator"`
 	Implementer  []Target `json:"implementer"`
 	Reviewer     []Target `json:"reviewer"`
@@ -87,7 +91,16 @@ func SaveUnusedModels(home string, models []ModelName) error {
 	return saveSetting(home, "unused_models", models)
 }
 
+// settingsMu is held from reading theora.json to writing it, for what does not change is written back as it was read.
+var settingsMu sync.Mutex
+
 func saveSetting(home, key string, value any) error {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	return writeSetting(home, key, value)
+}
+
+func writeSetting(home, key string, value any) error {
 	dir := filepath.Join(home, "config")
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err

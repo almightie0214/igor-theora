@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -130,6 +132,12 @@ func (s *claudeStream) assistant(p claudePacket) error {
 	s.usage.Merge(msg.Usage)
 	if len(p.Error) > 0 && string(p.Error) != "null" {
 		s.problem = s.failure(string(p.Error))
+		for _, b := range msg.Content {
+			// Claude Code goes on without an attachment the API would not take. End there: the record has to tell of it.
+			if strings.Contains(b.Text, "in the conversation could not be processed") {
+				return &codex.ErrRequestRejected{Status: http.StatusBadRequest, Body: b.Text}
+			}
+		}
 	}
 	for _, b := range msg.Content {
 		if err := s.block(b, false); err != nil {
@@ -247,6 +255,10 @@ func (s *claudeStream) failure(msg string) error {
 	lower := strings.ToLower(msg)
 	status := failureStatus(0, lower)
 	switch {
+	case strings.Contains(lower, "prompt is too long"):
+		return fmt.Errorf("%w: %s", codex.ErrContextOverflow, msg)
+	case strings.Contains(lower, "request too large"):
+		return &codex.ErrRequestRejected{Status: http.StatusRequestEntityTooLarge, Body: msg}
 	case strings.Contains(lower, "authentication_failed"), strings.Contains(lower, "authentication_error"), strings.Contains(lower, "not logged in"), strings.Contains(lower, "unauthorized"), strings.Contains(lower, "invalid api key"), status == 401:
 		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("Claude Code 로그인이 필요합니다")}
 	case strings.Contains(lower, "rate_limit"), strings.Contains(lower, "rate limit"), status == 429, strings.Contains(lower, "too many requests"), strings.Contains(lower, "quota"), strings.Contains(lower, "hit your limit"), strings.Contains(lower, "usage limit"):

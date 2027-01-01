@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -10,7 +11,7 @@ import (
 )
 
 func sourceRead() tool {
-	return tool{"read", lang.Say("Read text or view a PNG, JPEG, GIF or WebP image. For numbered lines use inclusive start_line and/or end_line (1-based, up to 600 lines, 48 KiB)."), []string{"path"}, []string{"start_line", "end_line"}}
+	return tool{"read", lang.Say("Read text, or view a PNG, JPEG, GIF or WebP image or a PDF. For numbered lines of text use inclusive start_line and/or end_line (1-based, up to 600 lines, 48 KiB). A PDF gives its first 20 pages and how many it has; for others use inclusive start_page and/or end_page (1-based, up to 20 pages)."), []string{"path"}, []string{"start_line", "end_line", "start_page", "end_page"}}
 }
 
 func searchSource() tool {
@@ -41,16 +42,9 @@ func (a *arguments) sourceOption(key string, data json.RawMessage) error {
 		}
 		return nil
 	}
-	var n int
-	if json.Unmarshal(data, &n) != nil || n <= 0 {
+	n := map[string]*int{"read_id": &a.readID, "start_line": &a.first, "end_line": &a.last, "start_page": &a.firstPage, "end_page": &a.lastPage}[key]
+	if json.Unmarshal(data, n) != nil || *n <= 0 {
 		return lang.Errorf("%s must be a positive integer", key)
-	}
-	if key == "read_id" {
-		a.readID = n
-	} else if key == "start_line" {
-		a.first = n
-	} else {
-		a.last = n
 	}
 	return nil
 }
@@ -64,7 +58,7 @@ func (s *conversation) workerTool(ctx context.Context, e Executor, name string, 
 		return "ok", e.WriteFile(path, []byte(a.text["content"]))
 	case "read":
 		if a.first == 0 && a.last == 0 {
-			return s.read(e, path)
+			return s.read(e, path, a.firstPage, a.lastPage)
 		}
 		return s.readRange(e, path, a)
 	case "edit":
@@ -86,6 +80,9 @@ func (s *conversation) workerTool(ctx context.Context, e Executor, name string, 
 func (s *conversation) readRange(e Executor, path string, a arguments) (string, error) {
 	if a.last > 0 && a.last < a.first {
 		return "", lang.Errorf("end_line precedes start_line")
+	}
+	if strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return "", lang.Errorf("PDF는 줄이 아니라 start_page와 end_page로 고른다")
 	}
 	text, cut, err := e.ReadLines(path, max(1, a.first), a.last)
 	if err == nil && text != "" {

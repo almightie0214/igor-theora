@@ -32,6 +32,8 @@
 .ntable .nr:is(.open, .picked) { background: var(--sel) }
 .ntable .nm { max-width: 260px; color: var(--ink) }
 .ntable .nm.under { padding-left: 28px }
+/* One that several models answered leaves the room to the lines of the others. */
+.ntable .by { max-width: 300px }
 .ntable .nm > div { display: flex; align-items: center }
 .ntable .nm :is(.dot, .bang) { margin-right: 8px }
 .ntable .says { max-width: 0; width: 40%; color: var(--muted) }
@@ -99,5 +101,5 @@ button.nmb:hover { text-decoration: underline; text-underline-offset: 3px }
   .iopen { padding: 4px 4px 12px 15px }
   .reply textarea, .newwork input { min-height: 44px }
   .reply textarea { padding-block: 12px }
-  .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px }
 }
+@media (pointer: coarse), (max-width: 759.98px) { .frame :is(.newwork, .reply) .ib.send { width: 44px; height: 44px } }

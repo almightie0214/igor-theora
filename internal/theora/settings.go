@@ -25,7 +25,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists := map[string][]config.Target{}
+	lists := map[string]any{"alone": roles.Alone}
 	for name, list := range roles.All() {
 		if list == nil {
 			list = []config.Target{}
@@ -64,7 +64,29 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
+	filled, err := a.openRoles(r.Context(), roles)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"roles": lists, "auto": filled, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
+}
+
+// openRoles has what the roles that the person left open use now. Who judges depends on the model at work, so it is not here.
+func (a *consoleAPI) openRoles(ctx context.Context, roles config.Roles) (map[string][]config.Target, error) {
+	auto, err := a.auto(ctx)
+	if err != nil {
+		return nil, err
+	}
+	open, filled := map[string]bool{}, map[string][]config.Target{}
+	for name, list := range roles.All() {
+		open[name] = len(list) == 0
+	}
+	for name, list := range auto.Fill(roles).All() {
+		if open[name] && len(list) > 0 {
+			filled[name] = list
+		}
+	}
+	return filled, nil
 }
 
 // skippedTargets names, per role and provider/model, the targets a settings file gives an
@@ -112,6 +134,7 @@ func (a *consoleAPI) changeRoles(ctx context.Context, change func(*config.Roles)
 	if err := change(&roles); err != nil {
 		return err
 	}
+	roles.Alone = roles.Alone && len(roles.Assistant) == 0
 	registry, err := provider.Providers(a.home)
 	if err != nil {
 		return err

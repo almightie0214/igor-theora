@@ -220,6 +220,15 @@ func (w *Worker) Search(path, pattern, glob string, around int) (*SearchResult, 
 	return res.Search, err
 }
 
+// ReadPages gives pages of a PDF that take no more bytes than limit, the first ones where none are named.
+func (w *Worker) ReadPages(path string, first, last int, limit int64) (PDFPages, error) {
+	res, err := w.call(request{Op: "pages", Path: path, First: first, Last: last, Limit: limit})
+	if err != nil {
+		return PDFPages{}, err
+	}
+	return *res.Pages, nil
+}
+
 func (w *Worker) ReadLines(path string, first, last int) (string, bool, error) {
 	res, err := w.call(request{Op: "lines", Path: path, First: first, Last: last})
 	return string(res.Data), res.Truncated, err

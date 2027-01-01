@@ -36,7 +36,7 @@ type entry[T any] struct {
 	Instruction      string           `json:"instruction,omitempty"`
 	Usage            string           `json:"usage,omitempty"`
 	Item             T                `json:"item,omitempty"`
-	Image            *codex.Item      `json:"image,omitempty"`
+	Media            *codex.Item      `json:"image,omitempty"` // the pictures and PDFs a tool gave, under the name from when it gave only pictures
 	Segment          *segment         `json:"segment,omitempty"`
 	Refusal          *refusal         `json:"refusal,omitempty"`
 	Rewind           *rewound         `json:"rewind,omitempty"`

@@ -21,7 +21,7 @@ type toolRun struct {
 	report *Report
 	err    error
 	work   *WorkFact
-	image  *codex.Item
+	media  *codex.Item
 	change *linediff.Change
 	timing *toolTiming
 	cut    bool // nobody waited for its end
@@ -96,6 +96,8 @@ func (s *conversation) nextBatch(ctx context.Context, calls []codex.Item, incomp
 			batch[i].result, batch[i].cut = unheard(), true
 		}
 	}
+	// A shell command that only prints files was read while it was judged, with the pictures and PDFs among them.
+	batch[0].media, s.toolMedia = s.toolMedia, nil
 	if len(batch) == 1 {
 		batch[0].run(ctx, s, calls[0])
 		return batch
@@ -118,6 +120,6 @@ func (r *toolRun) run(ctx context.Context, s *conversation, call codex.Item) {
 	r.timing = &toolTiming{Start: time.Now().UTC()}
 	r.result, r.report, r.err = s.execute(ctx, call)
 	r.timing.End = time.Now().UTC()
-	r.work, r.image, r.change = s.work, s.toolImage, s.change
+	r.work, r.media, r.change = s.work, s.toolMedia, s.change
 	s.change = nil
 }

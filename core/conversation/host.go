@@ -75,6 +75,13 @@ func (x *executor) FormatOutput(data []byte) ([]byte, error) {
 	return x.host.FormatOutput(data)
 }
 
+func (x *executor) ReadPages(path string, first, last int, limit int64) (sandbox.PDFPages, error) {
+	if err := x.ensureHost(x.callCtx); err != nil {
+		return sandbox.PDFPages{}, err
+	}
+	return x.host.ReadPages(path, first, last, limit)
+}
+
 func (x *executor) ReadLines(path string, first, last int) (string, bool, error) {
 	if err := x.ensureHost(x.callCtx); err != nil {
 		return "", false, err

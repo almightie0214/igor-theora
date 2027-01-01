@@ -19,6 +19,10 @@ type turnFile struct {
 	Mode    os.FileMode `json:"mode"`
 	Link    string      `json:"link,omitempty"`
 	Missing bool        `json:"missing,omitzero"`
+	// Blob names the content in the store of the turns, in place of Data and Link. Left is for a file that the backup of the
+	// turn leaves out: what the conversation made of it, by contentName.
+	Blob string  `json:"blob,omitempty"`
+	Left *string `json:"left,omitempty"`
 }
 
 func fileTurnPath(dir, name string) string {
@@ -84,7 +88,6 @@ func (x *executor) writeTurnFile(path string, create bool, write func(string) er
 			return err
 		}
 	}
-	write = l.remembering(write)
 	if !l.fileTurn {
 		return write(path)
 	}

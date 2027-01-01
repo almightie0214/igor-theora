@@ -30,7 +30,7 @@ func turnPath(dir, name string) string {
 func backupsNamed(dir, name string) (list []backup, err error) {
 	seq, _ := strconv.Atoi(name)
 	for _, files := range []bool{true, false} {
-		b := backup{name, seq, files}
+		b := backup{name: name, seq: seq, files: files}
 		if _, err := os.Stat(b.path(dir)); err == nil {
 			list = append(list, b)
 		} else if !errors.Is(err, os.ErrNotExist) {

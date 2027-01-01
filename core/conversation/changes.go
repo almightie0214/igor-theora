@@ -31,13 +31,31 @@ type backup struct {
 	name  string // the number of the turn, or u and that of the copy
 	seq   int    // of the turn; 0 for a copy
 	files bool   // turns/<name>.files.json, otherwise a Git snapshot turns/<name>.json
+	// outside is for turns/<name>.outside.json, which has files too: those that the other backup of the turn does not hold.
+	outside bool
 }
 
 func (b backup) path(dir string) string {
-	if b.files {
+	switch {
+	case b.outside:
+		return outsidePath(dir, b.name)
+	case b.files:
 		return fileTurnPath(dir, b.name)
 	}
 	return turnPath(dir, b.name)
+}
+
+// backupOf reads what the name of a file says that holds one.
+func backupOf(file string) (b backup, ok bool) {
+	if b.name, b.outside = strings.CutSuffix(file, ".outside.json"); b.outside {
+		b.files = true
+	} else if b.name, b.files = strings.CutSuffix(file, ".files.json"); !b.files {
+		if b.name, ok = strings.CutSuffix(file, ".json"); !ok {
+			return b, false
+		}
+	}
+	b.seq, _ = strconv.Atoi(b.name)
+	return b, true
 }
 
 func backups(dir string) ([]backup, error) {
@@ -50,20 +68,11 @@ func backups(dir string) ([]backup, error) {
 	}
 	var list []backup
 	for _, e := range entries {
-		name, files := strings.CutSuffix(e.Name(), ".files.json")
-		if !files {
-			var ok bool
-			if name, ok = strings.CutSuffix(name, ".json"); !ok {
-				continue
-			}
+		if b, ok := backupOf(e.Name()); ok && b.seq > 0 {
+			list = append(list, b)
 		}
-		seq, err := strconv.Atoi(name)
-		if err != nil || seq < 1 {
-			continue
-		}
-		list = append(list, backup{name, seq, files})
 	}
-	slices.SortFunc(list, func(a, b backup) int { return a.seq - b.seq })
+	slices.SortStableFunc(list, func(a, b backup) int { return a.seq - b.seq })
 	return list, nil
 }
 
@@ -80,6 +89,7 @@ func turnStarts(dir string, words []store.HumanWordOutline) ([]TurnStart, error)
 	for _, b := range list {
 		if at, ok := times[b.seq]; ok { // The person did not go back over it.
 			out = append(out, TurnStart{b.seq, at})
+			delete(times, b.seq) // It may have two.
 		}
 	}
 	return out, nil
@@ -285,7 +295,9 @@ func (e *Engine) turnDifference(c store.Conversation, kind, name string) (differ
 		if err != nil || d.i < 0 {
 			return nil, os.ErrNotExist
 		}
-		d.j = d.i + 1
+		if d.j = slices.IndexFunc(list, func(b backup) bool { return b.seq > seq }); d.j < 0 {
+			d.j = len(list)
+		}
 	}
 	return d, nil
 }
@@ -303,7 +315,7 @@ func (d *turnChanges) read(ctx context.Context, path string, limit int64) (paths
 	if len(d.list) == 0 {
 		return nil, nil, nil, nil, nil
 	}
-	cmpr, err := d.e.compare(ctx, d.c, d.list, d.i, d.j, path)
+	cmpr, err := d.e.compare(ctx, d.c, d.list, d.i, d.j, path, d.back)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}

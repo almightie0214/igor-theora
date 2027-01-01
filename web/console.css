@@ -167,11 +167,11 @@ option{background:var(--raised);color:var(--ink)}
 .steps{display:grid;gap:2px;margin-top:14px}
 .step{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:13px;text-align:left;white-space:nowrap;cursor:pointer}
 .step:hover{background:var(--hover)}
-.step .no{width:20px;height:20px;flex:none;display:grid;place-items:center;border:1.5px solid var(--line-strong);border-radius:50%;font-size:11px;color:var(--soft)}
-.step small{margin-left:auto;white-space:normal;text-align:right;color:var(--muted);font-size:12px}
-.step.done{color:var(--muted)}
-.step.done .no{border-color:transparent;background:color-mix(in oklab,var(--ok) var(--tint),transparent);color:var(--ok)}
-.step .no svg{width:12px;height:12px}
+.step{border:1px solid var(--line);padding:10px 12px}
+.step span{flex:1;min-width:0;white-space:normal}
+.step b{display:block;font-weight:500}
+.step small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.step svg.i{color:var(--muted)}
 .ideas,.recents{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
 .ideas button{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--soft);font-size:13px;line-height:1.45;text-align:left;cursor:pointer}
 .ideas button:hover{background:var(--hover);color:var(--ink)}

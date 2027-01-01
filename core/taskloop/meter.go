@@ -251,7 +251,7 @@ func (b *budget) recoverCall(ctx context.Context, opts Options, id string, call 
 		next.Unpriced = true
 		return b.persist(next)
 	}
-	if err := opts.configure(); err != nil {
+	if err := opts.configure(ctx); err != nil {
 		return err
 	}
 	u, found, err := opts.roles.LookupUsage(ctx, call.Destination, call.ResponseID)

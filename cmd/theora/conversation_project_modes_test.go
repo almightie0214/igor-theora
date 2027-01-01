@@ -85,7 +85,7 @@ func TestConversationModeStaysInItsProject(t *testing.T) {
 		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: other.Provider, Model: other.Model}}, "used": used}, 200)
 	}
 	toggle(false)
-	defaults(otherRepo, "auto", nil)
+	defaults(otherRepo, "auto", &config.Target{Provider: "openai", Model: "chat", Effort: "medium"}) // that of the first company
 	checkUnavailableChat(t, c, last, otherRepo, other)
 	toggle(true)
 	defaults(otherRepo, "auto", &other)

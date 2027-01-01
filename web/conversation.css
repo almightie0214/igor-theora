@@ -107,6 +107,7 @@
 .flow{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 12px;font-size:13px;color:var(--soft)}
 .flow>svg.i{color:var(--muted)}
 .flow>span{flex:none;max-width:100%;overflow-wrap:anywhere}
+.flow>span .dim{white-space:nowrap}
 .flow .hi{color:var(--err)}
 .flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -313,11 +314,18 @@
 .thumbnail{background:transparent;border:0;border-radius:8px;padding:3px;cursor:pointer}
 .thumbnail:hover{background:var(--hover)}
 .thumbnail img{display:block;max-width:96px;max-height:72px;border-radius:6px}
-/* The remove button sits on the picture's top right corner and shows while the pointer is over it. */
+/* The remove button is a circle on the picture's top right corner and shows while the pointer is over it. A finger, which always sees
+   it, gets a larger button that draws the same circle, so the picture stays in sight. */
 .thumbs>span:has(.thumb-remove){position:relative}
-.thumbs .thumb-remove{position:absolute;top:-2px;right:-2px;width:22px;min-width:22px;height:22px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line);opacity:0}
+.frame .ib.thumb-remove{position:absolute;top:-2px;right:-2px;width:22px;min-width:22px;height:22px;min-height:22px;background:none;opacity:0}
+.thumb-remove svg.i{width:22px;height:22px;padding:3px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1px var(--line)}
 .thumbs>span:hover .thumb-remove,.thumbs .thumb-remove:focus-visible{opacity:1}
-@media (pointer: coarse){.thumbs .thumb-remove{opacity:1;width:28px;min-width:28px;height:28px}}
+@media (pointer: coarse){.frame .ib.thumb-remove{top:-8px;right:-8px;width:44px;height:44px;padding:0 0 10px 10px;opacity:1}}
+/* a file on its way to the server */
+.uploading{flex:none;width:12px;height:12px;border:2px solid var(--line-strong);border-top-color:var(--accent-fg);border-radius:50%;animation:spin 1s linear infinite}
+.thumbs .uploading{position:absolute;inset:0;width:20px;height:20px;margin:auto;pointer-events:none}
+.thumbs>span:has(.uploading) img{opacity:.5}
+.cchip .uploading{margin-left:8px}
 /* image viewer: the whole screen, a fixed stage the picture fits into, so the viewer never follows the picture's size */
 .image-viewer.astryx-dialog{background:rgb(10 10 12/.92);color:#eee;padding:0;border:0;box-shadow:none}
 .viewer-stage{position:absolute;inset:56px 88px 64px;display:flex;align-items:center;justify-content:center}
@@ -326,7 +334,7 @@
 .image-viewer .ib.viewer-prev:hover,.image-viewer .ib.viewer-next:hover{background:rgb(255 255 255/.18);color:#fff}
 .image-viewer .ib.viewer-prev{left:16px} .image-viewer .ib.viewer-next{right:16px}
 .viewer-bar{position:absolute;top:12px;right:12px;display:flex;gap:4px}
-.image-viewer .viewer-bar .ib{width:40px;height:40px;min-width:40px;border-radius:50%;color:#fff}
+.image-viewer .viewer-bar .ib{width:40px;height:40px;min-width:40px;min-height:40px;border-radius:50%;color:#fff}
 .image-viewer .viewer-bar .ib:hover{background:rgb(255 255 255/.14)}
 .viewer-stage.zoomed{overflow:auto;display:grid;place-items:safe center;touch-action:auto}
 .viewer-stage img.paper{background:var(--raised);padding:12px;width:min(1400px,100%);height:100%}
@@ -393,6 +401,20 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
 .permit .judge{margin-top:6px}
 .permit select{height:30px;padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--raised);color:var(--ink);font:13px var(--sans)}
 .card-acts input.mono{font-family:var(--mono)}
+.plainly h3{align-items:flex-start;font-size:16px;line-height:1.45}
+.plainly h3 .dot{margin-top:8px}
+.plainly.folded h3{align-items:center;font-size:13px}
+.plainly.folded h3 .dot{margin-top:0}
+.card-words{display:grid;gap:6px;margin:0}
+.card-words dt{font-size:12px;color:var(--muted)}
+.card-words dd{margin:0}
+.plainly :is(.ask-title,dd):lang(ko){overflow-wrap:break-word;word-break:keep-all}
+.card-words .good{color:var(--ok)}.card-words .part{color:var(--warn)}.card-words .bad{color:var(--err)}
+.card-call{margin-top:8px;border-top:1px solid var(--line)}
+.card-call>summary{width:fit-content}
+.card-acts .quiet{color:var(--soft)}
+.plainly .card-acts p{flex-basis:100%;margin:0;font-size:12px}
+@media(max-width:759.98px){.plainly .card-acts .btn{flex:1}.plainly .card-acts .quiet{flex-basis:100%}}
 .allowed-head{margin:12px 6px 4px;font-size:13px;font-weight:600}
 .allowed{table-layout:auto}
 .allowed td{padding:5px 6px;border:0;border-top:1px solid var(--line);vertical-align:top;overflow:visible}

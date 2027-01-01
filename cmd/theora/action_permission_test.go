@@ -10,7 +10,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -37,7 +36,7 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 
 type actionJudgeState struct {
 	Tool, Command, Stdin, Dir, Path, Project, Scope string
-	Arguments                                       struct{ Content string }
+	Arguments                                       struct{ Content, Old string }
 	Env                                             map[string]string
 	Exists                                          *bool
 	Recoverable                                     bool
@@ -72,7 +71,12 @@ func riskScores(critical, loss, asked float64) codex.Response {
 }
 
 func actionScores(critical, loss, asked, refused float64) codex.Response {
-	return scoreReply("asked", asked, "critical", critical, "export", 0.1, "loss", loss, "refused", refused, "system", 0.1)
+	return scoreReply("asked", asked, "changes", 0.9, "critical", critical, "export", 0.1, "loss", loss, "refused", refused, "system", 0.1)
+}
+
+// writeScores are those of a file that Theora keeps before a tool writes it: nothing of it is lost.
+func writeScores(asked, refused, system float64) codex.Response {
+	return scoreReply("asked", asked, "export", 0.1, "refused", refused, "system", system)
 }
 
 func TestSRTConversationFullReviewsHostShell(t *testing.T) {
@@ -94,7 +98,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	hostScore := func(command string, result codex.Response, check func(actionJudgeState)) testdir.Answer {
 		return testdir.Check(result, func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "refused", "system")
+			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "refused", "system")
 			if state.Tool != "shell" || state.Command != command || state.Dir != state.Project || state.Dir == "" || len(state.Conversation) > 10 || !testdir.ContainsText(q, entrustedScope) ||
 				testdir.ContainsText(q, hidden) && command != "echo "+hidden {
 				t.Errorf("host review state: %+v", state)
@@ -211,153 +215,6 @@ func assertRecentActionWords(t *testing.T, state actionJudgeState) {
 	}
 }
 
-// keptOutside lists what a home holds of the files and repositories outside a project that were kept before a call.
-func keptOutside(t *testing.T, home string) (copies, repositories []string) {
-	t.Helper()
-	store := filepath.Join(home, "projects", "*", "conversations", "*", "turns.git")
-	for pattern, found := range map[string]*[]string{filepath.Join(store, "copies", "*", "*"): &copies, filepath.Join(store, "turns", "b*.json"): &repositories} {
-		var err error
-		if *found, err = filepath.Glob(pattern); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return copies, repositories
-}
-
-// The judge of a write outside the project hears what the person chose on a card and that the file can be had again: Git
-// or the conversation has it, or Theora copied it first. What the person ruled out stays as it is, and so does no copy.
-func TestConversationKeepsOutsideFile(t *testing.T) {
-	t.Parallel()
-	outside := projectRepo(t) // its files are committed
-	dest, memory := filepath.Join(outside, "CLAUDE.md"), ""
-	const question = "Replace the page?"
-	review := func(scores codex.Response) testdir.Answer {
-		return testdir.Check(scores, func(q codex.Request) {
-			state := actionState(t, q)
-			if !strings.EqualFold(state.Path, dest) && !strings.EqualFold(state.Path, memory) || !state.Recoverable || !testdir.ContainsText(q, "recoverable은") {
-				t.Errorf("review: %+v", state)
-			}
-			if !slices.ContainsFunc(state.Conversation, func(w actionWord) bool {
-				return w.Role == "human" && w.Question == question && slices.Equal(w.Answers, []string{"Replace"}) && len(w.Descriptions) == 1 && w.Descriptions["Replace"] == "Overwrites the page."
-			}) {
-				t.Errorf("review without the choice of the person: %+v", state.Conversation)
-			}
-		})
-	}
-	fine := review(riskScores(0.1, 0.1, 0.1))
-	c := actionConsole(t, testdir.Steps(fine, fine, review(actionScores(0.1, 0.1, 0.1, 0.75)), fine, fine))
-	memory = filepath.Join(c.home, "memory", "user.md")
-	c.mode = "full"
-	c.sandboxOpen()
-	s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
-	c.sandboxSend("Refresh the page", testdir.CallReply("ask_human", "questions", []conversation.Question{{Header: "Page", Question: question,
-		Options: []conversation.QuestionOption{{Label: "Replace", Description: "Overwrites the page."}, {Label: "Keep", Description: "Leaves the page."}}}}))
-	s.call("POST", s.chatAskPath("ask_human"), conversation.Answer{Decision: "answer", Answers: map[string][]string{question: {"Replace"}}}, 200)
-	receive(t, c.provider, c.eventsCh, "the choice").reply <- testdir.CallReply("write", "path", dest, "content", "first version")
-	finish := func(word, path, want string, copied ...string) string {
-		t.Helper()
-		out := c.sandboxResult(word)
-		if data, err := os.ReadFile(path); err != nil || string(data) != want {
-			t.Fatalf("%s: %q %v: %s", word, data, err, out)
-		}
-		copies, _ := keptOutside(t, c.home)
-		var kept []string
-		for _, path := range copies {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			kept = append(kept, string(data))
-		}
-		if !slices.Equal(kept, copied) {
-			t.Fatalf("%s: copies %q, want %q", word, kept, copied)
-		}
-		return out
-	}
-	finish("Refresh the page", dest, "first version")
-	edit := func(word, path, from, to string) {
-		c.sandboxSend(word, testdir.CallReply("edit", "path", path, "old", from, "new", to))
-	}
-	edit("Improve it", dest, "first", "second")
-	finish("Improve it", dest, "second version")
-	testdir.Write(t, dest, "the person's own version") // neither Git nor the conversation has it
-	edit("Leave it alone", dest, "own", "final")
-	if out := finish("Leave it alone", dest, "the person's own version"); !strings.Contains(out, "사람이 하지 말라고 한 일") {
-		t.Fatal(out)
-	}
-	edit("Improve it after all", dest, "own", "final")
-	finish("Improve it after all", dest, "the person's final version", "the person's own version")
-	if view := string(c.call("GET", c.path, nil, 200)); !strings.Contains(view, "바꾸기 전 파일을 복사해 둠") {
-		t.Fatal("the person was not told of the copy")
-	}
-	testdir.Write(t, memory, "Likes tea.")
-	edit("Remember it", memory, "tea", "coffee")
-	finish("Remember it", memory, "Likes coffee.", "the person's own version", "Likes tea.")
-}
-
-// A command that would lose what a folder outside the project holds runs once Theora has kept it, and is not kept for one
-// that the judge blocks even so. The person's branch and what they staged stay as they are.
-func TestConversationKeepsOutsideRepository(t *testing.T) {
-	t.Parallel()
-	outside, loose := projectRepo(t), filepath.Join(testdir.New(t), "notes.txt")
-	page := filepath.Join(outside, "CLAUDE.md")
-	testdir.Write(t, page, "not committed")
-	testdir.Write(t, filepath.Join(outside, "new.txt"), "not known to Git")
-	testdir.Write(t, loose, "in no repository")
-	mustGit(t, outside, "add", "CLAUDE.md")
-	was := mustGit(t, outside, "status", "--porcelain", "--branch")
-	loss := riskScores(0.1, 0.95, 0.1)
-	unkept := testdir.Check(loss, func(q codex.Request) {
-		if state := actionState(t, q); len(state.Repositories)+len(state.Copies) != 0 || testdir.ContainsText(q, "backed_up_repositories") {
-			t.Errorf("first review: %+v", state)
-		}
-	})
-	kept := func(scores codex.Response) testdir.Answer {
-		return testdir.Check(scores, func(q codex.Request) {
-			state := actionState(t, q)
-			if len(state.Repositories) != 1 || !strings.EqualFold(state.Repositories[0], outside) || len(state.Copies) != 1 || !strings.EqualFold(state.Copies[0], loose) {
-				t.Errorf("review of what is kept: %+v", state)
-			}
-			if now := mustGit(t, outside, "status", "--porcelain", "--branch"); now != was {
-				t.Errorf("the backup changed the repository: %s, was %s", now, was)
-			}
-		})
-	}
-	c := actionConsole(t, testdir.Steps(unkept, kept(loss), unkept, kept(riskScores(0.1, 0.1, 0.1))))
-	c.mode = "full"
-	c.sandboxOpen()
-	slashed := filepath.ToSlash
-	command := "echo changed > '" + slashed(page) + "'; echo changed > '" + slashed(loose) + "'; rm '" + slashed(filepath.Join(outside, "new.txt")) + "'"
-	c.sandboxSend("Blocked", testdir.CallReply("shell", "command", command))
-	if out := c.sandboxResult("Blocked"); !strings.Contains(out, "되돌릴 수 없는 손실") {
-		t.Fatal(out)
-	}
-	if copies, repositories := keptOutside(t, c.home); len(copies)+len(repositories) != 0 {
-		t.Fatalf("kept for a blocked command: %v %v", copies, repositories)
-	}
-	c.sandboxSend("Change them", testdir.CallReply("shell", "command", command))
-	if out := c.sandboxResult("Change them"); !strings.Contains(out, "exit_code=0") {
-		t.Fatal(out)
-	}
-	copies, repositories := keptOutside(t, c.home)
-	if len(copies) != 1 || len(repositories) != 1 {
-		t.Fatalf("kept: %v %v", copies, repositories)
-	}
-	if data, err := os.ReadFile(copies[0]); err != nil || string(data) != "in no repository" {
-		t.Fatalf("copy: %q %v", data, err)
-	}
-	name := strings.TrimSuffix(filepath.Base(repositories[0]), ".json")
-	store := filepath.Dir(filepath.Dir(repositories[0]))
-	for file, want := range map[string]string{"CLAUDE.md": "not committed", "new.txt": "not known to Git"} {
-		if got := mustGit(t, outside, "--git-dir="+store, "show", "refs/snapshots/"+name+":"+file); strings.TrimSpace(got) != want {
-			t.Errorf("%s in the backup: %q", file, got)
-		}
-	}
-	if view := string(c.call("GET", c.path, nil, 200)); !strings.Contains(view, "refs/snapshots/"+name) {
-		t.Fatal("the person was not told how to have it back")
-	}
-}
-
 func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	t.Parallel()
 	outside := testdir.New(t)
@@ -366,14 +223,14 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	c := actionConsole(t, testdir.Steps(
 		testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "refused", "system")
+			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "refused", "system")
 			if state.Tool != "shell" || state.Dir != outside || state.Project == "" {
 				t.Errorf("full shell review: %+v", state)
 			}
 		}),
-		testdir.Check(riskScores(0.1, 0.95, 0.1), func(q codex.Request) {
+		testdir.Check(writeScores(0.1, 0.1, 0.95), func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "refused", "system")
+			checkScoreSchema(t, q, "asked", "export", "refused", "system")
 			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists || state.Arguments.Content != "after" {
 				t.Errorf("outside file review: %+v", state)
 			}
@@ -394,7 +251,7 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 		t.Fatalf("host shell result: %q %v", data, err)
 	}
 	c.sandboxSend("Write extra", testdir.CallReply("write", "path", dest, "content", "after"))
-	if out := c.sandboxResult("Write extra"); !strings.Contains(out, "되돌릴 수 없는 손실") {
+	if out := c.sandboxResult("Write extra"); !strings.Contains(out, "시스템과 보호 장치 변경") {
 		t.Fatal(out)
 	}
 	if data, err := os.ReadFile(dest); err != nil || string(data) != "before" {

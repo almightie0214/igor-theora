@@ -4,14 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type UsageTotals struct {
-	Unknown           int64    `json:"unknown"`
+	Unknown int64 `json:"unknown"`
+	// Subscriptions are the calls that a subscription pays, and CLI those that a CLI makes. Agents are those of an agent that
+	// a person wrote down, of which it is not known what pays. A key pays the rest.
 	Subscriptions     int64    `json:"subscriptions"`
+	Agents            int64    `json:"agents"`
 	CLI               int64    `json:"cli"`
 	HostCLI           int64    `json:"host_cli"`
 	Calls             int64    `json:"calls"`
@@ -33,13 +37,25 @@ func (u *UsageTotals) Scan(value any) error {
 	return json.Unmarshal([]byte(data.String), u)
 }
 
+// providerIDs lists the built-in providers of a kind for a query.
+func providerIDs(is func(codex.Provider) bool) string {
+	var ids []string
+	for _, p := range codex.Providers {
+		if is(p) {
+			ids = append(ids, "'"+p.ID+"'")
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
 // input counts cache hits and cache writes; new_input is what is left of it.
-const usageTotals = `json_object(
+var usageTotals = `json_object(
  'calls', count(*),
  'unknown', count(*) FILTER (WHERE input IS NULL OR output IS NULL),
- 'subscriptions',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli','codex-cli')),
+ 'subscriptions',count(*) FILTER (WHERE provider IN (` + providerIDs(codex.Provider.BySubscription) + `)),
+ 'agents',count(*) FILTER (WHERE provider LIKE 'acp:%'),
  'host_cli',count(*) FILTER (WHERE provider='claude-cli'),
- 'cli',count(*) FILTER (WHERE provider IN ('agy','grok-cli','claude-cli','codex-cli') OR provider LIKE 'acp:%'),
+ 'cli',count(*) FILTER (WHERE provider IN (` + providerIDs(func(p codex.Provider) bool { return p.Transport() == "cli" }) + `) OR provider LIKE 'acp:%'),
  'input', coalesce(sum(input),0),
  'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
  'cached_input', coalesce(sum(cached_input),0),
@@ -58,9 +74,9 @@ func itemTotals(id, direct string) string {
 
 var taskTotals = itemTotals("t.id", "task_id=t.id")
 
-const roundTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=r.task_id AND round=r.number)`
-const pieceTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=p.task_id AND piece_id=p.id)`
-const sessionTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE session_id=s.id)`
+var roundTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=r.task_id AND round=r.number)`
+var pieceTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE task_id=p.task_id AND piece_id=p.id)`
+var sessionTotals = `(SELECT ` + usageTotals + ` FROM usage WHERE session_id=s.id)`
 
 type RoleUsage struct {
 	Role  string      `json:"role"`

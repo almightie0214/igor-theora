@@ -392,7 +392,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
           return <div className="flow"><Icon name={['allow_once','conversation','rule'].includes(a.decision) ? 'check' : 'close'}/><span>{decisions[a.decision] || a.decision}</span>
-            <code>{!p ? hideSecrets(it.text ?? '') : p.action === 'theora' ? p.name : hideSecrets(a.rule?.target ?? p.target)}</code>{a.reason && <span className="reason">{withSecrets(a.reason)}</span>}</div>
+            {a.asked && <span>{hideSecrets(a.asked)}</span>}{(!a.asked || a.rule) && <code>{!p ? hideSecrets(it.text ?? '') : p.action === 'theora' ? p.name : hideSecrets(a.rule?.target ?? p.target)}</code>}{a.reason && <span className="reason">{withSecrets(a.reason)}</span>}</div>
         }
         if (it.data && (answerRows.has(it.data.id) || view.pending?.id === it.data.id)) return null
         return <div className="flow"><Icon name="shield"/><code>{hideSecrets(it.text ?? '')}</code></div>

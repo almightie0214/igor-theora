@@ -320,7 +320,7 @@ it('요청 카드는 숫자와 Enter로 답하되, 카드가 뜰 때 이미 누�
   const picked = () => card.querySelector('.picked')?.textContent
   expect(picked()).toBe('1이번만 허용')
   await boxKey('Enter', {key: 'Enter'})
-  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(picked()).toBe('2계속 허용…')})
+  await vi.waitFor(async () => {await boxKey('Digit2', {key: '2'}); expect(picked()).toBe('2거부…')})
   await boxKey('Digit1', {key: '1'})
   await vi.waitFor(() => expect(picked()).toBe('1이번만 허용'))
   write(await message(), '다른 말')
@@ -423,20 +423,40 @@ it('현황에서는 펼친 대화의 요청에만 답하고, 밑에 깔린 대�
   expect(posts.spring).not.toHaveBeenCalled()
 })
 
+it('쉬운 설명은 쓰는 대로 카드에 채워지고, 그만 묻기를 누르면 자동 모드로 바꾼 뒤 이번 것을 허용한다', async () => {
+  const sent: string[] = []
+  reply('/api/conversations/spring/mode', (o: RequestInit) => {sent.push(o.method + ' ' + String(o.body)); return Response.json({ok: true})})
+  reply('/api/conversations/spring/asks/photos', (o: RequestInit) => {sent.push('answer ' + String(o.body)); return Response.json({ok: true})})
+  const asked = {id: 'photos', kind: 'permission' as const, tool: 'shell', action: 'shell', target: 'magick mogrify photos', name: '셸 magick mogrify photos', summary: '', rule: null, ease: true}
+  const view = {status: 'asking', pending: {...asked, plain: {ask: '이 명령을 실행해도 될까요?', undo: 'all' as const, writing: true}}}
+  await open(conversation(view))
+  await element('.ask-card .card-words', '쉬운 말로 풀어 쓰는 중…')
+  conversation({...view, pending: {...asked, plain: {ask: '사진 12장을 작게 줄여도 될까요?', does: '페이지가 빨리 열립니다.', changes: '사진 12장', undo: 'all' as const}}})
+  sendEvent('sandbox', {conversation: 'spring'})
+  const card = await element('.ask-card', '사진 12장을 작게 줄여도 될까요?')
+  expect(card.querySelector('.card-words')?.textContent).toBe('하는 일페이지가 빨리 열립니다.바뀌는 것사진 12장되돌리기됩니다. ')
+  ;(await element('.ask-card button', '파일과 명령은 이 대화에서 그만 묻기')).click()
+  await vi.waitFor(() => expect(sent).toEqual(['PUT {"mode":"auto"}', 'answer {"decision":"allow_once"}']))
+  // Without the words the command itself stands open, with why.
+  await open(conversation({status: 'asking', pending: {...asked, plain: {ask: '이 명령을 실행해도 될까요?', undo: 'all' as const, failed: '판정할 모델 없음'}}}))
+  const bare = await element('.ask-card', '판정할 모델 없음')
+  expect((bare.querySelector('.card-call') as HTMLDetailsElement).open).toBe(true)
+})
+
 it('요청 카드에서 고른 파일과 기간만큼만 계속 허용한다', async () => {
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/server', post)
   const sent = () => JSON.parse(String(post.mock.calls.at(-1)![0].body))
   const asked = {id: 'server', kind: 'permission' as const, tool: 'edit', action: 'write', target: 'src/server.go', name: '파일 고치기', summary: '', rule: null, keep: 'conversation' as const}
   await open(conversation({project: '/orchard', status: 'asking', pending: asked}))
-  ;(await element('.ask-card button', '이 대화 동안 허용…')).click()
+  ;(await element('.ask-card button', '이 파일은 그만 묻기…')).click()
   const files = await element('input[aria-label="허용할 파일"]') as HTMLInputElement
   write(files, 'src/**')
   press(files, 'Enter')
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(sent()).toEqual({decision: 'conversation', rule: {action: 'write', target: 'src/**', effect: 'allow', project: ''}})
   await open(conversation({project: '/orchard', status: 'asking', pending: {...asked, tool: 'search', action: 'read', target: '/seeds/', name: '파일 찾기', keep: 'always'}}))
-  ;(await element('.ask-card button', '계속 허용…')).click()
+  ;(await element('.ask-card button', '이 파일은 그만 묻기…')).click()
   const span = await element('select[aria-label="허용할 동안"]') as HTMLSelectElement
   span.value = 'project'
   span.dispatchEvent(new Event('change', {bubbles: true}))

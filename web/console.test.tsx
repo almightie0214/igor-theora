@@ -40,7 +40,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
     {provider:'openai',model:'winter',used:false,context_window:100000,efforts:['low'],...openai},
     {provider:'coral',model:'open',used:true,efforts:null,group:'coral',group_name:'Coral'},
     // The Codex CLI lists spring too; the role list shows it once under OpenAI, connecting both ways.
-    {provider:'codex-cli',model:'spring',used:true,transport:'cli',efforts:['low','high'],...openai},
+    {provider:'codex-cli',model:'spring',used:true,transport:'cli',subscription:true,efforts:['low','high'],...openai},
     {provider:'codex-cli',model:'terminal',used:true,transport:'cli',efforts:['low'],...openai},
     ...['jev-latest','jev-preview'].map(model => ({provider:'typesafe',model,used:model === 'jev-latest',judge_only:true,efforts:null,group:'typesafe',group_name:'TypeSafe (Jev)'})),
   ]})
@@ -55,7 +55,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const spring = await element('.pick-pop [role="option"]','spring')
   expect(Array.from(document.querySelectorAll('.pick-pop .pick-group'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
   expect(names()).toEqual(['orchard','spring','terminal','quiet','open'])
-  expect(spring.textContent).toContain('API·CLI')
+  expect(spring.textContent).toContain('구독 · CLI, API · 직접 연결')
   expect(rows()[0].getAttribute('aria-disabled')).toBe('true')
   spring.click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
@@ -103,7 +103,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[],
+    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[], alone:true,
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
@@ -142,7 +142,7 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
 })
 
 it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순서를 바꾸고 API 키를 등록한 뒤 Esc로 닫는다', async () => {
-  const providers = [{id:'claude-cli',name:'Claude Code',transport:'cli',multi_account:true,group:'anthropic',group_name:'Anthropic'},
+  const providers = [{id:'claude-cli',name:'Claude Code',transport:'cli',subscription:true,multi_account:true,group:'anthropic',group_name:'Anthropic'},
     {id:'anthropic',name:'Anthropic',key:true,group:'anthropic',group_name:'Anthropic'},{id:'google',name:'Google (Gemini decision)',judge_only:true,key:true,group:'google',group_name:'Google'}]
   const rows = [{provider:'anthropic',account:'anthropic',logged_in:true,kind:'key',windows:[
     {label:'5시간',remaining_percent:29,resets_at:new Date(0).toISOString()},
@@ -180,14 +180,14 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
   await element('.set-dlg [role="img"][aria-label="5시간 29% 남음"]')
-  expect(Array.from(document.querySelectorAll('.s-account time'),t => t.textContent)).toEqual(['지금 초기화','2일 0시간 뒤 초기화'])
+  expect(Array.from(document.querySelectorAll<HTMLElement>('.s-account time'),t => [t.textContent,t.title])).toEqual([['지금','지금 초기화'],['2일 0시간 뒤','2일 0시간 뒤 초기화']])
   expect(location.pathname).toBe('/settings/accounts')
   expect(document.querySelector('[role="menu"]')).toBeNull()
   expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
   // Claude Code and API key accounts are one company, so they show and reorder in one list.
-  expect(Array.from(document.querySelectorAll('section.s-group[aria-label="Anthropic"] .s-account .account-name'),b => b.textContent))
+  expect(Array.from(document.querySelectorAll('.company[aria-label="Anthropic"] .s-account .account-name'),b => b.textContent))
     .toEqual(['anthropic','anthropic-2','anthropic-3','claude-cli'])
-  await element('section.s-group[aria-label="Anthropic"] .s-account','Claude Code · 구독 한도')
+  await element('.company[aria-label="Anthropic"] .s-account','Claude Code · 구독 · CLI')
   moveDownAndBack(await button('anthropic 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
   expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('anthropic'))).toEqual([1,2,1,0])
@@ -223,7 +223,8 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   })
   reply('/api/accounts/vertex/name',save)
   await open('/settings/accounts')
-  await element('.s-account time','2일 0시간 뒤까지 건너뜀')
+  await element('.s-account time[title="2일 0시간 뒤까지 건너뜀"]','2일 0시간 뒤')
+  await element('.s-account','한도 다 씀')
   async function change(label:string,value:string,key:string) {
     ;(await button(label)).click()
     const input = await element('input[aria-label="계정 이름"]') as HTMLInputElement
@@ -341,6 +342,25 @@ it('폰의 설정은 구역 목록부터 보이고, 구역과 그 안쪽 화면�
   await vi.waitFor(() => expect(document.activeElement).toBe(row))
   ;(await button('설정 닫기')).click()
   await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
+})
+
+it('설정에서 고른 글자 크기를 그 자리의 본보기에서 바로 보고, 대화의 글도 같은 크기이며 다시 열어도 그대로다', async () => {
+  const style = document.head.appendChild(document.createElement('style'))
+  style.textContent = readFileSync(`${import.meta.dirname}/markdown.css`, 'utf8')
+  const sizes = (place: string) => Array.from(document.querySelectorAll(place + ' .markdown'), words => getComputedStyle(words).fontSize)
+  // In the settings the words of the person and an answer, and the conversation behind them.
+  const seen = async () => {
+    await element('main p', 'The basil is ready.')
+    return [sizes('.set-pane'), sizes('.chat')]
+  }
+  await open(conversation({items: [{id: 1, kind: 'assistant', text: 'The basil is ready.', recorded_at: stamp}]}))
+  await open('/settings/screen', true)
+  expect(await seen()).toEqual([['14px', '14px'], ['14px']])
+  ;(await button('아주 크게')).click()
+  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  await open('/settings/screen', true)
+  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  style.remove()
 })
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
@@ -532,6 +552,58 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   later.click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text:'', later:true, files:[{name:'지도.png',stored:'stored-지도.png'}]})
+})
+
+it('고른 사진은 올리는 동안에도 보이고, 빼면 올리기를 멈추고, 모두 올라가야 고른 순서대로 보내며, 이 화면에 있는 사진은 서버에서 다시 읽지 않는다', async () => {
+  const at = '/api/conversations/spring', uploads = new Map<string, {signal: AbortSignal; arrive: () => void; refuse: () => void}>()
+  const post = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  await open(conversation())
+  reply(at + '/messages', post)
+  reply(at + '/drafts/files', ({signal}: RequestInit, url: URL) => new Promise<Response>((resolve, reject) => {
+    const name = url.searchParams.get('name')!
+    signal!.addEventListener('abort', () => reject(signal!.reason))
+    uploads.set(name, {signal: signal!, arrive: () => resolve(Response.json({name, stored: 'stored-' + name})), refuse: () => resolve(Response.json({error: name + ': 읽지 못함'}, {status: 400}))})
+  }))
+  const files = new DataTransfer()
+  for (const name of ['표지.png', '지도.png', '목차.png', '색인.png']) files.items.add(new File([name], name, {type: 'image/png'}))
+  const input = await element('input[type=file]') as HTMLInputElement
+  input.files = files.files
+  input.dispatchEvent(new Event('change', {bubbles: true}))
+  const pictures = (of: string, attribute: string) => Array.from(document.querySelectorAll(of + ' .thumbs img'), img => img.getAttribute(attribute))
+  const waiting = (n: number) => vi.waitFor(() => expect(document.querySelectorAll('.cbox [role=progressbar]')).toHaveLength(n))
+  const held = async () => (await button('보내기')).matches(':disabled,[aria-disabled=true]')
+  await waiting(4)
+  expect(pictures('.cbox', 'alt')).toEqual(['표지.png', '지도.png', '목차.png', '색인.png'])
+  ;(await button('표지.png 빼기')).click()
+  await waiting(3)
+  expect(uploads.get('표지.png')!.signal.aborted).toBe(true)
+  // One that the server refuses leaves at once with the reason, also from the viewer.
+  ;(await element('.cbox img[alt="목차.png"]')).closest('button')!.click()
+  ;(await button('다음 이미지')).click()
+  await element('dialog img[alt="색인.png"]')
+  uploads.get('색인.png')!.refuse()
+  await element('.input-error', '색인.png: 읽지 못함')
+  await element('dialog img[alt="목차.png"]')
+  ;(await button('닫기')).click()
+  await waiting(2)
+  // The last one is there first and keeps its place.
+  uploads.get('목차.png')!.arrive()
+  await waiting(1)
+  expect(await held()).toBe(true)
+  uploads.get('지도.png')!.arrive()
+  await waiting(0)
+  expect(pictures('.cbox', 'alt')).toEqual(['지도.png', '목차.png'])
+  const drawn = pictures('.cbox', 'src')
+  expect(drawn.every(src => src!.startsWith('blob:'))).toBe(true)
+  expect(await held()).toBe(false)
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  const sent = JSON.parse(String(post.mock.calls[0][0].body)).files
+  expect(sent).toEqual([{name: '지도.png', stored: 'stored-지도.png'}, {name: '목차.png', stored: 'stored-목차.png'}])
+  conversation({items: [{id: 1, kind: 'human', seq: 1, text: '', recorded_at: stamp, images: sent.map((f: {stored: string}) => at + '/images/' + f.stored)}]})
+  sendEvent('turn', {conversation: 'spring'})
+  await element('[data-at="word-1"] img')
+  expect(pictures('[data-at="word-1"]', 'src')).toEqual(drawn)
 })
 
 it('PDF와 텍스트 파일을 붙여 보내고, 읽지 못하는 형식은 이유와 함께 붙지 않으며, 보낸 파일은 말풍선에서 연다', async () => {
@@ -790,10 +862,11 @@ it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 �
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
   const put = vi.fn((_req: RequestInit) => Response.json({ok: true}))
-  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'PUT' ? put(req) : Response.json({frames: [
+  const frames: object[] = [
     {name: '설정', file: 'a.html', kind: 'html', width: 1280, html: '<p>settings</p>'},
     {name: '폰', file: 'b.html', kind: 'html', width: 390, html: '<p>phone</p>'},
-    {name: '옛 화면', file: 'c.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>old</p>'}]}))
+    {name: '옛 화면', file: 'c.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>old</p>'}]
+  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'PUT' ? put(req) : Response.json({frames}))
   await open(conversation({canvas: {frames: 3, rev: 1}}) + '/panel/canvas')
   const frame = (name: string) => document.querySelector<HTMLElement>(`.cframe[data-frame="${name}"]`)!
   const place = (name: string) => (['left', 'top', 'width', 'height'] as const).map(side => parseFloat(frame(name).style[side]))
@@ -839,6 +912,139 @@ it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 �
   await element('.cframe.live[data-frame="설정"]')
   expect(document.querySelectorAll('.cframe.live')).toHaveLength(1)
   expect(put).toHaveBeenCalledTimes(3)
+  // Another one that comes leaves what the person looks at in its place.
+  const look = () => document.querySelector<HTMLElement>('.world')!.style.transform, before = look()
+  frames.push({name: '새 화면', file: 'd.html', kind: 'html', w: 420, h: 280, html: '<p>new</p>'})
+  conversation({canvas: {frames: 4, rev: 2}})
+  sendEvent('canvas', {conversation: 'spring'})
+  await element('.cframe[data-frame="새 화면"]')
+  await new Promise(requestAnimationFrame)
+  expect(look()).toBe(before)
+})
+
+it('모델이 캔버스에 넣은 화면과 사람에게 넘긴 페이지는 패널이 열리며 보이고, 사람이 패널을 닫거나 쓰는 동안과 다른 대화에서는 그대로 둔다', async () => {
+  const at = (minute: number) => `2026-12-01T12:${String(minute).padStart(2, '0')}:00Z`, names: string[] = []
+  const said = (id: number): Item => ({id, kind: 'human', seq: id, text: 'Draw it.', recorded_at: at(id)})
+  const put = (id: number, name: string): Item => {
+    if (!names.includes(name)) names.push(name)
+    return {id, kind: 'tools', recorded_at: at(id), calls: [call(id, 'other', name, {name: 'canvas_put'})]}
+  }
+  for (const id of ['spring', 'autumn']) reply('/api/conversations/' + id + '/canvas', () => Response.json({frames: names.map(name => ({name, file: name + '.html', kind: 'html', html: '<p>' + name + '</p>'}))}))
+  const items = [said(1)], show = async (...more: Item[]) => {
+    items.push(...more)
+    conversation({title: 'Draft ' + items.at(-1)!.id, status: 'working', items: [...items], canvas: {frames: names.length, rev: names.length}})
+    sendEvent('turn', {conversation: 'spring'})
+    await element('main h1', 'Draft ' + items.at(-1)!.id)
+  }
+  const shut = async () => { await element('aside[inert]'); expect(document.querySelector('aside:not([inert])')).toBeNull() }
+  const close = async () => { (await element('aside:not([inert]) button[aria-label="패널 닫기"]')).click(); await shut() }
+  /** It would have opened by now. */
+  const stays = async () => { await new Promise(resolve => setTimeout(resolve, 30)); await shut() }
+  const chosen = () => document.querySelector('.cframe.sel .cn')?.textContent
+
+  conversation({id: 'autumn', title: 'Autumn harvest'})
+  await open(conversation({status: 'working', items}))
+  await shut()
+  const box = await element('textarea[aria-label="메시지"]'), entries = history.length
+  box.focus()
+  await show(put(2, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  await vi.waitFor(() => expect(chosen()).toBe('설정'))
+  expect(document.activeElement).toBe(box)
+  expect(history.length).toBe(entries)
+  // Several are shown together.
+  await show(put(3, '폰'))
+  await element('.cframe[data-frame="폰"]')
+  await vi.waitFor(() => expect(chosen()).toBeUndefined())
+  // Another conversation has the panel as the person left it, and this one has the canvas again.
+  ;(await element('nav button', 'Autumn harvest')).click()
+  await element('main h1', 'Autumn harvest')
+  await shut()
+  ;(await element('nav button', 'Draft 3')).click()
+  await visible('aside .otab.on', '캔버스')
+
+  await close()
+  await show(put(4, '규칙'))
+  await stays()
+  ;(await element('nav button', 'Autumn harvest')).click()
+  await element('main h1', 'Autumn harvest')
+  ;(await button('패널 열기')).click()
+  await visible('aside .nrow')
+  expect(document.querySelector('aside .otab.on')).toBeNull()
+  await close()
+  ;(await element('nav button', 'Draft 4')).click()
+  await element('main h1', 'Draft 4')
+  await shut()
+  await show(said(5), put(6, '폰'))
+  await visible('aside .otab.on', '캔버스')
+  await vi.waitFor(() => expect(chosen()).toBe('폰'))
+
+  // What the person uses in the panel stays in front.
+  ;(await element('aside .otab.on button[aria-label="닫기 · 캔버스"]')).click()
+  await shut()
+  ;(await button('패널 열기')).click()
+  ;(await visible('aside .nrow', '할 일')).click()
+  const todo = await visible('aside [data-view=todos] input, aside [data-view=todos] textarea')
+  todo.focus()
+  await show(said(7), put(8, '설정'))
+  await visible('aside .otab:not(.on)', '캔버스')
+  expect((await visible('aside .otab.on')).textContent).toContain('할 일')
+  expect(document.activeElement).toBe(todo)
+  await close()
+  // Shut with its tab, what came over a shut panel leaves it shut, whatever else is open there.
+  await show(said(9), put(10, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  ;(await element('aside .otab.on button[aria-label="닫기 · 캔버스"]')).click()
+  await shut()
+
+  // Nothing came where it failed, and beside another conversation nothing opens by itself.
+  await show(said(11), {id: 12, kind: 'tools', recorded_at: at(12), calls: [call(12, 'other', '설정', {name: 'canvas_put', status: 'failed'})]})
+  await stays()
+  const split = () => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '\\', code: 'Backslash', ctrlKey: true, bubbles: true}))
+  split()
+  await element('.panes > :nth-child(2)')
+  ;(await element('.panes [data-at="word-11"]')).dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))
+  await show(said(13), put(14, '설정'))
+  await stays()
+  split()
+  await vi.waitFor(() => expect(document.querySelector('.panes > :nth-child(2)')).toBeNull())
+  await stays()
+
+  // A plan that waits for an answer goes before it. In a window as narrow as a phone it would lie over the conversation.
+  await show(said(15), put(16, '설정'))
+  await visible('aside .otab.on', '캔버스')
+  setWidth(400)
+  await shut()
+  setWidth(1440)
+  await visible('aside .otab.on', '캔버스')
+  const plan = {id: 'plan', kind: 'plan' as const, tool: 'plan', name: 'Draw again', summary: '', rule: null, action: '', target: ''}
+  reply('/api/conversations/spring/plans/17', {title: 'Draw again', body: 'First the phone.', versions: [{id: 17, at: stamp, version: 1}]})
+  conversation({status: 'asking', pending: plan, items: [...items, {id: 17, kind: 'plan', text: 'Draw again', version: 1, recorded_at: at(17), data: plan}], canvas: {frames: 3, rev: 3}})
+  sendEvent('plan', {conversation: 'spring'})
+  await visible('aside .otab.on', '계획')
+  await visible('aside .otab:not(.on)', '캔버스')
+
+  // In a new window it comes if nobody has seen it, and not on a phone.
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}})
+  await open('/c/spring')
+  await visible('aside .otab.on', '캔버스')
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}, seen_at: at(16)})
+  await open('/c/spring')
+  await element('.chat')
+  await stays()
+  setWidth(400)
+  conversation({status: 'idle', items, canvas: {frames: 3, rev: 3}})
+  await open('/c/spring')
+  await element('.chat')
+  await stays()
+
+  setWidth(1440)
+  reply('/api/conversations/spring/pages', {run: 'b1', pages: [{id: 'p1', local: false, address: 'https://shop.example/login', title: 'Shop', from: 'model', by: 'person', wants: true}], none: false})
+  await open(conversation({status: 'idle', seen_at: at(9), items: [said(1), {id: 9, kind: 'tools', recorded_at: at(9), calls: [call(9, 'browser', 'shop.example/login', {name: 'browser', did: 'handover', page: 'p1'})]}]}))
+  await visible('aside .otab.on', 'Shop')
+  await close()
+  sendEvent('page', {conversation: 'spring'})
+  await stays()
 })
 
 const seedCommand = 'sort seeds.txt'
@@ -875,6 +1081,10 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(1, 'read', '/orchard/seeds.txt')]}, seedAsk, seedAnswer(4, 'allow_once')]
   await open(conversation({items, status: 'working'}))
   expect(told(await element('.flow', '이번만 허용함'))).toBe('이번만 허용함' + seedCommand)
+  const plain = seedAnswer(4, 'allow_once')
+  conversation({items: [...items.slice(0, 2), {...plain, data: {...plain.data!, asked: '씨앗을 정리해도 될까요?'}}], status: 'working'})
+  sendEvent('turn', {conversation: 'spring', role: 'tool'})
+  expect(told(await element('.flow', '씨앗을 정리해도 될까요?'))).toBe('이번만 허용함씨앗을 정리해도 될까요?')
   const summary = await element('.toolsum', '파일 1개 읽음')
   conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [call(5, 'shell', seedCommand)]}]})
   sendEvent('turn', {conversation: 'spring', role: 'tool'})
@@ -904,9 +1114,17 @@ it('판정이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출�
 it('behavior 84: the shell permission card shows the working directory, input and environment', async () => {
   const post = vi.fn((_: RequestInit) => Response.json({ok: true}))
   reply('/api/conversations/spring/asks/ask', post)
-  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation',
+  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test', name: '셸 go test', keep: 'conversation', plain: {ask: '시험을 돌려도 될까요?', does: '고친 것이 맞는지 봅니다.', loses: '지난 결과', undo: 'some', undoing: '이 폴더만 됩니다.'},
     scope: '저장소 전체 쓰기 허락 · /orchard', dir: '/orchard/src', stdin: 'first line\nlast line', env: {LANG: 'ko_KR'}, summary: '시간 제한(초): 5\n뒤에서 실행', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
+  expect(told(card.querySelector('h3')!)).toBe('시험을 돌려도 될까요?')
+  expect(told(card.querySelector('.card-words')!)).toBe('하는 일고친 것이 맞는지 봅니다.사라지는 것지난 결과되돌리기일부만 됩니다. 이 폴더만 됩니다.')
+  // The command is for who reads it, and stays open for the next card then.
+  const raw = card.querySelector('.card-call') as HTMLDetailsElement
+  expect(raw.open).toBe(false)
+  raw.querySelector('summary')!.click()
+  await vi.waitFor(() => expect(raw.open).toBe(true))
+  expect(localStorage.getItem('theora.card.raw')).toBe('true')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
   expect(card.textContent).toContain('first line\nlast line')
@@ -914,7 +1132,7 @@ it('behavior 84: the shell permission card shows the working directory, input an
   expect(card.textContent).toContain('시간 제한(초): 5\n뒤에서 실행')
   expect(card.textContent).toContain('이번만 허용')
   // Only the same command can be meant, so there is nothing more to fill in.
-  const longer = Array.from(card.querySelectorAll('button')).find(b => b.textContent?.includes('이 대화 동안 허용'))!
+  const longer = Array.from(card.querySelectorAll('button')).find(b => b.textContent?.includes('똑같은 명령은 이 대화에서 그만 묻기'))!
   longer.click()
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   expect(JSON.parse(String(post.mock.calls[0][0].body))).toMatchObject({decision: 'conversation', rule: {action: 'shell', target: 'go test'}})
@@ -1343,8 +1561,8 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   expect(table.querySelector('th')?.textContent).toBe('모델')
   expect(Array.from(table.querySelectorAll('tr.total td'), td => td.textContent)).toEqual(['합계', '3.5k', '1.3k', '2.1k+', '100+', '130', '70%'])
   const rows = Array.from(table.querySelectorAll('tbody tr:not(.total)'), row => Array.from(row.querySelectorAll('td'), td => td.textContent))
-  expect(rows[0]).toEqual(['gptOpenAI', '2k', '500', '1.5k', '—', '80', '75%'])
-  expect(rows[1]).toEqual(['opusAnthropic', '1k', '300', '600', '100', '40', '60%'])
+  expect(rows[0]).toEqual(['gptOpenAI · API · 직접 연결', '2k', '500', '1.5k', '—', '80', '75%'])
+  expect(rows[1]).toEqual(['opusAnthropic · API · 직접 연결', '1k', '300', '600', '100', '40', '60%'])
   expect(rows[2]).toEqual(['jevtypesafe', '500', '500', '—', '—', '10', '—'])
   expect(document.querySelector('.usage-tiles')?.textContent).toContain('70%2.1k+')
   select(await element('select[aria-label="묶는 기준"]'), 'account')
@@ -1356,8 +1574,8 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   select(await element('select[aria-label="묶는 기준"]'), 'role')
   await element('.usage-name b','대화')
   expect((await element('[role="alert"]', '일부만 집계')).textContent).toContain('T-1.tar.gz: 읽기 실패')
-  expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['CLI · 에이전트 자체 격리 · 구독 한도 · 확인 불가 1건',
-    'CLI · 격리 모드에서 theora-srt · 구독 한도 · 보고됨', 'API + CLI · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 구독 한도 · 보고됨'])
+  expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['구독 · CLI · 에이전트 자체 격리 · 확인 불가 1건',
+    '구독 · CLI · 격리 모드에서 theora-srt · 보고됨', '구독 · CLI, API · 직접 연결 · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 보고됨'])
   expect([...new Set(asked.map(q => q.get('by')))].sort()).toEqual(['account', 'date', 'model', 'role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })
@@ -1431,6 +1649,20 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const single = await element('.question-card')
   expect(single.querySelector('h3')?.textContent?.trim()).toBe('표지')
   expect(single.textContent).not.toMatch(/이전|다음/)
+  // A picture given as the answer shows while it is on its way, and the answer goes only with it.
+  let arrive = () => {}
+  reply('/api/conversations/spring/asks/print/files', () => new Promise<Response>(resolve => { arrive = () => resolve(Response.json({name:'표지.png', stored:'cover.png'})) }))
+  const given = new DataTransfer(), chooser = single.querySelector<HTMLInputElement>('input[type=file]')!
+  given.items.add(new File(['표지'],'표지.png',{type:'image/png'}))
+  chooser.files = given.files
+  chooser.dispatchEvent(new Event('change',{bubbles:true}))
+  await element('.question-card img[alt="표지.png"]')
+  expect((await button('보내기')).disabled).toBe(true)
+  arrive()
+  await vi.waitFor(async () => expect((await button('보내기')).disabled).toBe(false))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(post.mock.calls[1][0].body))).toEqual({decision:'answer',answers:{'어떤 표지?':[]},files:{'어떤 표지?':[{name:'표지.png',stored:'cover.png'}]}})
 })
 
 it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패널에 그대로 보이고, 닫은 뒤에는 눈 단추로 연다', async () => {
