@@ -29,11 +29,13 @@ type conversation struct {
 	mcpServers                 []*mcpServer
 	builtins                   []tool
 	head                       codex.Request
-	memory, tail, images       []codex.Item
+	memory, tail               []codex.Item
+	media                      []codex.Item // pictures and PDFs of finished tools, which follow the outputs of their batch
 	ids                        []int
 	recent, idle               int
 	waiting, interrupted       bool
 	hurry                      hurry
+	anew                       func()  // has the request at hand made again from the record
 	written                    written // of the answer that is streaming
 	pin, lastReply             codex.Destination
 	route                      codex.Route
@@ -43,9 +45,9 @@ type conversation struct {
 	background                 map[uint64]WorkFact
 	completed                  map[uint64]ToolResult // Terminal status only, after automatic delivery.
 	backgroundIDs              map[uint64]uint64     // Transcript ID to worker ID; zero means a previous worker.
-	toolImage                  *codex.Item
-	change                     *linediff.Change // what the running file tool changed
-	prepared                   bool             // The interrupted request had already compacted what it could.
+	toolMedia                  *codex.Item           // those of the running tool
+	change                     *linediff.Change      // what the running file tool changed
+	prepared                   bool                  // The interrupted request had already compacted what it could.
 	pending                    *memoJob
 	compacted                  segment
 	incoming                   []instruction

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -93,6 +94,43 @@ func TestClaudeCLIAssistant(t *testing.T) {
 	if rows := c.call("GET", "/api/accounts", nil, 200); !bytes.Contains(rows, []byte("로그인 상태 확인 실패")) || bytes.Contains(rows, []byte(`"logged_in":true`)) {
 		t.Fatal(string(rows))
 	}
+}
+
+// Claude Code shows its model a PDF only in the input of a turn. So the turn begins again with one that the model read or that
+// the person sent while it worked. One that the API would not take, or that is too long for the model, leaves the record alone:
+// the turn goes on without it, those before it stay, and the person reads why.
+func TestClaudeCLIReadPDF(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	c := claudeConsole(t, home, profile, "")
+	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
+	repo := projectRepo(t)
+	for _, name := range []string{"plan.pdf", "long.pdf"} {
+		testdir.Write(t, filepath.Join(repo, name), string(testPDF(name)))
+	}
+	events := c.events(t.Context(), "")
+	path := c.createWithModel(repo, "read-plan", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
+	c.waitReply(events, path, "plan read")
+	send := func(text, name string) {
+		t.Helper()
+		c.call("POST", path+"/messages", wire{"text": text, "files": c.attach(path, codex.File{Name: name, Data: testPDF(name)})}, 200)
+	}
+	c.sendMessage(path, "ask-first")
+	waitConsole(t, events, "question card", func() bool { return c.view(path).Pending != nil })
+	send("sent-meanwhile", "sent.pdf")
+	c.waitReply(events, path, "sent plan read")
+	send("odd-attached", "odd.pdf")
+	c.waitReply(events, path, "odd plan missed")
+	c.sendMessage(path, "read-long")
+	c.waitReply(events, path, "long plan missed")
+	for name, why := range map[string]string{"odd.pdf": "could not be processed", "long.pdf": "Prompt is too long"} {
+		if !slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool {
+			return i.Kind == "notice" && strings.Contains(i.Text, "기록에서 뺌: PDF "+name+" ·") && strings.Contains(i.Text, why)
+		}) {
+			t.Errorf("no notice of %s", name)
+		}
+	}
+	checkClaudeClean(t, claudeHome(profile, claudeID))
 }
 
 func checkClaudeUsage(t *testing.T, c *testConsole) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/pdf"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -28,7 +29,7 @@ func main() {
 	if os.Args[1] == "mcp-bridge" {
 		err = agentcli.Bridge(context.Background(), os.Stdin, os.Stdout)
 	} else {
-		err = sandbox.Serve(os.Args[1])
+		err = sandbox.Serve(os.Args[1], pdf.Take)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

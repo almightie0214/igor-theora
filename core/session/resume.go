@@ -286,10 +286,10 @@ func (r *replay) readRefusal(row transcriptRow) error {
 	if err := json.Unmarshal(r.lastRequest, &req); err != nil {
 		return err
 	}
-	if len(req.Items) < len(r.tail) {
+	if len(req.Items) < r.requestTail {
 		return fmt.Errorf("refused attachments: request shorter than tail at %d", row.ID)
 	}
-	r.keepStripped(*row.Refusal, req.Items)
+	r.keepStripped(*row.Refusal, req.Items, r.requestTail)
 	return nil
 }
 
@@ -414,8 +414,8 @@ func (r *replay) readHarness(row transcriptRow, item codex.Item) codex.Item {
 	if row.Seq != 0 || row.Holds {
 		r.waiting = false // A word that came with it did not begin the turn.
 	}
-	if len(item.Images) > 0 && len(r.images) > 0 {
-		r.images = r.images[1:]
+	if len(item.Images)+len(item.Files) > 0 && len(r.media) > 0 {
+		r.media = r.media[1:]
 	}
 	return item
 }
@@ -451,8 +451,8 @@ func (r *replay) readOutput(row transcriptRow, item *codex.Item) error {
 	}
 	*item = withUsage(*item, row.Usage)
 	r.calls = slices.Delete(r.calls, i, i+1)
-	if row.Image != nil {
-		r.images = append(r.images, *row.Image)
+	if row.Media != nil {
+		r.media = append(r.media, *row.Media)
 	}
 	return nil
 }
@@ -519,7 +519,7 @@ func (r *replay) finish() {
 		r.appendTail(id, out, "")
 		r.record(Event{Item: &out, Offset: r.log.start(id), Interrupted: true, ToolFailed: failed})
 	}
-	r.appendImages()
+	r.appendMedia()
 	if r.nudge {
 		r.appendItem("harness", message(continuePrompt()))
 	}

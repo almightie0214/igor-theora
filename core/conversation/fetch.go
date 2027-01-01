@@ -4,16 +4,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/session"
 	"golang.org/x/net/html"
 )
 
@@ -33,6 +40,7 @@ type webPage struct {
 	host, site      string
 	request, source string
 	text            []rune
+	pdf, name       string // the file that keeps a PDF which the address gives instead of a text, and what the PDF is called
 	read            *reading
 }
 
@@ -57,52 +65,110 @@ func (p *webPage) check(u *url.URL) error {
 	return nil
 }
 
-func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error) {
+// fetch gives a part of a text, or pages of a PDF.
+func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (out session.ToolResult, err error) {
 	var args struct {
 		URL    string
 		Offset int
+		First  int `json:"start_page"`
+		Last   int `json:"end_page"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return "", err
+		return out, err
 	}
 	u, err := url.Parse(args.URL)
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	if err = p.check(u); err != nil {
-		return "", err
+		return out, err
 	}
 	if args.Offset < 0 {
-		return "", lang.Errorf("offset은 0 이상이어야 함")
+		return out, lang.Errorf("offset은 0 이상이어야 함")
 	}
-	if p.request == args.URL && p.source != p.request {
-		final, err := url.Parse(p.source)
-		if err != nil {
-			return "", err
-		}
-		if err := p.check(final); err != nil {
-			return "", err
-		}
+	if err := p.open(ctx, u, args.URL); err != nil {
+		return out, err
 	}
-	if p.request != args.URL && p.source != args.URL {
-		source, text, err := p.get(ctx, u)
-		if err != nil {
-			return "", err
-		}
-		p.request, p.source, p.text = args.URL, source, []rune(text)
-		p.read.addSource(source)
+	if p.pdf != "" {
+		return p.pages(args.First, args.Last)
+	}
+	if args.First != 0 || args.Last != 0 {
+		return out, lang.Errorf("쪽 범위는 PDF에만 쓴다")
 	}
 	if args.Offset > len(p.text) {
-		return "", lang.Errorf("offset이 글 길이를 넘음")
+		return out, lang.Errorf("offset이 글 길이를 넘음")
 	}
 	end := min(len(p.text), args.Offset+30000)
-	return lang.Say("출처 %s\noffset %d..%d / %d\n%s", p.source, args.Offset, end, len(p.text), string(p.text[args.Offset:end])), nil
+	out.Text = lang.Say("출처 %s\noffset %d..%d / %d\n%s", p.source, args.Offset, end, len(p.text), string(p.text[args.Offset:end]))
+	return out, nil
+}
+
+// open reads an address unless it was the last one read, which still has to be allowed where it led.
+func (p *webPage) open(ctx context.Context, u *url.URL, address string) error {
+	if p.request == address && p.source != p.request {
+		final, err := url.Parse(p.source)
+		if err != nil {
+			return err
+		}
+		return p.check(final)
+	}
+	if p.request == address || p.source == address {
+		return nil
+	}
+	p.request, p.source = "", "" // What it gives takes the place of the last one, also where it fails.
+	source, text, err := p.get(ctx, u)
+	if err != nil {
+		return err
+	}
+	p.request, p.source, p.text = address, source, []rune(text)
+	p.read.addSource(source)
+	return nil
+}
+
+// pages gives those of the PDF that is kept, which the worker takes out of it.
+func (p *webPage) pages(first, last int) (out session.ToolResult, err error) {
+	if first < 0 || last < 0 || last > 0 && last < first {
+		return out, lang.Errorf("end_page precedes start_page")
+	}
+	pages, err := p.live.exec.ReadPages(p.pdf, first, last, session.MaxPDF)
+	if err != nil {
+		return out, err
+	}
+	out.Text, out.PDF = session.ShowPages(lang.Say("출처 %s", p.source), p.name, pages)
+	return out, nil
+}
+
+// keep puts a PDF in the reader's folder while it is read.
+func (p *webPage) keep(name string, from io.Reader) (err error) {
+	p.pdf, p.name = filepath.Join(p.live.c.Dir, "readers", "page.pdf"), name
+	file, err := os.OpenFile(p.pdf, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(file, io.LimitReader(from, sandbox.MaxPDFFile+1))
+	if err == nil && n > sandbox.MaxPDFFile {
+		err = lang.Errorf("PDF 파일이 %d MiB를 넘음", sandbox.MaxPDFFile>>20)
+	}
+	return errors.Join(err, file.Close())
+}
+
+// drop removes the PDF that keep put there.
+func (p *webPage) drop() error {
+	if p.pdf == "" {
+		return nil
+	}
+	defer func() { p.pdf = "" }()
+	return fileio.RemoveAll(p.pdf)
 }
 
 const fetchLimit = 4 << 20
 const fetchStall = 30 * time.Second
 
-func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
+// get reads what an address gives: a PDF into a file, anything else as its text.
+func (p *webPage) get(ctx context.Context, u *url.URL) (source, text string, err error) {
+	if err := p.drop(); err != nil {
+		return "", "", err
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timer := time.AfterFunc(fetchStall, func() { cancel(lang.Errorf("웹 응답이 30초 동안 진행되지 않음")) })
@@ -126,9 +192,13 @@ func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", "", lang.Errorf("웹 응답 HTTP %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(progressBody{resp.Body, timer}, fetchLimit+1))
+	source, rest := resp.Request.URL.String(), progressBody{resp.Body, timer}
+	body, err := io.ReadAll(io.LimitReader(rest, fetchLimit+1))
 	if err != nil {
 		return "", "", err
+	}
+	if fileio.IsPDF(body) {
+		return source, "", p.keep(pdfName(resp.Request.URL), io.MultiReader(bytes.NewReader(body), rest))
 	}
 	if len(body) > fetchLimit {
 		return "", "", lang.Errorf("웹 응답이 4 MiB를 넘음")
@@ -138,16 +208,24 @@ func (p *webPage) get(ctx context.Context, u *url.URL) (string, string, error) {
 		contentType = http.DetectContentType(body)
 	}
 	kind, _, _ := mime.ParseMediaType(contentType)
-	var text string
 	switch {
 	case kind == "text/html":
 		text, err = htmlText(body, resp.Request.URL)
 	case strings.HasPrefix(kind, "text/"), kind == "application/json", strings.HasSuffix(kind, "+json"):
 		text = string(body)
 	default:
-		err = lang.Errorf("글이나 JSON 응답이 필요함")
+		err = lang.Errorf("글, JSON, PDF 응답만 읽을 수 있음")
 	}
-	return resp.Request.URL.String(), text, err
+	return source, text, err
+}
+
+// pdfName names a PDF by its address. Providers tell a file's kind also by its name.
+func pdfName(u *url.URL) string {
+	name := fileName(u.Path)
+	if !strings.EqualFold(path.Ext(name), pdfExt) {
+		name += pdfExt
+	}
+	return name
 }
 
 type progressBody struct {

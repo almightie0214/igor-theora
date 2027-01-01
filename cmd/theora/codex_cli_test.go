@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -190,15 +191,25 @@ func TestCodexCLIShellIsItsOwn(t *testing.T) {
 	c.waitReply(events, path, "judged")
 }
 
+// Codex as the reader answers of a page and of MCP output. It takes no PDF, so the assistant hears that it was not read, and the
+// person reads why.
 func TestCodexCLIReader(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
-	page := testdir.Server(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "Doors open at noon.") })
+	page := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/plan.pdf" {
+			w.Write(testPDF("plan.pdf"))
+			return
+		}
+		io.WriteString(w, "Doors open at noon.")
+	})
 	read := testdir.Call("web_read", "url", page, "question", "Opening time?")
+	plan := testdir.Call("web_read", "url", page+"/plan.pdf", "question", "Gates?")
 	search := testdir.Call("web_search", "query", "edition", "question", "Edition?")
 	server := testdir.ModelServer(t, testdir.Steps(
 		testdir.Fixed(testdir.Reply(read)), chatToolReply(t, read.CallID, testdir.Text("At noon."), "Doors open at noon.", page),
-		testdir.Fixed(testdir.Reply(search)), chatToolReply(t, search.CallID, testdir.Text("Second edition."), "Codex evidence")))
+		testdir.Fixed(testdir.Reply(search)), chatToolReply(t, search.CallID, testdir.Text("Second edition."), "Codex evidence"),
+		testdir.Fixed(testdir.Reply(plan)), chatToolReply(t, plan.CallID, testdir.Text("The plan is unread."), "Codex reads no PDF")))
 	c := codexConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Reader: []config.Target{asCodex("astra")}}}, 200)
@@ -208,6 +219,13 @@ func TestCodexCLIReader(t *testing.T) {
 	c.waitReply(events, path, "At noon.")
 	c.sendMessage(path, "Edition?")
 	c.waitReply(events, path, "Second edition.")
+	c.sendMessage(path, "Gates?")
+	c.waitReply(events, path, "The plan is unread.")
+	if !slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool {
+		return i.Kind == "notice" && strings.Contains(i.Text, "기록에서 뺌: PDF plan.pdf") && strings.Contains(i.Text, "Codex PDF 입력 미지원")
+	}) {
+		t.Fatal("no notice of the PDF that Codex does not take")
+	}
 }
 
 func TestCodexCLIResumeAndStatus(t *testing.T) {
@@ -239,6 +257,18 @@ func TestCodexCLIResumeAndStatus(t *testing.T) {
 	c.waitReply(events, path, "restored once")
 	c.sendMessage(path, "recover-thread-again")
 	c.waitReply(events, path, "restored twice")
+	// Codex takes no PDF. The turn goes on without one, and what it did with its tools stays in the record, also after a restart.
+	c.call("PUT", path+"/model", asCodex("astra"), 200)
+	c.call("POST", path+"/messages", wire{"text": "plan-attached", "files": c.attach(path, codex.File{Name: "plan.pdf", Data: []byte("%PDF-1.4\n%%EOF\n")})}, 200)
+	c.waitReply(events, path, "plan missed")
+	c.call("PUT", path+"/model", asCodex("second"), 200)
+	c.sendMessage(path, "after-plan")
+	c.waitReply(events, path, "plan remembered")
+	c.quit()
+	c = codexConsole(t, home, profile, "")
+	events = c.events(t.Context(), "")
+	c.sendMessage(path, "after-plan-again")
+	c.waitReply(events, path, "plan still missed")
 	dir := codexHome(profile, codexID)
 	if err := os.Remove(filepath.Join(dir, "fixture-login")); err != nil {
 		t.Fatal(err)

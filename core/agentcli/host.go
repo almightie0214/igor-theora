@@ -24,25 +24,17 @@ import (
 
 type object = map[string]any
 
+// ToolResult is what MCP carries back to an agent's model. A PDF is not among it: the agents keep one from their models.
 type ToolResult struct {
 	Failed bool
 	Text   string
 	Images []codex.Image
-	// Files are attachments of words that arrived during the turn.
-	Files []codex.File
 }
 
 func (r ToolResult) mcp() object {
 	content := []object{{"type": "text", "text": r.Text}}
 	for _, img := range r.Images {
 		content = append(content, object{"type": "image", "mimeType": img.Mime, "data": img.Data})
-	}
-	for _, f := range r.Files {
-		if f.Mime == codex.MimeText {
-			content = append(content, object{"type": "text", "text": f.Text()})
-		} else {
-			content = append(content, object{"type": "resource", "resource": object{"uri": "file:///" + url.PathEscape(f.Name), "mimeType": f.Mime, "blob": f.Data}})
-		}
 	}
 	return object{"content": content, "isError": r.Failed}
 }

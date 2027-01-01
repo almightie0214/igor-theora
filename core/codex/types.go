@@ -145,7 +145,7 @@ const (
 	MimeText = "text/plain"
 )
 
-// File is a PDF or a UTF-8 text a person attached to a message.
+// File is a PDF or a UTF-8 text that goes with a message: one a person attached, or a PDF a tool read.
 type File struct {
 	Name, Mime string
 	Data       []byte

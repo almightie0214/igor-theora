@@ -191,7 +191,7 @@ func (s *conversation) endTurn() (Reason, error) {
 
 // closeTurn ends a turn after which the model would go on. What it called and did not run ends for the reason.
 func (s *conversation) closeTurn(why error) {
-	s.work, s.toolImage = nil, nil
+	s.work, s.toolMedia = nil, nil
 	// The most recent response and its completed outputs are already durable.
 	items := s.tail[s.recent:]
 	done := make(map[string]bool)
@@ -208,7 +208,7 @@ func (s *conversation) closeTurn(why error) {
 		s.appendItem("tool_output", out)
 		s.record(Event{Item: &out, Offset: s.log.start(s.ids[len(s.ids)-1]), Interrupted: true, ToolFailed: true})
 	}
-	s.appendImages()
+	s.appendMedia()
 	s.log.add("turn_end", why.Error(), nil)
 }
 

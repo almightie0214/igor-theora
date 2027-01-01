@@ -108,6 +108,7 @@ type request struct {
 
 type response struct {
 	Search   *SearchResult `json:",omitempty"`
+	Pages    *PDFPages     `json:",omitempty"`
 	Finished uint64        `json:",omitzero"`
 	Printed  uint64        `json:",omitzero"` // the command whose output Data carries
 	ID       uint64

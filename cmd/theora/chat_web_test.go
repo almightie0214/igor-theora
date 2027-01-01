@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -64,7 +66,8 @@ func TestSRTChatWebSearch(t *testing.T) {
 	s.chatAnswer(retry, "검색", "없는", "anthropic")
 }
 
-// Behavior 11: reading a URL answers with facts and their source, while a cross-site redirect leaves the material unavailable.
+// Behavior 11: reading a URL answers with facts and their source, also of the pages of a PDF, whatever its server calls it, while
+// a cross-site redirect leaves the material unavailable. The PDF is asked for once and is gone after the answer.
 func TestSRTChatReadWebPage(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -73,15 +76,24 @@ func TestSRTChatReadWebPage(t *testing.T) {
 	page := testdir.Server(t, mux.ServeHTTP)
 	source := page + "/hours"
 	moved := page + "/moved"
+	plan := page + "/plan"
+	var sent atomic.Int32
+	mux.HandleFunc("GET /plan", func(w http.ResponseWriter, _ *http.Request) {
+		sent.Add(1)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(pagedPDF(25, 0))
+	})
 	mux.HandleFunc("GET /hours", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, fact) })
 	mux.HandleFunc("GET /moved", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, strings.Replace(source, "127.0.0.1", "localhost", 1), http.StatusFound)
 	})
 	ask := func(url string) string { return "When do the doors open? " + url }
 	read := func(url string) codex.Item { return testdir.Call("web_read", "url", url, "question", "Opening time?") }
-	first, second := read(source), read(moved)
-	fetch, redirect := testdir.Call("fetch", "url", source), testdir.Call("fetch", "url", moved)
+	first, second, third := read(source), read(moved), read(plan)
+	fetch, redirect, whole := testdir.Call("fetch", "url", source), testdir.Call("fetch", "url", moved), testdir.Call("fetch", "url", plan)
+	rest := testdir.Call("fetch", "url", plan, "start_page", 21)
 	citation := fact + " (" + source + ")"
+	const planned = "The plan has two gates."
 	const unavailable = "Cross-site redirect: hours unavailable."
 	brief := func(url string, tool codex.Item) testdir.Answer {
 		return testdir.Check(testdir.Reply(tool), func(req codex.Request) {
@@ -94,9 +106,15 @@ func TestSRTChatReadWebPage(t *testing.T) {
 	s := chatStart(t, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
 		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready.")), testdir.Fixed(testdir.Reply(first)),
 			chatToolReply(t, first.CallID, testdir.Text(citation), fact, source), testdir.Fixed(testdir.Reply(second)),
-			chatToolReply(t, second.CallID, testdir.Text(unavailable), unavailable)),
+			chatToolReply(t, second.CallID, testdir.Text(unavailable), unavailable), testdir.Fixed(testdir.Reply(third)),
+			chatToolReply(t, third.CallID, testdir.Text(planned), planned, plan)),
 		"reader": testdir.Steps(brief(source, fetch), chatToolReply(t, fetch.CallID, chatQuote(fact, source), fact),
-			brief(moved, redirect), chatToolReply(t, redirect.CallID, testdir.CallReply("result", "found", false, "items", []string{unavailable}), "다른 사이트")),
+			brief(moved, redirect), chatToolReply(t, redirect.CallID, testdir.CallReply("result", "found", false, "items", []string{unavailable}), "다른 사이트"),
+			brief(plan, whole), chatToolReply(t, whole.CallID, testdir.Reply(rest), plan, "전체 25쪽 가운데 1~20쪽"), testdir.Check(chatQuote(planned, plan), func(q codex.Request) {
+				if got := givenPages(q); !slices.Equal(got, []string{"plan (1-20).pdf: 1-20 of 20", "plan (21-25).pdf: 21-25 of 5"}) {
+					t.Errorf("reader has the pages %q", got)
+				}
+			})),
 	}))
 	s.chatReader("openai")
 	s.call("POST", "/api/permissions", map[string]string{"action": "web", "target": "127.0.0.1", "effect": "allow"}, 200)
@@ -116,4 +134,9 @@ func TestSRTChatReadWebPage(t *testing.T) {
 	}
 	s.sendMessage(s.path, ask(moved))
 	s.chatAnswer(ask(moved), "redirect", "unavailable")
+	s.sendMessage(s.path, ask(plan))
+	s.chatAnswer(ask(plan), planned)
+	if left, err := filepath.Glob(filepath.Join(s.home, "projects", "*", "conversations", "*", "readers", "*")); err != nil || len(left) > 0 || sent.Load() != 1 {
+		t.Fatalf("the PDF was sent %d times and leaves %q: %v", sent.Load(), left, err)
+	}
 }

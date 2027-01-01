@@ -111,27 +111,43 @@ func (w *written) add(delta codex.StreamEvent) {
 	(*w)[len(*w)-1] += delta.Text
 }
 
-// answer has the model answer a request, and tells whether that was left for words to be heard now.
+// errAnew ends an agent's turn for one that begins again with a PDF in its input.
+var errAnew = errors.New("the request is made again with a PDF")
+
+// answer has the model answer a request, and tells whether that was left, for words to be heard now or for a request with
+// a PDF that came meanwhile. The next request then takes its place.
 func (s *conversation) answer(ctx context.Context, req codex.Request) (resp codex.Response, ids []int, left bool, err error) {
-	answering, over := s.hurry.during(ctx)
+	heard, over := s.hurry.during(ctx)
+	answering, cancel := context.WithCancelCause(heard)
+	defer cancel(nil)
+	s.anew = func() { cancel(errAnew) }
 	resp, ids, err = s.exchange(answering, req)
-	if attachmentRefused(err) && answering.Err() == nil {
+	if (attachmentRefused(err) || errors.Is(err, codex.ErrContextOverflow)) && answering.Err() == nil {
 		resp, ids, err = s.retryWithout(answering, resp, ids, err)
 	}
-	if left = over() && err != nil; left {
+	anew, words := errors.Is(context.Cause(answering), errAnew), over()
+	if err == nil || !anew && !words {
+		return resp, ids, false, err
+	}
+	s.keepWritten()
+	if words {
 		s.leaveAnswer()
 	}
-	return resp, ids, left, err
+	return resp, ids, true, err
 }
 
-// leaveAnswer keeps what the model had written, and tells it why that ends there.
-func (s *conversation) leaveAnswer() {
+// keepWritten keeps what the model had written of an answer that ends there.
+func (s *conversation) keepWritten() {
 	for _, text := range s.written {
 		if strings.TrimSpace(text) != "" {
 			s.said(text)
 		}
 	}
 	s.written = nil
+}
+
+// leaveAnswer tells the model why its answer ends there.
+func (s *conversation) leaveAnswer() {
 	s.appendItem("harness", message(lang.Say("사람이 말을 보내 하던 응답을 여기서 끊었다. 바로 뒤의 말을 읽고, 하던 일을 그대로 이어 갈지 바꿀지 다시 정한다.")))
 }
 

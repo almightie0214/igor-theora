@@ -18,7 +18,16 @@ type toolArgs struct {
 }
 type toolFunc func(context.Context, toolArgs) (string, error)
 
+// harness is a tool that gives words alone.
 func harness(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (string, error)) session.HarnessTool {
+	return showing(name, description, properties, required, func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
+		text, err := run(ctx, raw)
+		return session.ToolResult{Text: text}, err
+	})
+}
+
+// showing is a tool that can also give a picture or a PDF.
+func showing(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (session.ToolResult, error)) session.HarnessTool {
 	spec, _ := json.Marshal(map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false})
 	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var fields map[string]json.RawMessage
@@ -39,11 +48,11 @@ func harness(name, description string, properties map[string]any, required []str
 		if err := ctx.Err(); err != nil {
 			return session.ToolResult{}, err
 		}
-		text, err := run(ctx, raw)
+		out, err := run(ctx, raw)
 		if err != nil {
 			return session.ToolResult{Failed: true, Text: "error: " + err.Error()}, nil
 		}
-		return session.ToolResult{Text: text}, nil
+		return out, nil
 	}}
 }
 func array(items any) map[string]any { return map[string]any{"type": "array", "items": items} }
@@ -82,7 +91,7 @@ func (l *live) tools() []session.HarnessTool {
 	}
 	ts = append(ts, l.workspaceTools()...)
 	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), append(l.browseTools(), l.computerTools()...)...)
-	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 자료를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
+	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 웹 페이지나 PDF를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
 }
 
 // visualTools draw in the chat and on the conversation's canvas. A drawing is HTML (SVG
