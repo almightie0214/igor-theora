@@ -20,6 +20,7 @@ type testDesk struct {
 	env     []string
 	suffix  string                       // what the name of a program ends in there
 	orange  bool                         // its windows are of that color where nothing is
+	front   bool                         // a program may take the focus there, for nobody types
 	begin   func(*sandboxChat)           // has the console work it
 	end     func(*sandboxChat)           // takes that back
 	show    func(*testing.T, string) int // starts a program with a window, and gives its number if that is known
@@ -101,6 +102,9 @@ func (d *deskTurn) pictured() {
 // hears no title before that, and reaches no terminal and nothing that a rule keeps it from.
 func TestConsoleComputer(t *testing.T) {
 	t.Parallel()
+	if ranApart(t) {
+		return
+	}
 	for name, start := range testDesks() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -142,12 +146,17 @@ func useDesk(c *sandboxChat, desk testDesk) {
 		t.Fatal(out)
 	}
 	d.pictured()
+	inFront := func(want string, fields ...any) {
+		if desk.front {
+			d.act(want, "", append(fields, "front", true)...)
+		}
+	}
 	x, y := d.at(`"Count"`)
 	d.act("counted=1", "", "action", "click", "x", x, "y", y)
-	d.act("counted=2", "", "action", "click", "x", x, "y", y, "front", true)
+	inFront("counted=2", "action", "click", "x", x, "y", y)
 	d.act("touched=1", "", "action", "click", "x", x, "y", y+200) // Nothing tells of that place.
 	d.act("touched=12", "", "action", "click", "x", x, "y", y+200, "double", true)
-	d.act("touched=13", "", "action", "click", "x", x, "y", y+200, "front", true)
+	inFront("touched=13", "action", "click", "x", x, "y", y+200)
 	x, y = d.at(`"Delete"`)
 	d.act("사람이 거부함", "deny", "action", "click", "x", x, "y", y)
 	d.act("deleted=1", "allow_once", "action", "click", "x", x, "y", y)
@@ -155,7 +164,7 @@ func useDesk(c *sandboxChat, desk testDesk) {
 	d.act("text=한글 12", "", "action", "type", "x", x, "y", y, "text", "한글 12")
 	d.act("text=한글 12", "", "action", "key", "x", x, "y", y, "key", "End")
 	d.act("text=한글 123", "", "action", "key", "x", x, "y", y, "key", "3")
-	d.act("text=한글 1234", "", "action", "key", "x", x, "y", y, "key", "4", "front", true)
+	inFront("text=한글 1234", "action", "key", "x", x, "y", y, "key", "4")
 	d.act("사람이 거부함", "deny", "action", "key", "x", x, "y", y, "key", "Enter")
 	d.act("고를 수 있는 것: Red, Green", "", "action", "type", "x", x-100, "y", y+50, "text", "Blue")
 	d.act("chosen=Green", "", "action", "type", "x", x-100, "y", y+50, "text", "Green")

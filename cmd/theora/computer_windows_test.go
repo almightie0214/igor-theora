@@ -1,11 +1,14 @@
 package main_test
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -135,8 +138,56 @@ func showDesk(t *testing.T, program string) int {
 	return 0
 }
 
+// nobodyTypes tells whether this computer only runs tests.
+var nobodyTypes = os.Getenv("CI") != ""
+
+// ranApart runs the test again on a desktop that is not shown, where its windows neither show nor take what the person types. Windows has
+// no focus, mouse or keys there, so what needs those is tried only where nobody types. It is false where the test is to go on.
+func ranApart(t *testing.T) bool {
+	t.Helper()
+	const apart = "apart"
+	if nobodyTypes || flag.Arg(0) == apart {
+		return false
+	}
+	word := windows.StringToUTF16Ptr
+	name := word(fmt.Sprintf("theora-test-%d", os.Getpid()))
+	const all = 0x10000000
+	desktop, _, err := user32.NewProc("CreateDesktopW").Call(uintptr(unsafe.Pointer(name)), 0, 0, 0, all, 0)
+	if desktop == 0 {
+		t.Fatalf("a desktop for the test: %v", err)
+	}
+	defer user32.NewProc("CloseDesktop").Call(desktop) // It is gone with the last program on it.
+	out, err := os.Create(filepath.Join(testdir.New(t), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	said := windows.Handle(out.Fd())
+	start := windows.StartupInfo{Desktop: name, Flags: windows.STARTF_USESTDHANDLES, StdOutput: said, StdErr: said}
+	start.Cb = uint32(unsafe.Sizeof(start))
+	line := windows.ComposeCommandLine([]string{os.Args[0], "-test.run=^" + t.Name() + "$", "-test.v", apart})
+	var made windows.ProcessInformation
+	syscall.ForkLock.Lock() // Another program that starts now would keep the file open.
+	err = errors.Join(windows.SetHandleInformation(said, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT),
+		windows.CreateProcess(nil, word(line), nil, nil, true, 0, nil, nil, &start, &made),
+		windows.SetHandleInformation(said, windows.HANDLE_FLAG_INHERIT, 0))
+	syscall.ForkLock.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(made.Process)
+	windows.CloseHandle(made.Thread)
+	var code uint32
+	_, err = windows.WaitForSingleObject(made.Process, windows.INFINITE)
+	if err = errors.Join(err, windows.GetExitCodeProcess(made.Process, &code)); err != nil || code != 0 {
+		text, readErr := os.ReadFile(out.Name())
+		t.Fatalf("on a desktop of its own: exit %d, %v\n%s", code, errors.Join(err, readErr), text)
+	}
+	return true
+}
+
 func testDesks() map[string]func(*testing.T) testDesk {
 	return map[string]func(*testing.T) testDesk{"Windows": func(*testing.T) testDesk {
-		return testDesk{suffix: ".exe", begin: func(*sandboxChat) {}, end: func(*sandboxChat) {}, show: showDesk, inFront: func(window int) bool { return int(windows.GetForegroundWindow()) == window }}
+		return testDesk{suffix: ".exe", front: nobodyTypes, begin: func(*sandboxChat) {}, end: func(*sandboxChat) {}, show: showDesk, inFront: func(window int) bool { return int(windows.GetForegroundWindow()) == window }}
 	}}
 }
