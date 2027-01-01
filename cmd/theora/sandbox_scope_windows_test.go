@@ -143,7 +143,7 @@ func checkRuntimeFailure(t *testing.T, version, problem string, showVersions boo
 	searchPath := fakeRuntime(t, version, fmt.Sprintf(`initialize(){if (%q) throw new Error(%q)},wrapWithSandboxArgv(){return {}}`, problem, problem))
 	supported := supportedRuntime(t)
 	for _, msg := range runtimeStartFailure(t, searchPath) {
-		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 판") != showVersions {
+		if !strings.Contains(msg, problem) || strings.Contains(msg, "설치하세요") || strings.Contains(msg, "엔진 지원 버전") != showVersions {
 			t.Fatal(msg)
 		}
 		if showVersions && (!strings.Contains(msg, version) || !strings.Contains(msg, supported)) {

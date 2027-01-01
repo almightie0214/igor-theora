@@ -48,7 +48,7 @@ type update struct {
 	Unchecked string `json:"unchecked,omitempty"`
 
 	newest release
-	looked time.Time
+	told   string // the last release that a notice told of
 	setup  string // the setup that was downloaded and is what the release says
 }
 
@@ -67,8 +67,7 @@ func numbers(version string) []int {
 
 func (d *desktop) updateDir() string { return filepath.Join(d.home, "setup", "update") }
 
-// watchUpdates looks for a newer release now and once a day. It tries again in an hour when it could not. An app built from
-// source has no release, and looks for no other.
+// watchUpdates looks for a newer release now and every hour. An app built from source has no release, and looks for no other.
 func (d *desktop) watchUpdates() {
 	if numbers(theora.Version) == nil || measuring {
 		return
@@ -83,11 +82,7 @@ func (d *desktop) watchUpdates() {
 		hour := time.NewTicker(time.Hour)
 		defer hour.Stop()
 		for {
-			d.post(func() {
-				if time.Since(d.update.looked) >= 24*time.Hour {
-					d.lookForUpdate()
-				}
-			})
+			d.post(d.lookForUpdate)
 			select {
 			case <-hour.C:
 			case <-d.app.Context().Done():
@@ -184,19 +179,40 @@ func (d *desktop) lookForUpdate() {
 	go func() {
 		newest, err := newestRelease(d.app.Context())
 		d.post(func() {
-			u.Step, u.Unchecked = "", ""
+			if u.Step != "check" {
+				return // The person pressed the button meanwhile, which looks for itself.
+			}
+			u.Step = ""
 			if err != nil {
 				u.Unchecked = err.Error()
 			} else {
-				u.looked = time.Now().Round(0) // The clock on the wall also counts while the computer sleeps.
-				u.Hidden = u.Hidden && newest == u.newest
-				u.newest, u.Latest = newest, newest.Version
-				u.Newer = slices.Compare(numbers(theora.Version), numbers(newest.Version)) < 0
-				u.Barred = slices.Compare(numbers(theora.Version), numbers(newest.ReadsFrom)) < 0
+				u.know(newest)
+				d.tellOfUpdate()
 			}
 			d.render()
 		})
 	}()
+}
+
+func (u *update) know(newest release) {
+	u.Unchecked = ""
+	u.Hidden = u.Hidden && newest == u.newest
+	u.newest, u.Latest = newest, newest.Version
+	u.Newer = slices.Compare(numbers(theora.Version), numbers(newest.Version)) < 0
+	u.Barred = slices.Compare(numbers(theora.Version), numbers(newest.ReadsFrom)) < 0
+}
+
+// updateNotice is the notice of a newer release. Pressing it opens the window with its banner.
+const updateNotice = "update"
+
+// tellOfUpdate tells once of each release that the button installs, unless the person looks at the window and its banner.
+func (d *desktop) tellOfUpdate() {
+	u := d.update
+	if !u.Newer || u.Barred || u.told == u.Latest {
+		return
+	}
+	u.told = u.Latest
+	d.notify(theora.Notice{ID: updateNotice, Path: updateNotice, Title: lang.Say("업데이트가 가능합니다")})
 }
 
 func download(ctx context.Context, address string) (*http.Response, error) {
@@ -227,15 +243,36 @@ func newestRelease(ctx context.Context) (r release, err error) {
 	return r, err
 }
 
-// loadUpdate downloads the setup while everything goes on, and then sees whether something would be cut.
+// loadUpdate looks for the newest again, since a release may have come after the window told of one.
 func (d *desktop) loadUpdate() {
 	u := d.update
-	if u.Step != "" || u.Latest == "" || u.Barred {
+	if u.Step != "" && u.Step != "check" {
 		return
 	}
+	again := u.Error != ""
 	u.Step, u.Percent, u.Error = "load", 0, ""
 	d.render()
-	newest := u.newest
+	go func() {
+		newest, err := newestRelease(d.app.Context())
+		d.post(func() {
+			if err != nil {
+				d.noUpdate(err)
+				return
+			}
+			u.know(newest)
+			// A setup that could not do all may have left this release, and doing it again mends it.
+			if u.Barred || !u.Newer && !(again && u.Latest == u.Own) {
+				d.endUpdate("")
+				return
+			}
+			d.fetchUpdate(newest)
+		})
+	}()
+}
+
+// fetchUpdate downloads the setup while everything goes on, and then sees whether something would be cut.
+func (d *desktop) fetchUpdate(newest release) {
+	u := d.update
 	go func() {
 		path, err := d.fetchSetup(newest)
 		d.post(func() {

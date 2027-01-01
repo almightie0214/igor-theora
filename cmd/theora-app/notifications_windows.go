@@ -38,7 +38,13 @@ func (d *desktop) notifications() (chan<- theora.Notice, func()) {
 				return
 			}
 			path := result.Response.ID
-			if path == "/now" || path == "/now/schedules" || strings.HasPrefix(path, "/c/") || strings.HasPrefix(path, "/task/") {
+			if path == updateNotice {
+				if d.update != nil {
+					d.update.Hidden = false
+				}
+				d.open()
+				d.render()
+			} else if path == "/now" || path == "/now/schedules" || strings.HasPrefix(path, "/c/") || strings.HasPrefix(path, "/task/") {
 				d.target = path
 				d.open()
 			}

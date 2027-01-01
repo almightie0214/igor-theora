@@ -43,7 +43,7 @@ export function AppSettings({inner, problems, go}: {inner: string; problems?: Pr
     </section>}
     <section className="s-group"><div className="s-head"><h2>{say('상태')}</h2><span className="s-end">{checks.again}</span></div>
       {checks.wrong}
-      <Setting of="report" note={say('판 번호, 점검 결과, 마지막 오류. 어디로도 보내지 않습니다')}><button type="button" className="btn s-end" onClick={() => setReport(true)}>{say('진단 복사')}</button></Setting>
+      <Setting of="report" note={say('버전, 점검 결과, 마지막 오류. 어디로도 보내지 않습니다')}><button type="button" className="btn s-end" onClick={() => setReport(true)}>{say('진단 복사')}</button></Setting>
     </section>
     {checks.over}
     {report && <Report close={() => setReport(false)}/>}

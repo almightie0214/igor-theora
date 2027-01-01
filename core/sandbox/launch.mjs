@@ -60,7 +60,7 @@ async function writeWarnings() {
   } catch (error) {
     const pkg = new URL('../package.json', pathToFileURL(runtime));
     const version = await readFile(pkg, 'utf8').then(JSON.parse).then(p => p.version).catch(() => null);
-    const info = version ? '설치된 포크 ' + version + ' · 엔진 지원 판 ' + runtimeVersion + ' · ' : '';
+    const info = version ? '설치된 포크 ' + version + ' · 엔진 지원 버전 ' + runtimeVersion + ' · ' : '';
     throw new Error('쓰기 제한 안내를 받지 못했습니다. ' + info + error.message);
   }
 }
