@@ -180,14 +180,14 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(location.pathname).toBe('/')
   ;(await element('[role="menu"] [role="menuitem"]','계정')).click()
   await element('.set-dlg [role="img"][aria-label="5시간 29% 남음"]')
-  expect(Array.from(document.querySelectorAll('.s-account time'),t => t.textContent)).toEqual(['지금 초기화','2일 0시간 뒤 초기화'])
+  expect(Array.from(document.querySelectorAll<HTMLElement>('.s-account time'),t => [t.textContent,t.title])).toEqual([['지금','지금 초기화'],['2일 0시간 뒤','2일 0시간 뒤 초기화']])
   expect(location.pathname).toBe('/settings/accounts')
   expect(document.querySelector('[role="menu"]')).toBeNull()
   expect(document.querySelector('.set-dlg [aria-current="page"]')?.textContent).toBe('계정')
   // Claude Code and API key accounts are one company, so they show and reorder in one list.
-  expect(Array.from(document.querySelectorAll('section.s-group[aria-label="Anthropic"] .s-account .account-name'),b => b.textContent))
+  expect(Array.from(document.querySelectorAll('.company[aria-label="Anthropic"] .s-account .account-name'),b => b.textContent))
     .toEqual(['anthropic','anthropic-2','anthropic-3','claude-cli'])
-  await element('section.s-group[aria-label="Anthropic"] .s-account','Claude Code · 구독 한도')
+  await element('.company[aria-label="Anthropic"] .s-account','Claude Code · 구독 한도')
   moveDownAndBack(await button('anthropic 순서 변경'),row => row.querySelector('.account-name')!.textContent!)
   await vi.waitFor(() => expect(order).toHaveBeenCalledTimes(4))
   expect(order.mock.calls.map(([req]) => JSON.parse(String(req.body)).accounts.indexOf('anthropic'))).toEqual([1,2,1,0])
@@ -223,7 +223,8 @@ it('계정 이름을 바로 고쳐 사용량에서 보고, 같은 이름은 그 
   })
   reply('/api/accounts/vertex/name',save)
   await open('/settings/accounts')
-  await element('.s-account time','2일 0시간 뒤까지 건너뜀')
+  await element('.s-account time[title="2일 0시간 뒤까지 건너뜀"]','2일 0시간 뒤')
+  await element('.s-account','한도 다 씀')
   async function change(label:string,value:string,key:string) {
     ;(await button(label)).click()
     const input = await element('input[aria-label="계정 이름"]') as HTMLInputElement

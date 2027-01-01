@@ -1,0 +1,67 @@
+/* what is connected: the company with its main model on the left, its accounts beside it */
+.company,.company-head {display:grid;grid-template-columns:20px 132px minmax(0,1fr);column-gap:6px}
+.company {padding:9px 0 8px;border-top:1px solid var(--line);align-items:start}
+.company-head {grid-template-columns:20px 132px minmax(0,180px) minmax(0,1fr);align-items:end;padding-bottom:5px;font-size:12px;color:var(--muted)}
+.company-head > :first-child {grid-column:2}
+.company-head > :last-child {padding-left:4px}
+.company > .s-grip {margin-top:-5px}
+.company-who {min-width:0;line-height:18px}
+.company-who b {display:block;font-weight:600;overflow-wrap:anywhere}
+.company-who small {display:block;line-height:16px;overflow-wrap:anywhere}
+.company-who [role=alert] {color:var(--err)}
+.set-pane .company-who select.s-quiet {display:block;max-width:100%;height:22px;margin-left:-5px;padding:0 17px 0 5px;border-radius:5px;overflow:hidden;text-overflow:ellipsis;font-size:12px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808089' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 3px center/12px}
+.set-pane .company-who select.s-quiet:hover {background-color:var(--hover)}
+.company-accounts {min-width:0}
+.set-pane .s-account {display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr) 28px;column-gap:10px;align-items:start;line-height:15px}
+.set-pane .s-account + .s-account {margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
+.account-id {display:flex;gap:2px;min-width:0}
+.account-id > .s-grip {margin:-6px 0 0 -6px}
+.account-who {flex:1;min-width:0}
+.account-who > em {float:right;margin:0 0 0 6px}
+.account-who > .account-place {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-pane .s-account > .ib {margin-top:-6px}
+.s-account .s-hide {opacity:0}
+.s-account:is(:hover,:focus-within) .s-hide {opacity:1}
+.account-use {min-width:0;display:grid;gap:4px}
+.set-pane .s-account .quota-grid {grid-template-columns:minmax(0,1fr) 82px;gap:4px 8px}
+.set-pane .s-group > :is(.company-head + div,.company-head + div + div) + .s-row {border-top:1px solid var(--line)}
+/* before the first conversation */
+.ready {display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:8px;background:var(--sel)}
+.ready > div {flex:1;min-width:0}
+.ready b {font-weight:600}
+.ready small {display:block;line-height:17px}
+.set-pane .ready small {color:var(--soft)}
+.set-pane .ready [role=alert] {color:var(--err)}
+.provider-list hr {width:calc(100% - 20px);margin:4px 10px;border:0;border-top:1px solid var(--line)}
+
+@media (hover:none) {
+  .s-account .s-hide {opacity:1}
+}
+/* narrow: the company over its accounts, and an account over its limits */
+@container settings-pane (width < 540px) {
+  .company-head {display:none}
+  .company {grid-template-columns:20px minmax(0,1fr);padding:10px 0 14px}
+  .company-who {display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-height:28px}
+  .set-pane .company-who select.s-quiet {max-width:60%;margin:0 0 0 auto}
+  .company-accounts {grid-column:1 / -1;margin-top:6px}
+  .set-pane .s-account {grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  .s-account .account-use {grid-column:1 / -1;grid-row:2}
+  .s-account > .ib {grid-column:2;grid-row:1}
+  .ready {flex-wrap:wrap}
+  .ready > div {flex-basis:100%}
+  .ready .btn {flex:1;justify-content:center}
+}
+@media (pointer:coarse),(max-width:759.98px) {
+  .company {grid-template-columns:36px minmax(0,1fr)}
+  .company > .s-grip {margin:-10px 0 -6px -8px}
+  .company > .s-grip-space {width:0}
+  .company:has(> .s-grip-space) {grid-template-columns:0 minmax(0,1fr)}
+  .set-pane .company-who select.s-quiet {min-height:36px;font-size:13px}
+  .account-id > .s-grip {margin:-14px 0 -10px -12px}
+  .set-pane .s-account > .ib {margin-top:-14px}
+  .set-pane .s-account .quota-grid {grid-template-columns:minmax(0,1fr) 92px}
+}
+@container settings-pane (width < 540px) {
+  .company > .s-grip {align-self:center;margin-block:0}
+}

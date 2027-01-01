@@ -260,7 +260,7 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 	if previous.Dir == "" {
 		previous = nil
 	}
-	if err := opts.configure(); err != nil {
+	if err := opts.configure(ctx); err != nil {
 		return nil, err
 	}
 	r, err := newRun(task, opts, previous)
@@ -403,7 +403,7 @@ func newRunDir(task Task, home string) (string, string, error) {
 	return dir, "refs/theora/" + task.ID + "/" + stamp + "/snapshots", nil
 }
 
-func (opts *Options) configure() error {
+func (opts *Options) configure(ctx context.Context) error {
 	settings, err := config.ReadSettings(opts.Home, sandbox.DefaultStall)
 	if err != nil {
 		return err
@@ -411,7 +411,7 @@ func (opts *Options) configure() error {
 	opts.stall, opts.compact = settings.Stall, settings.Compact
 	console, _ := config.ReadConsole(opts.Home) // the settings screen tells of a file that cannot be read
 	opts.thoughts = console.Think != "hide"
-	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
+	opts.roles, err = provider.LoadWork(ctx, opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
 	if err = cmp.Or(err, opts.roles.Unread); err != nil {
 		return err
 	}

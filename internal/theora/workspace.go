@@ -101,6 +101,9 @@ func (a *consoleAPI) workspaceStart(ctx context.Context, args workspaceArgs) (co
 		return conversation.WorkspaceCall{}, lang.Errorf("알 수 없는 권한 모드")
 	}
 	_, model, err := a.conversations.Defaults(ctx, args.Project)
+	if err == nil {
+		model, err = a.firstModel(ctx, model)
+	}
 	if err != nil {
 		return conversation.WorkspaceCall{}, err
 	}

@@ -362,8 +362,7 @@ func TestClaudeCLITask(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("login: %s %v", out, err)
 	}
-	role := []config.Target{modelTarget(claudeID, "claude-sonnet-5-5")}
-	writeSettings(t, home, config.Roles{Orchestrator: role, Implementer: role, Reviewer: role})
+	// Nobody chose a model, and no console was open to read the lists.
 	id := registerTask(t, home, profile, repo, "write edition.txt", "edition is approved")
 	run := taskRunner(t, home, profile, id, testdir.Fixed(testdir.Text("unexpected direct call")))
 	if err := run(t.Context()); err != nil {

@@ -19,6 +19,8 @@ type CustomProvider struct {
 	Format  string   `json:"format,omitempty"`
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
+	// ContextWindow is for the models whose size the server does not tell.
+	ContextWindow int `json:"context_window,omitempty"`
 }
 
 type ProviderSettings struct {
@@ -46,7 +48,7 @@ func (s ProviderSettings) Validate() error {
 
 func (p CustomProvider) validate() error {
 	if strings.HasPrefix(p.ID, "acp:") {
-		if strings.TrimSpace(p.Command) == "" || strings.ContainsAny(p.Command, "\x00\r\n") || p.BaseURL != "" || p.Format != "" || (!filepath.IsAbs(p.Command) && strings.ContainsAny(p.Command, `/\`)) {
+		if strings.TrimSpace(p.Command) == "" || strings.ContainsAny(p.Command, "\x00\r\n") || p.BaseURL != "" || p.Format != "" || p.ContextWindow != 0 || (!filepath.IsAbs(p.Command) && strings.ContainsAny(p.Command, `/\`)) {
 			return lang.Errorf("%s: ACP 실행 파일 이름 또는 절대 경로가 필요합니다", p.ID)
 		}
 		for _, arg := range p.Args {
@@ -71,6 +73,9 @@ func (p CustomProvider) validateAPI() error {
 	case "responses", "chat_completions", "messages", "gemini":
 	default:
 		return lang.Errorf("%s: 지원하지 않는 API 규격입니다", p.ID)
+	}
+	if p.ContextWindow < 0 {
+		return lang.Errorf("%s: 한 번에 읽는 크기는 0보다 큰 토큰 수여야 합니다", p.ID)
 	}
 	return nil
 }

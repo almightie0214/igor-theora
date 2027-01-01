@@ -93,7 +93,7 @@ func (a *consoleAPI) problems(r *http.Request) (any, error) {
 func (a *consoleAPI) rebindMended() error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	if !a.rolesUnread {
+	if !a.rolesUnread.Load() {
 		return nil
 	}
 	return a.loadConversationRoles()

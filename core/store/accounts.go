@@ -42,8 +42,10 @@ func (s *Store) Accounts() ([]AccountSnapshot, error) {
 func (s *Store) DeleteAccount(p codex.Provider, account string, last bool) error {
 	return s.write(func(tx *sql.Tx) error {
 		if last {
-			if _, err := tx.Exec("DELETE FROM provider_models WHERE provider=?", p.CatalogKey()); err != nil {
-				return err
+			for _, table := range []string{"provider_models", "model_lines"} {
+				if _, err := tx.Exec("DELETE FROM "+table+" WHERE provider=?", p.CatalogKey()); err != nil {
+					return err
+				}
 			}
 		}
 		_, err := tx.Exec("DELETE FROM accounts WHERE provider=? AND account=?", p.ID, account)

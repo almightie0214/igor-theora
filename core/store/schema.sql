@@ -462,6 +462,17 @@ CREATE TABLE IF NOT EXISTS measured_efforts (
     PRIMARY KEY (provider, model)
 );
 
+-- What a list tells of a model that says which ones are the latest. Empty and 0 are what it does not tell.
+CREATE TABLE IF NOT EXISTS model_lines (
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    line TEXT NOT NULL,
+    released INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    hidden INTEGER NOT NULL,
+    PRIMARY KEY (provider, model)
+);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     origin TEXT NOT NULL,

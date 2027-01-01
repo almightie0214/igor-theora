@@ -138,6 +138,8 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/settings/console":     a.consoleSettings,
 		"PUT /api/settings/console":     a.saveConsoleSettings,
 		"GET /api/settings/roles":       a.roleSettings,
+		"GET /api/settings/auto":        a.autoSettings,
+		"PUT /api/settings/auto":        a.saveAuto,
 		"PUT /api/settings/roles":       a.saveRoles,
 		"GET /api/settings/providers":   a.providerSettings,
 		"PUT /api/settings/providers":   a.saveProviders,

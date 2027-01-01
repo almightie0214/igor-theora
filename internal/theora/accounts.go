@@ -41,6 +41,8 @@ type accountProvider struct {
 	Key            bool   `json:"key"`
 	ServiceAccount bool   `json:"service_account"`
 	JudgeOnly      bool   `json:"judge_only"`
+	// ByAddress says that a new account is not offered by this name but as a custom API.
+	ByAddress bool `json:"by_address,omitempty"`
 }
 
 type accountList struct {
@@ -87,7 +89,7 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 	}
 	for _, p := range registry {
 		list.Providers = append(list.Providers, accountProvider{Transport: p.Transport(), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
-			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly})
+			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly, ByAddress: p.ByAddress})
 	}
 	return list, nil
 }
@@ -221,7 +223,7 @@ func (a *consoleAPI) logout(r *http.Request) (any, error) {
 		return nil, &apiError{404, err}
 	}
 	if err == nil {
-		a.settingsChanged()
+		err = a.accountsChanged()
 	}
 	return map[string]string{"provider": id}, err
 }

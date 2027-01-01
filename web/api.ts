@@ -105,7 +105,12 @@ export function accountTitle(list: AccountList | undefined, at: {provider: strin
 export const projectName = (projects: Project[], repo: string) => projects.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop() || say('플레이그라운드')
 export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구독') : id === 'codex' ? say('ChatGPT 구독') : ''
 
-export interface AccountProvider { multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountProvider { /** A new account is connected by the address, not by this name. */ by_address?: boolean; multi_account?: boolean; transport?: 'cli'|'direct'; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+type ModelName = {provider: string; model: string}
+/** What Theora picks by itself: the companies in the order they are tried, each with its main model and those it can be, and whether
+ * the next one takes a conversation over. chosen: the person wrote down who does, so pass decides nothing. */
+export interface Auto { companies: {group: string; main?: ModelName; models: ModelName[]}[]; pass: boolean; chosen?: boolean }
+export const autoPath = '/api/settings/auto'
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
 /** A Claude Console login reads the Anthropic API balance of its organizations; it answers no model calls. */
 export interface ConsoleLogin { id: string; organizations: {uuid: string; name: string}[]; added_at: string }

@@ -19,7 +19,8 @@ const roles = [...workers,...helpers]
 type Role = typeof roles[number]
 type Targets = Record<Role,Target[]>
 // target_problems: per role, the targets a call skips for their effort, by provider/model.
-type Settings = {roles: Targets; judge_problems?: Record<string,string>; target_problems?: Partial<Record<Role,Record<string,string>>>}
+// auto: what the roles that are empty use now.
+type Settings = {roles: Targets; auto?: Partial<Targets>; judge_problems?: Record<string,string>; target_problems?: Partial<Record<Role,Record<string,string>>>}
 type Editing = {role: Role; original: Target}
 const endpoint = '/api/settings/roles'
 const abouts: Record<Role,string> = {
@@ -27,7 +28,7 @@ const abouts: Record<Role,string> = {
   reader:say('웹과 외부 자료를 읽습니다'), assistant:say('고른 모델의 한도가 끝나면 이어받습니다'), judge:say('도구를 써도 되는지 판단합니다'),
 }
 const emptyHint: Partial<Record<Role,string>> = {
-  assistant:say('선택한 대화 모델만 사용'), reader:say('없으면 웹 읽기 없음'), judge:say('없으면 판정 전용 계정이나 지금 대화하는 모델이 판정'),
+  assistant:say('선택한 대화 모델만 사용'), reader:say('없으면 웹 읽기 없음'), judge:say('자동 · 판정 전용 계정이나 빠른 모델'),
 }
 
 function useRoleSettings(version: number, refresh: () => void) {
@@ -116,15 +117,23 @@ function RolePick({role, label, used, failure, targets, original, choose, childr
     content={open && (failure && !used?.length ? <p className="pick-none model-error" role="alert">{failure}</p> : used ? list() : <Loading/>)}>{children}</Popover>
 }
 
-/** What the line of a role says of its models: the first, and how many come after it. */
-function short(role: Role, targets: Target[]) {
-  if (!targets.length) return emptyHint[role] ?? noTask
+/** What the line of a role says of its models: the first, and how many come after it. auto: those that fill it while it is empty. */
+function short(role: Role, targets: Target[], auto: Target[] = []): string {
+  if (!targets.length) return auto.length ? say('자동 · {models}', {models: short(role,auto)}) : emptyHint[role] ?? noTask
   const first = modelLabel(targets[0].model,targets[0].provider)
   return targets.length > 1 ? say('{name} 외 {n}개', {name: first, n: targets.length - 1}) : first
 }
 const noTask = say('없으면 Task를 돌릴 수 없음')
 
-function ModelGroup({role, targets, providers, models, used, usedFailure, problems, skipped, error, resize, place, change, back}: {
+/** What fills a role that the person left empty, in the order it is tried. */
+function AutoModels({targets, providers, go}: {targets: Target[]; providers: AccountProvider[]; go: (address: string) => void}) {
+  return <><p className="s-note">{say('연결한 회사마다 모델 하나씩 저절로 채웠습니다. 새 버전이 나오면 따라갑니다.')}{' '}<button type="button" className="s-text" onClick={() => go('/settings/accounts#companies')}>{say('순서와 주력 모델 바꾸기')}</button></p>
+    {targets.map((t,i) => <div className="s-row" key={t.provider+'/'+t.model}><span className="model-order">{i+1}</span><span className="s-name" title={t.model}>{modelLabel(t.model,t.provider)}</span>
+      <small className="s-end">{[providers.find(p => p.id === t.provider)?.name || t.provider,t.effort].filter(Boolean).join(' · ')}</small></div>)}</>
+}
+
+function ModelGroup({role, targets, auto, go, providers, models, used, usedFailure, problems, skipped, error, resize, place, change, back}: {
+  /** What fills it while it is empty. */ auto: Target[]; go: (address: string) => void
   back: () => void; role: Role; targets: Target[]; providers: AccountProvider[]; models: Model[]; used?: UsedModel[]; usedFailure?: string
   problems?: Record<string,string>; skipped?: Record<string,string>; error?: string; resize: (original: Target) => void
   place: (next: Target, original?: Target) => void; change: (fn: (list: Target[]) => Target[]) => void
@@ -140,8 +149,12 @@ function ModelGroup({role, targets, providers, models, used, usedFailure, proble
       service_tier:tier && tiers?.includes(tier) ? tier : undefined}, original)
   }
   const pick = {role, label, used, failure:usedFailure, targets}
-  return <InnerPage title={label} note={targets.length ? abouts[role] : emptyHint[role] ?? noTask} back={back} end={(used?.length !== 0 || usedFailure) && <RolePick {...pick} choose={m => choose(m)}>
-    {trigger => <button type="button" className="btn" aria-label={say('{label} 모델 추가', {label})} {...trigger}><Icon name="plus"/>{say('추가')}</button>}</RolePick>}><section className="model-group" aria-label={label}>
+  const filled = !targets.length && auto.length > 0
+  return <InnerPage title={label} note={targets.length || filled ? abouts[role] : emptyHint[role] ?? noTask} back={back} end={filled ? <button type="button" className="btn" onClick={() => change(() => auto)}>{say('직접 정하기')}</button> : <>
+    {targets.length > 0 && <button type="button" className="btn" onClick={() => change(() => [])}>{say('자동으로 되돌리기')}</button>}
+    {(used?.length !== 0 || usedFailure) && <RolePick {...pick} choose={m => choose(m)}>
+      {trigger => <button type="button" className="btn" aria-label={say('{label} 모델 추가', {label})} {...trigger}><Icon name="plus"/>{say('추가')}</button>}</RolePick>}</>}><section className="model-group" aria-label={label}>
+    {filled && <AutoModels targets={auto} providers={providers} go={go}/>}
     {role === 'assistant' && <p className="s-note">{say('대화에서 선택한 모델을 먼저 시도하고 한도 소진·인증 거부 시 아래 순서로 대화와 도구 기록을 넘깁니다.')}</p>}
     {error && <div className="banner err" role="alert"><span>{error}</span>
       <IconButton name="refresh" label={say('{label} 설정 다시 저장', {label})} onClick={() => change(list => list)}/></div>}
@@ -223,13 +236,13 @@ export function ModelSettings({version, refresh, accounts, inner, go}: {version:
   }
   /** Why a role does not go as it is written: a save that was turned down, or a model that is skipped. */
   const wrong = (role: Role) => errors[role] || displayed?.[role].map(t => role === 'judge' && settings?.judge_problems?.[t.provider+'/'+t.model] || settings?.target_problems?.[role]?.[t.provider+'/'+t.model]).find(Boolean)
-  const line = (role: Role) => <OpenRow key={role} of={role} page={role} note={abouts[role]} end={short(role,displayed![role])} bad={wrong(role)} open={() => go(innerPath(role))}/>
+  const line = (role: Role) => <OpenRow key={role} of={role} page={role} note={abouts[role]} end={short(role,displayed![role],settings!.auto?.[role])} bad={wrong(role)} open={() => go(innerPath(role))}/>
   const failures = <>{result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {catalog?.error && <p className="banner err" role="alert">{catalog.error}</p>}</>
   const loading = (!settings || !displayed) && !result?.error && <Loading label={say('모델 설정을 읽는 중…')}/>
   const role = roles.find(r => r === inner)
   if (role && settings && displayed) return <div className="model-settings">
-    <ModelGroup key={role} role={role} targets={displayed[role]} providers={providers} models={models} back={() => go('/settings/models')}
+    <ModelGroup key={role} role={role} targets={displayed[role]} auto={settings.auto?.[role] ?? []} go={go} providers={providers} models={models} back={() => go('/settings/models')}
       used={used?.data?.models.filter(m => m.used && (role === 'judge' ? m.transport !== 'cli' : !m.judge_only))} usedFailure={used?.error} place={(next,original) => place(role,next,original)}
       problems={settings.judge_problems} skipped={settings.target_problems?.[role]} error={Object.values(errors)[0]} resize={original => setEditing({role,original})}
       change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>

@@ -14,6 +14,8 @@ export type UsedModel = {
   transport?: 'cli'|'direct'; isolation?: AccountProvider['isolation']; provider: string; model: string; endpoint?: string; context_window?: number; efforts: string[] | null; service_tiers?: string[]; used: boolean; roles?: string[]
   /** It only answers judgments. */
   judge_only?: boolean
+  /** What its versions share, and whether it is not the latest of them, which is off unless someone wants it. */
+  family?: string; older?: boolean
   // The company whose accounts all try the model in one order; via is how those that answer it connect.
   /** What the person wrote down for it. */
   price?: Price
@@ -90,7 +92,7 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
   return <section className="s-group"><div className="s-head"><h2>{say('고를 수 있는 모델')}</h2></div>
-    <Setting of="used" note={say('대화와 역할이 고를 수 있는 모델')}><span className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
+    <Setting of="used" note={say('대화와 역할이 고를 수 있는 모델. 새 버전이 나오면 이전 버전은 저절로 꺼집니다')}><span className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
       onClick={() => void lookUp()}/></span></Setting>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
@@ -104,6 +106,8 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   const [pending, setPending] = useState<Record<string,{data: UsedModelList; used: boolean}>>({})
   const [failure, setFailure] = useState('')
   const [folded, setFolded] = useState(() => new Set((readPreference(foldedKey) || '').split('\n').filter(Boolean)))
+  // The earlier versions that nobody wanted when the list opened, by company, and the companies that show theirs.
+  const earlier = useRef(new Set<string>()), [aged, setAged] = useState(new Set<string>())
   const search = useRef<HTMLInputElement>(null)
   // Rows keep the order they had when the list opened, used first, so a click never moves the row under the pointer.
   const rank = useRef(new Map<string,number>())
@@ -119,9 +123,12 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   const used = (e: CompanyModel) => fixed(e) || e.same.some(m => pending[key(m)]?.used ?? m.used)
   const saving = (e: CompanyModel) => e.same.some(m => key(m) in pending)
   const on = entries.filter(used)
+  const old = (e: CompanyModel) => e.same.every(m => m.older) && !used(e)
   function show(open: boolean) {
     if (open) {
       rank.current.clear()
+      earlier.current = new Set(entries.filter(old).map(entryKey))
+      setAged(new Set())
       setQuery('')
       setFailure('')
     }
@@ -155,10 +162,22 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   // Models list under their company; a company with several connections names each row's.
   const groups = companies.map(({id, models: all}) => {
     const groupName = all[0].model.group_name || name(id)
-    const rows = all.filter(e => !needle || matches(e.model, needle) || groupName.toLowerCase().includes(needle))
+    const found = all.filter(e => !needle || matches(e.model, needle) || groupName.toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(entryKey(a))! - rank.current.get(entryKey(b))!)
-    return {id, groupName, all, rows, count:all.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
-  }).filter(g => g.rows.length)
+    const latest = all.filter(e => !earlier.current.has(entryKey(e))), aside = needle ? [] : found.filter(e => !latest.includes(e))
+    return {id, groupName, all:latest, aside, rows:found.filter(e => !aside.includes(e)), count:latest.filter(used).length, mixed:connections(all.flatMap(e => e.same)).includes('·')}
+  }).filter(g => g.rows.length || g.aside.length)
+  function row(e: CompanyModel, mixed: boolean) {
+    const users = roles(e), m = e.model
+    return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
+      title={users ? say('{users}가 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
+      <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
+      <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
+        {mixed && <span className="tag">{connections(e.same)}</span>}{users && <span className="tag used">{users}</span>}</span>
+      <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
+    </label>
+  }
+  const unfold = (id: string) => setAged(was => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next })
   return <Popover label={say('사용 모델')} padding={0} hasCloseButton={false} className="pick-pop" isOpen={open} onOpenChange={show} content={open && <div className="um-pop">
       <label className="um-search"><Icon name="search"/><input ref={search} placeholder={say('모델 찾기')} aria-label={say('모델 찾기')} autoComplete="off"
         value={query} onChange={e => setQuery(e.target.value)}/></label>
@@ -170,17 +189,10 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
           onChange={e => void save(g.all.filter(m => !fixed(m)).flatMap(m => m.same),e.target.checked)}/>
           <button className="um-group" aria-expanded={!!needle || !folded.has(g.id)} onClick={() => fold(g.id)}>
           <Icon name="down"/>{g.groupName}<small>{g.count} / {g.all.length}</small></button></h5>
-        {(needle || !folded.has(g.id)) && g.rows.map(e => {
-          const users = roles(e), m = e.model
-          return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
-            title={users ? say('{users}가 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
-            <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
-            <span title={m.model}><Marked text={modelLabel(m.model, m.provider)} query={needle}/>
-              {g.mixed && <span className="tag">{connections(e.same)}</span>}{users && <span className="tag used">{users}</span>}</span>
-            <small className="num">{shortWindow(m.context_window) || '—'}</small><small>{effortRange(m.efforts)}</small>
-          </label>
-        })}</Fragment>) : <div className="um-empty">{say('맞는 모델 없음')}</div>}</div>
+        {(needle || !folded.has(g.id)) && <>{g.rows.map(e => row(e, g.mixed))}
+          {g.aside.length > 0 && <button type="button" className="um-older" aria-expanded={aged.has(g.id)} onClick={() => unfold(g.id)}><Icon name="down"/>{say('이전 버전 {n}개', {n: g.aside.length})}</button>}
+          {aged.has(g.id) && g.aside.map(e => row(e, g.mixed))}</>}</Fragment>) : <div className="um-empty">{say('맞는 모델 없음')}</div>}</div>
     </div>}>
-    {trigger => <button aria-label={say('사용 모델 선택')} className="um-pick" {...trigger}><span className="um-count">{on.length} / {entries.length}</span><Icon name="down"/></button>}
+    {trigger => <button aria-label={say('사용 모델 선택')} className="um-pick" {...trigger}><span className="um-count">{on.length} / {entries.filter(e => !old(e)).length}</span><Icon name="down"/></button>}
   </Popover>
 }

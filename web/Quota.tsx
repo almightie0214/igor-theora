@@ -19,7 +19,7 @@ export function useNow() {
 
 export type QuotaWindow = NonNullable<Account['windows']>[number]
 
-/** One 20px bar per window: kind and what is left inside, the reset time beside it. */
+/** One 20px bar per window: kind and what is left inside, and beside it how long until it resets, which its title tells in full. */
 export function QuotaBars({windows, now, short}: {windows: QuotaWindow[]; now: number; short?: boolean}) {
   return <div className="quota-grid">{windows.map((w, i) => {
     const left = w.remaining_percent == null ? null : Math.round(Math.max(0, Math.min(100, w.remaining_percent)))
@@ -30,7 +30,7 @@ export function QuotaBars({windows, now, short}: {windows: QuotaWindow[]; now: n
         {left !== null && <i className={left <= 20 ? 'low' : ''} style={{width: left + '%'}}/>}
         <span>{w.label}</span>{left !== null && <b>{say('{left}% 남음', {left})}</b>}
       </span>,
-      <time key={'t' + i} dateTime={w.resets_at || undefined} title={reset}>{short ? when : reset}</time>,
+      <time key={'t' + i} dateTime={w.resets_at || undefined} title={reset}>{short || !when || Date.parse(w.resets_at!) <= now ? when : say('{when} 뒤', {when})}</time>,
     ]
   })}</div>
 }

@@ -585,7 +585,7 @@ function App({desktop}: {desktop: boolean}) {
         {errors}
       </Overview></Guard>}
       {settingsPage && <SettingsModal section={settingsPage} inner={inner} line={hash.slice(1)} mend={problemLines(problems?.data).map(([, section]) => section)} go={navigate} close={uncover}>{settingsPage !== 'list' && <ProblemBanners section={settingsPage} problems={problems?.data}/>}<Guard name={say('설정')} of={settingsPage}>
-        {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
+        {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh} go={navigate} first={!!conversations?.data && !convList.length} start={() => void openNew()}/> :
           settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh} inner={inner} go={navigate}/> :
           settingsPage === 'tokens' ? <Usage project={project} version={version+listVersion} providers={accounts?.data?.providers || []} accounts={accounts?.data?.accounts || []}/> :
           settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []} at={{...living(chat) ?? start, repo}} inner={inner} go={navigate}/> :

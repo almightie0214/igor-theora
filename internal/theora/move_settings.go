@@ -30,9 +30,12 @@ type movedSettings struct {
 	Providers []config.CustomProvider `json:"custom_providers,omitempty"`
 	Roles     *config.Roles           `json:"roles,omitempty"`
 	Unused    []config.ModelName      `json:"unused_models"`
-	Prices    config.Prices           `json:"prices,omitempty"`
-	MCP       map[string]movedServer  `json:"mcp,omitempty"`
-	Memory    string                  `json:"memory,omitempty"`
+	// Auto and Older are left out while the person settled nothing of them, for an earlier Theora does not read them.
+	Auto   *config.Auto           `json:"auto,omitempty"`
+	Older  []config.ModelName     `json:"used_models,omitempty"`
+	Prices config.Prices          `json:"prices,omitempty"`
+	MCP    map[string]movedServer `json:"mcp,omitempty"`
+	Memory string                 `json:"memory,omitempty"`
 }
 
 // movedConsole leaves out what holds for one computer alone: its folders, local speech server and programs, and when archives go for good.
@@ -121,10 +124,16 @@ func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
 	unused, err3 := config.ReadUnusedModels(a.home)
 	prices, _, err4 := config.ReadPrices(a.home)
 	guides, err5 := a.conversations.Guides("")
+	auto, err6 := config.ReadAuto(a.home)
+	older, err7 := config.ReadOlderModels(a.home)
 	servers, invalid := config.LoadMCP(a.profile)
-	if err := errors.Join(err1, err2, err3, err4, err5, invalid["mcp.json"]); err != nil {
+	if err := errors.Join(err1, err2, err3, err4, err5, err6, err7, invalid["mcp.json"]); err != nil {
 		return nil, clientError(err)
 	}
+	if len(changedFields(config.Auto{}, auto)) > 0 {
+		file.Auto = &auto
+	}
+	file.Older = older
 	for i, p := range providers.Custom {
 		providers.Custom[i] = shownProvider(p, mask)
 	}
@@ -276,38 +285,49 @@ func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
 	have, err1 := config.ReadProviders(a.home)
 	roles, err2 := configuredRoles(a.home)
 	unused, err3 := config.ReadUnusedModels(a.home)
-	if err := errors.Join(err1, err2, err3); err != nil {
+	older, err4 := config.ReadOlderModels(a.home)
+	auto, err5 := config.ReadAuto(a.home)
+	if err := errors.Join(err1, err2, err3, err4, err5); err != nil {
 		return nil, clientError(err)
 	}
-	line := movedLine{ID: "roles", Kind: "roles", Changes: changedFields(roles, *file.Roles)}
-	other := file.Unused != nil && !slices.Equal(file.Unused, unused)
-	if other {
+	line := movedLine{ID: "roles", Kind: "roles", Changes: changedFields(roles, *file.Roles), take: []way{exchange(roles, *file.Roles, a.changeRoles)}}
+	if file.Unused != nil && !slices.Equal(file.Unused, unused) {
 		line.Changes = append(line.Changes, "unused")
+		line.take = append(line.take, exchange(unused, file.Unused, a.changeModels(config.ReadUnusedModels, config.SaveUnusedModels)))
+	}
+	if file.Older != nil && !slices.Equal(file.Older, older) {
+		line.Changes = append(line.Changes, "used")
+		line.take = append(line.take, exchange(older, file.Older, a.changeModels(config.ReadOlderModels, config.SaveOlderModels)))
+	}
+	if file.Auto != nil && len(changedFields(auto, *file.Auto)) > 0 {
+		line.Changes = append(line.Changes, "auto")
+		line.take = append(line.take, exchange(auto, *file.Auto, a.changeAuto))
 	}
 	line = a.unchanged(line)
 	// Those that the file brings are among them by then.
 	if err := provider.WithCustom(append(have.Custom, file.Providers...)).CheckRoles(*file.Roles); err != nil {
 		line.Held = err.Error()
 	}
-	line.take = []way{exchange(roles, *file.Roles, a.changeRoles)}
-	if other {
-		line.take = append(line.take, exchange(unused, file.Unused, a.changeUnused))
-	}
 	return []movedLine{line}, nil
 }
 
-func (a *consoleAPI) changeUnused(_ context.Context, change func(*[]config.ModelName) error) error {
-	a.rolesMu.Lock()
-	defer a.rolesMu.Unlock()
-	unused, err := config.ReadUnusedModels(a.home)
-	if err == nil {
-		err = change(&unused)
+// changeModels is for a list of models what changeRoles is for the roles.
+func (a *consoleAPI) changeModels(read func(string) ([]config.ModelName, error), save func(string, []config.ModelName) error) func(context.Context, func(*[]config.ModelName) error) error {
+	return func(_ context.Context, change func(*[]config.ModelName) error) error {
+		a.rolesMu.Lock()
+		defer a.rolesMu.Unlock()
+		list, err := read(a.home)
+		if err == nil {
+			err = change(&list)
+		}
+		if err == nil {
+			err = save(a.home, append([]config.ModelName{}, list...))
+		}
+		if err != nil {
+			return err
+		}
+		return a.accountsChanged()
 	}
-	if err != nil {
-		return err
-	}
-	defer a.settingsChanged()
-	return config.SaveUnusedModels(a.home, append([]config.ModelName{}, unused...))
 }
 
 func (a *consoleAPI) movedPrices(file movedSettings) ([]movedLine, error) {

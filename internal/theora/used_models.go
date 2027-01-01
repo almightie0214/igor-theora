@@ -24,7 +24,11 @@ type usedModel struct {
 	Efforts []string `json:"efforts"`
 	Tiers   []string `json:"service_tiers,omitempty"`
 	Used    bool     `json:"used"`
-	Roles   []string `json:"roles,omitempty"`
+	// Family is what the versions of the model share; Older marks one that is not the latest of it, which is off unless
+	// the person turned it on or a role uses it.
+	Family string   `json:"family"`
+	Older  bool     `json:"older,omitzero"`
+	Roles  []string `json:"roles,omitempty"`
 	// JudgeOnly marks a model that only answers judgments, which conversations and the other roles cannot use.
 	JudgeOnly bool `json:"judge_only,omitzero"`
 	// Group is the company whose accounts all try the model in one order; GroupName names it on screen.
@@ -33,7 +37,9 @@ type usedModel struct {
 	// Via is how the accounts that answer the model connect (direct, cli), as the order tries them.
 	Via []string `json:"via"`
 	// Price is what the person wrote down for it.
-	Price *config.Price `json:"price,omitempty"`
+	Price  *config.Price `json:"price,omitempty"`
+	info   codex.Model
+	usable bool
 }
 
 type usedCatalog struct {
@@ -42,7 +48,7 @@ type usedCatalog struct {
 	// EffortCandidates are what a conversation offers for a model whose efforts nobody knows yet;
 	// its first request measures them.
 	EffortCandidates []string `json:"effort_candidates"`
-	unused           []config.ModelName
+	unused, older    []config.ModelName
 	usedBy           map[config.ModelName][]string
 }
 
@@ -91,12 +97,17 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 	if err != nil {
 		return nil, err
 	}
-	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused}
+	older, err := config.ReadOlderModels(a.home)
+	if err != nil {
+		return nil, err
+	}
+	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused, older: older}
 	c.usedBy = rolesUsing(roles)
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
 	}
 	c.serve()
+	c.sortVersions()
 	prices, _, err := config.ReadPrices(a.home)
 	if err != nil {
 		return nil, err
@@ -107,6 +118,28 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 		}
 	}
 	return c, nil
+}
+
+// sortVersions marks the models that have a later version in their company, and turns on the latest ones that the person
+// did not turn off.
+func (c *usedCatalog) sortVersions() {
+	known, usable, lines := map[string]map[string]codex.Model{}, map[string]map[string]bool{}, map[string]map[string]provider.Line{}
+	for _, m := range c.Models {
+		if known[m.Group] == nil {
+			known[m.Group], usable[m.Group] = map[string]codex.Model{}, map[string]bool{}
+		}
+		known[m.Group][m.Model] = provider.Merged(known[m.Group][m.Model], m.info)
+		usable[m.Group][m.Model] = usable[m.Group][m.Model] || m.usable
+	}
+	for group := range known {
+		lines[group] = provider.Lines(known[group], usable[group])
+	}
+	for i := range c.Models {
+		m := &c.Models[i]
+		line := lines[m.Group][m.Model]
+		m.Family, m.Older = line.Family, line.Older
+		m.Used = len(m.Roles) > 0 || slices.Contains(c.older, m.ModelName) || !m.Older && !slices.Contains(c.unused, m.ModelName)
+	}
 }
 
 // serve fills each model's Via by the rule the account order follows: a provider of the model's
@@ -152,7 +185,11 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 	if err != nil {
 		return err
 	}
-	for _, m := range catalog.Models {
+	return catalog.checkChat(t)
+}
+
+func (c *usedCatalog) checkChat(t *config.ChatTarget) error {
+	for _, m := range c.Models {
 		if m.Provider != t.Provider || m.Model != t.Model || m.JudgeOnly {
 			continue
 		}
@@ -160,7 +197,8 @@ func (a *consoleAPI) checkChatModel(ctx context.Context, t *config.ChatTarget) e
 			return &apiError{400, lang.Errorf("주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요")}
 		}
 		t.Endpoint = m.Endpoint
-		if !m.Used {
+		// An earlier version leaves the lists by itself, and what has it goes on with it. One that the person turned off does not.
+		if !m.Used && slices.Contains(c.unused, m.ModelName) {
 			return &apiError{400, lang.Errorf("사용 모델에서 뺀 모델은 대화에 쓸 수 없습니다. 설정에서 다시 선택하세요")}
 		}
 		if err := m.checkTier(t.ServiceTier); err != nil || m.Transport == "cli" {
@@ -262,12 +300,11 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 		}
 		name := config.ModelName{Provider: id, Model: model}
 		roles := c.usedBy[name]
-		used := len(roles) > 0 || !slices.Contains(c.unused, name)
 		if !p.SupportsServiceTier() {
 			info.ServiceTiers = nil
 		}
 		c.Models = append(c.Models, usedModel{ModelName: name, Transport: p.Transport(), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
-			Efforts: info.Efforts, Tiers: info.ServiceTiers, Used: used, Roles: roles, JudgeOnly: p.JudgeOnly, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name)})
+			Efforts: info.Efforts, Tiers: info.ServiceTiers, Roles: roles, JudgeOnly: p.JudgeOnly, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), info: info, usable: provider.Usable(p, info)})
 	}
 }
 
@@ -288,38 +325,55 @@ func (a *consoleAPI) saveUsedModels(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	changed, err := c.chosen(body.Models, *body.Used)
+	if err != nil {
+		return nil, err
+	}
+	// A latest version is on and an earlier one off, so only what is otherwise is written down.
+	unused, earlier := c.kept(c.unused, changed), c.kept(c.older, changed)
+	for _, name := range changed {
+		at := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.ModelName == name })
+		if older := c.Models[at].Older; older && *body.Used {
+			earlier = append(earlier, name)
+		} else if !older && !*body.Used {
+			unused = append(unused, name)
+		}
+	}
+	if err := config.SaveUnusedModels(a.home, unused); err != nil {
+		return nil, err
+	}
+	if err := config.SaveOlderModels(a.home, earlier); err != nil {
+		return nil, err
+	}
+	return okResult(a.accountsChanged())
+}
+
+// chosen are the models that a person turns on or off, each once. Those that a role uses stay on.
+func (c *usedCatalog) chosen(models []config.ModelName, on bool) ([]config.ModelName, error) {
 	changed := []config.ModelName{}
-	for _, name := range body.Models {
+	for _, name := range models {
 		if !c.listed(name) {
 			return nil, &apiError{400, lang.Errorf("사용 모델 후보가 아닙니다")}
 		}
-		if !*body.Used && len(c.usedBy[name]) > 0 {
+		if !on && len(c.usedBy[name]) > 0 {
 			return nil, &apiError{400, lang.Errorf("역할이 쓰는 모델이라 끌 수 없습니다. 역할에서 빼야 끌 수 있습니다")}
 		}
 		if !slices.Contains(changed, name) {
 			changed = append(changed, name)
 		}
 	}
-	unused := c.keptUnused(changed)
-	if !*body.Used {
-		unused = append(unused, changed...)
-	}
-	if err := config.SaveUnusedModels(a.home, unused); err != nil {
-		return nil, err
-	}
-	a.settingsChanged()
-	return okResult(nil)
+	return changed, nil
 }
 
-// keptUnused is the off list without changed. An entry goes only when its provider
+// kept is a list of models without changed. An entry goes only when its provider
 // lists models without it; a provider signed out, unreadable or not yet listed keeps its entries.
-func (c *usedCatalog) keptUnused(changed []config.ModelName) []config.ModelName {
-	unused := []config.ModelName{}
-	for _, name := range c.unused {
+func (c *usedCatalog) kept(list, changed []config.ModelName) []config.ModelName {
+	kept := []config.ModelName{}
+	for _, name := range list {
 		listing := slices.ContainsFunc(c.Models, func(m usedModel) bool { return m.Provider == name.Provider })
 		if !slices.Contains(changed, name) && (c.listed(name) || !listing) {
-			unused = append(unused, name)
+			kept = append(kept, name)
 		}
 	}
-	return unused
+	return kept
 }

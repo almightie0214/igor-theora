@@ -232,7 +232,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if len(args) == 2 {
 			filter = args[1]
 		}
-		roles, err := provider.Load(home, profile, os.Stderr, client, db)
+		roles, err := provider.LoadWork(ctx, home, profile, os.Stderr, client, db)
 		if err = cmp.Or(err, roles.Unread); err != nil {
 			return err
 		}

@@ -16,4 +16,4 @@ export function modelLabel(model: string, provider: string) {
 /** A search finds a model by its full id or by the name shown. */
 export const matches = (m: Pick<Target,'provider'|'model'>, query: string) =>
   [m.model,modelLabel(m.model,m.provider)].some(s => s.toLowerCase().includes(query.trim().toLowerCase()))
-export const shortWindow = (n?: number) => !n ? '' : n >= 1e6 ? n/1e6+'M' : n >= 1000 ? Math.round(n/1000)+'k' : String(n)
+export const shortWindow = (n?: number) => !n ? '' : n >= 1e6 ? Math.round(n/1e4)/100+'M' : n >= 1000 ? Math.round(n/1000)+'k' : String(n)

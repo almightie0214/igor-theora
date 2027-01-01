@@ -10,7 +10,7 @@ import { priceWords } from './Prices'
 import { until, useNow, type QuotaWindow } from './Quota'
 import { ChoiceList, SearchList, type Found } from './SearchList'
 import { showTip } from './Tips'
-import { byCompany, checkUsedModels, connections, useUsedModels, type CompanyModel, type UsedModel } from './UsedModels'
+import { byCompany, checkUsedModels, companyOf, connections, useUsedModels, type CompanyModel, type UsedModel } from './UsedModels'
 import { say } from './text'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
@@ -31,8 +31,13 @@ export const looseModel = (models: UsedModel[], target?: Target) => {
   return model && !isHeld(model) ? whyLoose(model) : ''
 }
 
+/** The model chosen for a new conversation while it is offered or, once that is an earlier version, the latest of its family. */
 export function availableModel(models: UsedModel[] | undefined, target?: Target | null) {
-  return target && models?.some(m => offered(m) && key(m) === key(target) && m.endpoint === target.endpoint) ? target : undefined
+  const was = target && models?.find(m => key(m) === key(target))
+  if (!was) return undefined
+  if (offered(was)) return was.endpoint === target.endpoint ? target : undefined
+  const next = was.older && models!.find(m => offered(m) && !m.older && m.family === was.family && companyOf(m) === companyOf(was))
+  return next ? asTarget(next, target.effort) : undefined
 }
 
 /** The same model where it can be picked now, for a target that a role names. */

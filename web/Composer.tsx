@@ -328,8 +328,8 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
   return <div className={(view ? 'ccol' : 'empty') + (wide ? ' wide' : '')}><div>{!view && <><h2>{cli ? say('{id}에 대해 물어보세요', {id: cli.id}) : say('무엇을 할까요?')}</h2>
     {cli && <p className="lead">{say('이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.')}</p>}</>}
     {box}{!view && projectLine}
-    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} projects={projects} conversations={conversations}
-      words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} chooseProject={() => setChoosing(true)} navigate={navigate}/>}
+    {!view && !cli && listed && accounts && models?.data && <Start accounts={accounts} models={models.data.models.some(offered)} problem={Object.values(models.data.problems)[0]} repo={repo} projects={projects} conversations={conversations}
+      words={text} suggest={words => {draft.change({text: words}); back()}} selectRepo={value => {select(value); back()}} navigate={navigate}/>}
     {models?.error && <div role="alert">{models.error}</div>}{!start.mode && (last?.error || defaults?.error) && <div role="alert">{last?.error || defaults?.error}</div>}{(error || draftError) && <div role="alert" className="input-error">{error || draftError}</div>}
   </div>{quoted && <TextWindow file={{name: commentLine(quoted), url: 'data:text/plain;charset=utf-8,'+encodeURIComponent(commentWords(quoted))}} close={() => {setQuoted(undefined); back()}}/>}
     {picking && <CompareModels models={models?.data?.models ?? []} accounts={accounts} conversations={conversations} value={model} chosen={several} reads={leave === 'plan'} close={() => {setPicking(false); if (!touch) back()}}

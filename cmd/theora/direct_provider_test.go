@@ -30,7 +30,7 @@ func TestDirectProviderSettings(t *testing.T) {
 		Providers []string
 	}
 	c.get("/api/settings/roles", &settings)
-	for _, id := range []string{"openai", "anthropic", "gemini", "xai", "coral", "hive", "tokenharbor", "vertex", "google", "typesafe"} {
+	for _, id := range []string{"openai", "anthropic", "gemini", "xai", "meta", "coral", "hive", "tokenharbor", "vertex", "google", "typesafe"} {
 		if !slices.Contains(settings.Providers, id) {
 			t.Fatalf("missing provider %s", id)
 		}
@@ -65,6 +65,7 @@ func TestCustomProviderAccounts(t *testing.T) {
 		{ID: local.ID, Format: "invalid", BaseURL: local.BaseURL},
 		{ID: local.ID, Format: local.Format, BaseURL: "https://key@host.example/v1"},
 		{ID: local.ID, Format: local.Format, BaseURL: "file:///not-an-api"},
+		{ID: local.ID, Format: local.Format, BaseURL: local.BaseURL, ContextWindow: -1},
 	} {
 		add(400, invalid)
 	}
@@ -114,15 +115,23 @@ func TestCustomProviderAccounts(t *testing.T) {
 
 type directAPI struct{ id, format, base, modelPath, catalogPath string }
 
+// tokenHarbor turns down what may cost much unless the request says yes to it, and gives no reason once the credit is out.
+const tokenHarbor = "tokenharbor.ai/v1"
+
+// unsized has a list that tells no context size, so the person wrote it down with the address.
+const unsized = "custom:chat"
+
 func TestDirectProviderFallbackAndTools(t *testing.T) {
 	t.Parallel()
 	for _, api := range []directAPI{
 		{"openai", "responses", "api.openai.com/v1", "/responses", "/models"},
-		{"xai", "responses", "api.x.ai/v1", "/responses", "/language-models"},
+		{"xai", "responses", "api.x.ai/v1", "/responses", "/models"},
+		{"meta", "responses", "api.meta.ai/v1", "/responses", "/models"},
 		{"anthropic", "messages", "api.anthropic.com/v1", "/messages", "/models"},
 		{"gemini", "gemini", "generativelanguage.googleapis.com/v1beta", "/models/chat:streamGenerateContent", "/models"},
 		{"vertex", "gemini", "aiplatform.googleapis.com", "/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent", "/v1beta1/publishers/google/models"},
 		{"custom:responses", "responses", "localhost:11434/proxy/v1", "/responses", "/models"},
+		{"custom:harbor", "responses", tokenHarbor, "/responses", "/models"},
 		{"custom:chat", "chat_completions", "localhost:11434/proxy/v1", "/chat/completions", "/models"},
 		{"custom:messages", "messages", "localhost:11434/proxy/v1", "/messages", "/models"},
 		{"custom:gemini", "gemini", "localhost:11434/proxy/v1beta", "/models/chat:streamGenerateContent", "/models"},
@@ -192,8 +201,10 @@ func (api directAPI) catalog(t *testing.T, w http.ResponseWriter, r *http.Reques
 		}
 		if api.format == "gemini" {
 			io.WriteString(w, `{"models":[{"name":"models/chat","inputTokenLimit":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+		} else if api.id == unsized {
+			io.WriteString(w, `{"data":[{"id":"chat","supported_reasoning_levels":[{"effort":"low"}]}]}`)
 		} else {
-			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}]}]}`)
+			io.WriteString(w, `{"data":[{"id":"chat","context_window":100000,"supported_reasoning_levels":[{"effort":"low"}],"completion_text_token_price":1}]}`)
 		}
 		return true
 	}
@@ -219,8 +230,15 @@ func (api directAPI) chat(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if api.base == tokenHarbor && r.Header.Get("x-th-confirm-spend") != "true" {
+			t.Error("the service was not told that the call may cost much")
+		}
 		if key == "limited" {
 			limited.Add(1)
+			if api.base == tokenHarbor {
+				http.Error(w, "{}", 429)
+				return
+			}
 			w.Header().Set("Retry-After", "0")
 			http.Error(w, `{"error":{"code":"insufficient_quota","details":{"error_code":"insufficient_quota"}}}`, 429)
 			return
@@ -232,7 +250,11 @@ func (api directAPI) chat(t *testing.T) {
 	})
 	c := startConsole(t, home, profile, server)
 	if custom {
-		c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{{ID: api.id, Format: api.format, BaseURL: "http://" + api.base + "/"}}}, 200)
+		entry := config.CustomProvider{ID: api.id, Format: api.format, BaseURL: "http://" + api.base + "/"}
+		if api.id == unsized {
+			entry.ContextWindow = 100000
+		}
+		c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{entry}}, 200)
 	}
 	if api.id == "vertex" {
 		for _, name := range []string{"limited", expected} {

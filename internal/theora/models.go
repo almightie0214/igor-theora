@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -67,6 +68,8 @@ func (a *consoleAPI) startCatalog(dir string, p codex.Provider, force bool) *cat
 	a.catalogJobs[key] = job
 	a.wg.Go(func() {
 		job.err = provider.RefreshCatalog(a.ctx, dir, p, a.providerClient, a.db, force)
+		// The roles that Theora fills use what the list has now.
+		job.err = errors.Join(job.err, a.loadConversationRoles())
 		a.catalogMu.Lock()
 		delete(a.catalogJobs, key)
 		close(job.done)
