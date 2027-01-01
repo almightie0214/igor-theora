@@ -30,7 +30,7 @@ func (a *consoleAPI) transcribeVoice(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
-	text, err := speech.Transcribe(r.Context(), a.client, cfg, console.Language, filename, contentType, audio)
+	text, err := speech.Transcribe(r.Context(), a.transport, cfg, console.Language, filename, contentType, audio)
 	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
@@ -70,7 +70,7 @@ func (a *consoleAPI) testVoice(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
-	if err := speech.Test(r.Context(), a.client, cfg, console.Language); err != nil {
+	if err := speech.Test(r.Context(), a.transport, cfg, console.Language); err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
 	return map[string]bool{"ok": true}, nil

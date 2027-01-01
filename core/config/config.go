@@ -43,7 +43,7 @@ const (
 // checkouts of Tasks, which a person may want a conversation to work on.
 func OwnPlaces(home string) []string {
 	places := []string{filepath.Join("projects", "*", "*.lock")}
-	for _, folder := range []string{"archive", "bin", "config", "data", "git", MCPTests, "node", "npm", "sandbox", "setup", SkillInstalls, "projects/*/conversations", "projects/*/internal.git", "projects/*/runs"} {
+	for _, folder := range []string{"archive", "bin", "config", "data", "git", MCPTests, "node", "npm", "sandbox", "setup", SkillInstalls, "voice", "projects/*/conversations", "projects/*/internal.git", "projects/*/runs"} {
 		places = append(places, filepath.Join(filepath.FromSlash(folder), "**"))
 	}
 	for i, place := range places {

@@ -33,6 +33,18 @@ func TestVoiceManagedEngine(t *testing.T) {
 			voiceForward(t, w, r)
 			return
 		}
+		switch r.Host {
+		case "github.com":
+			http.Redirect(w, r, "https://release-assets.githubusercontent.com"+r.URL.Path, http.StatusFound)
+			return
+		case "huggingface.co":
+			http.Redirect(w, r, "https://cdn-lfs.hf.co"+r.URL.Path, http.StatusFound)
+			return
+		case "release-assets.githubusercontent.com", "cdn-lfs.hf.co":
+		default:
+			http.NotFound(w, r)
+			return
+		}
 		mu.Lock()
 		downloads[filepath.Base(r.URL.Path)]++
 		mu.Unlock()
@@ -43,7 +55,7 @@ func TestVoiceManagedEngine(t *testing.T) {
 		w.Write([]byte("model fixture"))
 	}))
 	defer server.Close()
-	c := startConsole(t, home, profile, server.URL)
+	c := voiceConsole(t, home, profile, server.URL, 4096, "large-v3-turbo-q5_0")
 	var status map[string]any
 	c.get("/api/voice/engine", &status)
 	if status["mode"] != "none" || status["effective_language"] != "ko" {
@@ -51,7 +63,7 @@ func TestVoiceManagedEngine(t *testing.T) {
 	}
 	c.call("POST", "/api/voice/ready", nil, 409)
 	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"source": "invalid"}}, 400)
-	c.call("POST", "/api/voice/engine/install", map[string]string{"model": "large-v3-turbo-q5_0", "accelerator": "cpu"}, 200)
+	c.call("POST", "/api/voice/engine/install", map[string]string{"accelerator": "cpu"}, 200)
 	voiceInstalled(t, c, "large-v3-turbo-q5_0")
 	c.call("POST", "/api/voice/ready", nil, 200)
 	c.get("/api/voice/engine", &status)
@@ -72,7 +84,8 @@ func TestVoiceManagedEngine(t *testing.T) {
 	port = int(status["port"].(float64))
 	c.quit()
 	voicePortStopped(t, port)
-	c = startConsole(t, home, profile, server.URL)
+	c = voiceConsole(t, home, profile, server.URL, 6144, "large-v3-turbo")
+	voiceInstalled(t, c, "large-v3-turbo-q5_0")
 	c.call("POST", "/api/voice/ready", nil, 200)
 	c.get("/api/voice/engine", &status)
 	port = int(status["port"].(float64))
@@ -106,6 +119,21 @@ func TestVoiceManagedEngine(t *testing.T) {
 	if status["installed"] != false || status["mode"] != "none" {
 		t.Fatalf("uninstall: %+v", status)
 	}
+}
+
+func voiceConsole(t *testing.T, home, profile, server string, memoryMiB int, recommended string) *testConsole {
+	t.Helper()
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return startConsole(t, home, profile, server)
+	}
+	testdir.Write(t, filepath.Join(profile, "nvidia-smi.cmd"), "@echo NVIDIA GPU, "+strconv.Itoa(memoryMiB)+"\r\n")
+	c := startConsole(t, home, profile, server, "PATH="+profile+";"+os.Getenv("PATH"))
+	var status map[string]any
+	c.get("/api/voice/engine", &status)
+	if status["vram_mb"] != float64(memoryMiB) || status["has_cuda"] != true || status["recommended_model"] != recommended {
+		t.Fatalf("expected %s for %d MiB: %+v", recommended, memoryMiB, status)
+	}
+	return c
 }
 
 func voiceInstalled(t *testing.T, c *testConsole, model string) {
@@ -227,25 +255,27 @@ func TestVoiceManagedInstallCancellationAndArchiveSafety(t *testing.T) {
 	home, profile := testdir.Home(t)
 	started := make(chan struct{}, 1)
 	var mu sync.Mutex
-	blocked := true
+	response := "blocked"
 	archive := voiceUnsafeArchive(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		wait := blocked
+		mode := response
 		mu.Unlock()
-		if wait {
+		switch mode {
+		case "blocked":
 			select {
 			case started <- struct{}{}:
 			default:
 			}
 			<-r.Context().Done()
-			return
-		}
-		if strings.Contains(r.URL.Path, "whisper-bin") {
+		case "redirect":
+			if r.Host != "github.com" {
+				t.Error("followed an insecure download redirect")
+			}
+			http.Redirect(w, r, "http://cdn.example.test/engine?token=private", http.StatusFound)
+		case "archive":
 			w.Write(archive)
-			return
 		}
-		w.Write([]byte("fixture model"))
 	}))
 	defer server.Close()
 	c := startConsole(t, home, profile, server.URL)
@@ -259,26 +289,34 @@ func TestVoiceManagedInstallCancellationAndArchiveSafety(t *testing.T) {
 	c.call("POST", "/api/voice/engine/install", install, 409)
 	c.call("POST", "/api/voice/engine/cancel", nil, 200)
 	voiceNoInstallTemp(t, home)
-	mu.Lock()
-	blocked = false
-	mu.Unlock()
-	c.call("POST", "/api/voice/engine/install", install, 200)
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		var status map[string]any
-		c.get("/api/voice/engine", &status)
-		if status["installing"] != true {
-			if status["installed"] == true || status["error"] == "" {
-				t.Fatalf("unsafe archive accepted: %+v", status)
+	for _, mode := range []string{"redirect", "archive"} {
+		mu.Lock()
+		response = mode
+		mu.Unlock()
+		c.call("POST", "/api/voice/engine/install", install, 200)
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			var status struct {
+				Installing, Installed bool
+				Error                 string
 			}
-			break
+			c.get("/api/voice/engine", &status)
+			if !status.Installing {
+				if status.Installed || status.Error == "" {
+					t.Fatalf("unsafe %s accepted: %+v", mode, status)
+				}
+				if mode == "redirect" && (!strings.Contains(status.Error, "HTTPS") || strings.Contains(status.Error, "private")) {
+					t.Fatal(status.Error)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("unsafe install did not finish")
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("unsafe install did not finish")
-		}
-		time.Sleep(20 * time.Millisecond)
+		voiceNoInstallTemp(t, home)
 	}
-	voiceNoInstallTemp(t, home)
 	if _, err := os.Stat(filepath.Join(home, "escaped.dll")); !os.IsNotExist(err) {
 		t.Fatalf("archive escaped: %v", err)
 	}

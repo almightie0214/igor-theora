@@ -99,7 +99,8 @@ func (a *consoleAPI) sendPush(ctx context.Context, key vapidKey, sub store.PushS
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("TTL", "86400")
 	req.Header.Set("Urgency", "high")
-	resp, err := a.client.Do(req)
+	client := http.Client{Transport: a.transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
 		if op, ok := errors.AsType[*url.Error](err); ok {
 			err = op.Err

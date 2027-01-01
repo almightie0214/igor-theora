@@ -42,7 +42,7 @@ type consoleAPI struct {
 	mu                     sync.Mutex
 	changed                chan struct{}
 	watchErr               error // why the screens may be late, written by watch only
-	client                 *http.Client
+	transport              http.RoundTripper
 	judgeProblems          judge.Problems
 	providerClient         *http.Client
 	retaining              map[string]*itemLock
@@ -205,18 +205,18 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if err != nil {
 		return nil, "", nil, err
 	}
-	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var transport http.RoundTripper
 	if client != nil {
-		pushClient.Transport = client.Transport
+		transport = client.Transport
 	}
-	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, telling: map[string]context.CancelFunc{}, workChanged: make(chan struct{}, 1), client: &pushClient, providerClient: client}
+	api := &consoleAPI{output: output, db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, notices: map[string]Notice{}, telling: map[string]context.CancelFunc{}, workChanged: make(chan struct{}, 1), transport: transport, providerClient: client}
 	ctx, cancel := context.WithCancel(ctx)
 	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
 		cancel()
 		return nil, "", nil, err
 	}
-	api.voiceEngine, err = speech.NewEngine(ctx, home, api.client, api.settingsChanged)
+	api.voiceEngine, err = speech.NewEngine(ctx, home, transport, api.settingsChanged)
 	if err != nil {
 		cancel()
 		api.conversations.Close()

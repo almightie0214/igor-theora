@@ -2,42 +2,75 @@ package speech
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+const downloadIdle = 30 * time.Second
 
 type progressWriter struct {
 	engine *Engine
 	writer io.Writer
+	timer  *time.Timer
 }
 
 func (p progressWriter) Write(b []byte) (int, error) {
 	n, err := p.writer.Write(b)
+	if n > 0 {
+		p.timer.Reset(downloadIdle)
+	}
 	p.engine.mu.Lock()
 	p.engine.state.DownloadedBytes += int64(n)
 	p.engine.mu.Unlock()
 	return n, err
 }
-func (e *Engine) download(ctx context.Context, url, dest, stage string) error {
+
+func (e *Engine) download(ctx context.Context, address, dest, stage string) error {
 	e.mu.Lock()
 	e.state.Stage = stage
 	e.state.DownloadedBytes = 0
 	e.state.TotalBytes = 0
 	e.mu.Unlock()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(downloadIdle, func() { cancel(lang.Errorf("웹 응답이 30초 동안 진행되지 않음")) })
+	defer timer.Stop()
+	client := http.Client{Transport: e.transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return lang.Errorf("리다이렉트가 너무 많음")
+		}
+		if req.URL.Scheme != "https" || req.URL.User != nil {
+			return lang.Errorf("음성 설치 파일은 인증 정보가 없는 HTTPS 주소에서만 내려받을 수 있습니다")
+		}
+		req.Header.Del("Referer")
+		timer.Reset(downloadIdle)
+		return nil
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := e.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		// A redirected URL can contain a signed download token.
+		if op, ok := errors.AsType[*url.Error](err); ok {
+			err = op.Err
+		}
+		return fmt.Errorf("%s: %w", address, err)
 	}
 	defer resp.Body.Close()
+	timer.Reset(downloadIdle)
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: HTTP %d", url, resp.StatusCode)
+		return fmt.Errorf("%s: HTTP %d", address, resp.StatusCode)
 	}
 	e.mu.Lock()
 	e.state.TotalBytes = resp.ContentLength
@@ -47,18 +80,19 @@ func (e *Engine) download(ctx context.Context, url, dest, stage string) error {
 		return err
 	}
 	defer f.Close()
-	n, err := io.Copy(progressWriter{e, f}, io.LimitReader(resp.Body, 3<<30))
+	n, err := io.Copy(progressWriter{e, f, timer}, io.LimitReader(resp.Body, 3<<30))
 	if err != nil {
 		return err
 	}
 	if n == 0 || n >= 3<<30 || (resp.ContentLength >= 0 && n != resp.ContentLength) {
-		return fmt.Errorf("incomplete download: %s", url)
+		return fmt.Errorf("incomplete download: %s", address)
 	}
 	if err := f.Sync(); err != nil {
 		return err
 	}
 	return f.Close()
 }
+
 func (e *Engine) downloadModel(ctx context.Context, name, url, stage string) error {
 	dest := filepath.Join(e.root, "models", name)
 	if regularFile(dest) {

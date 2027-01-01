@@ -53,6 +53,7 @@ func TestPermissionDecisions(t *testing.T) {
 		{"auto", "write", filepath.Join(home, "config", "console-token"), "deny"},
 		{"auto", "write", filepath.Join(home, "data", "sandbox-folders.json"), "deny"},
 		{"full", "write", filepath.Join(home, "bin", "theora.exe"), "deny"},
+		{"full", "write", filepath.Join(home, "voice", "bin", "whisper-server.exe"), "deny"},
 		{"full", "write", filepath.Join(home, "projects", "book", "internal.git", "config"), "deny"},
 		{"auto", "write", filepath.Join(home, "projects", "book", "memory.md"), "judge"},
 		{"full", "write", filepath.Join(home, "config", "new.json"), "deny"},
