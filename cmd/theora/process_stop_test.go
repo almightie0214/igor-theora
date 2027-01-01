@@ -47,7 +47,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		t.Log(via)
 		attach := watchRun(t, c)
 		c.call("POST", path+"/run", nil, 200)
-		receive(t, started, events, "running Task's provider request")
+		waitRunningTask(t, c, path, started, events)
 		exited, runIO := attach()
 		if exited == nil {
 			t.Fatal("no running harness")
@@ -83,6 +83,18 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		}
 		checkStop(t, detail)
 	}
+}
+
+// The run can fail before the model sees a request. Include its console diagnosis in that case.
+func waitRunningTask(t *testing.T, c *testConsole, path string, started <-chan struct{}, events consoleEvents) {
+	t.Helper()
+	defer func() {
+		if t.Failed() {
+			detail, err := c.request("GET", path, nil, 200)
+			t.Logf("Task before provider request: %s (%v)\n%s", detail, err, c.tail())
+		}
+	}()
+	receive(t, started, events, "running Task's provider request")
 }
 
 // Subscribe before reading the list. A reset may hide a transition, but

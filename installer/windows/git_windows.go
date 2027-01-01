@@ -37,16 +37,24 @@ func gitDiagnostic(log string) string {
 	log = strings.TrimSpace(strings.ReplaceAll(log, "\r\n", "\n"))
 	before, _, _ := strings.Cut(log, "Rolling back changes.")
 	const limit = 1200
-	for _, marker := range []string{"Fatal exception", "Exception message:", "for suppressed message box"} {
+	nextEntry := regexp.MustCompile(`\n\d{4}-\d\d-\d\d \d\d:\d\d:\d\d`)
+	for _, marker := range []string{"Fatal exception", "Exception message:"} {
 		at := strings.LastIndex(before, marker)
 		if at < 0 {
 			continue
 		}
 		// A message can span several lines. Only the next entry starts with a timestamp.
-		entry := regexp.MustCompile(`\n\d{4}-\d\d-\d\d \d\d:\d\d:\d\d`).Split(before[at:], 2)[0]
+		entry := nextEntry.Split(before[at:], 2)[0]
 		_, message, _ := strings.Cut(entry, "\n")
 		if text := []rune(strings.TrimSpace(message)); len(text) > 0 {
 			return string(text[:min(limit, len(text))])
+		}
+	}
+	// Git logs the directory it tried separately, before the suppressed dialog.
+	// Keep that context, not the unrelated shutdown messages after the dialog.
+	if at := strings.LastIndex(before, "for suppressed message box"); at >= 0 {
+		if next := nextEntry.FindStringIndex(before[at:]); next != nil {
+			before = before[:at+next[0]]
 		}
 	}
 	tail := []rune(before)

@@ -36,7 +36,8 @@ function Invoke-Wizard($Program, $Options, $Log, [switch]$ExpectFailure, [string
     }
     foreach ($line in $Text) {
         if (!(Select-String -Quiet -SimpleMatch -LiteralPath $path -Pattern $line)) {
-            throw "Missing wizard text: $line"
+            Get-Content -LiteralPath $path -Tail 60
+            throw "Missing wizard text in ${Log}: $line"
         }
     }
 }
