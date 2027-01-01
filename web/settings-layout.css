@@ -128,9 +128,14 @@
 .s-field input[aria-invalid=true] {border-color:var(--err)}
 .s-field textarea {height:120px;padding:8px;font:12px var(--mono)}
 .s-seg {display:flex;flex-wrap:wrap;gap:2px}
-.answer-preview {min-height:190px;margin:10px 0 8px;padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:var(--chat-size)}
+.answer-preview,.chat-preview {padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.answer-preview {min-height:190px;margin:10px 0 8px;font-size:var(--chat-size)}
 .answer-preview .did {margin-bottom:6px;color:var(--muted);font-size:12px}
 .answer-preview .did p {margin:2px 0 0;padding-left:12px;border-left:1px solid var(--line)}
+/* It belongs to the line above, and stands under it: what is pressed there keeps its place while the words grow. */
+.chat-preview {margin:2px 0 12px}
+.chat-preview .msg:last-child {margin:0}
+.s-row:has(+ .chat-preview) {border-bottom:0}
 .s-seg button {height:28px;padding:0 10px;font-size:13px;color:var(--soft);white-space:nowrap}
 .s-seg button:hover {background:var(--hover)}
 .s-seg button[aria-pressed=true] {background:var(--sel);color:var(--ink)}

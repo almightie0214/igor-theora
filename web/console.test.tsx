@@ -343,6 +343,25 @@ it('폰의 설정은 구역 목록부터 보이고, 구역과 그 안쪽 화면�
   await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
 })
 
+it('설정에서 고른 글자 크기를 그 자리의 본보기에서 바로 보고, 대화의 글도 같은 크기이며 다시 열어도 그대로다', async () => {
+  const style = document.head.appendChild(document.createElement('style'))
+  style.textContent = readFileSync(`${import.meta.dirname}/markdown.css`, 'utf8')
+  const sizes = (place: string) => Array.from(document.querySelectorAll(place + ' .markdown'), words => getComputedStyle(words).fontSize)
+  // In the settings the words of the person and an answer, and the conversation behind them.
+  const seen = async () => {
+    await element('main p', 'The basil is ready.')
+    return [sizes('.set-pane'), sizes('.chat')]
+  }
+  await open(conversation({items: [{id: 1, kind: 'assistant', text: 'The basil is ready.', recorded_at: stamp}]}))
+  await open('/settings/screen', true)
+  expect(await seen()).toEqual([['14px', '14px'], ['14px']])
+  ;(await button('아주 크게')).click()
+  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  await open('/settings/screen', true)
+  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  style.remove()
+})
+
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
   await open('/')
   await openSection('화면과 대화')
