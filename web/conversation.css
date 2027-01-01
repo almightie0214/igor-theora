@@ -440,12 +440,7 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
 /* However many Tasks there are, the answers stay in sight. */
 .permit .card-acts{position:sticky;bottom:0;background:var(--raised)}
 .permit summary{padding-block:4px;color:var(--soft);cursor:pointer}
-/* It also covers the padding above it, where the list would pass. */
-.todo-pick{position:sticky;top:-12px;z-index:1;margin-top:-12px;padding-top:12px;background:var(--bg);display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:36px}
-.todo-pick b{flex:1;font-weight:600}
-.todo-list label span{overflow-wrap:anywhere}
-.todo-list li:has(input:disabled){opacity:.5}
-@media (max-width:759.98px){.registering>div{min-height:44px}.registering button{min-height:44px}.registering input{width:22px;height:22px}.todo-pick{min-height:44px}}
+@media (max-width:759.98px){.registering>div{min-height:44px}.registering button{min-height:44px}.registering input{width:22px;height:22px}}
 .registration-spec{overflow-wrap:anywhere;line-height:1.65;max-width:46em}
 .registration-spec h3{font-size:15px;font-weight:600;margin:20px 0 6px}
 .registration-spec h3:first-child{margin-top:0}
@@ -454,19 +449,6 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
 .registration-spec li::marker{color:var(--muted)}
 .registration-spec code{font:.9em var(--mono)}
 .registration-why{margin:12px 0 8px;color:var(--soft)}
-.todo-list{padding-inline-start:20px;list-style:decimal}
-.todo-list li{margin-bottom:6px;border-bottom:1px solid var(--line);padding:4px}
-.todo-list label{display:inline-flex;align-items:center;gap:6px}
-.todo-list li{display:flex;align-items:center;gap:6px}
-.todo-list input[type=text]{min-width:0;flex:1;background:transparent;border:0;color:var(--ink);font:inherit}
-.todo-list select{color:var(--soft);font-size:12px}
-@media (max-width:759.98px){.todo-list :is(select,input){min-height:44px}.todo-list input[type=checkbox]{min-width:24px}}
-.todo-list li .ib{opacity:0} .todo-list li:is(:hover,:focus-within) .ib{opacity:1} @media(hover:none){.todo-list li .ib{opacity:1}}
-.todo-list li:has(input:checked) input[type=text]{color:var(--muted)}
-.todo-new{display:flex;align-items:center;gap:6px;padding:4px 4px 4px 26px;color:var(--muted)}
-.todo-new input{flex:1;min-width:0;height:30px;border:0;outline:0;background:none;color:var(--ink);font:inherit}
-@media (max-width:759.98px){.todo-new input{height:44px}}
-.todo-list small{color:var(--muted);margin:0 6px}
 .tline .st{flex:0 1 auto;min-width:0;max-width:48%;overflow:hidden;text-overflow:ellipsis}
 .tline .tt{min-width:min(40%,10em)}
 @media(max-width:759.98px){
@@ -482,11 +464,12 @@ kbd.num{min-width:18px;padding:1px 3px;border:1px solid var(--line);border-radiu
   .ctxring{width:36px;height:44px}
   .edit :is(textarea,.mirror){min-height:40px;padding-top:8px}
   .cbox.command>svg.i{margin-top:11px}
-  .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
+  /* So high that it covers the letters of the header whole. Lower, it would cut them in half. */
+  .frame>.sheet{position:absolute;inset:calc(12px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
   .flow{flex-wrap:wrap}
-  .packed,.err-col .btn,.ctxpop :is(input,.pick-row),.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.flow .what,.folded .go{min-height:44px}
+  .packed,.err-col .btn,.ctxpop :is(input,.pick-row),.toolsum,.ctx,.pickb,.limdot,.stashrow .go,.fname,.permit label,.permit input:not([type=checkbox]),.permit select,.card-acts .btn,.flow .btn,.flow .what,.folded .go{min-height:44px}
   .ctxpop li button{min-height:32px}
   .put-in label{min-height:44px}
   .folders li{grid-template-columns:1fr 44px}

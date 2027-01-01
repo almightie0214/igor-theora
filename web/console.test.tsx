@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
-import type { Item, Pending, ToolCall } from './conversation'
+import type { Item, Pending, Todo, ToolCall } from './conversation'
 import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, openRole, reply, select, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
@@ -296,8 +296,44 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
   })
   reply('/api/conversations/spring/todos',save)
   await open(path)
-  moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector<HTMLInputElement>('input[type=text]')!.value)
+  moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector('textarea')!.value)
   await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(todos))
+})
+
+it('할 일의 메뉴를 연 사이에 모델이 목록을 바꿔도, 고른 상태는 새 목록의 그 할 일에만 적힌다', async () => {
+  const todos: Todo[] = [{body:'자료 모으기',status:'doing'},{body:'보고서 쓰기',status:'todo'}]
+  const save = vi.fn((_:RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/todos',save)
+  await open(conversation({todos})+'/panel/todos')
+  ;(await button('할 일 2 메뉴')).click()
+  const doing = await element('[role=menuitemradio]','하는 중')
+  const next: Todo[] = [{body:'표지 그리기',status:'todo'},{...todos[0],status:'done'},todos[1]]
+  conversation({todos:next})
+  sendEvent('todo',{conversation:'spring'})
+  await element('.panel input[aria-label="표지 그리기 완료"]')
+  doing.click()
+  await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual([next[0],next[1],{...next[2],status:'doing'}]))
+})
+
+it('끝나지 않은 할 일을 골라 Task로 등록해 달라는 말을 입력창에 넣고, 고르다 Esc를 눌러도 응답은 멈추지 않는다', async () => {
+  const todos: Todo[] = [{body:'자료 모으기',status:'done'},{body:'보고서 쓰기',status:'doing'},{body:'표지 그리기',status:'todo'},{body:'원고 확인',status:'todo'}]
+  const stop = vi.fn(() => Response.json({ok:true}))
+  reply('/api/conversations/spring/interrupt',stop)
+  await open(conversation({status:'working',todos})+'/panel/todos')
+  const pick = async () => {
+    ;(await button('할 일 2 메뉴')).click()
+    ;(await element('[role=menuitem]','Task로 돌리기…')).click()
+    await element('.panel','1개 골랐습니다')
+  }
+  await pick()
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await button('할 일 2 메뉴')
+  await pick()
+  for (const {body} of [todos[0],todos[3]]) (await element('.panel label',body)).click()
+  ;(await button('Task로 돌리기(2개)')).click()
+  const box = await element('.cbox textarea') as HTMLTextAreaElement
+  await vi.waitFor(() => expect(box.value).toBe('할 일 가운데 다음을 저마다 Task로 등록해 줘:\n- 보고서 쓰기\n- 원고 확인'))
+  expect(stop).not.toHaveBeenCalled()
 })
 
 it('설정에서 각 언어의 표시 이름으로 언어 선택을 찾는다', async () => {

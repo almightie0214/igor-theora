@@ -1,0 +1,34 @@
+/* The things to do: a box, the words however long they are, and one button for the rest. While some are being picked the columns stay as
+   they are, so that no row moves. */
+.todos{--field:.875rem;--lead:1.3125rem;--pad:5px;--tick:16px;--edge:24px;--end:36px;--row:calc(var(--lead) + 2*var(--pad))}
+.panel .pbody.todos{padding:6px 0 0}
+.todo-list{margin:0;padding:0;list-style:none}
+.todo-list li{border-bottom:1px solid var(--line)}
+.todo-row{display:grid;grid-template-columns:var(--edge) calc(var(--tick) + 10px) minmax(0,1fr) var(--end);align-items:start}
+.todo-row>label{grid-column:2;min-height:var(--row)}
+.todo-row input{grid-column:2;display:block;width:var(--tick);height:var(--tick);margin:calc((var(--row) - var(--tick))/2) 0 0}
+.todo-words{grid-column:3;min-width:0}
+/* The words of a row that is being picked stand where its field had them. */
+.todo-row :is(textarea,.mirror){display:block;width:100%;margin:0;padding:var(--pad) 0;border:0;background:none;color:var(--ink);font:var(--field)/var(--lead) var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;outline:0;resize:none;field-sizing:content}
+.todo-row :is(textarea,.mirror):lang(ko){word-break:keep-all}
+.todo-list li:has(:checked) textarea{color:var(--muted)}
+.todo-list li:has(textarea:focus){background:var(--hover)}
+.todo-words small{display:flex;align-items:center;gap:6px;margin-top:calc(3px - var(--pad));padding-bottom:var(--pad);color:var(--soft);font-size:.75rem;line-height:1.125rem}
+/* The edge of the panel itself is dragged to make it wider, so the handle stands beside that. */
+.todo-list .s-grip{justify-self:end;width:16px;min-width:0;height:var(--row)}
+.todos .todo-row>.ib{height:var(--row)}
+@media (hover:hover){.todo-list li:not(:hover,:has(:focus-visible),.order-ghost) :is(.s-grip,.ib){opacity:0}}
+label.todo-row{cursor:pointer}
+label.todo-row:has(:disabled){opacity:.5;cursor:default}
+label.todo-new{margin-bottom:24px;color:var(--muted);cursor:text}
+.todo-new>svg{grid-column:2;margin:calc((var(--row) - 16px)/2) 0 0 calc((var(--tick) - 16px)/2)}
+.todo-new>textarea{grid-column:3}
+.todo-new ::placeholder{color:var(--muted);opacity:1}
+/* It stands in the place of the line that adds one, and stays in sight however long the list is. */
+.todo-pick{position:sticky;bottom:0;z-index:1;display:flex;align-items:center;gap:8px;padding:8px 8px 12px var(--edge);background:var(--bg)}
+.todo-pick b{flex:1;font-weight:600}
+.todos>[role=alert]{padding:0 14px 16px var(--edge)}
+@media (pointer:coarse),(max-width:759.98px){
+  .todos{--lead:max(24px,1.3125rem);--pad:10px;--tick:22px;--edge:30px;--end:44px}
+  .todo-list .s-grip{width:100%}
+}
