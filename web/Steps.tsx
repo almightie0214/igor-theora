@@ -193,7 +193,7 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
   // A call the judge blocked never ran, so there is only what it was given.
   return <><div className="wkc">{c.status === 'blocked' && c.judge ? <Values input={d.input}/> : box()}</div>
     {c.scope && <div className="where">{c.scope}</div>}
-    {d.files?.map(path => <div className="whole" key={path}><Link to={{kind: 'file', path}}>{say('전체 출력 보기')}</Link></div>)}
+    {d.files?.map(path => <div className="full-output" key={path}><Link to={{kind: 'file', path}}>{say('전체 출력 보기')}</Link></div>)}
     {c.judge && <Judged judge={c.judge}/>}</>
 }
 

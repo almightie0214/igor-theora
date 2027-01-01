@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import type { Item, Pending, ToolCall } from './conversation'
 import { button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
@@ -345,7 +346,7 @@ it('behavior 82: only the open conversation streams and a retry replaces its pro
 
 it('behavior 83: an answer renders tables, code and links while script markup remains text', async () => {
   const markup = '<script>void 0</script>'
-  const text = ['| Crop | Yield |','| --- | --- |','| Basil | 14 |','','```','seed basil','```','',
+  const text = ['| Crop | Yield |','| --- | --- |','| Basil | 14 |','','| Check | Public | Private |','| --- | :---: | :---: |','| Lint | yes | no |','','```','seed basil','```','',
     '[Field notes](https://example.org/notes)', markup, '',
     'https://a.b/cを開く https://a.b/d。次に theora://c/C-3を開く。次はtheora://task/T-7。查看Task https://example.org/café/menu에서 https://a.b/café！ “https://example.org/café”。 https://example.org/x…', '',
     'https://a.b/c한국어 https://example.com/docs/中文/index.html https://ja.wikipedia.org/wiki/日本',
@@ -357,6 +358,14 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   await element('main table th', 'Yield')
   await element('main table td', '14')
   await element('main pre code', 'seed basil')
+  // Cells that are laid out as anything else pile up in one column. The styles of the page count, not only the table's.
+  const style = document.head.appendChild(document.createElement('style'))
+  style.textContent = ['layout', 'steps', 'markdown'].map(name => readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8')).join('\n')
+  const cells = (await element('main table', 'Private')).querySelectorAll('td')
+  const plain = getComputedStyle(cells[0]).display
+  expect(Array.from(cells, cell => [cell.textContent, getComputedStyle(cell).display])).toEqual([['Lint', plain], ['yes', plain], ['no', plain]])
+  expect(getComputedStyle(cells[1]).textAlign).toBe('center')
+  style.remove()
   const link = await element('main a', 'Field notes')
   expect(link.getAttribute('href')).toBe('https://example.org/notes')
   expect(Array.from(document.querySelectorAll('main .markdown a'), a => a.getAttribute('href'))).toEqual([
