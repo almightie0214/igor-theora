@@ -380,22 +380,31 @@ it('폰의 설정은 구역 목록부터 보이고, 구역과 그 안쪽 화면�
   await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
 })
 
-it('설정에서 고른 글자 크기를 그 자리의 본보기에서 바로 보고, 대화의 글도 같은 크기이며 다시 열어도 그대로다', async () => {
+it('설정에서 글자 크기를 고르면 옆 막대와 설정, 대화의 글자가 바로 같은 비율로 바뀌고 다시 열어도 그대로다', async () => {
   const style = document.head.appendChild(document.createElement('style'))
-  style.textContent = readFileSync(`${import.meta.dirname}/markdown.css`, 'utf8')
-  const sizes = (place: string) => Array.from(document.querySelectorAll(place + ' .markdown'), words => getComputedStyle(words).fontSize)
-  // In the settings the words of the person and an answer, and the conversation behind them.
+  style.textContent = ['console', 'layout', 'settings-layout', 'conversation', 'markdown'].map(name => readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8')).join('\n')
+  // The list beside the screens, the settings and the piece of a conversation they show, and the conversation behind them.
+  const places = ['.task-scroll .srow', '.set-nav button', '.set-pane .s-row', '.set-pane .markdown', '.chat .markdown', '.chat .message-meta', '.cbox textarea']
   const seen = async () => {
     await element('main p', 'The basil is ready.')
-    return [sizes('.set-pane'), sizes('.chat')]
+    return places.map(place => {
+      // The emulated browser forgets how large the letters of the page are once it has read them, until something changes.
+      document.documentElement.toggleAttribute('data-read')
+      return Math.round(10 * parseFloat(getComputedStyle(document.querySelector(place)!).fontSize)) / 10
+    })
   }
+  const choose = async (size: string) => (await element('[data-setting="size"] button', size)).click()
   await open(conversation({items: [{id: 1, kind: 'assistant', text: 'The basil is ready.', recorded_at: stamp}]}))
+  // What an earlier version kept on this device.
+  localStorage.setItem('theora.look', '{"size":16}')
   await open('/settings/screen', true)
-  expect(await seen()).toEqual([['14px', '14px'], ['14px']])
-  ;(await button('아주 크게')).click()
-  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  expect(await seen()).toEqual([14.9, 14.9, 14.9, 16, 16, 13.7, 16])
+  await choose('보통')
+  expect(await seen()).toEqual([13, 13, 13, 14, 14, 12, 14])
+  await choose('아주 크게')
+  expect(await seen()).toEqual([16.7, 16.7, 16.7, 18, 18, 15.4, 18])
   await open('/settings/screen', true)
-  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  expect(await seen()).toEqual([16.7, 16.7, 16.7, 18, 18, 15.4, 18])
   style.remove()
 })
 

@@ -4,6 +4,7 @@ import { conversationEndpoint, endReason, exceptionText, isRunning, isStopped, n
 import { leaveOf, leaves, type View } from './conversation'
 import { Elapsed, pieceName, timeOf } from './detail'
 import { Icon } from './icons'
+import { useTextScale } from './look'
 import { ErrorBand } from './Panel'
 import { VisibleClock } from './VisibleClock'
 import { useRead } from './useRead'
@@ -78,7 +79,8 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
   // An ended Task starts folded.
   const open = (id: string) => folds[id] ?? data.tasks.some(t => t.id === id && isRunning(t))
   const root = tree(view, data, open, chat, go)
-  const W = data.background.length ? (compact ? 150 : 206) : (compact ? 184 : 216), H = 52, GX = compact ? 28 : 36, GY = 10, PAD = 12, R = 6
+  // A card is as large as the letters in it need.
+  const scale = useTextScale(), W = Math.round(scale * (data.background.length ? (compact ? 150 : 206) : (compact ? 184 : 216))), H = Math.round(scale * 52), GX = compact ? 28 : 36, GY = 10, PAD = 12, R = 6
   type Placed = {n: Node; d: number; row: number; end: number}
   const placed: Placed[] = [], edges: [Placed, Placed][] = []
   const lay = (n: Node, d: number, row: number): Placed => {

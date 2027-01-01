@@ -26,7 +26,7 @@ function Window({title, action, off = false, run, children}: {title: string; act
     try { if (await run() !== false) return ask() } catch (e) { setError(errorText(e)) }
     setBusy(false)
   }
-  return <Modal title={title} width={760} close={() => {if (!busy) ask()}}>
+  return <Modal title={title} width="47.5rem" close={() => {if (!busy) ask()}}>
     <div className="goback">{children}</div>
     {error && <p role="alert">{error}</p>}
     <div className="modal-actions"><button type="button" className="btn" disabled={busy} data-autofocus={off || undefined} onClick={() => ask()}>{say('취소')}</button>

@@ -201,7 +201,7 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
     } finally { setBusy(false) }
   }
   const title = initial.from ? say('{name} 고치기', {name: initial.from}) : say('MCP 서버 추가')
-  return <Dialog isOpen width={520} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="32.5rem" className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2>{!initial.from && <div className="s-seg" role="tablist" aria-label={say('추가 방식')}>{([['form', say('직접 입력')], ['paste', say('붙여넣기')], ['tool', say('다른 도구에서')]] as const).map(([k, l]) =>
       <button key={k} type="button" role="tab" aria-pressed={tab === k} aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>}</header>
     <div className="mb">{tab === 'paste' ? <PasteForm text={text} setText={setText} rows={pasted.rows} error={pasted.error} picks={picks} setPicks={setPicks}/>
@@ -215,7 +215,7 @@ function ServerDialog({initial, close, saved}: {initial: Form; close: () => void
 /** What is known of a server from its last connection. */
 function ServerStatus({r, failure, close, connect, login, cancelLogin, enter, edit}: {edit: () => void; r: Row; failure: string; close: () => void; connect: () => void; login: () => void; cancelLogin: () => void; /** Lets the person put in a token. */ enter: () => void}) {
   const [dot, word] = standing(r)
-  return <Dialog isOpen width={520} className="mdlg" aria-label={r.name} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="32.5rem" className="mdlg" aria-label={r.name} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{r.name} <small><span className={'dot ' + dot}/>{word}</small></h2></header>
     <div className="mb mseen">
       {failure && <div className="banner err" role="alert">{failure}</div>}

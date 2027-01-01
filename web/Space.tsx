@@ -58,7 +58,7 @@ function Largest({tasks, room, projects, archive, go, close}: {tasks: boolean; r
     catch (e) { toastFailure(e) }
     finally { setBusy('') }
   }
-  return <Dialog isOpen width={640} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close(!!gone.length) }}>
+  return <Dialog isOpen width="40rem" className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close(!!gone.length) }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><ul className="s-list">{room.items!.filter(i => !gone.includes(i.id)).map(i => <li key={i.id}>
       <span>{tasks && <span className="task-id">{i.id}</span>}<span className="priv">{i.title || i.id}</span><small><span className="priv">{projectName(projects, i.repo)}</span></small></span><span>{byteSize(i.size)}</span>

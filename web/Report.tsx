@@ -15,7 +15,7 @@ export function Report({close}: {close: () => void}) {
     return () => controller.abort()
   }, [])
   const copy = () => copyWords(text).then(() => { toast(say('복사했습니다')); close() }, () => { box.current?.select(); setError(say('클립보드에 복사할 수 없음')) })
-  return <Dialog isOpen width={640} className="mdlg" aria-label={say('진단')} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="40rem" className="mdlg" aria-label={say('진단')} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{say('진단')}</h2></header>
     <div className="mb"><p className="dim">{say('오류는 Theora와 운영체제가 정한 말만 적고, 서버나 프로그램이 한 말과 주소, 명령은 ‹가림›으로 바꿨습니다. 이름과 이메일도 가렸습니다. 고쳐서 쓸 수 있고, 어디로도 보내지 않습니다.')}</p>
       {error && <pre className="errt"><span className="e">{error}</span></pre>}

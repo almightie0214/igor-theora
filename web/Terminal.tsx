@@ -30,6 +30,9 @@ import { say } from './text'
 const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
   ['←', '\x1b[D', say('왼쪽')], ['↑', '\x1b[A', say('위')], ['↓', '\x1b[B', say('아래')], ['→', '\x1b[C', say('오른쪽')]]
 
+/** What the size of the letters is called while the settings have it, as those of the whole screen. */
+const followed = say('설정을 따름')
+
 /** Puts words of the screen in the next message: alone, with a comment, or with what the message then asks. */
 type AddWords = (quote: string, text?: string, ask?: string) => void
 
@@ -255,8 +258,8 @@ export function TerminalView({conversation, run, shell, job, shells, phone, item
   const leads = useContext(Leads).files
   const menu = async (): Promise<Line[][]> => [[...!job && leads ? [{name: say('이름 바꾸기'), icon: 'pencil', run: () => leads.shells.rename(item)} satisfies Line] : [],
     {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => setFinding(true)},
-    {name: say('글자 크기'), side: lookNow().terminal + ' ›', run: at => openMenu(say('글자 크기'), at, [terminalSizes.map(terminal =>
-      ({name: String(terminal), chosen: terminal === lookNow().terminal, run: () => setLook({terminal})}))])}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
+    {name: say('글자 크기'), side: (lookNow().terminal || followed) + ' ›', run: at => openMenu(say('글자 크기'), at, [[0, ...terminalSizes].map(terminal =>
+      ({name: terminal ? String(terminal) : followed, chosen: terminal === lookNow().terminal, run: () => setLook({terminal})}))])}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
   const [finding, setFinding] = useState(false)
   const [ended, setEnded] = useState('')
   const url = conversationEndpoint(conversation) + (job ? '/background/' + job : '/terminals/' + shell) + '/ws?run=' + encodeURIComponent(run)

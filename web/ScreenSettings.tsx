@@ -22,10 +22,10 @@ export function ScreenSettings({inner, go}: {inner: string; go: (address: string
       <ChoiceSetting of="diff" note={say('코드에서 더한 줄과 지운 줄')} value={diff} choices={[['green', <><i className="two-colours"/>{say('초록과 빨강')}</>], ['blue', <><i className="two-colours blue"/>{say('파랑과 주황')}</>]]} choose={diff => void save({diff})}/>
       {!!languages.length && <ChoiceSetting of="language" value={language} choices={languages.map(l => [l.id, l.name] as const)} choose={language => void save({language})}/>}
       <Font of="font"/><Font of="mono"/>
-    </section>
-    <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
       <ChoiceSetting of="size" value={size} choices={[[13, say('작게')], [14, say('보통')], [16, say('크게')], [18, say('아주 크게')]]} choose={size => setLook({size})}/>
       <ChatPreview/>
+    </section>
+    <section className="s-group"><div className="s-head"><h2>{say('대화')}</h2></div>
       {!phone && <ChoiceSetting of="width" value={width} choices={[['normal', say('보통')], ['wide', say('넓게')], ['full', say('창 끝까지')]]} choose={width => setLook({width})}/>}
       <OpenRow of="answers" page="answers" note={say('작업 과정, 생각, 나타나는 방식, 코드 줄바꿈')} open={() => go(innerPath('answers'))}/>
       <ChoiceSetting of="send" value={send} choices={[['enter', keyName('Enter')], ['ctrl-enter', keyName('Ctrl+Enter')]]} choose={send => void save({send})}/>
@@ -40,7 +40,7 @@ const accents: [Accent, string][] = [['blue', say('파랑')], ['teal', say('청�
 function ChatPreview() {
   return <div className="chat-preview" aria-hidden="true" inert>
     <div className="msg me"><div><Markdown text={say('내가 보낸 말은 이 크기입니다.')}/></div></div>
-    <div className="msg"><Markdown text={say('모델의 답도 같은 크기입니다. 코드는 `await save(draft)`처럼 코드 글꼴로 보이고 크기도 함께 바뀝니다. 옆 막대와 메뉴의 글자는 바뀌지 않습니다.')}/></div></div>
+    <div className="msg"><Markdown text={say('모델의 답도 같은 크기입니다. 코드는 `await save(draft)`처럼 코드 글꼴로 보입니다. 옆 막대, 메뉴, 설정 같은 다른 글자도 모두 같은 비율로 바뀝니다.')}/></div></div>
 }
 
 /** A font of this device by its name. One it does not have is told of, and the console's own is used. */

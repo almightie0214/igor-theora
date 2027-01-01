@@ -108,7 +108,7 @@ export function PermissionSettings({projects, at, inner, go}: {projects: Project
   const failures = <>{result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {error && <p className="banner err" role="alert">{error}</p>}</>
   const loading = !data && !result?.error && <Loading label={say('권한을 읽는 중…')}/>
-  const asking = <AlertDialog width={420} isOpen={!!remove} onOpenChange={open => {if (!open) setRemove(null)}}
+  const asking = <AlertDialog width="26.25rem" isOpen={!!remove} onOpenChange={open => {if (!open) setRemove(null)}}
     title={say('이 규칙을 지울까요?')} description={remove ? [actions[remove.rule.action][0],remove.rule.target,ruleEffects[remove.rule.effect][0]].join(' ') : ''}
     cancelLabel={say('취소')} actionLabel={say('지우기')} isActionLoading={busy} onAction={drop}/>
   if (inner === 'defaultRules' || inner === 'lockedRules') return <InnerPage title={settingRows[inner].name} back={() => go('/settings/permissions')}>

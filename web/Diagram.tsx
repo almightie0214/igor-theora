@@ -4,7 +4,7 @@ import { consoleFetch } from './login'
 import type { DiagramReply, DiagramRequest } from './drawing'
 import { CopyButton, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
-import { pageLook, watchPage } from './look'
+import { lookNow, pageLook, watchPage } from './look'
 import { oneLine } from './Secret'
 import { say } from './text'
 
@@ -35,7 +35,7 @@ function drawingPage() {
 const style = (name: string) => getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim()
 function look() {
   const [ink, muted, raised, recess] = ['ink', 'muted', 'raised', 'recess'].map(style)
-  return {darkMode: document.documentElement.classList.contains('dark'), background: raised, fontFamily: style('sans'), fontSize: '14px',
+  return {darkMode: document.documentElement.classList.contains('dark'), background: raised, fontFamily: style('sans'), fontSize: lookNow().size + 'px',
     primaryColor: recess, primaryTextColor: ink, primaryBorderColor: muted, secondaryColor: raised, tertiaryColor: raised, lineColor: muted, textColor: ink,
     noteBkgColor: recess, noteTextColor: ink, noteBorderColor: muted, edgeLabelBackground: raised, clusterBkg: raised, clusterBorder: muted}
 }

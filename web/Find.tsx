@@ -9,6 +9,7 @@ import { useNow } from './Quota'
 import { ago, relative } from './detail'
 import { Icon } from './icons'
 import { readLink } from './address'
+import { useTextScale } from './look'
 import { usePreferences } from './preferences'
 import { sections } from './route'
 import { findSettings, placeOf, settingPath, settingRows } from './settingRows'
@@ -52,7 +53,7 @@ export default function Find({start, tasks, every, conversations, live, projects
   openAt: (id: string, event: number, query?: string) => void
 }) {
   const {save} = usePreferences()
-  const now = useNow(), wide = useViewWidth() >= 900
+  const now = useNow(), wide = useViewWidth() >= 900 * useTextScale()
   const [kind, setKind] = useState(start)
   const [typed, setTyped] = useState('')
   const [marked, setMarked] = useState<string>()

@@ -5,7 +5,7 @@ import { Icon } from './icons'
 import { say } from './text'
 
 export function SettingsDialog({title, close, children, footer}: {title:string; close:()=>void; children:ReactNode; footer:ReactNode}) {
-  return <Dialog isOpen width={440} className="s-dialog" aria-label={title} onOpenChange={open => {if (!open) close()}}>
+  return <Dialog isOpen width="27.5rem" className="s-dialog" aria-label={title} onOpenChange={open => {if (!open) close()}}>
     <header>{title}</header><div className="s-dialog-body">{children}</div><footer>{footer}</footer>
   </Dialog>
 }

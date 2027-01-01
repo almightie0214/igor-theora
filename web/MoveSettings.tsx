@@ -64,7 +64,7 @@ function Give({close}: {close: () => void}) {
       close()
     } catch (e) { setError(errorText(e)) }
   }
-  return <Dialog isOpen width={440} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="27.5rem" className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><h3>{say('들어가는 것')}</h3><ul className="s-list">{goes.map(name => <li key={name}>{name}</li>)}</ul>
       <h3>{say('들어가지 않는 것')}</h3><ul className="s-list">{stays.map(name => <li key={name}>{name}</li>)}</ul>
@@ -91,7 +91,7 @@ function Take({name, text, lines, close}: {name: string; text: string; lines: Li
       toast(left.length ? say('설정 {n}가지를 가져왔습니다. 가져오지 못한 것 {m}가지 · {why}', {n: done, m: left.length, why: reasons(left)}) : say('설정 {n}가지를 가져왔습니다', {n: done}), id ? () => takeBack(id) : undefined)
     } catch (e) { toastFailure(e); setBusy(false) }
   }
-  return <Dialog isOpen width={640} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="40rem" className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><p className="dim">{name}</p>
       <div className="mtool">{lines.map(l => <label key={l.id} className={l.held ? 'off' : ''}><input type="checkbox" disabled={!!l.held} checked={!l.held && picked.has(l.id)} onChange={e => {

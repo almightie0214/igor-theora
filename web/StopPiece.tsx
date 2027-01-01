@@ -25,7 +25,7 @@ export function StopPiece({task, piece}: {task: string; piece: Piece}) {
     finally { setBusy(false) }
   }
   return <><IconButton name="more" label={say('조각 메뉴')} aria-haspopup="menu" onClick={e => openUnder(e.currentTarget, say('조각 메뉴'), [[{name: title, icon: 'stop', run: () => setOpen(true)}]])}/>
-    {open && <Dialog isOpen width={420} className="mdlg" aria-label={title} onOpenChange={on => { if (!on) close() }}>
+    {open && <Dialog isOpen width="26.25rem" className="mdlg" aria-label={title} onOpenChange={on => { if (!on) close() }}>
       <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
       <form onSubmit={e => { e.preventDefault(); void send() }}><div className="mb"><p>{say('조율자에게 멈추라고 전합니다. 남은 일을 다시 나눌지, 뺄지는 조율자가 정합니다.')}</p>
         <label className="s-field">{say('까닭')}<input data-autofocus value={why} onChange={e => setWhy(e.target.value)} placeholder={say('비워 두어도 됩니다')}/></label>

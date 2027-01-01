@@ -16,7 +16,7 @@ export function Worktrees({items, projects, go, close}: {items: Big[]; projects:
     catch (e) { toastFailure(e) }
     finally { setBusy('') }
   }
-  return <Dialog isOpen width={640} className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close(!!gone.length) }}>
+  return <Dialog isOpen width="40rem" className="mdlg" aria-label={title} onOpenChange={open => { if (!open) close(!!gone.length) }}>
     <header><h2>{title}</h2></header>
     <div className="mb"><p className="dim">{say('치우면 폴더만 지웁니다. 대화와 커밋은 남고, 커밋하지 않은 변경은 떠 두었다가 다시 만들 때 돌려놓습니다. node_modules처럼 Git이 무시하는 폴더는 떠 두지 않습니다.')}</p>
       <ul className="s-list worktrees">{items.filter(i => !gone.includes(i.id)).map(({id, title, repo, size, worktree: w}) => <li key={id}>

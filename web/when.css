@@ -1,5 +1,5 @@
 .when-win .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 12px }
-.when-win .quick button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--hover); color: var(--ink); font: 13px var(--sans); cursor: pointer }
+.when-win .quick button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--hover); color: var(--ink); font: .8125rem var(--sans); cursor: pointer }
 .when-win .quick button:hover { background: var(--press) }
 .when-win .quick button, .when-win .quick small { white-space: nowrap }
 .when-win .s-field input { width: 100% }
@@ -12,7 +12,7 @@
 
 /* A word that goes at a time. */
 .wrow.timed > svg.i { flex: none; width: 14px; height: 14px; color: var(--muted) }
-.wrow .word-time { flex: none; height: 28px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: 12px/28px var(--sans); cursor: pointer }
+.wrow .word-time { flex: none; height: 28px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: .75rem/28px var(--sans); cursor: pointer }
 .wrow .word-time:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
 .wrow .word-time.missed { color: var(--err) }
 .wrow:has(textarea) .word-time { display: none }

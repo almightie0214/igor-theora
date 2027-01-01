@@ -25,7 +25,7 @@ async function pack(conversation: string, keep = '') {
 /** What the model read of one part. */
 function PartText({conversation, part: {of, name}, close}: {conversation: string; part: Shown; close: () => void}) {
   const read = useRead<{text: string}>(conversationEndpoint(conversation) + '/context/text?' + new URLSearchParams({kind: of.kind, name: of.name ?? ''}), 0), text = read?.data?.text
-  return <Modal title={name} width={760} close={close}>{read?.error ? <div role="alert">{read.error}</div> : text === undefined ? <Loading/> :
+  return <Modal title={name} width="47.5rem" close={close}>{read?.error ? <div role="alert">{read.error}</div> : text === undefined ? <Loading/> :
     <div className="part-text"><CopyButton text={text} label={say('복사')}/><pre tabIndex={0}>{withSecrets(text)}</pre></div>}</Modal>
 }
 

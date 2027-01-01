@@ -86,7 +86,7 @@ export function PullWindow({of: {id, worktree}, others, navigate, close}: {
     } finally { setBusy(false) }
   }
   const label = mine.length ? say('커밋하고 합친 뒤 가져오기') : overlaps ? say('합친 뒤 가져오기') : say('가져오기#사본')
-  return <Dialog isOpen width={640} className="mdlg pull-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="40rem" className="mdlg pull-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb">{read?.error ? <p role="alert">{read.error}</p> : !plan ? <p className="dim" role="status">{say('두 폴더를 견주는 중…')}</p> : <>
       <div className="sides"><section><h3>{say('작업 사본')}</h3><b title={plan.from.branch}>{branchOf(plan.from)}</b>
