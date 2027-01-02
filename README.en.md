@@ -1,17 +1,22 @@
-# Igor Theora
+# <img src="docs/brand/logo/icon-64.png" width="40" alt=""> Igor Theora
 
-[한국어](README.md) · English · [日本語](README.ja.md) · [简体中文](README.zh.md) · [Product page](https://igor-theora.pages.dev/?lang=en) · [Download for Windows](https://github.com/almightie0214/igor-theora/releases) · [Build from source](#build-from-source) · [Development](#development)
+[한국어](README.md) · English · [日本語](README.ja.md) · [简体中文](README.zh.md)
 
-Theora lets you read, edit, and test code with AI models in a project on your computer. Use the Windows app or open the console in a browser on Windows or Linux. Commands run on your computer. The conversation, relevant code, and command output are sent to the models you choose.
+**Read, edit, and test code with AI on your PC.** Use the Windows app or a browser on Windows or Linux. [Connect Codex CLI, Claude Code, or a model API](#connect-models) to work with one model or compare how several models solve the same problem.
 
-| What you want to do | Where to start |
+**[Install on Windows](#install-on-windows)** · **[Build on Windows or Linux](#build-from-source)** · [First chat](#first-chat) · [Product page](https://igor-theora.pages.dev/?lang=en) · [Development](#development)
+
+Suppose adding a space at the end of a search query makes all the results disappear.
+
+| Goal | How to do it in Theora |
 |---|---|
-| Understand a project and make changes one step at a time | [Start a chat](#first-chat). Select **Plan** to see an approach before editing. |
-| Try several solutions to the same problem | [Compare models](#worktrees-and-model-comparison) in separate working copies and bring back the result you want. |
-| Have Theora implement, check, and apply changes | Give a [Task](#tasks) a goal and acceptance criteria. **By default, passing changes are pushed to `origin` if configured.** |
-| Speak your requests and hear the answers | Turn on [voice mode](#talk-to-theora). Speech is recognized on your computer, and the text goes to the chat you have open. |
-| Look after chats across projects from one place | From any chat, ask about [other chats and Tasks](#other-chats-and-tasks) or have a message passed on. |
-| Run a check or make a change at a set time | [Schedule](#schedules) a read-only chat or a Task. |
+| Find the cause | [Ask in chat](#first-chat): “Where does the code compare my search term? Show me the file and line.” Open the code from the reply. |
+| Compare fixes | [Ask two to four models](#worktrees-and-model-comparison) for the same fix. Each edits a separate copy. Compare the diffs and pick one. |
+| Hand off the fix and tests | Create a [Task](#tasks): “Ignore leading and trailing spaces. Show all results for a spaces-only query. Test both cases.” **By default, Tasks apply changes automatically and push to `origin` if configured.** |
+
+[Continue on your phone](#connect-from-a-phone) · [Talk to Theora](#talk-to-theora) · [Check other projects](#other-chats-and-tasks) · [Schedule a check](#schedules)
+
+Theora edits files and runs commands on your PC. It sends the conversation, relevant code, and command output to models. Depending on your [model settings](#accounts-and-limits), a model from another company may handle part of the work or take over a chat.
 
 ## Get started
 
@@ -19,26 +24,28 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 
 ### Install on Windows
 
-1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.9.1` is `Theora-0.9.1-x64.exe`. It is unsigned, so Windows may display a warning.
+1. On 64-bit Windows, download `Theora-<version>-x64.exe` from **Assets** on the [latest release](https://github.com/almightie0214/igor-theora/releases/latest). You don’t need a source archive. The installer is unsigned, so Windows may display a warning.
 2. Run the installer as a regular user. Registering the sandbox for model commands requires administrator approval. **On shared PCs, turn off access to development tools and settings in your profile.** Other users’ sandboxes could read credentials in your configuration files.
 3. Open **Theora** from the Start menu. See [Windows setup and removal](#windows-setup-and-removal) for permissions and troubleshooting.
 
-On Linux, [build from source](#build-from-source) and open the one-time URL printed by the console. You can also [connect from a phone](#connect-from-a-phone).
+Already installed? [Check for updates](#windows-setup-and-removal). On **Linux**, [build from source](#build-from-source) and open the one-time URL from the terminal in your browser.
 
 ### First chat
 
-1. On the **New chat** screen, select **Add account** and [connect](#connect-models) one service you already use. Choose a subscription login, an installed command-line tool, or an API key.
-2. The models for chats and Tasks are chosen for you. When the account screen says **You are all set**, select **Start your first chat**.
-3. Open **New chat** and choose a project folder. If you leave it empty, Theora creates an empty Git repository for this chat.
-4. Check the model and the permission mode in the message box, and click either to change it. A new chat starts with the model of your latest chat and the permission mode of the latest chat in the same project. A project you open for the first time starts in **Ask**. Select **Plan** for read-only access.
+1. **Connect an account.** In **New chat**, click **Add account** to open Accounts, then click **Add account** there. [Connect a model](#connect-models) with a subscription login, an installed command-line tool, or an API key.
+2. **Check the model** shown under **You are all set** and click **Start your first chat**. If Git or the sandbox reports a problem, open **Check results** for details.
+3. **Open a project.** Click **Playground** or the current folder name in the message box, then **Open another folder…** and choose the project folder. Leaving **Playground** selected starts an empty Git repository just for this chat.
+4. **Start with a question.** New projects start in **Ask**. For read-only access, choose [Plan](#permissions), available with direct connections and Claude Code.
 
-> Without changing any files, find the commands to run this project and its tests. Show me the files and lines that document them.
+> Without changing files or running commands, find out how to run this project and its tests. Show me the files and lines that document the commands.
 
-Click a file and line in the answer to open the source beside the chat. After an edit, press `Alt+2` to open **Changes**. Comment on changed lines and send the comments with your next request.
+Click a file and line in the reply to open the source beside the chat. If the README is missing instructions, try asking in **Ask** mode: “Add the test command you found to the README.” Press `Alt+2` to open **Changes**, comment on a changed line, and send the comment with your next request.
+
+If you see **No model to use**, click it to check the model list. See [Accounts and limits](#accounts-and-limits) for login and model settings.
 
 ### Permissions
 
-Press `Shift+Tab` in the message box to switch modes. These defaults apply to Theora’s own tools when no specific rule takes precedence.
+Click the model or permission mode in the message box to change it. `Shift+Tab` also switches modes. A new chat uses the model from your latest chat and the permission mode from the last chat started in that project. These defaults apply to Theora’s own tools when no specific rule takes precedence.
 
 | Mode | Files and commands |
 |---|---|
@@ -46,6 +53,8 @@ Press `Shift+Tab` in the message box to switch modes. These defaults apply to Th
 | **Ask** | Before writing files or running commands not classified as read-only, say in plain words what is about to happen and ask. Commands run in the sandbox. Without a permission check model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
 | **Auto** | Do what can be undone without asking. Files are backed up before they change, and commands run in the sandbox. A permission check model evaluates requests such as changes outside the working folder. |
 | **Full access** | After the permission check model checks a shell command, it runs **as your user, without file or network isolation**. |
+
+**If a command was automatically denied**, expand **Work history** in the chat to see why. You can’t approve it there. Make a new request explaining what needs doing and what you authorize. Theora evaluates the new request on its own terms.
 
 Use **Settings → Permissions → Test rules** to check a file path, web address, or MCP tool. Even sandboxed commands can reach local servers on this computer. Reverting files cannot undo requests already sent or changes to external services.
 
@@ -56,6 +65,8 @@ In a Git repository with at least one commit, choose whether a new chat edits th
 Open **Choose model → Compare several models…**, select two to four models, and send one request. Each model gets its own chat and working copy, starting from the same files. Inspect the answers and diffs, click **Choose** next to the result you want, then confirm in the **Bring into the project folder** window.
 
 ### Chats and panels
+
+In the Windows app, drag chats in the sidebar, chat tabs, or panel tabs to rearrange them. Press `Esc` or switch windows to cancel a drag.
 
 | Action | Default shortcut or input |
 |---|---|
@@ -130,14 +141,26 @@ Connect the following services through **Custom → API address**. Theora recogn
 ### Accounts and limits
 
 - In the table under **Accounts**, set the order of companies and accounts, and check the remaining limits. When a limit runs out or authentication fails, Theora uses the next account of the same company. Once all of them are blocked, the models under **Settings → Models → Lead model** take over the chat, one after another. If that is a model of another company, the content and tool history of the chat go to that company too. If you do not want this, take that company’s model out of the list. No chat goes on with a company that is not on it.
-- **Settings → Models** has a list of models for each kind of work. The **Lead model** splits work, checks it, and takes over blocked chats. The **Work model** creates and changes files. The **Review model** reviews the result of a Task. The **Web reading model** reads external material. The **Permission check model** decides whether a command or tool may be used, and writes chat titles and commit messages. Only the models in a list are used, in order, and work whose list is empty is not done. When you connect an account, Theora fills in one model for each company. A list you change yourself stays as you left it, and **Fill in automatically** brings the automatic one back. When a new version comes out, Theora tells you and keeps using the current one until you switch.
-- In chats too, the **Work model** does the large work, such as changing and testing several files, while the model picked in the chat directs and checks. If the first work model is the chat’s model itself, that model does everything. A model that costs less than the chat’s model can lower your usage. One that costs about the same or more can raise it. The content and tool history of work handed over go to the company of that model.
-- Under **Models in use**, only the latest version of each kind is on. To use an earlier one, expand **earlier versions** and turn it on. If a direct API model is missing, check login. If its context size is unknown, add it to a role and set the size in tokens. A **Permission check model** has to be a direct API model or one that only checks permission, such as Jev. If you connected only command-line tools, nothing can check permission: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account or an account for permission checks only.
+- Go to **Settings → Models** to choose models and their order for each role. Each role uses only the models on its list. When you connect an account, Theora fills in one model per company. Lists you edit stay as you left them until you choose **Fill in automatically**. Theora announces new model versions but waits for you to switch.
+
+| Role | What it does |
+|---|---|
+| Lead model | Breaks a Task into parts, checks results, and takes over chats blocked by limits or authentication failures. |
+| Work model | Creates and edits files in Tasks. It can also take on larger edits and tests in chats. |
+| Review model | Checks the result of a Task against the acceptance criteria. |
+| Web reading model | Finds answers in external material such as web pages. |
+| Permission check model | Decides whether a command or tool may run. It also writes chat titles and commit messages. |
+
+**When a chat hands off work**, the work model’s provider receives the assignment and its tool history. The work model uses the same folder and permissions as the chat. Expand the assignment in the chat to see what it did. Cost depends on both models’ rates and usage.
+
+To keep the work with your chat model, put it first under **Settings → Models → Work model**. An empty list also keeps the work in the chat, but **leaves Tasks without a model to edit files**.
+- Under **Models in use**, only the latest version of each kind is on. To use an earlier one, expand **earlier versions** and turn it on. If a direct API model is missing, check login. If its context size is unknown, add it to a role and set the size in tokens.
+- A **Permission check model** has to be a direct API model or one that only checks permission, such as Jev. If you connected only command-line tools, nothing can check permission: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account or an account for permission checks only.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.
 
-Direct APIs and Claude Code with native tools disabled use Theora tools. Other CLIs and custom ACP agents rely on their own isolation for native tools. Theora cannot intercept every action they take.
+Direct connections and Claude Code use Theora’s tools. In chats, Theora instructs Antigravity (`agy`) to run commands in Theora’s shell. You can follow the output in the chat. `agy` uses its own tools to read, search, and edit files. Native tools in CLIs and custom agents rely on the agent’s own isolation. Theora cannot intercept every action they take.
 
 ## Tasks
 
@@ -211,8 +234,13 @@ Build the web interface first, then compile the console and worker into the same
 npm --prefix web ci
 npm --prefix web run build
 go build -o .theora/bin/ ./cmd/theora ./cmd/theora-worker
-# Local speech recognition requires current stable Rust and curl at build time.
-node installer/build-asr.mjs
+```
+
+**Only for built-in speech recognition**, run `node installer/build-asr.mjs` before starting the console. This requires current stable Rust (MSVC on Windows) and `curl`. The script builds the TinyASR helper in the same `bin` directory.
+
+Start the console:
+
+```sh
 ./.theora/bin/theora console
 ```
 
