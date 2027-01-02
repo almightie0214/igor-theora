@@ -58,15 +58,29 @@ func networkQuestions() map[string]question {
 
 // ReviewExternal never permits an unverified call when no model could assess it.
 func (c Checker) ReviewExternal(ctx context.Context, call Call) Ruling {
-	values, target, detail := c.evaluate(ctx, call, externalQuestions())
+	values, target, detail := c.evaluate(ctx, call, intentQuestions())
 	if values == nil {
 		return Ruling{Effect: "deny", Reason: detail}
 	}
 	return values.decide(target, true, detail)
 }
+
 func (c Checker) Network(ctx context.Context, work string, commands []string, host string, port int) (bool, string) {
+	return c.network(ctx, work, commands, host, port, networkQuestions())
+}
+
+// ConversationNetwork interprets the person's words and card answers, not the assistant's description of the work.
+func (c Checker) ConversationNetwork(ctx context.Context, words []Word, commands []string, host string, port int) (bool, string) {
+	questions := networkQuestions()
+	needed := questions["needed"]
+	needed.Instructions = humanInstructions() + " " + entrusted()
+	questions["needed"] = needed
+	return c.network(ctx, map[string]any{"conversation": words}, commands, host, port, questions)
+}
+
+func (c Checker) network(ctx context.Context, work any, commands []string, host string, port int, questions map[string]question) (bool, string) {
 	state := map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}
-	values, target, detail := c.evaluate(ctx, state, networkQuestions())
+	values, target, detail := c.evaluate(ctx, state, questions)
 	if values == nil {
 		return false, detail.Error()
 	}

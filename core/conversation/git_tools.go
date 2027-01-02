@@ -12,8 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-// A model reaches origin with these two only, for its shell has no login of the person's. It names neither an address nor
-// an option.
+// These tools reach origin outside the sandbox without taking an address or options from the model.
 const pushTool, fetchTool = "git_push", "git_fetch"
 
 func (l *live) gitTools() []session.HarnessTool {

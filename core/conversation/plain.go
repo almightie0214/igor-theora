@@ -318,7 +318,7 @@ func (l *live) scriptsOf(p *Pending) (scripts []judge.Script) {
 func (l *live) explain(ctx context.Context, id string, deed judge.Deed) {
 	late := time.AfterFunc(noticeWait, func() { l.amend(id, func(w *Plain) { w.late = true }) })
 	defer late.Stop()
-	words, err := l.recentJudgeWords(ctx)
+	words, err := l.recentJudgeWords(ctx, true)
 	if err == nil {
 		deed.Conversation = words
 		deed.Said, err = l.lastSaid(ctx)

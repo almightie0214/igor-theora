@@ -6,44 +6,18 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Keep the user's latest words whole. Earlier words and explicit choices explain
-// follow-ups but cannot stand in for the current request.
+// External calls use the same human instructions as local actions, never assistant replies.
 func (l *live) requestedCall(ctx context.Context, tool string, args json.RawMessage) (judge.Call, error) {
-	first := l.humanTurn()
-	call := judge.Call{Tool: tool, Arguments: args, Project: filepath.Base(l.c.Project)}
-	request, err := l.Store.TurnWords(l.c.ID, first)
+	words, err := l.recentJudgeWords(ctx, false)
 	if err != nil {
-		return call, err
+		return judge.Call{}, err
 	}
-	call.Request = store.HideKeys(request)
-	rows, err := l.Store.RequestContext(l.c.ID, first)
-	if err != nil {
-		return call, err
-	}
-	for _, row := range rows {
-		if row.Earlier != "" {
-			// Do not retain a truncated instruction or revive a request across a missing correction.
-			if utf8.RuneCountInString(row.Earlier) > 1000 {
-				call.Context = nil
-				continue
-			}
-			call.Context = append(call.Context, judge.RequestPart{Earlier: store.HideKeys(row.Earlier)})
-		} else if len(row.Card) > 0 {
-			choices, err := choicesOf(row.Card, row.Answer)
-			if err != nil {
-				return call, err
-			}
-			for _, choice := range choices {
-				call.Context = append(call.Context, judge.RequestPart{ThisTurn: row.ThisTurn, Choice: choice})
-			}
-		}
-	}
+	call := judge.Call{Tool: tool, Arguments: args, Project: filepath.Base(l.c.Project), Conversation: words}
 	if server, _, ok := strings.Cut(tool, "/"); ok {
 		l.mu.Lock()
 		host := l.mcp.servers[server].GitHub()

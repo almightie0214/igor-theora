@@ -76,11 +76,11 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	}
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		for mode := l.currentMode(); permission.Unruled(mode) == "judge"; { // With full leave only a command that changes nothing is in a sandbox.
-			work, err := l.Store.TurnWords(l.c.ID, l.humanTurn())
+			words, err := l.recentJudgeWords(ctx, false)
 			if err != nil {
 				return false, err.Error()
 			}
-			allow, reason := l.actionJudge(false).Network(ctx, work, commands, host, port)
+			allow, reason := l.actionJudge(false).ConversationNetwork(ctx, words, commands, host, port)
 			was := mode
 			if mode = l.currentMode(); !allow || mode == was { // The person may have changed it while the judge looked.
 				return allow, reason

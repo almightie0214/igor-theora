@@ -38,7 +38,7 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 
 type actionJudgeState struct {
 	Tool, Command, Stdin, Dir, Path, Project, Scope string
-	Arguments                                       struct{ Content, Old string }
+	Arguments                                       struct{ Content, Old, Branch string }
 	Env                                             map[string]string
 	Exists                                          *bool
 	Recoverable                                     bool
@@ -50,9 +50,19 @@ type actionJudgeState struct {
 
 type actionWord struct {
 	Role, Text, Question string
+	ThisTurn             bool   `json:"this_turn"`
 	Declined             string `json:"declined_action"`
 	Answers              []string
 	Descriptions         map[string]string `json:"selected_option_descriptions"`
+}
+
+func currentMessage(words []actionWord) string {
+	for _, word := range slices.Backward(words) {
+		if word.ThisTurn && word.Role == "human" && word.Text != "" {
+			return word.Text
+		}
+	}
+	return ""
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {

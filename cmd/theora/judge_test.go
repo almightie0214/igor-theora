@@ -110,13 +110,16 @@ func (j *judgeConsole) jevReply(t *testing.T, w http.ResponseWriter, r *http.Req
 	var input struct {
 		Model     string
 		Questions map[string]any
-		State     struct{ Request, Tool string }
+		State     struct {
+			Tool         string
+			Conversation []actionWord
+		}
 	}
 	wantKey := "Bearer fixture-jev-key"
 	if status == http.StatusUnauthorized {
 		wantKey = "Bearer fixture-rejected-key"
 	}
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(input.State.Request, "Lookup") || r.URL.Path != "/v1/systemone" || r.Header.Get("Authorization") != wantKey {
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(currentMessage(input.State.Conversation), "Lookup") || r.URL.Path != "/v1/systemone" || r.Header.Get("Authorization") != wantKey {
 		t.Errorf("invalid Jev request: %+v, %v", input, err)
 	}
 	j.attempts = append(j.attempts, input.Model)
@@ -144,7 +147,7 @@ func (j *judgeConsole) googleReply(t *testing.T, w http.ResponseWriter, r *http.
 		t.Error(err)
 		return
 	}
-	var state struct{ Request, Tool string }
+	var state struct{ Tool string }
 	q := input.Questions["q0"]
 	if r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != "fixture-google-key" || r.Header.Get("Authorization") != "" ||
 		input.Model != "custom-decision" || len(input.Questions) != 3 || q.Type != "noul" || q.Instructions == "" ||
