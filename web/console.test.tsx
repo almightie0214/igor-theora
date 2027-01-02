@@ -833,6 +833,31 @@ it('관계도는 대화 도우미에서 백그라운드 명령·웹 읽기 모�
   expect(restarted.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
 })
 
+it('터미널에서 고른 글은 밝은 화면에서도 어두운 화면에서도 배경과 구분된다', async () => {
+  // The emulated browser lays nothing out and hands none of the page's colours down to what is in it. Every letter here is 8 by 16 pixels.
+  const style = document.head.appendChild(document.createElement('style'))
+  onTestFinished(() => style.remove())
+  style.textContent = readFileSync(`${import.meta.dirname}/console.css`, 'utf8').replace(/^\.(light|dark)\{/gm, '.$1,.$1 *{') + '.xterm-screen{padding:0}'
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(32 * 8)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(16)
+  reply('/api/conversations/spring/terminals', {tabs: [{n: 1, name: '셸', shell: 'bash'}], background: [], run: 'r1'})
+  const digits = (colour: string) => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16))
+  for (const [i, theme] of ['light', 'dark'].entries()) {
+    await fetch('/api/settings/console', {method: 'PUT', body: JSON.stringify({theme})})
+    await open(conversation() + '/panel/terminal?shell=1&run=r1')
+    await vi.waitFor(() => expect(ConsoleSocket.opened).toHaveLength(i + 1))
+    ConsoleSocket.opened[i].receive(new TextEncoder().encode('harvest failed\r\n'))
+    const row = await element(`.${theme} .term .xterm-rows > div`, 'harvest failed')
+    // The third press in a row takes the whole line.
+    for (const type of ['mousedown', 'mouseup']) row.dispatchEvent(new MouseEvent(type, {detail: 3, bubbles: true, clientX: 20, clientY: 8}))
+    await element('.selbar', '고쳐 달라고 하기')
+    const ground = digits(getComputedStyle(document.documentElement).getPropertyValue('--recess'))
+    const painted = digits(getComputedStyle(document.querySelector('.term .xterm-selection div')!).backgroundColor)
+    // In the red, green or blue that differs most, of 255.
+    expect(Math.max(...painted.map((v, n) => Math.abs(v - ground[n]))), theme).toBeGreaterThan(40)
+  }
+})
+
 const chart = '<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>'
 
 it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화면에 단 댓글을 다음 말과 보내고 프로젝트에 저장한다', async () => {
