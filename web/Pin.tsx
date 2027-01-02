@@ -2,6 +2,7 @@ import { createContext, useEffect, useRef, useState, type PointerEvent } from 'r
 import { createPortal } from 'react-dom'
 import { CommentBubble } from './Code'
 import { say } from './text'
+import { boundsIn, type Bounds } from './useBeside'
 
 /** A point of a picture, or a box in it when it has a size, in hundredths of the picture's width and height. */
 export interface Spot { x: number; y: number; w: number; h: number }
@@ -15,7 +16,7 @@ const part = (n: number) => Math.round(100 * Math.max(0, Math.min(1, n)))
 /** Lies over a picture while a place of it is to be pointed at: a press takes a point, a drag a box, and there a comment is written. */
 export function Pin({label, add}: {label: string; add: (at: Spot, text: string) => void}) {
   const layer = useRef<HTMLDivElement>(null), from = useRef<{x: number; y: number}>(undefined)
-  const [spot, setSpot] = useState<Spot>(), [writing, setWriting] = useState<{left: number; top: number; in: Element}>()
+  const [spot, setSpot] = useState<Spot>(), [writing, setWriting] = useState<{at: Bounds; in: Element}>()
   const place = (e: PointerEvent) => {
     const box = layer.current!.getBoundingClientRect()
     return {x: part((e.clientX - box.left) / box.width), y: part((e.clientY - box.top) / box.height)}
@@ -36,9 +37,8 @@ export function Pin({label, add}: {label: string; add: (at: Spot, text: string) 
     // A hand that shook meant a point.
     const {x, y, w, h} = spot.w < 2 && spot.h < 2 ? {...spot, w: 0, h: 0} : spot
     setSpot({x, y, w, h})
-    const holder = layer.current!.closest('.board, dialog')!, outer = holder.getBoundingClientRect(), box = layer.current!.getBoundingClientRect()
-    const under = box.top - outer.top + box.height * (y + h) / 100 + 12, over = box.top - outer.top + box.height * y / 100 - 108
-    setWriting({in: holder, left: Math.max(8, Math.min(box.left - outer.left + box.width * x / 100, outer.width - 288)), top: under + 100 > outer.height ? Math.max(8, over) : under})
+    const holder = layer.current!.closest('.board, dialog')!, {left, top, width, height} = layer.current!.getBoundingClientRect()
+    setWriting({in: holder, at: boundsIn(holder, {left: left + width * x / 100, right: left + width * (x + w) / 100, top: top + height * y / 100, bottom: top + height * (y + h) / 100})})
   }
   const drop = () => { from.current = undefined; setSpot(undefined); setWriting(undefined) }
   return <div ref={layer} className="pins" role="group" aria-label={label}
@@ -51,7 +51,7 @@ export function Pin({label, add}: {label: string; add: (at: Spot, text: string) 
       drag(e)
     }} onPointerMove={drag} onPointerUp={write} onPointerCancel={drop}>
     {spot && <i className={spot.w || spot.h ? 'pinbox' : 'pinbox dot'} style={{left: spot.x + '%', top: spot.y + '%', width: spot.w + '%', height: spot.h + '%'}}/>}
-    {spot && writing && createPortal(<div onPointerDown={e => e.stopPropagation()}><CommentBubble key={spotName(spot)} style={{left: writing.left, top: writing.top}} label={label} where={spotName(spot)}
+    {spot && writing && createPortal(<div onPointerDown={e => e.stopPropagation()}><CommentBubble key={spotName(spot)} at={writing.at} label={label} where={spotName(spot)}
       save={text => { add(spot, text); drop() }} close={drop}/></div>, writing.in)}
   </div>
 }

@@ -112,6 +112,8 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 .cfind span { text-align: center }
 ::highlight(found) { background: color-mix(in oklab, var(--warn) 34%, transparent) }
 ::highlight(here) { background: var(--warn); color: var(--bg) }
+/* words that stay picked without being selected, in the colour of a selection in the message box */
+::highlight(picked) { background: color-mix(in oklab, var(--accent-fg) 28%, transparent) }
 @media (max-width: 759.98px) {
   .cfind { left: 6px; right: 6px; top: 4px; height: 44px }
   .cfind input { flex: 1; min-width: 0 }

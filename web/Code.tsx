@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { tip } from './actions'
 import { pairsOf, placesIn } from './comparison'
 import { painted, useChangeColours, type Piece } from './colours'
@@ -6,6 +6,7 @@ import { Icon } from './icons'
 import type { Spot } from './Pin'
 import { offerLines } from './selection'
 import { say } from './text'
+import { useBeside, type Bounds } from './useBeside'
 import { usePicked, type Picked } from './usePicked'
 
 /** A comment sent ahead of the next words: on lines of the file or change view, on a canvas frame or another picture (canvas or
@@ -31,14 +32,17 @@ export interface Part { key: string | number; from: number; to: number; hunk?: b
 
 const signs = {'': ' ', a: '+', d: '−', h: ''}
 
-/** A small box to write a comment in, over what it is about. */
-export function CommentBubble({label, where, className = '', style, save, close}: {
-  label: string; where?: string; className?: string; style?: CSSProperties; save: (text: string) => void; close: () => void
+/** A small box to write a comment in, in the page or floating by what it is about. */
+export function CommentBubble({label, where, className = '', at, stand = 'under', save, close}: {
+  label: string; where?: string; className?: string; /** What it is about, in the box that holds both. */ at?: Bounds; stand?: 'over' | 'under'; save: (text: string) => void; close: () => void
 }) {
-  const [text, setText] = useState('')
+  const [text, setText] = useState(''), box = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null)
+  useBeside(box, at, stand)
+  // Not before it is in its place: a phone moves the page by where the field is at that moment, to keep it over the keyboard.
+  useLayoutEffect(() => field.current!.focus(), [])
   const send = () => text.trim() ? save(text.trim()) : close()
-  return <div className={'cbubble ' + className} style={style} role="group" aria-label={label}>
-    <textarea aria-label={say('댓글')} placeholder={say('댓글')} autoFocus value={text} onChange={e => setText(e.target.value)}
+  return <div ref={box} className={'cbubble ' + className} role="group" aria-label={label}>
+    <textarea ref={field} aria-label={say('댓글')} placeholder={say('댓글')} value={text} onChange={e => setText(e.target.value)}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.preventDefault(); close() }
         else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }

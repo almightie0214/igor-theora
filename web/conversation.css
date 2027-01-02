@@ -19,9 +19,10 @@
 .passed-word>button:first-child:hover{background:var(--hover);color:var(--ink)}
 .passed-word span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .passed-word svg.i{color:var(--muted)}
-.selbar{position:absolute;z-index:3;transform:translateX(-50%);display:flex;gap:2px;padding:3px;box-shadow:0 6px 20px rgb(0 0 0/.16);animation:fade var(--t-fast)}
+/* A selection drawn over the bar would go on to the end of the chat. */
+.selbar{position:absolute;z-index:3;display:flex;flex-wrap:wrap;justify-content:center;gap:2px;width:max-content;max-width:calc(100% - 16px);padding:3px;box-shadow:0 6px 20px rgb(0 0 0/.16);user-select:none;animation:fade var(--t-fast)}
 .selbar .btn{border:0}
-.cbubble.over-words{right:auto;width:min(20rem,calc(100% - 16px));transform:translateX(-50%);animation:fade var(--t-base)}
+.cbubble.over-words{right:auto;width:min(20rem,calc(100% - 16px))}
 .outline-list{width:20rem;padding:5px;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 24px var(--line);animation:fade var(--t-base)}
 .outline-list button,.todo-strip button,.turn-summary{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:4px 10px;border:none;background:none;cursor:pointer;border-radius:7px;font-size:.8125rem;text-align:left;color:var(--soft)}
 .outline-list button:hover,.todo-strip button:hover{background:var(--hover);color:var(--ink)}
@@ -341,7 +342,7 @@
 .viewer-caption{position:absolute;left:0;right:0;bottom:20px;text-align:center;font-size:.8125rem;color:#bbb}
 .viewer-over{position:absolute}
 .image-viewer .viewer-bar .ib[aria-pressed=true]{background:rgb(255 255 255/.22)}
-.image-viewer .cbubble{right:auto;width:280px}
+.image-viewer .cbubble{right:auto;width:min(280px,calc(100% - 16px))}
 .viewer-caption b{color:#fff;font-weight:500;margin-left:10px}
 .viewer-caption span+b{margin-left:10px} .viewer-caption b:first-child{margin-left:0}
 .viewer-stage{touch-action:pan-y pinch-zoom}

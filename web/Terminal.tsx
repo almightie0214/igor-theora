@@ -21,6 +21,7 @@ import { followCommands, type Ran } from './terminalCommands'
 import { markOutput } from './terminalMarks'
 import { copyAndSay, toast, toastFailure } from './Toast'
 import { busy, endErrand, errandOf, onTyped, sendErrand, typedFor, type Place } from './typing'
+import { boundsIn, type Bounds } from './useBeside'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
@@ -64,7 +65,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
   const marks = useRef<ReturnType<typeof markOutput>>(null)
   const leads = useContext(Leads), latest = useRef({leads, onEnd, menu, add})
   latest.current = {leads, onEnd, menu, add}
-  const [picked, setPicked] = useState<{quote: string; left: number; top: number}>()
+  const [picked, setPicked] = useState<{quote: string; at: Bounds}>()
   const [words, setWords] = useState('')
   const [at, setAt] = useState([0, 0])
   const send = useRef<(data: string) => void>(() => {})
@@ -122,15 +123,15 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     })
     const picks = [screen.onSelectionChange(pick), screen.onRender(() => { if (over) pick() })]
     let over = false
-    /** The bar stands over the first of the selected rows, or under the last when there is no room, and goes with them. */
+    /** The bar goes with the selected rows. */
     function pick() {
       const range = screen.getSelectionPosition(), quote = hideSecrets(screen.getSelection()).trim()
       const top = screen.buffer.active.viewportY, first = range && range.start.y - top, last = range && range.end.y - top
       over = !!quote
       if (!quote || first! >= screen.rows || last! < 0) return setPicked(undefined)
-      const cells = host.querySelector('.xterm-screen')!.getBoundingClientRect(), box = host.getBoundingClientRect(), row = cells.height / screen.rows, y = cells.top - box.top
-      const above = y + first! * row - 40, left = Math.max(140, Math.min(box.width - 140, cells.left - box.left + (first === last ? (range!.start.x + range!.end.x) / 2 : screen.cols / 2) * cells.width / screen.cols))
-      const next = {quote, left, top: above > 4 ? above : Math.min(y + (last! + 1) * row + 6, box.height - 44)}
+      const cells = host.querySelector('.xterm-screen')!.getBoundingClientRect(), high = cells.height / screen.rows, wide = cells.width / screen.cols
+      const [from, to] = first === last ? [range!.start.x, range!.end.x] : [0, screen.cols]
+      const next = {quote, at: boundsIn(host, {left: cells.left + from * wide, right: cells.left + to * wide, top: cells.top + first! * high, bottom: cells.top + (last! + 1) * high})}
       setPicked(was => JSON.stringify(was) === JSON.stringify(next) ? was : next)
     }
     let drawnIn = JSON.stringify(lettersOf(host))
@@ -240,7 +241,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     {finding && <FindBar label={say('터미널에서 찾기')} words={words} change={words => { setWords(words); if (marks.current) setAt(marks.current.find(words)) }}
       status={words && at.join('/')} enter={-1} step={step} close={closeFind}/>}
     <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
-    {picked && <SelectBar key={picked.quote} place={picked} close={() => term.current?.clearSelection()} add={text => { add(picked.quote, text); term.current?.clearSelection() }}>
+    {picked && <SelectBar key={picked.quote} at={picked.at} close={() => term.current?.clearSelection()} add={text => { add(picked.quote, text); term.current?.clearSelection() }}>
       <button type="button" className="btn" onClick={() => { add(picked.quote, '', say('이 오류를 고쳐 줘')); term.current?.clearSelection() }}><Icon name="pencil"/>{say('고쳐 달라고 하기')}</button></SelectBar>}
     {phone && <div className="keyrow" role="toolbar" aria-label={say('터미널 키')}>{keys.map(([label, seq, name]) =>
       <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
