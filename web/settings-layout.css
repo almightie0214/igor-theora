@@ -122,6 +122,14 @@
 .provider-pick b {font-weight:500}
 .provider-pick-text {display:flex;flex-direction:column;min-width:0}
 .provider-pick svg.i {margin-inline-start:auto;color:var(--muted)}
+.provider-pick-side {flex:1 1 auto;min-width:0;margin-inline-start:auto;color:var(--muted);font-size:.75rem;text-align:right;overflow-wrap:anywhere}
+.provider-pick-side + svg.i {margin-inline-start:0}
+.provider-needs {padding:1px 5px;border-radius:4px;background:var(--hover);color:var(--muted);font-size:.6875rem;white-space:nowrap}
+.install-steps {margin:0 0 12px;padding-inline-start:1.25rem;list-style:decimal;font-size:.8125rem}
+.install-steps li + li {margin-top:6px}
+.install-docs {color:var(--accent-fg);text-decoration:underline}
+.install-command {display:flex;align-items:center;gap:6px;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.install-command code {flex:1;min-width:0;overflow-wrap:anywhere;font:.75rem/1.4 var(--mono)}
 .s-field {display:grid;gap:4px;margin:8px 0;font-size:.75rem;color:var(--muted)}
 .s-field input,.s-field textarea {height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:.8125rem;color:var(--ink)}
 .s-field select:not(.s-quiet,.rule-input) {appearance:auto;height:32px;padding:0 8px;background:var(--raised);border:1px solid var(--line-strong);border-radius:6px;font-size:.8125rem;color:var(--ink)}
@@ -227,6 +235,7 @@ select.s-quiet:hover {background:var(--hover)}
 @media (pointer:coarse),(max-width:759.98px) {
   :is(.set-pane,.s-dialog,.mdlg) :is(.s-row,.mrow),.s-list li,.skill-look>div {min-height:48px}
   .set-nav button,:is(.set-pane,.s-dialog,.mdlg) :is(.s-text,.btn,.s-seg button,.mst,.s-pick,button.kmain),.s-quiet {min-height:44px}
+  .s-dialog .provider-pick {min-height:44px}
   .set-pane .s-row {min-height:52px}
   .s-note > .s-text {margin-block:-14px}
   .set-pane .s-switch {width:44px;height:26px;border-radius:13px} .s-switch::before {top:3px;left:3px;width:20px;height:20px} .s-switch:checked::before {transform:translateX(18px)}

@@ -21,7 +21,7 @@ type onlyReading struct {
 	mark    func() string // goes with the person's words meanwhile
 }
 
-var readers = []string{"workspace_status", "conversation_read", "read", "search", "recall", "past", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual"}
+var readers = []string{"workspace_status", "conversation_read", "read", "search", "recall", "past", "web_read", "web_search", "shell", "shell_output", "task_status", "task_record", "show_visual", delegateRecordTool}
 
 var planning = &onlyReading{append(slices.Clip(readers), "todo", "ask_human", "canvas_put", "canvas_remove", "plan"), true,
 	lang.Errorf("계획 모드라 실행하지 않았다. 필요하면 계획에 적어라."), planMark}
@@ -104,6 +104,7 @@ func (l *live) answering(run provider.RunCLI) provider.RunCLI {
 		l.mu.Lock()
 		l.running = config.Target{Provider: cmd.Provider.ID, Model: req.Model, Effort: req.Effort}
 		req.ReadOnly = l.readsLocked() != nil
+		req.PermissionMode = string(l.mode)
 		if !cmd.Provider.Held() && !req.ReadOnly {
 			l.loose = cmd.Provider.Name
 		}

@@ -106,7 +106,8 @@ const latestConversations = "SELECT c.repo,mode,model FROM conversations c JOIN 
 	" AND NOT EXISTS(SELECT 1 FROM worktrees WHERE conversation_id=c.id AND compared NOT IN ('',c.id)) AND NOT EXISTS(SELECT 1 FROM scheduled WHERE conversation_id=c.id) ORDER BY length(id) DESC,id DESC"
 
 // ConversationDefaults is what a new conversation begins with: the mode of the last one in a folder that is of its project,
-// for what a person lets one project do says nothing of another, and the model of the last one anywhere.
+// for what a person lets one project do says nothing of another, and the model of the last one anywhere, with the person's
+// choice whether it hands work to the work model.
 func (s *Store) ConversationDefaults(ofProject func(folder string) bool) (mode string, model *config.ChatTarget, err error) {
 	return conversationDefaults(s.db, ofProject)
 }
@@ -165,7 +166,26 @@ func (s *Store) CreateConversations(begin []Beginning, parentDir string, first H
 	return made, err
 }
 
+// inherit fills only missing choices, from the same conversations as the defaults shown in the composer.
+func (b *Beginning) inherit(tx *sql.Tx) error {
+	if b.Mode != "" && b.Model.Delegate != nil {
+		return nil
+	}
+	mode, last, err := conversationDefaults(tx, func(folder string) bool { return b.Mode != "" || b.OfProject(folder) })
+	if err != nil {
+		return err
+	}
+	b.Mode = cmp.Or(b.Mode, mode)
+	if b.Model.Delegate == nil && last != nil {
+		b.Model.Delegate = last.Delegate
+	}
+	return nil
+}
+
 func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conversation, error) {
+	if err := b.inherit(tx); err != nil {
+		return Conversation{}, err
+	}
 	c := Conversation{Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, Status: "preparing", Title: cmp.Or(b.Title, FirstTitle(cmp.Or(b.Words, first.Body)))}
 	project, err := filepath.Abs(b.Project)
 	if err != nil {
@@ -173,11 +193,6 @@ func (b Beginning) create(tx *sql.Tx, parentDir string, first HumanWord) (Conver
 	}
 	c.Project = fileio.NormalizedPath(project)
 	c.worksIn(nil)
-	if b.Mode == "" {
-		if c.Mode, _, err = conversationDefaults(tx, b.OfProject); err != nil {
-			return c, err
-		}
-	}
 	if b.Task != "" {
 		var taskRepo string
 		if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", b.Task).Scan(&taskRepo); err != nil {

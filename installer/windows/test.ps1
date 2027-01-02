@@ -91,6 +91,9 @@ if ($LASTEXITCODE) { throw 'Cleanup on an unregistered machine failed' }
 Assert-Path $store $false
 Invoke-Wizard $setup '/LANG=en' install
 Assert-Installed $true
+# An interrupted session may leave the endpoint empty. The desktop must start without a reinstall.
+$quitFile = "$root\data\desktop.quit"
+[IO.File]::WriteAllText($quitFile, '')
 $log = "$env:RUNNER_TEMP\measure.log"
 $proc = Start-Process -WindowStyle Hidden -FilePath $app -ArgumentList '--port 0 --measure 3' -Wait -PassThru -RedirectStandardError $log
 $lines = Get-Content $log
@@ -98,6 +101,7 @@ $lines
 if ($proc.ExitCode -or ($lines -match 'load \d+ ').Count -ne 3 -or !($lines -match 'complete')) { throw 'Desktop measurement failed' }
 # Wails writes this line in a development build, after it asks Git for its version. Windows opens a terminal for that Git.
 if ($lines -match 'Build Info:') { throw 'The app is a development build' }
+Assert-Path $quitFile $false
 Assert-Path $registration
 $toast = Get-ItemProperty -LiteralPath $registration
 $class = "$classes\CLSID\$($toast.CustomActivator)"
@@ -207,7 +211,10 @@ try {
     }
 } finally { Remove-Item -LiteralPath $peer.FullName }
 Assert-Path $admin $false
+# Even with no executable left, setup must clear stale state from the retained data.
+[IO.File]::WriteAllText($quitFile, '')
 Invoke-Wizard $setup '/PROFILE=0 /LANG=ja' restore -Text 'インストール先'
+Assert-Path $quitFile $false
 New-Item -Force "$root\setup\update\called-off.exe" | Out-Null
 Invoke-Wizard (Get-Item "$root\setup\unins*.exe").FullName '' silent
 if ((Get-SandboxStatus).user.marker_user_sid -ne $sharedSid) { throw 'Silent uninstall removed registration' }

@@ -133,9 +133,9 @@ func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversati
 	if u.Known.CacheWrite {
 		written = &u.CacheWrite
 	}
-	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,cache_write,output,recorded_at)
-		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?, ?)`,
-		task, conversation, round, piece, role, sessionID, provider, model, account, input, cached, written, output, stamp())
+	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,cache_write,output,recorded_at,host_cli)
+		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		task, conversation, round, piece, role, sessionID, provider, model, account, input, cached, written, output, stamp(), u.HostCLI || provider == "claude-cli")
 }
 
 func (s *Store) SaveMeter(id string, meter any) error {

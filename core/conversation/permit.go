@@ -44,7 +44,7 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 		p.Dir, p.Stdin, p.Env, p.writes = a.Dir, a.Stdin, a.Env, a.Writes
 		return "shell", a.Command, nil
 	// What the other model does with the work handed to it is decided call by call.
-	case "workspace_status", "conversation_read", "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove", delegateTool:
+	case "workspace_status", "conversation_read", "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove", delegateTool, delegateRecordTool:
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {
@@ -81,6 +81,10 @@ func hostOf(address string) (string, error) {
 // the person and a backup take their time, and the person may hold the conversation to something else meanwhile. What was let
 // run before that is decided again.
 func (l *live) permit(ctx context.Context, asks []session.Ask) ([]session.ToolResult, error) {
+	return l.permitFor(nil, ctx, asks)
+}
+
+func (l *live) permitFor(h *handover, ctx context.Context, asks []session.Ask) ([]session.ToolResult, error) {
 	refused := make([]session.ToolResult, len(asks))
 	for {
 		began := l.bounds()
@@ -90,7 +94,7 @@ func (l *live) permit(ctx context.Context, asks []session.Ask) ([]session.ToolRe
 				continue
 			}
 			var err error
-			refused[i], err = l.permitNow(ctx, a.Call, a.Aid)
+			refused[i], err = l.permitNow(h, ctx, a.Call, a.Aid)
 			if err != nil || refused[i].Text != "" && a.Agent.ID != "" { // An agent asks once for all the files that it changes.
 				return refused, err
 			}
@@ -107,7 +111,28 @@ func (l *live) permit(ctx context.Context, asks []session.Ask) ([]session.ToolRe
 	}
 }
 
-func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) (session.ToolResult, error) {
+// riskyDeleteLines is how many existing lines a file tool may delete at once before the conversation model is asked to look.
+const riskyDeleteLines = 30
+
+// holdRiskyDelete holds a work model's file change that deletes many existing lines after its permission was decided and
+// before it runs. Unless the conversation model approved exactly this call and change with approve_change, it does not run and
+// the work pauses. The next attempt goes through the person's permission again.
+func (l *live) holdRiskyDelete(h *handover, ctx context.Context, call codex.Item, aid session.Aid, p Pending) bool {
+	if h == nil || call.Name != "write" && call.Name != "edit" || aid.Change == nil {
+		return false
+	}
+	change := aid.Change(ctx)
+	if change == nil || change.Deleted < riskyDeleteLines {
+		return false
+	}
+	if h.takeApproved(call, p.Target, *change) {
+		return false
+	}
+	h.holdRisk(&heldChange{tool: call.Name, args: call.Arguments, path: p.Target, changed: *change})
+	return true
+}
+
+func (l *live) permitNow(h *handover, ctx context.Context, call codex.Item, aid session.Aid) (session.ToolResult, error) {
 	denied := func(text string, err error) (session.ToolResult, error) {
 		return session.ToolResult{Text: text, Failed: text != ""}, err
 	}
@@ -149,7 +174,12 @@ func (l *live) permitNow(ctx context.Context, call codex.Item, aid session.Aid) 
 		}
 		return denied(l.permitShell(ctx, p))
 	}
-	return denied(l.permitTool(ctx, p, json.RawMessage(p.arguments), only != nil))
+	out, err := l.permitTool(ctx, p, json.RawMessage(p.arguments), only != nil)
+	if err == nil && out == "" && action == "write" && l.holdRiskyDelete(h, ctx, call, aid, p) {
+		out = "error: " + lang.Say("기존 줄을 많이 지우는 변경이라 실행 전에 보류했다. 대화 모델이 하네스 기록의 diff를 보고 결정한다. 이 변경만 허용하려면 continue와 approve_change=true를, 그만두려면 stop=true를 주고, approve_change 없이 계속하면 다시 점검한다.")
+		l.step.blocked(out, nil)
+	}
+	return denied(out, err)
 }
 
 func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, only bool) (string, error) {

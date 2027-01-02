@@ -268,6 +268,12 @@ func readArchiveRows(id string, in io.Reader, visit func(archiveRow) error) erro
 		if index < 0 || row.Values[tables[index].owner] != id {
 			return lang.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
 		}
+		// Older usage rows have no source. Keep NULL distinct from an explicit false.
+		if row.Table == "usage" {
+			if _, ok := row.Values["host_cli"]; !ok {
+				row.Values["host_cli"] = nil
+			}
+		}
 		if err := visit(row); err != nil {
 			return fmt.Errorf("%s: %w", row.Table, err)
 		}

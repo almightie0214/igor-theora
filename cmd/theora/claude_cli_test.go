@@ -429,13 +429,15 @@ func checkClaudeFallback(t *testing.T, c *testConsole, keys []string) {
 func TestClaudeCLIReader(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
-	call := testdir.Call("web_search", "query", "edition", "question", "edition?")
+	page := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "edition") })
+	call := testdir.Call("web_read", "url", page, "question", "edition?")
 	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.Reply(call)), chatToolReply(t, call.CallID, testdir.Text("lookup complete"), "Claude evidence")))
 	c := claudeConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": claudeID}, 200)
 	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Reader: []config.Target{modelTarget(claudeID, "claude-sonnet-5-5")}}}, 200)
 	events := c.events(t.Context(), "")
-	path := c.createConversationWithMode(projectRepo(t), "edition?", "full")
+	c.call("POST", "/api/permissions", wire{"action": "web", "target": "127.0.0.1", "effect": "allow"}, 200)
+	path := c.createConversationWithMode(projectRepo(t), "edition? "+page, "full")
 	c.waitReply(events, path, "lookup complete")
 }
 func TestClaudeCLITask(t *testing.T) {

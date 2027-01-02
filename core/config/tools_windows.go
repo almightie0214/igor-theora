@@ -18,6 +18,41 @@ func DesktopID(home string) string {
 	return fmt.Sprintf("Theora.Desktop.%x", digest[:8])
 }
 
+func DesktopQuitPath(home string) string {
+	return filepath.Join(home, "data", "desktop.quit")
+}
+
+// CleanDesktopQuit removes an abandoned endpoint and reports whether it is in use.
+// Even older desktops hold a write handle for their entire lifetime. Deny write
+// sharing on the delete handle itself: a new publisher must never lose its file.
+func CleanDesktopQuit(home string) (bool, error) {
+	path := DesktopQuitPath(home)
+	name := windows.StringToUTF16Ptr(path)
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_DELETE
+	// A standard caller may read an elevated desktop's file but not delete it.
+	// Check for a writer before asking for delete access.
+	for _, access := range []uint32{windows.GENERIC_READ, windows.DELETE} {
+		flags := uint32(windows.FILE_FLAG_OPEN_REPARSE_POINT)
+		if access == windows.DELETE {
+			flags |= windows.FILE_FLAG_DELETE_ON_CLOSE
+		}
+		h, err := windows.CreateFile(name, access, share, nil, windows.OPEN_EXISTING, flags, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if access == windows.GENERIC_READ && errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return true, nil
+		}
+		if err == nil {
+			err = windows.CloseHandle(h)
+		}
+		if err != nil {
+			return false, fmt.Errorf("%s · %w", path, err)
+		}
+	}
+	return false, nil
+}
+
 // Set once at process entry, before starting workers or resolving Git.
 var Tools ToolPaths
 

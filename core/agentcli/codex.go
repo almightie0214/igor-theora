@@ -17,10 +17,10 @@ import (
 
 func (cmd Command) codexServer(ctx context.Context, stall time.Duration, fn func(*client) error) error {
 	c := &client{ctx: ctx}
-	c.codex = &codexStream{client: c, hostCalls: make(map[string]string)}
+	c.codex = &codexStream{client: c}
 	return c.connect(cmd, "", stall, func(c *client) error {
 		info := object{"name": "theora", "title": "Theora", "version": "1.0.0"}
-		if err := c.call("initialize", object{"clientInfo": info}, nil); err != nil {
+		if err := c.call("initialize", object{"clientInfo": info, "capabilities": object{"experimentalApi": true}}, nil); err != nil {
 			return err
 		}
 		if err := c.send(object{"method": "initialized", "params": object{}}); err != nil {
@@ -148,71 +148,41 @@ func (limits codexLimits) quota() (codex.Quota, error) {
 	return q, nil
 }
 
-// hostToolTimeout is a year: long enough that Codex never ends a Theora call on its own clock.
-const hostToolTimeout = 365 * 24 * time.Hour
-
-func (cmd Command) runCodex(ctx context.Context, t Turn) (resp codex.Response, err error) {
-	err = cmd.codexServer(ctx, t.Stall, func(c *client) (err error) {
-		if _, err = c.codexAccount(); err != nil {
-			return err
-		}
-		c.turn = &t
-		// Require an approval for writes even inside the project. The host
-		// applies each role's stricter rules before allowing a single action.
-		params := object{"model": t.Request.Model, "cwd": t.Dir, "developerInstructions": t.Request.Instructions,
-			"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": "read-only"}
-		if tier := t.Request.ServiceTier; tier != "" && tier != "default" {
-			params["serviceTier"] = tier
-		} else {
-			params["serviceTier"] = nil
-		}
-		if len(t.Tools) != 0 {
-			h, err := c.host(t.Invoke)
-			if err != nil {
-				return err
-			}
-			defer func() { err = errors.Join(err, h.stop()) }()
-			// Codex ends any MCP call after 60 seconds by default. A Theora tool may rightly wait
-			// longer (a question card waits for the person); Theora stops only calls without progress.
-			server := object{"url": h.address, "http_headers": object{"Authorization": h.authorization}, "required": true, "tool_timeout_sec": hostToolTimeout.Seconds()}
-			params["config"] = object{"mcp_servers": object{"theora": server}}
-		}
-		if err = c.codex.openThread(params, t.Resume); err != nil {
-			return err
-		}
-		resp, err = c.codex.run(params["serviceTier"])
-		return err
-	})
-	return resp, err
+// App-server reserves mcp__ for its own servers. Keep the same length for
+// names at the protocol limit; permissions and transcripts use the original.
+func dynamicName(name string) string {
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+		return "ext__" + rest
+	}
+	return name
 }
 
-func (s *codexStream) openThread(params object, resume string) error {
-	var result struct{ Thread struct{ ID string } }
-	if resume != "" {
-		params["threadId"] = resume
-		params["excludeTurns"] = true
-		err := s.call("thread/resume", params, &result)
-		if err == nil {
-			if result.Thread.ID != resume {
-				return lang.Errorf("Codex 재개 스레드 ID 불일치")
-			}
-			s.thread, s.resumed = resume, true
-			return nil
-		}
-		f, ok := errors.AsType[*failure](err)
-		if !sessionUnavailable(err) && (!ok || !strings.Contains(strings.ToLower(f.Message), "no rollout found")) {
-			return err
-		}
-		delete(params, "threadId")
-		delete(params, "excludeTurns")
+// A dynamic-only thread has neither local environments nor MCP servers. Never
+// submit the transcript until app-server confirms that it applied the policy.
+func (s *codexStream) openThread(t Turn, tier any) error {
+	tools := make([]object, 0, len(t.Tools))
+	for _, spec := range t.Tools {
+		tools = append(tools, object{"name": dynamicName(spec.Name), "description": spec.Description, "inputSchema": spec.Parameters, "deferLoading": false})
 	}
-	if err := s.call("thread/start", params, &result); err != nil {
+	params := object{"model": t.Request.Model, "cwd": t.Dir, "serviceTier": tier,
+		"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": "read-only",
+		"isolatedDynamicTools": true, "dynamicTools": tools, "ephemeral": true, "environments": []object{},
+		"baseInstructions": t.Request.Instructions, "developerInstructions": lang.Say("제공된 Theora 도구만 사용하세요.")}
+	var result struct {
+		Thread               struct{ ID string }
+		IsolatedDynamicTools bool
+	}
+	err := s.call("thread/start", params, &result)
+	if e, ok := errors.AsType[*failure](err); ok && e.Code == -32602 || err == nil && !result.IsolatedDynamicTools {
+		return errors.Join(lang.Errorf("Codex CLI가 Theora 도구만 사용하도록 설정되지 않았습니다. Codex CLI를 업데이트하세요: %w", codex.ErrProviderUnavailable), err)
+	}
+	if err != nil {
 		return err
 	}
-	s.thread = result.Thread.ID
-	if s.thread == "" {
+	if result.Thread.ID == "" {
 		return lang.Errorf("Codex 스레드 ID 누락")
 	}
+	s.thread = result.Thread.ID
 	return nil
 }
 
@@ -240,7 +210,7 @@ func (t Turn) codexInput(resumed bool) ([]object, error) {
 				text(f.Text())
 			}
 		case "function_call":
-			text(lang.Say("[도구 호출]") + " " + item.Name + " " + item.Arguments)
+			text(lang.Say("[도구 호출]") + " " + dynamicName(item.Name) + " " + item.Arguments)
 		case "function_call_output":
 			text(lang.Say("[도구 결과]") + " " + item.Output)
 		}

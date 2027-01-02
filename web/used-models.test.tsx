@@ -46,7 +46,7 @@ it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부
   sendEvent('settings',{})
   await vi.waitFor(async () => {expect(names(await options('대화 모델'))).toEqual(['quiet'])})
   pickRows()[0].click()
-  await button('대화 모델: quiet')
+  await button('대화 모델: local · quiet')
   expect(document.querySelector('button[aria-label^="추론 수준"]')).toBeNull()
   await vi.waitFor(async () => expect((await button('보내기')).getAttribute('aria-disabled')).not.toBe('true'))
   reply('/api/models/used',list([choices[0]]))
@@ -59,6 +59,50 @@ it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부
   expect(names(await options('추론 수준'))).toEqual(candidates)
 })
 
+it('같은 모델을 대화와 작업 모델에서 서로 다른 서버로 골라 쓴다', async () => {
+  const pc = {provider:'custom:desk',model:'spring',effort:'',endpoint:'desk-api'}
+  const gpu = {...pc,provider:'custom:gpu',endpoint:'gpu-api'}
+  const models = [pc,gpu].map((t,i) => ({...t, group:t.provider, group_name:i ? 'gpu' : 'desk', host:i ? '192.168.1.12:1234' : 'localhost:1234', used:true, context_window:32768, efforts:[]}))
+  reply('/api/models/used',list(models))
+  reply('/api/models',models)
+  reply('/api/accounts',{providers:models.map(m => ({id:m.provider, name:m.group_name, group:m.group, group_name:m.group_name})), accounts:[]})
+  const saves:unknown[] = []
+  reply('/api/conversations/spring/model',(req:RequestInit) => {saves.push(JSON.parse(String(req.body))); return Response.json({})})
+  conversation({id:'other',model:gpu})
+  await open(conversation({model:pc}))
+  await button('대화 모델: desk · spring')
+  const recent = (await options('대화 모델')).slice(0,2)
+  expect(recent.map(row => row.querySelector('small')?.textContent)).toEqual(['desk','gpu'])
+  await element('.pick-group','gpu · 192.168.1.12:1234')
+  localStorage.setItem('theora.look','{"hide":true}')
+  window.dispatchEvent(new StorageEvent('storage',{key:'theora.look'}))
+  await element('.pick-group','gpu · ••••')
+  expect(document.querySelector('.pick-list')?.textContent).not.toContain('192.168.1.12')
+  localStorage.removeItem('theora.look')
+  window.dispatchEvent(new StorageEvent('storage',{key:'theora.look'}))
+  write(await element('.pick-pop input') as HTMLInputElement,'192.168.1.12')
+  await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring']))
+  pickRows()[0].click()
+  await vi.waitFor(() => expect(saves).toEqual([gpu]))
+
+  let roles = {orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}
+  reply('/api/settings/roles',(req:RequestInit) => {
+    if (req.method === 'PUT') roles = {...roles,...JSON.parse(String(req.body)).roles}
+    return Response.json({roles})
+  })
+  await open('/settings/models')
+  await openRole('작업 모델')
+  ;(await button('작업 모델 추가')).click()
+  await element('.pick-group','desk · localhost:1234')
+  write(await element('.pick-pop input') as HTMLInputElement,'localhost')
+  await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring']))
+  pickRows()[0].click()
+  await vi.waitFor(() => expect(roles.implementer).toEqual([{provider:pc.provider,model:pc.model,effort:''}]))
+  await element('.model-pick b','desk · spring')
+  ;(await button('뒤로')).click()
+  await element('.s-open','desk · spring')
+})
+
 it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와 Claude Code의 theora-srt를 구분한다', async () => {
   const target = {provider:'agy',model:'gemini-4-hydrogen',effort:''}
   const claude = {provider:'claude-cli',model:'claude-sonnet-5-5',effort:''}
@@ -69,8 +113,8 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await button('대화 모델: gemini 4 hydrogen')
   const rows = await options('대화 모델')
   expect(names(rows)).toEqual(['gemini 4 hydrogen','gemini 4 hydrogen','claude sonnet 5.5'])
-  expect(rows[1].title).toContain('구독 · CLI · 에이전트 자체 격리')
-  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · CLI')
+  expect(rows[1].title).toContain('구독 · 공식 프로그램 · 에이전트 자체 격리')
+  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · 공식 프로그램 · Theora 도구만 사용')
   rows[2].click()
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   // Every account of a company tries a model any of its providers lists, so the list shows it once under the company.
@@ -80,7 +124,7 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
   const merged = await options('대화 모델')
   expect(names(merged)).toEqual(['astra','astra','chat'])
-  expect(merged[1].title).toBe('openai/astra · 구독 · CLI, API · 직접 연결')
+  expect(merged[1].title).toBe('openai/astra · 구독 · 공식 프로그램, API · 직접 연결')
 })
 
 it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async () => {
@@ -88,7 +132,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   const model = {...target,transport:'cli',subscription:true,isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
   reply('/api/models',[model])
-  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',subscription:true,isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex CLI',transport:'cli',subscription:true,isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
@@ -104,7 +148,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   await openRole('작업 모델')
   ;(await button('작업 모델 추가')).click()
   ;(await element('.pick-pop [role="option"]','astra')).click()
-  await element('.model-pick','OpenAI · 구독 · CLI')
+  await element('.model-pick','OpenAI · 구독 · 공식 프로그램')
   ;(await button('작업 모델 1번째 우선 처리')).click()
   await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
 })
@@ -145,7 +189,7 @@ it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이�
   const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
   pick.click()
   const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
-  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5구독 · CLIAPI · 직접 연결','claude fable 5구독 · CLIAPI · 직접 연결']))
+  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5구독 · 공식 프로그램API · 직접 연결','claude fable 5구독 · 공식 프로그램API · 직접 연결']))
   expect(document.querySelector('.um-item .num')?.textContent).toBe('1M')
   document.querySelector<HTMLInputElement>('.um-item input')!.click()
   await vi.waitFor(() => expect(saves).toEqual([{models:[{provider:'anthropic',model:'claude-opus-5-5'},{provider:'claude-cli',model:'claude-opus-5-5'}],used:false}]))
@@ -279,8 +323,8 @@ it('답한 모델을 연결과 상관없이 같은 이름으로 보이고, 구�
     'Not answered':'claude opus 5.6',
     'By subscription':'claude opus 5.6 구독 · 직접 연결',
     'Went on with a key':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
-    'Two models':'claude opus 5.6 구독 · CLI, gpt 6.3 astra 구독 · 직접 연결',
-    'An agent':'gpt 6.3 astra CLI',
+    'Two models':'claude opus 5.6 구독 · 공식 프로그램, gpt 6.3 astra 구독 · 직접 연결',
+    'An agent':'gpt 6.3 astra 다른 프로그램',
     'T-12 Harvest report':'gpt 6.3 astra API · 직접 연결',
     'Spring planting':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
   })
@@ -325,4 +369,31 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
   await element('.model-group .model-error','effort를 적어야 합니다')
   const field = await element('input[aria-label="웹 읽기 모델 2번째 effort"]') as HTMLInputElement
   expect([field.value,field.placeholder]).toEqual(['','effort'])
+})
+
+it('작업 모델을 쓸지 대화마다 대화 모델 메뉴에서 고르고, 고른 모델과 함께 선택을 보낸다', async () => {
+  const chat = choices[1], work = {provider:'openai',model:'autumn',used:true,context_window:100000,efforts:['low']}
+  const saves: unknown[] = []
+  reply('/api/models/used',{...list([chat,work]),implementer:{provider:'openai',model:'autumn'}})
+  reply('/api/conversations/spring/model',(req:RequestInit) => {saves.push(JSON.parse(String(req.body))); return Response.json({})})
+  const model = {provider:'openai',model:'fixture',effort:'medium'}
+  await open(conversation({model}))
+  ;(await button('대화 모델: fixture')).click()
+  const on = await element('button[aria-label="작업 맡김: 작업 모델에 맡김 · autumn"]')
+  expect(on.getAttribute('aria-pressed')).toBe('true')
+  expect(on.title).toContain('누르면 이 대화에서는 대화 모델이 도구로 직접 일한다')
+  on.click()
+  await vi.waitFor(() => expect(saves).toEqual([{provider:'openai',model:'fixture',effort:'medium',delegate:false}]))
+  const direct = {...model,delegate:false}
+  await open(conversation({model:direct}))
+  ;(await button('대화 모델: fixture')).click()
+  const off = await element('button[aria-label="작업 맡김: 직접 작업"]')
+  expect(off.getAttribute('aria-pressed')).toBe('false')
+  off.click()
+  await vi.waitFor(() => expect(saves[1]).toEqual({provider:'openai',model:'fixture',effort:'medium',delegate:true}))
+  // Choosing another model preserves this conversation's setting.
+  await open(conversation({model:direct}))
+  const rows = await options('대화 모델')
+  rows.find(r => r.querySelector('.ell')?.textContent === 'autumn')!.click()
+  await vi.waitFor(() => expect(saves[2]).toEqual({provider:'openai',model:'autumn',effort:'low',delegate:false}))
 })

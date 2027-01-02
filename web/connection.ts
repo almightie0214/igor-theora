@@ -7,7 +7,7 @@ export interface Connection { transport?: 'cli'|'direct'; /** A subscription pay
 /** How a model is reached: what pays for it, and whether Theora asks the service itself or a CLI does. What pays for an agent
  * that the person wrote down is not known. */
 export const connectionOf = ({transport, subscription}: Connection) =>
-  transport === 'cli' ? subscription ? say('구독 · CLI') : 'CLI' : subscription ? say('구독 · 직접 연결') : say('API · 직접 연결')
+  transport === 'cli' ? subscription ? say('구독 · 공식 프로그램') : say('다른 프로그램') : subscription ? say('구독 · 직접 연결') : say('API · 직접 연결')
 
 const all: Connection[] = [{subscription: true}, {subscription: true, transport: 'cli'}, {}, {transport: 'cli'}]
 /** The same of several, each way once and always in one order. */

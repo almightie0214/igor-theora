@@ -122,6 +122,8 @@ type Request struct {
 	Thoughts bool `json:"-"`
 	// ReadOnly leaves out the agents that run commands of their own: nothing may change by this request.
 	ReadOnly bool
+	// PermissionMode scopes CLI reuse; the host still checks each call at execution time.
+	PermissionMode string `json:"-"`
 	// Once reports a transient failure instead of retrying it, for a request whose
 	// failure only leaves something unknown.
 	Once bool
@@ -181,6 +183,8 @@ type ToolSpec struct {
 }
 
 type Usage struct {
+	// HostCLI is part of the receipt, including when an old Task is recovered later.
+	HostCLI                                                            bool `json:"host_cli,omitempty"`
 	Input, Output, CachedInput, CacheWrite5m, CacheWrite1h, CacheWrite int
 	Known                                                              UsageKnown
 }

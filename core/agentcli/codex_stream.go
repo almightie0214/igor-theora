@@ -2,16 +2,11 @@ package agentcli
 
 import (
 	"cmp"
-	"context"
+	"encoding/base64"
 	"encoding/json"
-	"fmt"
-	"maps"
-	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/linediff"
 )
 
 type codexStream struct {
@@ -22,7 +17,7 @@ type codexStream struct {
 	resumed, done bool
 	problem       error
 	prior         *tokenCounts
-	hostCalls     map[string]string
+	calls         map[string]bool
 }
 
 type codexTurn struct {
@@ -102,7 +97,8 @@ type codexEvent struct {
 	ThreadID, TurnID, ItemID, Delta string
 	Turn                            codexTurn
 	Item                            codexItem
-	Changes                         []codexChange
+	CallID, Tool, Namespace         string
+	Arguments                       json.RawMessage
 	Error                           *turnError
 	WillRetry                       bool
 	SummaryIndex                    int
@@ -115,7 +111,7 @@ func (s *codexStream) handle(msg packet) error {
 		switch msg.Method {
 		case "account/rateLimits/updated":
 			return s.rateUpdate(msg.Params)
-		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/started", "item/completed", "item/fileChange/patchUpdated", "thread/tokenUsage/updated":
+		case "turn/started", "turn/completed", "error", "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/started", "item/completed", "thread/tokenUsage/updated":
 		default:
 			return nil
 		}
@@ -130,7 +126,7 @@ func (s *codexStream) event(msg packet) error {
 	}
 	active := s.active && !s.done && s.ctx.Err() == nil && p.ThreadID == s.thread && s.thread != ""
 	if len(msg.ID) != 0 {
-		return s.approve(msg, p.ItemID, active && s.turnID != "" && p.TurnID == s.turnID)
+		return s.respond(msg, p, active && s.turnID != "" && p.TurnID == s.turnID)
 	}
 	if !active {
 		return nil
@@ -166,8 +162,6 @@ func (s *codexStream) updateTurn(method string, p codexEvent) error {
 		s.summary(p, method == "item/reasoning/summaryPartAdded")
 	case "item/started", "item/completed":
 		return s.item(p.Item, method == "item/completed")
-	case "item/fileChange/patchUpdated":
-		return s.item(codexItem{ID: p.ItemID, Type: "fileChange", Changes: p.Changes}, false)
 	case "thread/tokenUsage/updated":
 		s.tokens(p.TokenUsage)
 	case "error":
@@ -265,221 +259,60 @@ func (s *codexStream) tokens(raw json.RawMessage) {
 	s.prior = report.Total
 }
 
-type codexItem struct {
-	ID, Type, Text, Phase, Status string
-	AggregatedOutput              string
-	Server, Tool, EnvironmentID   string
-	Arguments, Result, Error      json.RawMessage
-	Changes                       []codexChange
-	whole                         json.RawMessage
-}
-
-func (item *codexItem) UnmarshalJSON(data []byte) error {
-	type fields codexItem
-	item.whole = slices.Clone(data)
-	return json.Unmarshal(data, (*fields)(item))
-}
-
-type codexChange struct {
-	Path, Diff string
-	Kind       struct {
-		Type string
-		Move string `json:"move_path"`
-	}
-}
-
-// codexEdit reads what a file change does: a patch for a changed file, the whole text for an added or a deleted one.
-func codexEdit(ctx context.Context, changes []codexChange) *linediff.Change {
-	var all linediff.Change
-	for _, c := range changes {
-		var one linediff.Change
-		var err error
-		switch c.Kind.Type {
-		case "add":
-			one, err = linediff.Diff(ctx, nil, []byte(c.Diff), true)
-		case "delete":
-			one, err = linediff.Diff(ctx, []byte(c.Diff), nil, true)
-		default:
-			one = linediff.Parse(strings.TrimSuffix(c.Diff, "\n") + "\n")
-		}
-		if err != nil {
-			return nil
-		}
-		if len(changes) > 1 {
-			one.Patch = c.Path + "\n" + one.Patch
-		}
-		all.Join(one)
-	}
-	return &all
-}
-
-func (change codexChange) moved() bool { return change.Kind.Move != "" || change.Kind.Type == "move" }
-
-// The authenticated host records the actual call and its result. Track
-// only outstanding local items here for the app-server approval handshake.
-func (s *codexStream) trackHostCall(item codexItem, completed bool) {
-	if completed {
-		delete(s.hostCalls, item.ID)
-	} else if item.ID != "" && (item.EnvironmentID == "" || item.EnvironmentID == "local") {
-		s.hostCalls[item.ID] = item.Tool
-	}
-}
-
-// codexFiles takes the files a patch touches and returns its text.
-func (call *ToolCall) codexFiles(changes []codexChange) string {
-	call.Kind = "edit"
-	var diff strings.Builder
-	for _, change := range changes {
-		call.Locations = append(call.Locations, struct{ Path string }{change.Path})
-		if change.moved() {
-			call.Kind = "move"
-			call.Locations = append(call.Locations, struct{ Path string }{change.Kind.Move})
-		}
-		fmt.Fprintln(&diff, change.Path, change.Diff)
-	}
-	call.RawInput, _ = json.Marshal(object{"changes": changes})
-	return diff.String()
-}
-
-// aboutCommand names what Codex says of a command that is not what the command is run with: which item or request it is,
-// how to show it and how it went. What Codex may say one day beyond these counts as an argument.
-var aboutCommand = []string{"id", "type", "status", "source", "processId", "pluginId", "scriptPath", "commandActions", "aggregatedOutput", "exitCode", "durationMs",
-	"threadId", "turnId", "itemId", "approvalId", "environmentId", "startedAtMs", "kind", "reason", "availableDecisions",
-	"networkApprovalContext", "proposedExecpolicyAmendment", "proposedNetworkPolicyAmendments"}
-
-// giveCommand adds what an item or an approval of Codex says that the command is run with.
-func (t *ToolCall) giveCommand(data json.RawMessage) {
-	var given map[string]json.RawMessage
-	_ = json.Unmarshal(data, &given) // read before
-	maps.DeleteFunc(given, func(name string, value json.RawMessage) bool {
-		return string(value) == "null" || slices.Contains(aboutCommand, name)
-	})
-	args, _ := json.Marshal(given)
-	t.give(args)
-}
-
-// elsewhere tells an environment of Codex that is not this machine.
-func elsewhere(environment string) bool { return environment != "" && environment != "local" }
+type codexItem struct{ Type, Text, Phase string }
 
 func (s *codexStream) item(item codexItem, completed bool) error {
-	known := s.pending[item.ID]
-	call := ToolCall{ToolCallID: item.ID, Status: item.Status, Started: known.Started, asked: known.asked, refused: known.refused,
-		remote: known.remote || elsewhere(item.EnvironmentID)}
-	var out string
 	switch item.Type {
 	case "reasoning":
 		s.reasoning(completed)
-		return nil
 	case "agentMessage":
 		if completed && item.Phase != "commentary" {
 			s.final = item.Text
 		}
-		return nil
-	case "commandExecution":
-		call.Kind, call.RawInput = "execute", known.RawInput
-		call.giveCommand(item.whole)
-		out = item.AggregatedOutput
-	case "fileChange":
-		out = call.codexFiles(item.Changes)
-		call.Change = codexEdit(s.ctx, item.Changes)
-	case "mcpToolCall":
-		if item.Server == "theora" {
-			s.trackHostCall(item, completed)
-			return nil
-		}
-		call.Kind = "mcp"
-		call.RawInput, _ = json.Marshal(object{"server": item.Server, "tool": item.Tool, "arguments": item.Arguments})
-		out = string(item.Result)
-		if item.Status == "failed" {
-			out = string(item.Error)
-		}
-	default:
-		return nil
+	case "commandExecution", "fileChange", "mcpToolCall":
+		return lang.Errorf("지원하지 않는 Codex 요청")
 	}
-	if err := s.toolBegins(); err != nil {
-		return err
-	}
-	if !completed {
-		s.announced(call)
-		return nil
-	}
-	if call.Status == "failed" || call.Status == "declined" {
-		out = "error: " + call.Status + " " + out
-	}
-	return s.ended(call, cmp.Or(out, call.Status))
+	return nil
 }
 
-func (s *codexStream) permitItem(msg packet, id string, active bool) (bool, error) {
-	var p struct {
-		Kind, EnvironmentID    string
-		NetworkApprovalContext *object
+func (s *codexStream) registered(p codexEvent, active bool) string {
+	if !active || p.CallID == "" || s.calls[p.CallID] || p.Namespace != "" || len(p.Arguments) == 0 || p.Arguments[0] != '{' {
+		return ""
 	}
-	call := s.pending[id]
-	active = active && id != "" && json.Unmarshal(msg.Params, &p) == nil && !call.remote && !elsewhere(p.EnvironmentID)
-	switch msg.Method {
-	case "item/commandExecution/requestApproval":
-		active = active && p.NetworkApprovalContext == nil && (p.Kind == "" || p.Kind == "command") && (call.Kind == "" || call.Kind == "execute")
-		call.ToolCallID, call.Kind = id, "execute"
-		call.giveCommand(msg.Params)
-	case "item/fileChange/requestApproval":
-		// Only accept this item, never a session grant under grantRoot.
-		// The pending item carries the paths, including any patchUpdated event.
-		active = active && call.Kind == "edit" && len(call.Locations) > 0
-	}
-	return s.ask(active, call)
-}
-
-// Codex does not send an item ID in an elicitation. Consume one pending
-// local call of the named tool, never a persistent grant or a generic form.
-func (s *codexStream) permitHost(params json.RawMessage) (bool, error) {
-	var p struct {
-		ServerName, EnvironmentID, Mode string
-		Meta                            struct {
-			Kind string `json:"codex_approval_kind"`
-			Tool string `json:"tool_name"`
-		} `json:"_meta"`
-	}
-	if json.Unmarshal(params, &p) != nil || p.ServerName != "theora" || p.Mode != "form" ||
-		p.EnvironmentID != "" && p.EnvironmentID != "local" || p.Meta.Kind != "mcp_tool_call" || p.Meta.Tool == "" {
-		return false, nil
-	}
-	for id, name := range s.hostCalls {
-		if name == p.Meta.Tool {
-			delete(s.hostCalls, id)
-			return s.permit(true, ToolCall{ToolCallID: id, Kind: "mcp", HostTool: name})
+	for _, t := range s.turn.Tools {
+		if dynamicName(t.Name) == p.Tool {
+			return t.Name
 		}
 	}
-	return false, nil
+	return ""
 }
 
-func (s *codexStream) approve(msg packet, id string, active bool) error {
+// Only a request for a registered standalone function can dispatch a tool.
+// Item notifications are not requests. Never approve native or persistent grants.
+func (s *codexStream) respond(msg packet, p codexEvent, active bool) error {
 	reply := object{"id": msg.ID}
 	switch msg.Method {
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-		allow, err := s.permitItem(msg, id, active)
-		if err != nil {
-			return err
-		}
-		decision := "decline"
-		if allow {
-			decision = "accept"
-		}
-		reply["result"] = object{"decision": decision}
-	case "item/permissions/requestApproval":
-		// Turn-wide grants cannot be represented by a single-action Permit.
-		reply["result"] = object{"permissions": object{}, "scope": "turn"}
-	case "mcpServer/elicitation/request":
-		result := object{"action": "decline", "content": nil, "_meta": nil}
-		if active {
-			allow, err := s.permitHost(msg.Params)
+	case "item/tool/call":
+		out := ToolResult{Failed: true, Text: lang.Say("허용되지 않아 실행하지 않음")}
+		if name := s.registered(p, active); name != "" {
+			s.calls[p.CallID] = true
+			var err error
+			out, err = s.invokeTool(s.alive, s.turn.Invoke, name, string(p.Arguments))
 			if err != nil {
 				return err
 			}
-			if allow {
-				result["action"], result["content"] = "accept", object{}
-			}
 		}
-		reply["result"] = result
+		content := []object{{"type": "inputText", "text": out.Text}}
+		for _, img := range out.Images {
+			content = append(content, object{"type": "inputImage", "imageUrl": "data:" + img.Mime + ";base64," + base64.StdEncoding.EncodeToString(img.Data)})
+		}
+		reply["result"] = object{"success": !out.Failed, "contentItems": content}
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+		reply["result"] = object{"decision": "decline"}
+	case "item/permissions/requestApproval":
+		reply["result"] = object{"permissions": object{}, "scope": "turn"}
+	case "mcpServer/elicitation/request":
+		reply["result"] = object{"action": "decline", "content": nil, "_meta": nil}
 	default:
 		reply["error"] = object{"code": -32601, "message": lang.Say("지원하지 않는 Codex 요청")}
 	}

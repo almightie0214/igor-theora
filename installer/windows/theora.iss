@@ -398,6 +398,8 @@ var
   App: String;
   Code: Integer;
 begin
+  // The installed --quit may still trust a stale process ID.
+  if FileExists(ExpandConstant('{app}\data\desktop.quit')) then Invoke('prepare-quit');
   App := ExpandConstant('{app}\bin\theora-app.exe');
   if not FileExists(App) then exit;
   LastStep := '';

@@ -54,7 +54,7 @@ var usageTotals = `json_object(
  'unknown', count(*) FILTER (WHERE input IS NULL OR output IS NULL),
  'subscriptions',count(*) FILTER (WHERE provider IN (` + providerIDs(codex.Provider.BySubscription) + `)),
  'agents',count(*) FILTER (WHERE provider LIKE 'acp:%'),
- 'host_cli',count(*) FILTER (WHERE provider='claude-cli'),
+ 'host_cli',count(*) FILTER (WHERE coalesce(host_cli,provider='claude-cli')),
  'cli',count(*) FILTER (WHERE provider IN (` + providerIDs(func(p codex.Provider) bool { return p.Transport() == "cli" }) + `) OR provider LIKE 'acp:%'),
  'input', coalesce(sum(input),0),
  'new_input', coalesce(sum(input - coalesce(cached_input,0) - coalesce(cache_write,0)),0),
@@ -67,7 +67,7 @@ var usageTotals = `json_object(
 
 // Item lists and the schedule history need totals, including those of a packed item.
 func itemTotals(id, direct string) string {
-	const fields = "provider,input,cached_input,cache_write,output"
+	const fields = "provider,input,cached_input,cache_write,output,host_cli"
 	return `(SELECT ` + usageTotals + ` FROM (SELECT ` + fields + ` FROM usage WHERE ` + direct + `
  UNION ALL SELECT ` + fields + ` FROM (` + archivedUsage + ` WHERE a.item=` + id + `)))`
 }
@@ -144,12 +144,12 @@ func (scope UsageScope) grouped() string {
 	columns := usageGroups[scope.By]
 	return `WITH calls AS (
  SELECT coalesce(u.task_id,f.origin_conversation,u.conversation_id) item, u.provider,u.model,u.account,
- iif(f.origin_conversation IS NULL,u.role,'side') role,u.recorded_at,u.input,u.cached_input,u.cache_write,u.output
+ iif(f.origin_conversation IS NULL,u.role,'side') role,u.recorded_at,u.input,u.cached_input,u.cache_write,u.output,u.host_cli
  FROM usage u LEFT JOIN side_questions q ON q.conversation_id=u.conversation_id LEFT JOIN forks f ON f.conversation_id=q.conversation_id
  WHERE u.recorded_at>=?2 AND u.recorded_at<?3
  UNION ALL ` + archivedUsage + ` WHERE a.item IN (SELECT i.id FROM item_lifetimes i WHERE ` + archiveScope + `)),
- grouped(key,group_provider,kind,title,repo,archived,provider,model,input,cached_input,cache_write,output) AS (
- SELECT ` + columns + `,i.archived_at IS NOT NULL,u.provider,u.model,u.input,u.cached_input,u.cache_write,u.output
+ grouped(key,group_provider,kind,title,repo,archived,provider,model,input,cached_input,cache_write,output,host_cli) AS (
+ SELECT ` + columns + `,i.archived_at IS NOT NULL,u.provider,u.model,u.input,u.cached_input,u.cache_write,u.output,u.host_cli
  FROM calls u JOIN item_lifetimes i ON i.id=u.item
  LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id
  WHERE (?1='' OR coalesce(t.repo,c.repo,i.repo)=?1) AND u.recorded_at>=?2 AND u.recorded_at<?3)

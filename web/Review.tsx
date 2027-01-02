@@ -7,7 +7,7 @@ import { Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
 import { Modal } from './Modal'
-import { modelLabel } from './models'
+import { targetLabel } from './models'
 import './review.css'
 import { withSecrets } from './Secret'
 import { say } from './text'
@@ -24,7 +24,7 @@ export function ReviewHead({conversation, reviewed: {run, review, close}, range,
   choose: (range: string) => void; open: (path: string) => void
 }) {
   const [folded, fold] = useKept('folded review ' + conversation, false)
-  const model = ({model, provider}: {model: string; provider: string}) => <span className="dim ell" title={provider + '/' + model}>{modelLabel(model)}</span>
+  const model = ({model, provider}: {model: string; provider: string}) => <span className="dim ell" title={provider + '/' + model}>{targetLabel({model, provider})}</span>
   const place = (of: string) => of !== range && <button type="button" className="rvrange" title={say('이 범위로 가기')} onClick={() => choose(of)}>{rangeName(of)}</button>
   const has = (path: string) => files.some(f => f.path === path), here = review?.range === range
   const left = here ? review.findings.filter(f => f.level === 'important' && !f.state && has(f.path)).length : 0, order = review?.order.filter(has) ?? []

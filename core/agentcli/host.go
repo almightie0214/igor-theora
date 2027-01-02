@@ -57,33 +57,37 @@ type host struct {
 	invoke  func(context.Context, string, string) (ToolResult, error)
 }
 
-// The host serializes tools on the transcript even when MCP requests overlap.
+// Both stdio and HTTP invoke one tool at a time under callbacks.
+func (c *client) invokeTool(ctx context.Context, call func(context.Context, string, string) (ToolResult, error), name, args string) (ToolResult, error) {
+	if !c.active || c.ctx.Err() != nil || ctx.Err() != nil {
+		return ToolResult{Failed: true, Text: "error: " + lang.Say("실행 중인 턴 없음")}, nil
+	}
+	if err := c.toolBegins(); err != nil {
+		return ToolResult{}, err
+	}
+	c.busy.Store(true)
+	defer c.busy.Store(false)
+	var resume func()
+	if c.agy {
+		c.reached(name, args)
+		resume = c.release()
+	}
+	result, err := call(ctx, name, args)
+	if resume != nil {
+		resume()
+	}
+	c.running()
+	if err == nil {
+		err = c.leaveForWords()
+	}
+	return result, err
+}
+
 func (c *client) host(call func(context.Context, string, string) (ToolResult, error)) (*host, error) {
 	invoke := func(ctx context.Context, name, args string) (ToolResult, error) {
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
-		if !c.active || c.ctx.Err() != nil || ctx.Err() != nil {
-			return ToolResult{Failed: true, Text: "error: " + lang.Say("실행 중인 턴 없음")}, nil
-		}
-		if err := c.toolBegins(); err != nil {
-			return ToolResult{}, err
-		}
-		c.busy.Store(true)
-		defer c.busy.Store(false)
-		var resume func()
-		if c.agy {
-			c.reached(name, args)
-			resume = c.release()
-		}
-		result, err := call(ctx, name, args)
-		if resume != nil {
-			resume()
-		}
-		c.running()
-		if err == nil {
-			err = c.leaveForWords() // The result took them along, unless the agent had left the call.
-		}
-		return result, err
+		return c.invokeTool(ctx, call, name, args)
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

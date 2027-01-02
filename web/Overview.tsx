@@ -15,7 +15,7 @@ import { DraftArea } from './DraftArea'
 import { Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
-import { modelLabel } from './models'
+import { targetLabel } from './models'
 import './overview.css'
 import { Permission } from './Permission'
 import { PlanCard } from './Plan'
@@ -186,7 +186,7 @@ export function Overview({items, live, open, setOpen, projects, repo, selectRepo
   const running = (i: Item) => i.kids.map((t): Item => ({id: t.id, title: t.title, repo: t.repo, task: t, kids: [], at: shows(live, t)})).filter(t => t.at.state === 'work')
   const value = (i: Item, column: Column) => column === 'title' ? i.title : column === 'project' ? project(i) : column === 'model' ? model(i) : i.members ? 0 : column === 'time' ? took(i, Date.now()) : tokens(i)
   const project = ({chat, repo}: Item) => chat?.playground ? say('플레이그라운드') : repo && projectName(projects, repo)
-  const model = ({chat, task, members}: Item) => members ? conversationCount(members.length) : chat ? modelOf(chat) : task?.model ? modelLabel(task.model) : ''
+  const model = ({chat, task, members}: Item) => members ? conversationCount(members.length) : chat ? modelOf(chat) : task?.model ? targetLabel({provider: task.provider, model: task.model}) : ''
   const answers = ({chat, task, members}: Item) => members ? [] : chat ? answersOf(chat) : task?.model ? [{provider: task.provider ?? '', model: task.model, effort: ''}] : []
   function compare(a: Item, b: Item) {
     const [x, y] = [value(a, by as Column), value(b, by as Column)]

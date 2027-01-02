@@ -21,7 +21,7 @@ import (
 )
 
 var installAgents = sync.OnceValue(func() error {
-	for _, name := range []string{"agy", "grok", "fixture-acp", "claude", "codex"} {
+	for _, name := range []string{"agy", "grok", "muse", "fixture-acp", "claude", "codex"} {
 		if err := copyExecutable(os.Args[0], binaryPath(name)); err != nil {
 			return err
 		}
@@ -42,8 +42,10 @@ type fixtureAgent struct {
 	role                                       string
 	asks                                       int // for permission
 	input                                      *json.Decoder
-	model, effort, scenario, cli, instructions string
+	scenario, model, effort, cli, instructions string
+	inspectOnly, signedIn                      bool
 	resumed                                    bool
+	dynamic                                    []string
 	host                                       struct {
 		URL, Command string
 		Args         []string
@@ -136,43 +138,11 @@ func (a *fixtureAgent) start() bool {
 	args := strings.Join(os.Args[1:], " ")
 	switch a.cli {
 	case "agy":
-		marker := filepath.Join(os.Getenv("THEORA_HOME"), "data", "signed-in")
-		switch args {
-		case "login --status":
-			if _, err := os.Stat(marker); err != nil {
-				os.Exit(2)
-			}
-			fmt.Println("Signed in as agy-user@example.com (Google OAuth).")
-		case "login":
-			mustFixture(os.WriteFile(marker, nil, 0600))
-		case "logout":
-			mustFixture(os.Remove(marker))
-		case "usage --json":
-			// The answer waits for the address the test left, as the real command takes seconds.
-			if held, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "usage-held")); err == nil {
-				resp, err := http.Get(string(held))
-				mustFixture(err)
-				resp.Body.Close()
-			}
-			// The weekly window comes first, as agy writes it.
-			fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1}]}]}}}`)
-		case "acp --disable-telemetry":
-			return true
-		default:
-			panic(args)
-		}
-		return false
+		return a.startAgy(args)
 	case "grok":
-		home := os.Getenv("GROK_HOME")
-		insist(home == filepath.Join(os.Getenv("HOME"), ".theora", "secrets", "cli-accounts", "grok-cli", "grok-cli"), home)
-		marker := filepath.Join(home, "fixture-login")
-		if args == "login" {
-			mustFixture(os.WriteFile(marker, nil, 0600))
-			return false
-		}
-		insist(args == "agent --no-leader stdio", args)
-		_, err := os.Stat(marker)
-		mustFixture(err)
+		return a.startGrok(args)
+	case "muse":
+		return a.startMuse(args)
 	default:
 		if args == "descendant" {
 			ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -183,8 +153,92 @@ func (a *fixtureAgent) start() bool {
 		}
 		insist(len(os.Args) == 3 && os.Args[1] == "agent fixture", args)
 		a.scenario = os.Args[2]
+		return true
 	}
+}
+
+// startAgy runs the fixture as agy's login, status, logout or usage command, or as its ACP server.
+func (a *fixtureAgent) startAgy(args string) bool {
+	marker := filepath.Join(os.Getenv("THEORA_HOME"), "data", "signed-in")
+	switch args {
+	case "login --status":
+		if _, err := os.Stat(marker); err != nil {
+			os.Exit(2)
+		}
+		fmt.Println("Signed in as agy-user@example.com (Google OAuth).")
+	case "login":
+		mustFixture(os.WriteFile(marker, nil, 0600))
+	case "logout":
+		mustFixture(os.Remove(marker))
+	case "usage --json":
+		// The answer waits for the address the test left, as the real command takes seconds.
+		if held, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "usage-held")); err == nil {
+			resp, err := http.Get(string(held))
+			mustFixture(err)
+			resp.Body.Close()
+		}
+		// The weekly window comes first, as agy writes it.
+		fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1}]}]}}}`)
+	case "acp --disable-telemetry --include-default-customizations=false":
+		return true
+	default:
+		panic(args)
+	}
+	return false
+}
+
+// startGrok runs the fixture as Grok's login command, or as its stdio server.
+func (a *fixtureAgent) startGrok(args string) bool {
+	home := os.Getenv("GROK_HOME")
+	insist(home == filepath.Join(os.Getenv("HOME"), ".theora", "secrets", "cli-accounts", "grok-cli", "grok-cli"), home)
+	marker := filepath.Join(home, "fixture-login")
+	if args == "login" {
+		mustFixture(os.WriteFile(marker, nil, 0600))
+		return false
+	}
+	insist(args == "--disallowed-tools shell,read,edit,grep,glob,ls,task agent --no-leader stdio", args)
+	_, err := os.Stat(marker)
+	mustFixture(err)
 	return true
+}
+
+// startMuse runs the fixture as Muse Code's login or logout, or as its ACP server, with or without a session log.
+func (a *fixtureAgent) startMuse(args string) bool {
+	home := os.Getenv("HOME")
+	insist(home != "", "muse runs without a profile")
+	marker := filepath.Join(home, ".theora", "secrets", "cli-accounts", "muse-cli", "muse-cli", "fixture-login")
+	if _, leaked := os.LookupEnv("META_API_KEY"); leaked {
+		panic("META_API_KEY reached muse")
+	}
+	switch args {
+	case "login":
+		// The real command opens no browser: it prints this and waits for the person to approve.
+		if held, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "muse-login-held")); err == nil {
+			fmt.Print("Open this page to sign in:\n  https://auth.meta.com/oauth/device/?code=ABCD-2345\nconfirm this code matches:\n  ABCD-2345\n\nWaiting for approval…\n")
+			resp, err := http.Get(string(held))
+			mustFixture(err)
+			resp.Body.Close()
+		}
+		mustFixture(os.WriteFile(marker, nil, 0600))
+		return false
+	case "logout":
+		mustFixture(os.Remove(marker))
+		return false
+	case "acp --disable-request-user-input", "acp --no-session-log":
+		a.inspectOnly = args == "acp --no-session-log"
+		if a.inspectOnly {
+			f, err := os.OpenFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "muse-inspect"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+			mustFixture(err)
+			_, err = f.WriteString(args + "\n")
+			mustFixture(err)
+			mustFixture(f.Close())
+		}
+		_, err := os.Stat(marker)
+		a.signedIn = err == nil
+		return true
+	default:
+		panic(args)
+	}
 }
 
 func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
@@ -193,9 +247,15 @@ func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
 	insist(init.ProtocolVersion == 1, init)
 	caps := wire{"loadSession": true, "mcpCapabilities": wire{"http": a.scenario != "bridge"}, "promptCapabilities": wire{"image": true}}
 	result := wire{"protocolVersion": 1, "agentCapabilities": caps}
+	if a.scenario == "bridge" {
+		caps["sessionCapabilities"] = wire{"systemPrompt": wire{"mode": wire{"override": wire{}}}}
+	}
 	if a.cli == "grok" {
 		insist(bytes.Contains(raw, []byte("pre_tool_use")), string(raw))
 		result["_meta"] = wire{"projectTrusted": false, "modelState": wire{"availableModels": []wire{{"modelId": "grok-test", "totalContextTokens": 123456, "reasoningEfforts": []string{"low"}}}}}
+	}
+	if a.cli == "muse" && !a.inspectOnly {
+		insist(a.signedIn, "a Muse turn without a login")
 	}
 	return result
 }
@@ -203,8 +263,12 @@ func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
 func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 	var p struct {
 		CWD, SessionID string
-		MCPServers     []json.RawMessage
-		Meta           struct {
+		SystemPrompt   struct {
+			Mode    string
+			Content []struct{ Text string }
+		}
+		MCPServers []json.RawMessage
+		Meta       struct {
 			Antigravity struct{ SystemPrompt struct{ Append string } }
 		} `json:"_meta"`
 	}
@@ -213,6 +277,10 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 	mustFixture(err)
 	insist(filepath.Clean(p.CWD) == cwd, p.CWD)
 	a.instructions = p.Meta.Antigravity.SystemPrompt.Append
+	if a.scenario == "bridge" && len(p.MCPServers) > 0 {
+		insist(p.SystemPrompt.Mode == "override" && len(p.SystemPrompt.Content) == 1, "missing system prompt override")
+		a.instructions = p.SystemPrompt.Content[0].Text
+	}
 	if len(p.MCPServers) > 0 {
 		mustFixture(json.Unmarshal(p.MCPServers[0], &a.host))
 	}
@@ -220,6 +288,16 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 		insist(p.SessionID == "external-42", p.SessionID)
 		a.resumed = true
 		a.text("old replay")
+	}
+	if a.cli == "muse" {
+		if !a.signedIn {
+			panic("log in to Muse before opening a session")
+		}
+		insist(!a.inspectOnly || method == "session/new", "a check of Muse opened a lasting session")
+		return wire{"sessionId": "external-42", "configOptions": []wire{
+			{"id": "model", "category": "model", "options": []wire{{"value": "muse-test"}, {"value": "muse-big"}}},
+			{"id": "thought_level", "category": "thought_level", "options": []wire{{"value": "low"}, {"value": "high"}}},
+		}}
 	}
 	if a.cli == "agy" {
 		return wire{
@@ -359,6 +437,9 @@ func agentRole(tools []string) string {
 }
 
 func (a *fixtureAgent) listedTools() []string {
+	if a.cli == "codex" {
+		return a.dynamic
+	}
 	a.mcp("initialize", wire{"protocolVersion": "2025-06-18"})
 	tools := a.mcp("tools/list", wire{})["tools"].([]any)
 	var got []string
@@ -373,12 +454,15 @@ func (a *fixtureAgent) tools(names ...string) {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}
 	insist(slices.Contains(got, "wait_result") == (a.cli == "agy"), got)
-	taskShell := a.role == "implementer" || a.role == "reviewer" || a.role == "assistant" && a.cli == "agy"
+	taskShell := a.role == "implementer" || a.role == "reviewer" || a.role == "assistant"
 	for _, name := range []string{"shell", "shell_output", "shell_stop"} {
 		insist(slices.Contains(got, name) == taskShell, got)
 	}
-	for _, name := range []string{"read", "search", "write", "edit"} {
-		insist(!slices.Contains(got, name), got)
+	for _, name := range []string{"read", "search"} {
+		insist(slices.Contains(got, name) == taskShell, got)
+	}
+	for _, name := range []string{"write", "edit"} {
+		insist(slices.Contains(got, name) == (a.role == "assistant" || a.role == "implementer"), got)
 	}
 }
 func (a *fixtureAgent) invoke(name string, args wire) string {
@@ -388,7 +472,7 @@ func (a *fixtureAgent) invoke(name string, args wire) string {
 }
 func (a *fixtureAgent) prompt(prompt string) wire {
 	a.role = agentRole(a.listedTools())
-	if a.cli == "agy" {
+	if a.cli == "agy" || a.scenario == "bridge" {
 		insist(a.instructions != "" && !strings.Contains(prompt, a.instructions), "missing append")
 	}
 	a.instructions += "\n" + prompt
@@ -483,7 +567,7 @@ func (a *fixtureAgent) agyPermission(server, tool string, args wire, expected st
 }
 
 func (a *fixtureAgent) agyProgress() {
-	insist(strings.Contains(a.instructions, "run_command") && strings.Contains(a.instructions, "shell_output"), a.instructions)
+	insist(strings.Contains(a.instructions, "theora MCP") && strings.Contains(a.instructions, "shell_output"), a.instructions)
 	url, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "cli-progress"))
 	mustFixture(err)
 	pause := func() {

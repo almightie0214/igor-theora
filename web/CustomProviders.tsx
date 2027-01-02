@@ -6,7 +6,7 @@ export const customProvidersPath = '/api/settings/providers'
 
 /** The name that the person gave, without the kind that the id begins with. */
 export const ownName = (id:string) => id.replace(/^(custom|acp):/,'')
-export const endpointKind = (p:CustomEndpoint) => 'command' in p ? 'ACP' : formats[p.format]
+export const endpointKind = (p:CustomEndpoint) => 'command' in p ? say('다른 프로그램') : formats[p.format]
 export const endpointPlace = (p:CustomEndpoint) => 'command' in p ? [p.command,...(p.args || [])].join(' ') : p.base_url
 
 export function customEndpointFromForm(form: HTMLFormElement, acp: boolean): CustomEndpoint {
@@ -26,8 +26,8 @@ export function CustomProviderFields({acp}: {acp: boolean}) {
     <label className="s-field">{say('이름 · 영문과 숫자')}<input name="id" required data-autofocus placeholder={like(acp ? 'opencode' : 'hive')} maxLength={64} autoComplete="off" spellCheck={false}/></label>
     {acp ? <>
       <label className="s-field">{say('실행 명령')}<input name="command" required placeholder={like('opencode')}/></label>
-      <label className="s-field">{say('인자 (한 줄에 하나)')}<textarea name="args" placeholder={like('acp')}/></label>
-      <p className="s-note">{say('모델 조회부터 사용자 권한으로 실행됩니다. 신뢰하는 에이전트만 등록하고 비밀번호나 키를 넣지 마세요. 로그인은 에이전트에서 진행하세요.')}</p>
+      <label className="s-field">{say('명령 뒤에 붙일 인자 · 한 줄에 하나')}<textarea name="args" placeholder={like('acp')}/></label>
+      <p className="s-note">{say('모델 조회 때부터 실행됩니다. 내 계정 권한으로 실행됩니다. 믿는 프로그램만 등록하고 비밀번호나 키는 넣지 마세요. 로그인은 그 프로그램에서 합니다.')}</p>
     </> : <>
       <label className="s-field">{say('기본 주소 · 버전 경로까지')}<input name="url" type="url" required placeholder={like('https://api-cdn.thehive.ai/api/v3')}/></label>
       <label className="s-field">{say('API 규격')}<select name="format" defaultValue="chat_completions">{Object.entries(formats).map(([key,name]) => <option key={key} value={key}>{name}</option>)}</select></label>

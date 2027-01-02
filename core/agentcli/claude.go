@@ -89,7 +89,7 @@ func (cmd Command) runClaude(ctx context.Context, t Turn) (resp codex.Response, 
 		"--tools", "", "--disallowedTools", "Read(//**)", "--strict-mcp-config", "--mcp-config", mcp,
 		// Theora's instructions are the whole system prompt, as on a direct API call. Claude Code's
 		// default prompt guides its own tools, which are off here, and pulled replies toward English.
-		"--system-prompt-file", system, "--model", t.Request.Model,
+		"--system-prompt-file", system, "--system-prompt-snapshot", "off", "--model", t.Request.Model,
 		"--setting-sources", "user", "--settings", string(settings), "--disable-slash-commands",
 	}
 	if t.Request.Effort != "" {

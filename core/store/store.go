@@ -50,13 +50,38 @@ func Open(home string) (*Store, error) {
 		return nil, err
 	}
 	if err = enableWAL(db); err == nil {
-		_, err = db.Exec(schema)
+		if _, err = db.Exec(schema); err == nil {
+			err = addUsageSource(db)
+		}
 	}
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, "theora.sqlite3"), err)
 	}
 	return newStore(db, home), nil
+}
+
+//go:embed usage_source.sql
+var usageSource string
+
+// Take the immediate transaction before testing for the column: a second
+// console may open the same pre-upgrade home concurrently.
+func addUsageSource(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('usage') WHERE name='host_cli')`).Scan(&found); err != nil {
+		return err
+	}
+	if !found {
+		if _, err := tx.Exec(usageSource); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // OpenExisting opens an existing database without initializing the schema.

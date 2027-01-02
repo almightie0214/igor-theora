@@ -37,8 +37,6 @@ type ToolCall struct {
 	asked *ToolCall
 	// refused says that the call asked for was not let run, which the conversation has already.
 	refused bool
-	// remote says that the command runs in another environment of Codex, which no permission covers.
-	remote bool
 }
 
 // give adds to the arguments of the call. A CLI tells them in parts: as it announces the call, asks permission and tells its
@@ -249,8 +247,9 @@ func (c *client) ended(t ToolCall, out string) error {
 
 // listen follows the words that come while the agent works.
 func (c *client) listen() (stop func()) {
-	over := make(chan struct{})
+	over, done := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(done)
 		for {
 			select {
 			case <-over:
@@ -262,7 +261,7 @@ func (c *client) listen() (stop func()) {
 			}
 		}
 	}()
-	return func() { close(over) }
+	return func() { close(over); <-done }
 }
 
 // leaveForWords ends the turn when words wait and no tool runs that would be cut. The caller holds the callbacks.

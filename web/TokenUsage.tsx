@@ -14,7 +14,7 @@ export function usageStatus(u:UsageTotals) {
   const cli = u.cli ?? 0
   const native = cli - (u.host_cli ?? 0)
   const isolation = !native ? say('격리 모드에서 theora-srt') : native < u.calls ? say('격리 모드에서 theora-srt + 에이전트 자체 격리') : say('에이전트 자체 격리')
-  return [connections(waysOf(u)).join(', '), isolation, u.unknown ? say('확인 불가 {n}건', {n: u.unknown}) : say('보고됨')].filter(Boolean).join(' · ')
+  return [connections(waysOf(u)).join(', '), cli > 0 && !native && say('Theora 도구만 사용'), isolation, u.unknown ? say('확인 불가 {n}건', {n: u.unknown}) : say('보고됨')].filter(Boolean).join(' · ')
 }
 
 export const hasTokens = (u: UsageTotals) => u.input !== 0 || u.output !== 0 || !!u.unknown || !!u.cli

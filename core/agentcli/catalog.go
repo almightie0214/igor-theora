@@ -86,6 +86,13 @@ func (cmd Command) Status(ctx context.Context) (string, error) {
 		}
 		return statusEmail(out.String()), nil
 	}
+	if cmd.Provider.ID == "muse-cli" {
+		// Opening a session tells that Muse is signed in; initialize alone does not.
+		return "", cmd.inspect(ctx, func(c *client, _ initialization, dir string) error {
+			var info sessionInfo
+			return c.call("session/new", object{"cwd": dir, "mcpServers": []object{}}, &info)
+		})
+	}
 	return "", cmd.inspect(ctx, func(_ *client, _ initialization, _ string) error { return nil })
 }
 
@@ -99,7 +106,7 @@ func statusEmail(text string) string {
 	return ""
 }
 func (cmd Command) Logout(ctx context.Context) error {
-	if cmd.Provider.ID == "agy" {
+	if cmd.Provider.ID == "agy" || cmd.Provider.ID == "muse-cli" {
 		return cmd.run(ctx, nil, "logout")
 	}
 	return nil
@@ -264,7 +271,12 @@ func (cmd Command) inspect(ctx context.Context, fn func(*client, initialization,
 		return err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
-	return cmd.connect(ctx, dir, 0, func(c *client) error {
+	inspection := cmd
+	if cmd.Provider.ID == "muse-cli" {
+		// A check opens no lasting session: empty sessions would clutter the person's Muse Code history.
+		inspection.Provider.Args = append(slices.Clone(cmd.Provider.Args), "--no-session-log")
+	}
+	return inspection.connect(ctx, dir, 0, func(c *client) error {
 		init, err := c.initialize(cmd.Provider.ID == "grok-cli")
 		if err != nil {
 			return err

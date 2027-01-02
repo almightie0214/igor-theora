@@ -2,8 +2,8 @@ import {expect,it,vi} from 'vitest'
 import {button,element,open,reply,sendEvent,setWidth} from './console_fixture'
 
 it.each([
-  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 · CLI','anthropic','Anthropic'],
-  ['codex-cli','Codex','agent','Codex · 구독 · CLI · 에이전트 자체 격리','openai','OpenAI'],
+  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 · 공식 프로그램 · Theora 도구만 사용','anthropic','Anthropic'],
+  ['codex-cli','Codex CLI','theora-srt','Codex CLI · 구독 · 공식 프로그램 · Theora 도구만 사용','openai','OpenAI'],
 ])('%s 구독을 추가하고 격리·한도·계정별 순서와 제거를 표시한다', async (id,name,isolation,label,group,group_name) => {
   const accounts=[id]
   reply('/api/accounts',(req:RequestInit)=>{
@@ -27,8 +27,9 @@ it.each([
   await element('.qbar','35% 남음')
   ;(await button('계정 추가')).click()
   ;(await element('dialog .provider-pick',group_name)).click()
+  ;(await element('dialog .provider-pick','구독 · 공식 프로그램')).click()
   await element('dialog','별도 계정')
-  ;(await button('공식 CLI 로그인')).click()
+  ;(await button('로그인')).click()
   await element('.s-account',id+'-2')
   await element(`[aria-label="${id}-2 순서 변경"]`)
   ;(await button(id+'-2 제거')).click()
@@ -39,7 +40,7 @@ it.each([
 
 it('ChatGPT 구독의 기기 코드를 보고 로그인을 취소한다',async () => {
   setWidth(390)
-  const providers = [{id:'codex-cli',name:'Codex',transport:'cli'},{id:'codex',name:'ChatGPT (codex)'},{id:'openai',name:'OpenAI',key:true}]
+  const providers = [{id:'codex-cli',name:'Codex CLI',transport:'cli'},{id:'codex',name:'ChatGPT (codex)'},{id:'openai',name:'OpenAI',key:true}]
     .map(p => ({...p,group:'openai',group_name:'OpenAI'}))
   let login: {provider:string; url:string; code?:string} | undefined
   reply('/api/accounts',()=>Response.json({providers,accounts:[],login}))
@@ -52,9 +53,10 @@ it('ChatGPT 구독의 기기 코드를 보고 로그인을 취소한다',async (
   await open('/settings/accounts')
   ;(await button('계정 추가')).click()
   ;(await element('dialog .provider-pick','OpenAI')).click()
-  ;(await element('dialog .provider-pick','ChatGPT 구독으로 로그인')).click()
-  await element('dialog','공식 Codex CLI')
-  await element('dialog','공식 API 키')
+  ;(await element('dialog .provider-pick','구독 · 직접 연결')).click()
+  await element('dialog','브라우저에서 ChatGPT에 로그인합니다. 설치할 것은 없습니다.')
+  await element('dialog','OpenAI가 공식으로 지원하는 연결은 아니어서 서비스가 바뀌면 멈출 수 있습니다.')
+  expect(document.querySelector('dialog')?.textContent).not.toMatch(/OAuth|codex-cli|\bopenai\b/)
   await button('브라우저 로그인')
   ;(await button('기기 코드 로그인')).click()
   await element('dialog a','로그인 페이지 열기')
@@ -78,9 +80,10 @@ it('Anthropic에서 Claude Code와 API 키를 유지하고 Claude 구독은 브�
   await element('.s-account','Claude Code')
   ;(await button('계정 추가')).click()
   ;(await element('dialog .provider-pick','Anthropic')).click()
-  ;(await element('dialog .provider-pick','Claude 구독으로 로그인')).click()
-  await element('.s-dialog','비공식 방식')
-  expect(document.querySelector('.s-dialog')?.textContent).not.toContain('기기 코드')
+  ;(await element('dialog .provider-pick','구독 · 직접 연결')).click()
+  await element('.s-dialog','Anthropic이 공식으로 지원하는 연결은 아니어서 서비스가 바뀌면 멈출 수 있습니다.')
+  await element('.s-dialog','요청에 Claude Code의 버전과 식별 정보를 씁니다.')
+  expect(document.querySelector('.s-dialog')?.textContent).not.toMatch(/OAuth|기기 코드|\bclaude\b/)
   ;(await button('브라우저 로그인')).click()
   expect((await element('dialog a','로그인 페이지 열기') as HTMLAnchorElement).hostname).toBe('claude.com')
   login = undefined

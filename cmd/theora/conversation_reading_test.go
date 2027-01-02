@@ -211,8 +211,8 @@ func (c *sandboxChat) heldMeanwhile(looking chatProvider) {
 	}
 }
 
-// An agent that runs commands of its own never answers in a conversation that only plans, not even for an account that ran out.
-func TestCodexCLIStaysOutOfPlanning(t *testing.T) {
+// When the API is exhausted, a dynamic-only CLI can answer without gaining write access.
+func TestCodexCLIPlanning(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
 	c := codexConsole(t, home, profile, testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -228,25 +228,17 @@ func TestCodexCLIStaysOutOfPlanning(t *testing.T) {
 	events := c.events(t.Context(), "")
 	var made struct{ ID string }
 	c.listChatModels()
-	body := wire{"project": projectRepo(t), "text": "first-message", "mode": "full", "planning": true, "model": modelTarget("openai", "astra")}
+	repo := projectRepo(t)
+	body := wire{"project": repo, "text": "planning-probe", "mode": "full", "planning": true, "model": modelTarget("openai", "astra")}
 	if err := json.Unmarshal(c.call("POST", "/api/conversations", body, 200), &made); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/conversations/" + made.ID
-	waitConsole(t, events, "refused turn", func() bool {
-		var v conversation.View
-		c.get(path, &v)
-		for _, item := range v.Items {
-			if item.Kind == "assistant" {
-				t.Fatal("answered while planning: ", item.Text)
-			}
-		}
-		return v.Status == "error"
-	})
-	c.call("PUT", path+"/model", asCodex("astra"), 409)
-	c.call("PUT", path+"/mode", wire{"mode": "full"}, 200)
+	c.waitReply(events, path, "planning answer")
 	c.call("PUT", path+"/model", asCodex("astra"), 200)
-	c.sendMessage(path, "go on")
-	c.waitReply(events, path, "answer from codex-cli")
-	c.call("PUT", path+"/mode", wire{"planning": true}, 409)
+	c.sendMessage(path, "planning-probe again")
+	c.waitReply(events, path, "planning answer")
+	if _, err := os.Stat(filepath.Join(repo, "forbidden.txt")); !os.IsNotExist(err) {
+		t.Fatal("wrote while planning", err)
+	}
 }

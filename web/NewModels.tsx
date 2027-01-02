@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { request } from './api'
 import { readPreference, savePreference } from './layout'
-import { modelLabel } from './models'
+import { modelLabel, targetLabel } from './models'
 import { rolesPath, type Newer } from './roles'
 import { say } from './text'
 import { toastFailure } from './Toast'
@@ -11,7 +11,7 @@ const closedKey = 'theora.newerModels.closed'
 
 /** Has every list take the later version of a model. */
 export const renew = ({provider, model}: Newer) => request(rolesPath + '/newer', {provider, model})
-export const renewal = (n: Newer) => modelLabel(n.model) + ' → ' + modelLabel(n.to)
+export const renewal = (n: Newer) => targetLabel(n) + ' → ' + modelLabel(n.to)
 
 /** Tells of the versions that came after the models of the roles, which stay until the person takes the later ones. */
 export function NewModels({newer}: {newer?: Newer[]}) {

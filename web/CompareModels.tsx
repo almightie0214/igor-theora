@@ -6,7 +6,7 @@ import { modelCount } from './compared'
 import { living, type Conversation } from './conversation'
 import { soon } from './detail'
 import { IconButton } from './icons'
-import { modelLabel } from './models'
+import { targetLabel } from './models'
 import { priceWords } from './Prices'
 import { say } from './text'
 import { byCompany, checkUsedModels, type UsedModel } from './UsedModels'
@@ -43,7 +43,7 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
   return <Dialog isOpen width="32.5rem" className="mdlg compare-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb"><div className="models">{rows.map(({m, same, off, side}) => {
-      const n = at(same), name = modelLabel(m.model), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]
+      const n = at(same), name = targetLabel(m), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]
       const shut = n < 0 && (!!off || full)
       return <div key={key(m)} className={shut ? 'off' : undefined}>
         <label title={key(m)}><input type="checkbox" checked={n >= 0} disabled={shut} onChange={() => setPicked(n < 0 ? [...picked, asTarget(m, value?.effort)] : picked.toSpliced(n, 1))}/><span>{name}</span></label>
@@ -60,4 +60,4 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
 
 /** Stands in the message box for the models that are to be compared. */
 export const Comparing = ({models, open, disabled}: {models: Target[]; open: () => void; disabled: boolean}) => <button type="button" className="pickb models" aria-haspopup="dialog" disabled={disabled}
-  title={models.map(t => [modelLabel(t.model), t.effort].filter(Boolean).join(' ')).join('\n')} onClick={open}>{modelCount(models.length)}</button>
+  title={models.map(t => [targetLabel(t), t.effort].filter(Boolean).join(' ')).join('\n')} onClick={open}>{modelCount(models.length)}</button>
