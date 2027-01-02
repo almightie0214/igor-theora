@@ -20,11 +20,11 @@ import (
 
 func (c *testConsole) desktopRequest(method, path string) *http.Response {
 	c.t.Helper()
-	return c.desktopClient(c.t.Context(), method, path)
+	return c.desktopClient(c.t.Context(), method, path, nil)
 }
-func (c *testConsole) desktopClient(ctx context.Context, method, path string) *http.Response {
+func (c *testConsole) desktopClient(ctx context.Context, method, path string, body io.Reader) *http.Response {
 	c.t.Helper()
-	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/desktop/"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+"/api/desktop/"+path, body)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestSRTDesktopStopAdmission(t *testing.T) {
 	}()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	first := c.desktopClient(ctx, "POST", "shutdown")
+	first := c.desktopClient(ctx, "POST", "shutdown", nil)
 	var state struct{ Waiting string }
 	if json.NewDecoder(first.Body).Decode(&state) != nil || !strings.Contains(state.Waiting, "Task") {
 		t.Fatalf("not waiting for a launcher: %+v", state)

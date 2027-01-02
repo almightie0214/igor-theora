@@ -89,6 +89,8 @@ type desktop struct {
 	closing           atomic.Bool
 	quitting          quitStatus
 	update            *update // nil for an app from source
+	shared            []byte  // what the other screens were last to show of it
+	sharing           chan sharedUpdate
 	actions           chan func()
 	ready             chan struct{}
 	cycles            int
@@ -100,7 +102,7 @@ var measuring bool
 func run(args []string) error {
 	flags := flag.NewFlagSet("theora-app", flag.ContinueOnError)
 	quit := flags.Bool("quit", false, lang.Say("이 홈의 앱과 서버 끝내기"))
-	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1)}
+	d := &desktop{actions: make(chan func(), 64), redraw: make(chan struct{}, 1), sharing: make(chan sharedUpdate, 1)}
 	theora.ConsolePortFlag(flags, &d.port)
 	interval := flags.Duration("observe", 0, lang.Say("열린 창과 서버의 메모리 측정 간격"))
 	flags.IntVar(&d.cycles, "measure", 0, lang.Say("창 열기와 닫기 반복 횟수"))

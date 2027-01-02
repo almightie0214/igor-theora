@@ -24,19 +24,21 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
     onBlur={() => setAsked(false)} onClick={e => {if (sure && !asked) return setAsked(true); if (!sure || e.detail < 2) { setAsked(false); run() }}}>{asked ? sure : label}</button>
 }
 
-export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,confirm}: {
-  title:string; description:ReactNode; action:'stop'|'delete'|'pr'; label?:string; close:()=>void; confirm:()=>void
+export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,cancel,confirm}: {
+  title:string; description:ReactNode; action:'stop'|'delete'|'pr'; label?:string; /** Takes the question off the screen, whatever the answer. */ close?:()=>void
+  /** Tells somebody else who asked that the person does not want it. */ cancel?:()=>void; confirm:()=>void
 }) {
+  const leave = () => {close?.(); cancel?.()}
   return <Dialog isOpen className="s-dialog stop-dialog" width="26.25rem" role="alertdialog" aria-label={title}
-    onOpenChange={open => {if (!open) close()}}
+    onOpenChange={open => {if (!open) leave()}}
     onKeyDownCapture={event => {
-      if (event.key === 'Enter') {event.preventDefault(); event.stopPropagation(); close()}
+      if (event.key === 'Enter') {event.preventDefault(); event.stopPropagation(); leave()}
     }}>
     <header>{title}</header>
     <div className="s-dialog-body">{description}</div>
     <footer><small>{say('Enter = 취소 · Esc = 닫기')}</small>
-      <button className="s-text" data-autofocus onClick={close}>{say('취소')}</button>
-      <button className="s-text danger" onClick={() => {close(); confirm()}}><Icon name={action === 'delete' ? 'trash' : action}/>{label}</button>
+      <button className="s-text" data-autofocus onClick={leave}>{say('취소')}</button>
+      <button className="s-text danger" onClick={() => {close?.(); confirm()}}><Icon name={action === 'delete' ? 'trash' : action}/>{label}</button>
     </footer>
   </Dialog>
 }

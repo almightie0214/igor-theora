@@ -49,7 +49,7 @@ func writeLoginAddresses(out io.Writer, pc, phone string) error {
 }
 
 func (s *consoleConnection) login(ctx context.Context) (string, error) {
-	resp, err := s.request(ctx, "POST", "login")
+	resp, err := s.request(ctx, "POST", "login", nil)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +81,7 @@ func (s *consoleConnection) alive() (bool, error) {
 	return "http://"+consoleAddress(other) == s.origin, nil
 }
 
-func (s *consoleConnection) request(ctx context.Context, method, path string) (*http.Response, error) {
+func (s *consoleConnection) request(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	alive, err := s.alive()
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func (s *consoleConnection) request(ctx context.Context, method, path string) (*
 	if !alive {
 		return nil, lang.Errorf("콘솔 서버가 종료되었습니다")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, s.origin+"/api/desktop/"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, s.origin+"/api/desktop/"+path, body)
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,9 @@ func (d *desktop) again(args []string) {
 	// A setup that could not end the app calls it too, to tell why.
 	if d.update != nil && d.update.Step == "start" && !d.closing.Load() {
 		d.setupFailed()
+		if d.update.away && d.update.Step == "" {
+			return // The person reads why where they asked for it.
+		}
 	}
 	d.open()
 }

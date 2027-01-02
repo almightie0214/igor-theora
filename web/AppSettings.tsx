@@ -30,8 +30,8 @@ export function AppSettings({inner, problems, go}: {inner: string; problems?: Pr
   if (inner === 'checks') return <InnerPage title={settingRows.checks.name} back={() => go('/settings/app')} end={checks.again}>{checks.all}{checks.over}</InnerPage>
   return <>{error && <p role="alert" className="banner err">{error}</p>}
     <section className="s-group"><div className="s-head"><h2>{say('앱')}</h2></div>
-      {app && <><UpdateSetting/>
-        <CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
+      <UpdateSetting/>
+      {app && <><CheckSetting of="startup" on={app.startup} change={on => send(on ? 'startup-on' : 'startup-off')}/>
         <CheckSetting of="quit" note={app.quit ? say('모든 Task와 콘솔을 종료합니다. 예약도 다시 켤 때까지 돌지 않습니다.') : say('닫아도 콘솔과 Task는 계속 실행됩니다.')} on={app.quit} change={on => send(on ? 'quit-on' : 'quit-off')}/>
         {app.error && <p role="alert">{app.error}</p>}</>}
       <ChoiceSetting of="awake" value={awake} choices={[['power', say('전원 연결 때만')], ['always', say('늘')], ['never', say('안 함')]]} choose={awake => void save({awake})}/>

@@ -35,6 +35,10 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 			d.post(func() { d.notify(*e.Notice) })
 			return
 		}
+		if e.Update != "" {
+			d.post(func() { d.updateAsked(e.Update, true) })
+			return
+		}
 		i := &d.inbox
 		i.mu.Lock()
 		if e.PortNotice != "" {
@@ -55,6 +59,8 @@ func (d *desktop) listen(s *theora.DesktopSession) {
 		text := ""
 		if err != nil {
 			text = lang.Say("콘솔 사건을 다시 연결하는 중 · %w", err)
+		} else {
+			d.post(d.shareAgain)
 		}
 		d.inbox.mu.Lock()
 		d.inbox.connectionError = text

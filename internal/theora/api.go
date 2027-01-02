@@ -98,11 +98,13 @@ func (a *consoleAPI) routes() http.Handler {
 	a.voiceSpeechRoutes(mux)
 	a.voiceManagedRoutes(mux)
 	a.voiceSpeakerRoutes(mux)
-	mux.HandleFunc("GET /api/desktop/events", a.output.stream)
+	mux.HandleFunc("GET /api/desktop/events", a.desktopEvents)
 	mux.HandleFunc("POST /api/desktop/shutdown", a.shutdownConsole)
 	routes := map[string]endpoint{
-		"POST /api/desktop/login": func(*http.Request) (any, error) { return a.codes.issue(), nil },
-		"GET /api/desktop/work":   func(*http.Request) (any, error) { return a.conversations.AtWork() },
+		"POST /api/desktop/login":  func(*http.Request) (any, error) { return a.codes.issue(), nil },
+		"GET /api/desktop/work":    func(*http.Request) (any, error) { return a.conversations.AtWork() },
+		"POST /api/desktop/update": a.tellUpdate,
+		"POST /api/update":         a.askUpdate,
 		"POST /api/sandbox/grants/{ticket}": func(r *http.Request) (any, error) {
 			err := a.conversations.GrantAccess(r.PathValue("ticket"))
 			if err == nil {

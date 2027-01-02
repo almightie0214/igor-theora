@@ -4,6 +4,7 @@ import type { Attention } from './attention'
 import { listenBehind } from './behind'
 import { tellProject } from './projectEvents'
 import type { NoticeKind } from './sound'
+import { hearUpdate } from './updates'
 
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
 
@@ -84,10 +85,13 @@ type Hooks = {
   connection(state: 'connecting' | 'open' | 'error'): void
 }
 
+const soonest = 3000, latest = 30_000
+
 export function connectEvents(hooks: Hooks) {
   let stream: EventSource | null = null, behind: (() => void) | undefined, gone = false
   let cursor = ''
   let reconnecting = false, reopened = false
+  let retry: ReturnType<typeof setTimeout> | undefined, pause = soonest
 
   let frame: number | undefined
   let detailTimer: ReturnType<typeof setTimeout> | undefined
@@ -164,6 +168,7 @@ export function connectEvents(hooks: Hooks) {
   function close() {
     stream?.close()
     stream = null
+    clearTimeout(retry)
     behind?.()
     behind = undefined
     if (frame !== undefined) cancelAnimationFrame(frame)
@@ -193,14 +198,22 @@ export function connectEvents(hooks: Hooks) {
       if (stream !== source) return
       interrupted()
       hooks.connection('error')
+      const ended = () => stream === source && source.readyState === EventSource.CLOSED
+      // The browser itself tries again after a lost connection, but not after an answer like the one a proxy gives while
+      // the console is away.
+      function later() {
+        if (!ended()) return
+        clearTimeout(retry)
+        retry = setTimeout(() => { if (ended()) { close(); open() } }, pause)
+        pause = Math.min(pause * 2, latest)
+      }
       // EventSource hides the HTTP status. Check the same authenticated origin.
       void request('/api/health').then(() => {
-        if (stream === source && source.readyState === EventSource.CLOSED && !reopened) {
-          reopened = true
-          close()
-          open()
-        }
-      }).catch(() => {})
+        if (!ended() || reopened) return later()
+        reopened = true
+        close()
+        open()
+      }, later)
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
@@ -210,6 +223,7 @@ export function connectEvents(hooks: Hooks) {
         return
       }
       if (event.type === 'schedules') return hooks.schedules()
+      if (event.type === 'update') return hearUpdate(JSON.parse(event.data))
       if (event.type === 'files' || event.type === 'git_line') {
         const {repo, line} = JSON.parse(event.data)
         if (event.type === 'git_line') return tellProject(repo, line)
@@ -268,6 +282,7 @@ export function connectEvents(hooks: Hooks) {
         }
         reconnecting = false
         reopened = false
+        pause = soonest
         hooks.connection('open')
       } else if (event.type === 'reset') {
         resetPending = true
@@ -284,7 +299,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || agentTasks.size || resetPending || dirtyState.size || (dirtyTasks.size && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'page', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'schedules', 'update', 'attention', 'sound', 'list', 'delta', 'command_output', 'sandbox', 'background', 'terminal', 'page', 'files', 'git_line', 'review', 'canvas', 'session', 'turn', 'permission', 'question', 'plan', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()
@@ -292,6 +307,7 @@ export function connectEvents(hooks: Hooks) {
 
   function visibility() {
     reopened = false
+    pause = soonest
     close()
     open()
   }

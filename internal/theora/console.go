@@ -35,6 +35,7 @@ type consoleAPI struct {
 	codes                  loginCodes
 	stop                   shutdown
 	output                 *consoleOutput
+	update                 appUpdate
 	ctx                    context.Context
 	conversations          *conversation.Engine
 	streams                map[chan string]bool // true for a screen in the background, which hears only of new states
