@@ -231,6 +231,7 @@ Source: "{#Payload}\srt-win.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#Payload}\offline.tgz"; Flags: dontcopy nocompression
 Source: "{#Payload}\theora-app.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#Payload}\theora-worker.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#Payload}\theora-asr.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "NOTICE.en.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: en; Flags: ignoreversion
 Source: "NOTICE.txt"; DestDir: "{app}\licenses"; Languages: ko; Flags: ignoreversion
 Source: "NOTICE.ja.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: ja; Flags: ignoreversion
@@ -513,6 +514,7 @@ begin
       Unseen := SetTimer(0, 0, 15000, CreateCallback(@ShowSlow));
       RequireFree(ExpandConstant('{app}\bin\theora-app.exe'));
       RequireFree(ExpandConstant('{app}\bin\theora-worker.exe'));
+      RequireFree(ExpandConstant('{app}\bin\theora-asr.exe'));
     end;
     if Has('npm') and not FileExists(ExpandConstant('{tmp}\offline.tgz')) then ExtractTemporaryFile('offline.tgz');
   except

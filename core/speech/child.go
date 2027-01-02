@@ -21,7 +21,7 @@ type child struct {
 	tail    outputTail
 }
 
-// startChild starts a program. Before it is ready it reads a model of up to 1.6 GB, for minutes from a slow disk, so only one
+// startChild starts a program. Before it is ready it reads a model, for minutes from a slow disk, so only one
 // that does nothing at all for stall is ended.
 func startChild(ctx context.Context, cmd *exec.Cmd, stall time.Duration) (*child, error) {
 	ctx, stop := context.WithCancel(ctx)

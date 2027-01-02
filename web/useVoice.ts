@@ -24,6 +24,7 @@ export function useVoice(context: VoiceContext) {
   // person was in another conversation is read when they come back.
   const seenReply = useRef(new Map<string, number>())
   const [settled, setSettled] = useState(0) // looks again for an answer that came while something else was done
+  const [preview, setPreview] = useState('')
   const [heardText, setHeardText] = useState(''), [addingWake, setAddingWake] = useState(false)
   const [data, setData] = useState<VoiceSettings>(), [phase, setPhase] = useState<Phase>('idle')
   const [active, setActive] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
@@ -110,10 +111,10 @@ export function useVoice(context: VoiceContext) {
     // Its model takes a moment to read. What keeps it from that shows once there is something to say.
     if (state.current.data.own && state.current.data.speak_reply) void request('/api/voice/speaker/start', {}).catch(() => {})
     try {
-      await request('/api/voice/ready', {}, ready.signal)
+      const engine = await request<{preview?: boolean}>('/api/voice/ready', {}, ready.signal)
       if (ready.signal.aborted || !state.current.active || !alive.current) return
       operation.current = undefined
-      await capture.open(state.current.data!.silence_ms || 1400)
+      await capture.open(state.current.data!.silence_ms || 1400, engine.preview ? setPreview : undefined)
       if (!state.current.active || !alive.current) {capture.close(); return}
       starting.current = false; rest(); setSettled(n => n + 1); void wake()
     } catch (e) { if (!ready.signal.aborted) {pause(); setError(errorText(e))} }
@@ -287,7 +288,7 @@ export function useVoice(context: VoiceContext) {
       if (tells) void speak(say('{id}에 새로 확인할 일이 있습니다.', {id}))
     }
   }, [context.attention, resting])
-  return {data, heardText, addingWake, addHeardWakeWord, phase, active, error, notice, waiting, start, startStandby, standby, toggle, pause, stopSpeech, speak}
+  return {data, preview, heardText, addingWake, addHeardWakeWord, phase, active, error, notice, waiting, start, startStandby, standby, toggle, pause, stopSpeech, speak}
 }
 
 async function readSettings(): Promise<VoiceSettings> {

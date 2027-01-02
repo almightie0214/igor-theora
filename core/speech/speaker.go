@@ -149,7 +149,13 @@ func (s *Speaker) installFiles(ctx context.Context, archive string, replace bool
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	installed := speakerInstallation{speakerVersion, speakerModel, time.Now().UTC()}
-	if err := s.record(installed, replace); err != nil {
+	var err error
+	if replace {
+		err = s.replace(filepath.Join(s.root, "tmp", "bin"), "bin", installed)
+	} else {
+		err = s.record(installed)
+	}
+	if err != nil {
 		return err
 	}
 	s.installed, s.lastError = installed, ""

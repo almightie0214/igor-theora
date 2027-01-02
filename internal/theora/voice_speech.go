@@ -13,6 +13,7 @@ import (
 )
 
 func (a *consoleAPI) voiceSpeechRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/voice/preview", a.previewVoice)
 	mux.HandleFunc("POST /api/voice/transcribe", a.jsonHandler(a.transcribeVoice))
 	mux.HandleFunc("POST /api/voice/test", a.jsonHandler(a.testVoice))
 }
@@ -26,11 +27,12 @@ func (a *consoleAPI) transcribeVoice(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := a.speechConfig(r.Context(), console.Voice, console.Language)
-	if err != nil {
-		return nil, &apiError{http.StatusBadGateway, err}
+	var text string
+	if customVoice(console.Voice) {
+		text, err = speech.Transcribe(r.Context(), a.transport, console.Voice, console.Language, filename, contentType, audio)
+	} else {
+		text, err = a.voiceEngine.Transcribe(r.Context(), console.Voice, console.Language, audio)
 	}
-	text, err := speech.Transcribe(r.Context(), a.transport, cfg, console.Language, filename, contentType, audio)
 	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
@@ -66,11 +68,12 @@ func (a *consoleAPI) testVoice(r *http.Request) (any, error) {
 	if _, err := config.ValidateVoiceURL(cfg.URL); err != nil {
 		return nil, &apiError{http.StatusBadRequest, err}
 	}
-	cfg, err = a.speechConfig(r.Context(), cfg, console.Language)
-	if err != nil {
-		return nil, &apiError{http.StatusBadGateway, err}
+	if customVoice(cfg) {
+		err = speech.Test(r.Context(), a.transport, cfg, console.Language)
+	} else {
+		err = a.voiceEngine.Test(r.Context(), cfg, console.Language)
 	}
-	if err := speech.Test(r.Context(), a.transport, cfg, console.Language); err != nil {
+	if err != nil {
 		return nil, &apiError{http.StatusBadGateway, err}
 	}
 	return map[string]bool{"ok": true}, nil

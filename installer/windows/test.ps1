@@ -47,7 +47,7 @@ function Get-SandboxStatus {
     return $state
 }
 function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source) {
-    foreach ($path in $app,"$root\bin\theora-worker.exe",$shortcut,$record,"$root\licenses\NOTICE.txt",$machine) {
+    foreach ($path in $app,"$root\bin\theora-worker.exe","$root\bin\theora-asr.exe","$root\licenses\TinyASR.txt",$shortcut,$record,"$root\licenses\NOTICE.txt",$machine) {
         Assert-Path $path
     }
     Assert-Path "$root\bin\theora.exe" $false

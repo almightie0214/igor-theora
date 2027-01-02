@@ -254,7 +254,7 @@ it('호출어로 불러 답을 들은 뒤에도 호출어 대기가 켜져 있�
 
 for(const [code,name,labels,calls,standby,saved] of [
   ['en','Theora',{bar:'Open voice bar',wait:'Waiting for wake word',listen:'Listening'},['Theora, show the status'],'standby',''],
-  ['ja','テオラ',{bar:'音声バーを開く',wait:'呼びかけ待ち',listen:'聞いています'},['テオラ、状態を教えて','テオラさん状態を教えて'],'待機モード',''],
+  ['ja','テオラ',{bar:'音声バーを開く',wait:'呼びかけ待ち',listen:'聞いています'},['テオラ、状態を教えて','テオラさん状態を教えて','テオラファイルを開いてください。'],'待機モード',''],
   ['ja','테오라, 써라야',{bar:'音声バーを開く',wait:'呼びかけ待ち',listen:'聞いています'},['テオラ、状態を教えて'],'待機モードにして','테오라, 써라야'],
   ['zh','Theora',{bar:'打开语音栏',wait:'等待唤醒词',listen:'正在聆听'},['Theora，显示状态','Theora显示状态'],'待机模式',''],
 ] as const) it(`${code} 화면은 호출어 ${name}를 보이고 그 말로 부르면 듣는다`,async()=>{
@@ -281,7 +281,7 @@ for(const [code,name,labels,calls,standby,saved] of [
   await element('.voice-bar .voice-status',labels.listen)
   await utter(mic,standby)
   await element('.voice-bar .voice-status',labels.wait)
-  expect(new Set(sent)).toEqual(new Set([{en:'show the status',ja:'状態を教えて',zh:'显示状态'}[code]]))
+  expect(new Set(sent)).toEqual(new Set([{en:'show the status',ja:'状態を教えて',zh:'显示状态'}[code], ...code==='ja' && !saved ? ['ファイルを開いてください'] : []]))
   if(saved) return
   await open('/settings/alerts')
   const field=await element('[data-setting="wake"] input[placeholder="'+name+'"]')
@@ -289,6 +289,9 @@ for(const [code,name,labels,calls,standby,saved] of [
 },15000)
 
 for(const [code,listening,answers] of [
+  ['ko','듣는 중',[
+    ['permission','아니요.',{decision:'deny'}],
+  ]],
   ['ja','聞いています',[
     ['permission','承認します。',{decision:'allow_once'}],['permission','はい、許可してください。',{decision:'allow_once'}],['permission','キャンセル',{decision:'deny'}],
     ['permission','確認してください'],['permission','承認しないで状態を教えて'],
@@ -324,18 +327,35 @@ for(const [code,listening,answers] of [
   }
 },30000)
 
-it('PCM 녹음의 앞 400밀리초와 WAV 형식을 유지한다',async()=>{
+it('음성 바의 임시 승인은 보내지 않으며 최종 WAV에는 앞 400밀리초를 유지한다',async()=>{
   microphone();await voiceSettings()
+  reply('/api/voice/ready',{ok:true,preview:true})
+  reply('/api/voice/engine',{mode:'managed'})
+  const answers=vi.fn((_r:RequestInit)=>Response.json({ok:true}))
+  reply('/api/conversations/spring/asks/ask',answers)
+  vi.stubGlobal('WebSocket',class {
+    static OPEN=1
+    readyState=1
+    onmessage?: (event:{data:string})=>void
+    send(){queueMicrotask(()=>this.onmessage?.({data:'승인'}))}
+    close(){}
+  })
   let clock=0
   const processor={onaudioprocess:undefined as undefined|((e:{inputBuffer:{getChannelData:()=>Float32Array}})=>void),connect(){},disconnect(){}}
   vi.stubGlobal('AudioContext',class{sampleRate=48000;destination={};get currentTime(){return clock};resume(){return Promise.resolve()};close(){return Promise.resolve()};createMediaStreamSource(){return{connect(){}}};createScriptProcessor(){return processor};createGain(){return{gain:{value:1},connect(){},disconnect(){}}}})
   let upload:File|undefined
-  reply('/api/voice/transcribe',(r:RequestInit)=>{upload=(r.body as FormData).get('audio') as File;return Response.json({text:''})})
-  await open(conversation());await startVoice()
+  reply('/api/voice/transcribe',(r:RequestInit)=>{upload=(r.body as FormData).get('audio') as File;return Response.json({text:'취소'})})
+  const pending:Pending={id:'ask',kind:'permission',action:'theora',target:'T-1',tool:'task_finish',summary:'반영',rule:null}
+  await open(conversation({status:'asking',pending}));await startVoice()
   await vi.waitFor(()=>expect(processor.onaudioprocess).toBeDefined())
   const frames=(count:number,value:number)=>{for(let i=0;i<count;i++){clock+=.05;processor.onaudioprocess!({inputBuffer:{getChannelData:()=>new Float32Array(2400).fill(value)}})}}
-  frames(12,.01);frames(8,.1);frames(12,0)
-  await vi.waitFor(()=>expect(upload?.name).toBe('voice.wav'))
+  frames(12,.01);frames(8,.1)
+  await element('.voice-bar-snippet','승인')
+  expect(answers).not.toHaveBeenCalled()
+  frames(12,0)
+  await vi.waitFor(()=>expect(answers).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(String(answers.mock.calls[0][0].body))).toEqual({decision:'deny'})
+  expect(upload?.name).toBe('voice.wav')
   const data=new DataView(await upload!.arrayBuffer())
   expect(data.getUint32(24,true)).toBe(16000);expect(data.getUint16(34,true)).toBe(16)
   expect(data.getInt16(44,true)).toBeGreaterThan(300);expect(data.getInt16(44+6399*2,true)).toBeLessThan(400);expect(data.getInt16(44+6400*2,true)).toBeGreaterThan(3000)

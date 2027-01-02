@@ -47,7 +47,7 @@ const table = {
   notifyTest: {section: 'alerts', name: say('시험 알림'), words: say('테스트 보내기')},
   speech: {section: 'alerts', name: say('음성 인식'), words: say('음성 받아쓰기 마이크')},
   speechFrom: {section: 'alerts', within: 'speech', name: say('인식하는 곳'), words: say('음성 서버')},
-  speechModel: {section: 'alerts', within: 'speech', name: say('음성 인식 모델'), words: 'whisper'},
+  speechModel: {section: 'alerts', within: 'speech', name: say('음성 인식 모델'), words: 'tinyasr whisper'},
   engine: {section: 'alerts', within: 'speech', name: say('음성 엔진'), words: say('음성 받아쓰기 마이크')},
   speechUrl: {section: 'alerts', within: 'speech', name: say('음성 서버 주소'), words: 'url'},
   speechLink: {section: 'alerts', within: 'speech', name: say('서버 연결'), words: say('음성 서버')},

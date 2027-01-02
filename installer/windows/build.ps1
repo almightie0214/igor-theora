@@ -47,6 +47,7 @@ try {
 $licenses = "$stage\licenses"
 New-Item -Type Directory $licenses | Out-Null
 Copy-Item LICENSE "$licenses\Theora.txt"
+Invoke-BuildStep node.exe @('installer/build-asr.mjs',$out,$licenses)
 Copy-Item "$(go env GOROOT)\LICENSE" "$licenses\Go.txt"
 # Without production, Wails asks Git for its own version at every start, and Windows opens a terminal for it.
 # devtools keeps the developer tools of the pages in the app.

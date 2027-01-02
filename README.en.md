@@ -76,16 +76,16 @@ Open **Choose model → Compare several models…**, select two to four models, 
 
 ### Talk to Theora
 
-1. In **Settings → Notifications and voice → Speech recognition**, click **Install automatically**. Theora downloads the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech recognizer and a model suited to this computer and your spoken language. Models range from about 150 MB to 1.6 GB. Recognition uses an NVIDIA graphics card on Windows if there is one, and the CPU otherwise. The voice that reads answers aloud ([Supertonic 3](https://huggingface.co/Supertone/supertonic-3), about 154 MB) comes with it.
+1. In **Settings → Notifications and voice → Speech recognition**, click **Install automatically**. Theora downloads [TinyASR](https://github.com/dkaraush/tinyasr) models for Korean, Chinese, Japanese and English, including speech and language detection (about 153 MB to download, 180 MB installed). No graphics card is required. If you previously installed Whisper through Theora, choose **Switch to TinyASR**. Theora removes its old recognizer and models only after checking the new ones. The voice that reads answers aloud ([Supertonic 3](https://huggingface.co/Supertone/supertonic-3), about 154 MB) comes with it.
 2. Click the microphone at the top of the window to open the voice bar, then click **Start voice mode**. In the Windows app, `Ctrl+Alt+V` turns it on or off directly.
-3. When you stop speaking, the recognized text is sent to the open chat. New answers are read aloud without code or tables. Click **Speaking** in the voice bar to stop the reading.
+3. With local TinyASR, the voice bar shows what it hears as you speak. Only the final transcript is sent to the open chat when you stop. Dictation previews words below your draft and appends the final text when you finish. External servers and browsers without live capture show only the final transcript. New answers are read aloud without code or tables. Click **Speaking** in the voice bar to stop the reading.
 
 - **Answer a card:** When a card asks about a permission or a plan, say something short and clear such as “approve” or “cancel”. Pick a choice by its number or name. Anything ambiguous approves nothing, and Theora asks you to choose on screen.
 - **Use a wake word:** With **Waiting for wake word** on, only speech that starts with “Theora” is sent, and it keeps waiting for the wake word after reading you the answer. Say just “Theora” and the next thing you say is taken without the name. If the name is misheard, click **Add to wake words** next to what was heard. You can also say “standby” or “stop voice mode”.
 - **Dictate:** The microphone in the message box only turns speech into text there. Edit it, then send it yourself.
 - **Change the reading voice:** In **Settings → Notifications and voice → Reading voice**, choose one of five female and five male voices and click **Listen** to hear it. If it is not on this computer yet, click **Download** there. Until then, or with **Voice of the device**, answers are read with the voice that comes with Windows or your phone. Chinese sentences always use the voice of the device. The [terms of use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) of the model list what is not allowed, such as impersonation.
 
-Recordings are not saved to disk. The automatically installed recognizer accepts connections only from this computer. It stops after 15 minutes without use or when the console closes. The reading voice is also made on this computer and is not saved to disk. To use your own OpenAI-compatible speech server, choose **External server** under **Speech recognition** and enter its address. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
+Recordings are not saved to disk. The local recognizer uses no network port and loads one language at a time. Automatic detection chooses among the four languages for each recording. For short commands, selecting a language is more reliable. It stops after 15 minutes without use or when the console closes. The reading voice is also made on this computer and is not saved to disk. To use your own OpenAI-compatible speech server, choose **External server** under **Speech recognition** and enter its address. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
 
 ### Other chats and Tasks
 
@@ -211,6 +211,8 @@ Build the web interface first, then compile the console and worker into the same
 npm --prefix web ci
 npm --prefix web run build
 go build -o .theora/bin/ ./cmd/theora ./cmd/theora-worker
+# Local speech recognition requires current stable Rust and curl at build time.
+node installer/build-asr.mjs
 ./.theora/bin/theora console
 ```
 

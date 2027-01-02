@@ -4,6 +4,9 @@ const trim = (text: string) => text.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, '')
 const builtIn = /^(?:테오라|theora|テオラ)$/i
 // Include what recognizers write for the name. Chinese runs on without a space or a mark, except the possessive 的.
 const spoken = /^(?:(?:테오라|태오라|테올라|태올라|세오라|데오라|티오라|페오라|theora|siora|seora)(?:야|아|님|씨|가|는|이)?|(?:テオラ|セオラ|ティオラ|theora)(?:さん|ちゃん|くん|君|様)?)(?=$|[\s\p{P}]|(?!的)\p{Script=Han})/iu
+// TinyASR can join the Japanese name to a following noun. Require a separate
+// multi-kana noun and its object marker, not just a shared prefix (テオラマ).
+const joinedJapanese = /^(?:テオラ|セオラ|ティオラ)(?=[\p{Script=Katakana}ー]{2,}を\S)/u
 const filler = /^(?:(?:헤이|hey|ヘイ|ねえ|ねぇ|嘿|嗨|喂|你好)\s*|(?:어|음|저기)[\s,]+)/iu
 
 /** Match complete phrases at the start, never a substring inside a task instruction. */
@@ -14,7 +17,7 @@ export function wakeCommand(text: string, configured = ''): string | null {
   const phrases = configured.split(',').map(trim).filter(Boolean).toSorted((a, b) => b.length - a.length)
   const named = !phrases.length || phrases.some(phrase => builtIn.test(phrase))
   for (const value of values) {
-    const match = named && spoken.exec(value)
+    const match = named && (spoken.exec(value) ?? joinedJapanese.exec(value))
     if (match) return trim(value.slice(match[0].length))
     for (const phrase of phrases) {
       if (!value.toLowerCase().startsWith(phrase.toLowerCase())) continue

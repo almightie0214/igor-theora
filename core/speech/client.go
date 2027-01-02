@@ -1,4 +1,4 @@
-// Package speech connects Theora to a local OpenAI-compatible speech-to-text HTTP server.
+// Package speech handles on-device speech and OpenAI-compatible transcription servers.
 package speech
 
 import (
@@ -143,19 +143,21 @@ func writeFormFields(w *multipart.Writer, cfg config.VoiceSettings, fallbackLang
 		}
 	}
 	if vocabulary {
-		prompt := strings.TrimSpace(cfg.WakeWord)
-		if prompt == "" {
-			prompt = "Theora"
-			code := strings.ToLower(strings.ReplaceAll(languageHint(cfg.Language, fallbackLang), "_", "-"))
-			base, _, _ := strings.Cut(code, "-")
-			// The hint follows the spoken language, which can differ from the screen language.
-			if base == "ko" || base == "ja" {
-				prompt = lang.Language(base).Say("테오라") + ", Theora"
-			}
-		}
-		return w.WriteField("prompt", prompt)
+		return w.WriteField("prompt", wakeHint(cfg, fallbackLang))
 	}
 	return nil
+}
+
+// The hint follows the spoken language, which can differ from the screen language.
+func wakeHint(cfg config.VoiceSettings, fallback lang.Language) string {
+	if hint := strings.TrimSpace(cfg.WakeWord); hint != "" {
+		return hint
+	}
+	code := localCode(languageHint(cfg.Language, fallback))
+	if code == "ko" || code == "ja" {
+		return lang.Language(code).Say("테오라") + ", Theora"
+	}
+	return "Theora"
 }
 
 func sanitizeFilename(name string) string {

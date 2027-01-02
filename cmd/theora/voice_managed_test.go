@@ -1,273 +1,206 @@
 package main_test
 
 import (
-	"archive/tar"
-	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
+	"github.com/coder/websocket"
 )
+
+// The installed helper is an OS boundary. Echo its language, hint and sample count
+// to check the whole path from console settings to the final transcription.
+var buildRecognizer = sync.OnceValue(func() error {
+	if err := prepareBinaries(); err != nil {
+		return err
+	}
+	const program = `package main
+import ("encoding/binary"; "fmt"; "io"; "os")
+func main(){
+ if os.Args[1]=="check" { if _,err:=os.Stat("en-ru-uk.tzf");err!=nil{panic(err)};return }
+ fmt.Print("ASR2")
+ send:=func(s string){binary.Write(os.Stdout,binary.LittleEndian,uint32(len(s)));fmt.Print(s)}
+ for { var n uint32; if binary.Read(os.Stdin,binary.LittleEndian,&n)!=nil{return};hint:=make([]byte,n);io.ReadFull(os.Stdin,hint)
+ binary.Read(os.Stdin,binary.LittleEndian,&n);io.CopyN(io.Discard,os.Stdin,int64(n))
+ if n==0 {
+  send(""); var total uint32
+  for {if binary.Read(os.Stdin,binary.LittleEndian,&n)!=nil{return};if n==0{send("");break};io.CopyN(io.Discard,os.Stdin,int64(n));total+=n/2;send(fmt.Sprintf("%s %d",hint,total))}
+ } else { send(fmt.Sprintf("%s %s %d",os.Args[1],hint,n/2)) }
+ }
+}`
+	source := filepath.Join(fixtureDir, "asr.go")
+	if err := os.WriteFile(source, []byte(program), 0600); err != nil {
+		return err
+	}
+	return exec.Command("go", "build", "-o", binaryPath("theora-asr"), source).Run()
+})
 
 func TestVoiceManagedEngine(t *testing.T) {
 	t.Parallel()
+	if err := buildRecognizer(); err != nil {
+		t.Fatal(err)
+	}
 	home, profile := testdir.Home(t)
-	archive := voiceServerArchive(t, profile)
+	old := filepath.Join(home, "voice", "models", "ggml-large-v3-turbo.bin")
+	testdir.Write(t, old, "old model")
+	testdir.Write(t, filepath.Join(home, "voice", "install.json"), `{"version":"b5907","model":"large-v3-turbo"}`)
 	var mu sync.Mutex
 	downloads := map[string]int{}
+	sizes := map[string]int{"ko.tzf.gz": 42241406, "zh.tzf.gz": 49852403, "en-ru-uk.tzf.gz": 38257705, "ja.tzf.gz": 43302166, "tinylid.bin.gz": 4443098, "silero_vad.onnx.gz": 2204103}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if host, _, _ := net.SplitHostPort(r.Host); net.ParseIP(host).IsLoopback() {
-			voiceForward(t, w, r)
+		if r.Host == "huggingface.co" {
+			http.Redirect(w, r, "https://cdn-lfs.hf.co"+r.URL.Path, 302)
 			return
 		}
-		switch r.Host {
-		case "github.com":
-			http.Redirect(w, r, "https://release-assets.githubusercontent.com"+r.URL.Path, http.StatusFound)
-			return
-		case "huggingface.co":
-			http.Redirect(w, r, "https://cdn-lfs.hf.co"+r.URL.Path, http.StatusFound)
-			return
-		case "release-assets.githubusercontent.com", "cdn-lfs.hf.co":
-		default:
-			http.NotFound(w, r)
-			return
-		}
+		name := filepath.Base(r.URL.Path)
 		mu.Lock()
-		downloads[filepath.Base(r.URL.Path)]++
+		downloads[name]++
 		mu.Unlock()
-		if strings.HasSuffix(r.URL.Path, ".zip") || strings.HasSuffix(r.URL.Path, ".tar.gz") {
-			w.Write(archive)
+		if size, ok := sizes[name]; ok {
+			z, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			_, _ = io.CopyN(z, bytes.NewReader(make([]byte, size)), int64(size))
+			_ = z.Close()
 			return
 		}
-		w.Write([]byte("model fixture"))
+		http.NotFound(w, r)
 	}))
 	defer server.Close()
-	c := voiceConsole(t, home, profile, server.URL, 4096, "large-v3-turbo-q5_0")
+	c := startConsole(t, home, profile, server.URL)
 	var status map[string]any
 	c.get("/api/voice/engine", &status)
-	if status["mode"] != "none" || status["effective_language"] != "ko" {
-		t.Fatalf("initial status: %+v", status)
+	if status["previous"] != true || status["mode"] != "none" {
+		t.Fatal(status)
 	}
 	c.call("POST", "/api/voice/ready", nil, 409)
 	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"source": "invalid"}}, 400)
-	c.call("POST", "/api/voice/engine/install", map[string]string{"accelerator": "cpu"}, 200)
-	voiceInstalled(t, c, "large-v3-turbo-q5_0")
+	c.call("POST", "/api/voice/engine/install", nil, 200)
+	voiceInstalled(t, c)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("old installation: %v", err)
+	}
 	c.call("POST", "/api/voice/ready", nil, 200)
 	c.get("/api/voice/engine", &status)
 	if status["running"] != true || status["mode"] != "managed" {
-		t.Fatalf("ready: %+v", status)
+		t.Fatal(status)
 	}
-	port := int(status["port"].(float64))
-	if got := string(c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)); !strings.Contains(got, "managed speech") {
-		t.Fatal(got)
-	}
+	c.call("POST", "/api/voice/transcribe", []byte("not PCM"), 502)
 	c.call("POST", "/api/voice/test", nil, 200)
-	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"language": "ja"}}, 200)
-	if got := string(c.call("POST", "/api/voice/transcribe", []byte("audio"), 200)); !strings.Contains(got, "managed speech ja") {
-		t.Fatal(got)
-	}
-	voicePortStopped(t, port)
-	c.get("/api/voice/engine", &status)
-	port = int(status["port"].(float64))
+	checkPreview(t, c)
+	checkRecognition(t, c)
 	c.quit()
-	voicePortStopped(t, port)
-	c = voiceConsole(t, home, profile, server.URL, 6144, "large-v3-turbo")
-	voiceInstalled(t, c, "large-v3-turbo-q5_0")
-	c.call("POST", "/api/voice/ready", nil, 200)
-	c.get("/api/voice/engine", &status)
-	port = int(status["port"].(float64))
-	c.call("POST", "/api/voice/engine/stop", nil, 200)
-	voicePortStopped(t, port)
+	c = startConsole(t, home, profile, server.URL)
+	voiceInstalled(t, c)
 	c.call("POST", "/api/voice/engine/start", nil, 200)
-	c.call("POST", "/api/voice/engine/install", map[string]string{"model": "small.en", "accelerator": "cpu"}, 200)
-	voiceInstalled(t, c, "small.en")
+	c.call("POST", "/api/voice/engine/stop", nil, 200)
 	c.get("/api/voice/engine", &status)
-	if status["language_mismatch"] != true {
-		t.Fatalf("missing mismatch: %+v", status)
+	if status["running"] != false {
+		t.Fatal(status)
 	}
-	c.call("POST", "/api/voice/ready", nil, 409)
-	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"language": "en"}}, 200)
-	c.call("POST", "/api/voice/ready", nil, 200)
-	c.get("/api/voice/engine", &status)
-	port = int(status["port"].(float64))
-	mu.Lock()
-	checkVoiceDownloads(t, downloads)
-	mu.Unlock()
 	c.call("DELETE", "/api/voice/engine", nil, 200)
-	voicePortStopped(t, port)
 	if _, err := os.Stat(filepath.Join(home, "voice")); !os.IsNotExist(err) {
-		t.Fatalf("managed files remain: %v", err)
+		t.Fatal(err)
 	}
 	c.get("/api/voice/engine", &status)
 	if status["installed"] != false || status["mode"] != "none" {
-		t.Fatalf("uninstall: %+v", status)
+		t.Fatal(status)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for name := range sizes {
+		if downloads[name] != 1 {
+			t.Errorf("downloads: %v", downloads)
+		}
 	}
 }
 
-func checkVoiceDownloads(t *testing.T, downloads map[string]int) {
+func checkPreview(t *testing.T, c *testConsole) {
 	t.Helper()
-	speaker := 0
-	for path, n := range downloads {
-		if (strings.Contains(path, "whisper-bin") || strings.Contains(path, "silero")) && n != 1 {
-			t.Errorf("re-downloaded %s %d times", path, n)
+	url := "ws" + strings.TrimPrefix(c.base, "http") + "/api/voice/preview"
+	dial := func(origin string) (*websocket.Conn, *http.Response, error) {
+		return websocket.Dial(t.Context(), url, &websocket.DialOptions{HTTPClient: c.client, HTTPHeader: http.Header{"Origin": {origin}}})
+	}
+	if _, resp, err := dial("https://elsewhere.invalid"); err == nil || resp == nil || resp.StatusCode != 403 {
+		t.Fatal("accepted a different origin")
+	}
+	ws, _, err := dial(c.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	for _, want := range []string{"테오라, Theora 2560", "테오라, Theora 5120"} {
+		if err := ws.Write(t.Context(), websocket.MessageBinary, make([]byte, 5120)); err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(path, "sherpa-onnx") {
-			speaker += n
+		kind, data, err := ws.Read(t.Context())
+		if err != nil || kind != websocket.MessageText || string(data) != want {
+			t.Fatalf("preview: %q, %v", data, err)
 		}
 	}
-	if speaker != 1 {
-		t.Errorf("the first installation brings the voice that reads, once: %v", downloads)
+	// Even if the socket is still open, a complete recording takes priority.
+	c.call("POST", "/api/voice/test", nil, 200)
+	_ = ws.Write(t.Context(), websocket.MessageBinary, make([]byte, 5120))
+	if _, data, err := ws.Read(t.Context()); err == nil {
+		t.Fatalf("stale preview: %q", data)
 	}
-}
-func voiceConsole(t *testing.T, home, profile, server string, memoryMiB int, recommended string) *testConsole {
-	t.Helper()
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
-		return startConsole(t, home, profile, server)
-	}
-	testdir.Write(t, filepath.Join(profile, "nvidia-smi.cmd"), "@echo NVIDIA GPU, "+strconv.Itoa(memoryMiB)+"\r\n")
-	c := startConsole(t, home, profile, server, "PATH="+profile+";"+os.Getenv("PATH"))
-	var status map[string]any
-	c.get("/api/voice/engine", &status)
-	if status["vram_mb"] != float64(memoryMiB) || status["has_cuda"] != true || status["recommended_model"] != recommended {
-		t.Fatalf("expected %s for %d MiB: %+v", recommended, memoryMiB, status)
-	}
-	return c
 }
 
-func voiceInstalled(t *testing.T, c *testConsole, model string) {
+func checkRecognition(t *testing.T, c *testConsole) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		var status map[string]any
-		c.get("/api/voice/engine", &status)
-		if status["installing"] != true {
-			if status["installed"] != true || status["model"] != model || status["error"] != "" {
-				t.Fatalf("install failed: %+v", status)
+	var wav bytes.Buffer
+	wav.WriteString("RIFF")
+	_ = binary.Write(&wav, binary.LittleEndian, uint32(36+16000))
+	wav.WriteString("WAVEfmt ")
+	_ = binary.Write(&wav, binary.LittleEndian, []uint32{16, 65537, 16000, 32000, 16<<16 | 2})
+	wav.WriteString("data")
+	_ = binary.Write(&wav, binary.LittleEndian, uint32(16000))
+	wav.Write(make([]byte, 16000))
+	for _, tc := range []struct{ code, word, want string }{{"ko-KR", "", "ko 테오라, Theora"}, {"ja", "", "ja テオラ, Theora"}, {"zh_TW", "", "zh-Hant Theora"}, {"en", "Hello", "en Hello"}, {"auto", "Hi", "auto Hi"}} {
+		c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"language": tc.code, "wake_word": tc.word}}, 200)
+		if got := string(c.call("POST", "/api/voice/transcribe", wav.Bytes(), 200)); !strings.Contains(got, tc.want+" 8000") {
+			t.Fatal(got)
+		}
+	}
+}
+
+func voiceInstalled(t *testing.T, c *testConsole) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var s struct {
+			Installing, Installed bool
+			Error                 string
+		}
+		c.get("/api/voice/engine", &s)
+		if !s.Installing {
+			if !s.Installed || s.Error != "" {
+				t.Fatalf("install: %+v", s)
 			}
 			return
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("managed install did not finish")
 }
-
-func voicePortStopped(t *testing.T, port int) {
-	t.Helper()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), time.Second)
-	if err == nil {
-		conn.Close()
-		t.Fatal("managed server still accepts requests")
-	}
-}
-
-func voiceForward(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	t.Helper()
-	req := r.Clone(r.Context())
-	req.RequestURI = ""
-	req.URL.Scheme, req.URL.Host = "http", r.Host
-	resp, err := http.DefaultTransport.RoundTrip(req)
-	if err != nil {
-		http.Error(w, err.Error(), 502)
-		return
-	}
-	defer resp.Body.Close()
-	for key, values := range resp.Header {
-		for _, value := range values {
-			w.Header().Add(key, value)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
-}
-
-func voiceServerArchive(t *testing.T, dir string) []byte {
-	t.Helper()
-	source := `package main
-import("net/http";"os";"strings")
-func main(){port,language:="",""; for i,a:=range os.Args {if i+1<len(os.Args){if a=="--port" {port=os.Args[i+1]};if a=="-l" {language=os.Args[i+1]}}}; http.HandleFunc("/",func(w http.ResponseWriter,r *http.Request){w.Header().Set("Content-Type","application/json");if strings.Contains(r.URL.Path,"transcriptions"){w.Write([]byte("{\"text\":\"managed speech "+language+"\"}"))}else{w.Write([]byte("{}"))}});http.ListenAndServe("127.0.0.1:"+port,nil)}
-`
-	src := filepath.Join(dir, "speech_fixture.go")
-	if err := os.WriteFile(src, []byte(source), 0600); err != nil {
-		t.Fatal(err)
-	}
-	name := "whisper-server"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	binary := filepath.Join(dir, name)
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, src)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build speech fixture: %v\n%s", err, out)
-	}
-	data, err := os.ReadFile(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return voiceArchive(t, name, data)
-}
-
-func voiceArchive(t *testing.T, name string, data []byte) []byte {
-	t.Helper()
-	if runtime.GOOS == "linux" {
-		return voiceTarArchive(t, name, data)
-	}
-	var buf bytes.Buffer
-	writer := zip.NewWriter(&buf)
-	h := &zip.FileHeader{Name: "release/bin/" + name, Method: zip.Deflate}
-	h.SetMode(0755)
-	f, err := writer.CreateHeader(h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.Write(data); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
-func voiceTarArchive(t *testing.T, name string, data []byte) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zipped := gzip.NewWriter(&buf)
-	writer := tar.NewWriter(zipped)
-	if err := writer.WriteHeader(&tar.Header{Name: "release/bin/" + name, Mode: 0755, Size: int64(len(data))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writer.Write(data); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := zipped.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 func TestVoiceManagedInstallCancellationAndArchiveSafety(t *testing.T) {
 	t.Parallel()
+	if err := buildRecognizer(); err != nil {
+		t.Fatal(err)
+	}
 	home, profile := testdir.Home(t)
+	old := filepath.Join(home, "voice", "models", "ggml-large-v3-turbo.bin")
+	testdir.Write(t, old, "old model")
 	started := make(chan struct{}, 1)
 	var mu sync.Mutex
 	response := "blocked"
-	archive := voiceUnsafeArchive(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		mode := response
@@ -280,17 +213,18 @@ func TestVoiceManagedInstallCancellationAndArchiveSafety(t *testing.T) {
 			}
 			<-r.Context().Done()
 		case "redirect":
-			if r.Host != "github.com" {
+			if r.Host != "huggingface.co" {
 				t.Error("followed an insecure download redirect")
 			}
 			http.Redirect(w, r, "http://cdn.example.test/engine?token=private", http.StatusFound)
 		case "archive":
-			w.Write(archive)
+			w.Write([]byte("bad gzip"))
 		}
 	}))
 	defer server.Close()
 	c := startConsole(t, home, profile, server.URL)
-	install := map[string]string{"model": "small.en", "accelerator": "cpu"}
+	install := map[string]string{}
+	c.call("PUT", "/api/settings/console", map[string]any{"voice": map[string]string{"speaker": "device"}}, 200)
 	c.call("POST", "/api/voice/engine/install", install, 200)
 	select {
 	case <-started:
@@ -328,30 +262,11 @@ func TestVoiceManagedInstallCancellationAndArchiveSafety(t *testing.T) {
 		}
 		voiceNoInstallTemp(t, home)
 	}
-	if _, err := os.Stat(filepath.Join(home, "escaped.dll")); !os.IsNotExist(err) {
-		t.Fatalf("archive escaped: %v", err)
+	if b, err := os.ReadFile(old); err != nil || string(b) != "old model" {
+		t.Fatalf("lost previous model: %v", err)
 	}
 	c.call("DELETE", "/api/voice/engine", nil, 200)
 }
-
-func voiceUnsafeArchive(t *testing.T) []byte {
-	t.Helper()
-	if runtime.GOOS == "linux" {
-		return voiceTarArchive(t, "../../../../escaped.so", []byte("bad"))
-	}
-	var buf bytes.Buffer
-	writer := zip.NewWriter(&buf)
-	f, err := writer.Create("../../escaped.dll")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Write([]byte("bad"))
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
 func voiceNoInstallTemp(t *testing.T, home string) {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(home, "voice", "tmp"))

@@ -125,7 +125,7 @@ func (p *speakerProcess) explain(err error) error {
 }
 
 // end waits a little for the process to end by itself, which tells more of why it does.
-func (p *speakerProcess) end() {
+func (p *child) end() {
 	select {
 	case <-p.done:
 	case <-time.After(3 * time.Second):

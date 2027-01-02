@@ -14,6 +14,8 @@ TEST_PACKAGES = {"cmd/theora", "core/conversation", "core/permission", "core/san
 def checks(path):
     if path in {".github/workflows/installer.yml", ".github/workflows/build-installer.yml"}:
         return {"installer"}
+    if path in {"installer/build-asr.mjs", "installer/recognize.rs"}:
+        return {"installer", "asr", "linux", "build", "./..."}
     installer = path.startswith("installer/windows/")
     # Go sees new packages even outside the current source directories.
     if not path.endswith(".go"):
