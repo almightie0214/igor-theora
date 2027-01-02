@@ -118,7 +118,7 @@ function ServerForm({f, set, test}: {f: Form; set: (f: Form) => void; test: () =
       ? <label className="s-field">env<textarea spellCheck={false} placeholder={say('키=값')} value={f.env} onChange={e => changeConnection({env: e.target.value})}/></label>
       : <label className="s-field">{say('토큰#인증')}<input type="password" autoComplete="off" value={f.token} data-autofocus={f.asked || undefined} placeholder={github ? 'github_pat_…' : undefined} onChange={e => changeConnection({token: e.target.value})}/></label>}</div>
     {f.kind === 'url' && (f.needs || github) && f.token !== mask && <p className="hint">{say('이 서버는 로그인 단추를 쓸 수 없습니다. 토큰을 만들어 넣으세요.')}
-      {github && <> {say('이 저장소의 내용과 PR에 읽기와 쓰기, 검사에 읽기 권한이 필요합니다.')} <button type="button" className="lnk" onClick={() => openOutside(github + '/settings/personal-access-tokens/new')}>{say('GitHub에서 토큰 만들기')}</button></>}</p>}
+      {github && <> {say('이 저장소의 내용과 PR에 읽기와 쓰기, 검사에 읽기 권한이 필요합니다. 실행 현황을 보려면 Actions 읽기 권한도 필요합니다.')} <button type="button" className="lnk" onClick={() => openOutside(github + '/settings/personal-access-tokens/new')}>{say('GitHub에서 토큰 만들기')}</button></>}</p>}
     <div className="swrow"><span id="mcp-ext">{say('결과를 웹 읽기 모델을 거쳐 받기')}</span>
       <button type="button" className="sw" role="switch" aria-checked={f.ext} aria-labelledby="mcp-ext" onClick={() => set({...f, ext: !f.ext})}/></div>
     <div className="trow"><button type="button" className="btn" disabled={f.testing} onClick={test}>

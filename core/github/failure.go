@@ -18,12 +18,13 @@ type Failure struct {
 
 // What a Failure is because of.
 const (
-	NoToken  = "token"   // GitHub does not take the token, or there is none
-	NoAccess = "access"  // the token does not reach the repository or what is asked of it
-	Limited  = "limit"   // too many calls
-	Offline  = "offline" // no answer came
-	Moved    = "moved"   // the pull request has other commits than the person saw
-	Refused  = "refused" // GitHub does not do it; only its words tell why
+	NoToken     = "token"       // GitHub does not take the token, or there is none
+	NoAccess    = "access"      // the token does not reach the repository or what is asked of it
+	Limited     = "limit"       // too many calls
+	Offline     = "offline"     // no answer came
+	Moved       = "moved"       // the pull request has other commits than the person saw
+	Refused     = "refused"     // GitHub does not do it; only its words tell why
+	Unavailable = "unavailable" // the GitHub server that is on does not offer the tool
 )
 
 func (f *Failure) Error() string { return "GitHub: " + f.Why + ": " + f.Said }
@@ -67,4 +68,4 @@ func Refusal(said string, now time.Time) *Failure {
 }
 
 // Reads tells whether a tool changes nothing at GitHub.
-func Reads(tool string) bool { return tool == listPulls || tool == readPull }
+func Reads(tool string) bool { return tool == listPulls || tool == readPull || tool == actionsList }

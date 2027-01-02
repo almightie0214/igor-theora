@@ -16,6 +16,7 @@ import (
 // pullRequestRoutes are what a person sees and does of the pull request of a folder's branch.
 func (a *consoleAPI) pullRequestRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/pull-request", a.jsonHandler(a.pullRequest))
+	mux.HandleFunc("GET /api/projects/github", a.jsonHandler(a.gitHubOverview))
 	mux.HandleFunc("POST /api/projects/pull-request", a.jsonHandler(a.writePull(createPull)))
 	mux.HandleFunc("POST /api/projects/pull-request/finish", a.jsonHandler(a.writePull(finishPull)))
 	mux.HandleFunc("POST /api/projects/pull-request/merge", a.jsonHandler(a.writePull(mergePull)))

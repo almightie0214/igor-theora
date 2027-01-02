@@ -27,6 +27,7 @@ type gitHub struct {
 	limitedKey string
 	pulls      map[string]*pullRead
 	lists      map[string]*pullList // by place
+	repos      map[string]*repoRead // by place, for the GitHub screen
 }
 
 // gitHubServer is a connection. It ends some time after its last call, when a call finds it broken, and as soon as the
@@ -66,8 +67,9 @@ func (a *consoleAPI) gitHubNamed(host string) (string, config.MCPServer, bool) {
 // hosted is a repository at a GitHub, such as github.com.
 type hosted struct {
 	github.Repository
-	host   string
-	server string // tells the server that is on for that GitHub from any other, empty without one
+	host    string
+	server  string // tells the server that is on for that GitHub from any other, empty without one
+	actions bool   // false for an address restricted to pull requests or the default toolset
 }
 
 // hostedAt gives the one at a place such as github.com/almond-lab/demo-kit, nil where no GitHub is.
@@ -79,6 +81,8 @@ func (a *consoleAPI) hostedAt(place string) *hosted {
 	h := hosted{Repository: github.Repository{Owner: parts[1], Name: parts[2]}, host: strings.ToLower(parts[0])}
 	if _, server, ok := a.gitHubNamed(h.host); ok {
 		h.server = server.Key()
+		only := toolset.FindStringSubmatch(server.URL)
+		h.actions = only == nil || only[1] == "all"
 	} else if h.host != "github.com" && !strings.HasSuffix(h.host, ".ghe.com") {
 		return nil
 	}
@@ -163,7 +167,12 @@ func (a *consoleAPI) openGitHub(name string, server config.MCPServer) *gitHubSer
 			s.err = a.conversations.WaitForFolders(life)
 		}
 		if s.err == nil {
-			s.calls, s.err = a.mcpHost().Open(life, name, server)
+			// Actions is not a default toolset. Leave explicitly scoped addresses alone.
+			sets := ""
+			if server.URL != "" && !toolset.MatchString(server.URL) {
+				sets = "pull_requests,actions"
+			}
+			s.calls, s.err = a.mcpHost().Open(life, name, server, sets)
 		}
 		close(s.ready)
 		if s.err != nil {

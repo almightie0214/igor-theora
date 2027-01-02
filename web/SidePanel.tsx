@@ -10,6 +10,7 @@ import type { PanelComment } from './Code'
 import { living, type View } from './conversation'
 import type { Detail } from './detail'
 import { FileView } from './FileView'
+import { GitHub } from './GitHub'
 import { Loading } from './Loading'
 import { NewTab } from './NewTab'
 import { OwnPage } from './OwnPage'
@@ -75,6 +76,7 @@ export function SidePanel({around, view, tasks, front, low = false, detail, deta
       case 'web': return front.own ? <OwnPage conversation={front.conversation} id={front.own} address={front.url} phone={phone} shown={around.visible && !around.now && !around.zen && !card} low={low} navigate={navigate} attach={attach}/>
         : view && <PageView view={view} id={front.page} address={front.url} item={front.path} pages={pages} phone={phone} visible={around.visible && !card} low={low} put={put} navigate={navigate} add={addComment} attach={attach}/>
       case 'pr': return view && <PullRequest view={view} archive={archiveChat}/>
+      case 'github': return view && around.visible && !around.now && !around.zen && !card && <GitHub key={view.folder} view={view}/>
       case 'time': return <div className="pbody"><Times address={conversationEndpoint(front.conversation) + '/spans'} version={view?.status ?? ''}/></div>
       case 'side': return view && <SideQuestion home={view} id={front.chat} around={around} models={models} add={addComment}/>
       case 'todos': return <Todos id={front.conversation} items={view?.todos || []} refresh={refresh} jump={jumpToWord}/>

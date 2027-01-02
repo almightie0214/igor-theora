@@ -21,8 +21,10 @@ type fakeGitHub struct {
 	sync.Mutex
 	command []string // starts it
 	calls   []string
+	listed  map[string]any // arguments of list_pull_requests
 	wrote   map[string]any // by the last call that changes something
 	// says is what each tool, or method of the tool that reads a pull request, answers with. A string is why it refuses.
+	// For actions_list, actions:<status> answers for a status filter and the method answers for the rest.
 	says map[string]any
 }
 
@@ -35,9 +37,16 @@ func newGitHub(t *testing.T, home, profile string) *fakeGitHub {
 		g.calls = append(g.calls, tool)
 		if !github.Reads(tool) {
 			g.wrote = args
+		} else if tool == "list_pull_requests" {
+			g.listed = args
 		}
 		if method, ok := args["method"].(string); ok {
 			tool = method
+			if filter, ok := args["workflow_runs_filter"].(map[string]any); ok && method == "list_workflow_runs" && args["branch"] == nil && filter["branch"] == nil {
+				if status, ok := filter["status"].(string); ok && g.says["actions:"+status] != nil {
+					tool = "actions:" + status
+				}
+			}
 		}
 		if why, ok := g.says[tool].(string); ok {
 			return why, true

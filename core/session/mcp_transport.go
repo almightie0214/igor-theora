@@ -90,12 +90,15 @@ func (r mcpReader) Read(b []byte) (int, error) {
 }
 
 type mcpHTTP struct {
-	token string
-	watch *mcpWatch
+	token, toolsets string
+	watch           *mcpWatch
 }
 
 func (h mcpHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
+	if h.toolsets != "" {
+		req.Header.Set("X-MCP-Toolsets", h.toolsets)
+	}
 	if h.token != "" {
 		req.Header.Set("Authorization", "Bearer "+h.token)
 	}
@@ -113,7 +116,7 @@ func (h mcpHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
 func (c *mcpServer) transport(server config.MCPServer, e Executor) (mcp.Transport, error) {
 	if server.URL != "" {
 		client := &http.Client{
-			Transport:     mcpHTTP{server.Token, &c.watch},
+			Transport:     mcpHTTP{server.Token, c.toolsets, &c.watch},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 		// FormatOutput needs the entire result before it can archive the original.

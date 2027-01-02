@@ -64,6 +64,7 @@ export function NewTab({view, changed, tasks, shells, pages: open, live, asking,
     <h4>{say('열기')}</h4>
     {row('files')}
     {row('changes', !!changed?.files && <><Lines changed={changed}/>{' · '}{say('파일 {n}개', {n: changed.files})}</>)}
+    {row('github')}
     <div className="nduo">{row('newTerminal', kinds.find(k => k.id === (kind || kinds[0].id))?.name, say('터미널'))}
       {kinds.length > 0 && <IconButton name="down" label={say('셸 고르기')} aria-haspopup="menu" onClick={e => void choose(e.currentTarget)}/>}</div>
     {row('browser')}
