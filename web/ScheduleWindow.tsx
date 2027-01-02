@@ -3,7 +3,7 @@ import { Dialog } from '@astryxdesign/core/Dialog'
 import { errorText, projectName, request, type Project } from './api'
 import { asTarget, chatModels, isHeld, offered, useChatModels, type Target } from './ChatModel'
 import { IconButton } from './icons'
-import { modelLabel } from './models'
+import { targetLabel } from './models'
 import { dayName, intervals, inWords, readsOnly, thenNext, week, type Every, type Schedule } from './schedule'
 import { Specified } from './ScheduleCard'
 import { say } from './text'
@@ -22,9 +22,9 @@ function Models({models, value, set}: {models: UsedModel[]; value?: Target; set:
   return <div className="s-field"><label htmlFor="schedule-model">{say('모델#하나')}</label><div>
     <select id="schedule-model" value={value && key(value)} onChange={e => set(asTarget(groups.flatMap(g => g.models).find(m => key(m) === e.target.value)!, value?.effort))}>
       {/* An earlier version is not among them, and what has it keeps it. */}
-      {value && !groups.some(g => g.models.some(m => key(m) === key(value))) && <option value={key(value)}>{modelLabel(value.model)}</option>}
-      {groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(m => <option key={key(m)} value={key(m)} disabled={!isHeld(m)}>{modelLabel(m.model)}{!isHeld(m) && ' · ' + say('읽기만 하게 할 수 없음')}</option>)}</optgroup>)}</select>
-    {value && efforts.length > 1 && <select className="s-quiet" aria-label={say('{name} 추론 수준', {name: modelLabel(value.model)})} value={value.effort} onChange={e => set({...value, effort: e.target.value})}>
+      {value && !groups.some(g => g.models.some(m => key(m) === key(value))) && <option value={key(value)}>{targetLabel(value)}</option>}
+      {groups.map(g => <optgroup key={g.id} label={g.name}>{g.models.map(m => <option key={key(m)} value={key(m)} disabled={!isHeld(m)}>{targetLabel(m)}{!isHeld(m) && ' · ' + say('읽기만 하게 할 수 없음')}</option>)}</optgroup>)}</select>
+    {value && efforts.length > 1 && <select className="s-quiet" aria-label={say('{name} 추론 수준', {name: targetLabel(value)})} value={value.effort} onChange={e => set({...value, effort: e.target.value})}>
       {efforts.map(e => <option key={e} value={e}>{e || say('기본')}</option>)}</select>}</div></div>
 }
 

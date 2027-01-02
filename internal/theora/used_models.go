@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -20,6 +21,8 @@ type usedModel struct {
 	Isolation     string `json:"isolation"`
 	ContextWindow int    `json:"context_window,omitzero"`
 	Endpoint      string `json:"endpoint,omitempty"`
+	// Host distinguishes custom API servers without publishing any path in the model list.
+	Host string `json:"host,omitempty"`
 	// Efforts is null when neither the list nor a measurement says; [] when the model takes none.
 	Efforts []string `json:"efforts"`
 	Tiers   []string `json:"service_tiers,omitempty"`
@@ -303,6 +306,12 @@ func (a *consoleAPI) usedProviders(ctx context.Context, c *usedCatalog, mode loo
 
 func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) {
 	id, endpoint := p.ID, p.EndpointKey()
+	var host string
+	if p.BaseURL != "" {
+		if u, err := url.Parse(p.BaseURL); err == nil {
+			host = u.Host
+		}
+	}
 	if snapshot.Problem != nil {
 		c.Problems[id] = errorText(snapshot.Problem)
 	}
@@ -316,7 +325,7 @@ func (c *usedCatalog) note(p codex.Provider, snapshot provider.CatalogSnapshot) 
 		if !p.SupportsServiceTier() {
 			info.ServiceTiers = nil
 		}
-		c.Models = append(c.Models, usedModel{ModelName: name, connection: connectionOf(p), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint,
+		c.Models = append(c.Models, usedModel{ModelName: name, connection: connectionOf(p), Isolation: p.Isolation(), ContextWindow: info.Window, Endpoint: endpoint, Host: host,
 			Efforts: info.Efforts, Tiers: info.ServiceTiers, Roles: roles, JudgeOnly: p.JudgeOnly, Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), info: info, usable: provider.Usable(p, info)})
 	}
 }

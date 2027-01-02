@@ -6,7 +6,7 @@ import { connectionOf } from './connection'
 import { BalanceDialog, balanceConnection } from './ConsoleLogins'
 import { customProvidersPath, endpointKind, endpointPlace, ownName, type CustomEndpoint } from './CustomProviders'
 import { Icon, IconButton } from './icons'
-import { modelLabel, sameModel } from './models'
+import { sameModel, targetLabel } from './models'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
 import { rolesPath, type RoleSettings, type Targets } from './roles'
@@ -98,9 +98,12 @@ function Written({version,go}: {version:number; go:(address:string)=>void}) {
   if (now?.unsettled) return <p className="banner err" role="alert">{now.unsettled}</p>
   const added = new Map<string,string[]>()
   for (const role of first && now?.auto || []) for (const t of now!.roles[role])
-    if (!first![role].some(had => sameModel(had,t))) added.set(t.model,[...added.get(t.model) ?? [],roleName(role)])
+    if (!first![role].some(had => sameModel(had,t))) {
+      const name = targetLabel(t)
+      added.set(name,[...added.get(name) ?? [],roleName(role)])
+    }
   if (!added.size) return null
-  return <p className="s-note" role="status">{say('역할마다 쓸 모델을 적어 두었습니다: {models}', {models: [...added].map(([model,roles]) => modelLabel(model)+' ('+roles.join(' · ')+')').join(', ')})}{' '}
+  return <p className="s-note" role="status">{say('역할마다 쓸 모델을 적어 두었습니다: {models}', {models: [...added].map(([model,roles]) => model+' ('+roles.join(' · ')+')').join(', ')})}{' '}
     <button type="button" className="s-text" onClick={() => go('/settings/models')}>{say('모델 설정')}</button></p>
 }
 

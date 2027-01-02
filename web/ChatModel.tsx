@@ -4,13 +4,13 @@ import { accountName, type AccountList } from './api'
 import type { Conversation } from './conversation'
 import { Icon, IconButton } from './icons'
 import { hidden, useLook } from './look'
-import { modelLabel, shortWindow } from './models'
+import { modelLabel, serverName, shortWindow, targetLabel } from './models'
 import { Pick } from './Pick'
 import { priceWords } from './Prices'
 import { until, useNow, type QuotaWindow } from './Quota'
 import { ChoiceList, SearchList, type Found } from './SearchList'
 import { showTip } from './Tips'
-import { byCompany, checkUsedModels, companyOf, useUsedModels, waysTo, type CompanyModel, type UsedModel } from './UsedModels'
+import { byCompany, checkUsedModels, companyOf, groupLabel, useUsedModels, waysTo, type CompanyModel, type UsedModel } from './UsedModels'
 import { say } from './text'
 
 export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
@@ -72,7 +72,7 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   const known = current?.efforts ?? []
   const target = (m: UsedModel) => asTarget(m, value?.effort)
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
-    id: place + key(m), name: modelLabel(m.model), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
+    id: place + key(m), name: modelLabel(m.model), detail: place && serverName(m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
     title: [key(m), waysTo(same).join(', '), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
     off: reads && !isHeld(m) ? whyLoose(m) : undefined,
     run: () => save(target(m)),
@@ -138,11 +138,15 @@ function CompanyLimits({company, now}: {company: Company; now: number}) {
 
 const noLimits: Limits = new Map()
 /** The models by company, with what is left of each company's limits beside its name. */
-export function ModelList({groups: companies, recent, head = say('최근'), limits = noLimits}: {groups: {id: string; name: string; rows: Found[]}[]; /** These stand first, under their head. */ recent: Found[]; head?: string; limits?: Limits}) {
+export function ModelList({groups: companies, recent, head = say('최근'), limits = noLimits}: {groups: {id: string; name: string; host?: string; rows: Found[]}[]; /** These stand first, under their head. */ recent: Found[]; head?: string; limits?: Limits}) {
   const [query, setQuery] = useState('')
   const now = useNow()
   const needle = query.trim().toLowerCase()
-  const groups = companies.map(g => ({...g, rows: g.rows.filter(r => (g.name + '\n' + r.name + '\n' + r.id).toLowerCase().includes(needle))}))
+  useLook()
+  const groups = companies.map(g => {
+    const name = groupLabel(g.name, g.host)
+    return {...g, name, rows: g.rows.filter(r => (name + '\n' + r.name + '\n' + r.id).toLowerCase().includes(needle))}
+  })
   const rows = [
     ...(needle ? [] : recent).map((r, i) => i ? r : {...r, head: <div className="pick-group">{head}</div>}),
     // The one in use is marked where it comes first.
@@ -171,7 +175,7 @@ export function ChatModel({value: chosen, models, conversations, accounts, disab
   useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort')), compare: !disabled && compare})
   useOffers(() => disabled ? [] : groups.flatMap(g => g.rows.map((r): Found => ({...r, id: 'model:' + r.id, icon: 'cube', name: say('모델: {name}', {name: r.name}), side: g.name, on: undefined}))))
   return <>
-    <Pick label={say('대화 모델')} value={value ? modelLabel(value.model) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
+    <Pick label={say('대화 모델')} value={value ? targetLabel(value) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
       <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/>
       {compare && <div className="pick-foot"><button type="button" className="pick-row" onClick={() => {setOpen(''); compare()}}><Icon name="cols"/><span className="ell">{say('여러 모델로 비교…')}</span></button></div>}</Pick>
     {!!warning.length && <button type="button" className="limdot" aria-label={warning.join(', ')} title={warning.join('\n')}

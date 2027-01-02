@@ -46,7 +46,7 @@ it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부
   sendEvent('settings',{})
   await vi.waitFor(async () => {expect(names(await options('대화 모델'))).toEqual(['quiet'])})
   pickRows()[0].click()
-  await button('대화 모델: quiet')
+  await button('대화 모델: local · quiet')
   expect(document.querySelector('button[aria-label^="추론 수준"]')).toBeNull()
   await vi.waitFor(async () => expect((await button('보내기')).getAttribute('aria-disabled')).not.toBe('true'))
   reply('/api/models/used',list([choices[0]]))
@@ -57,6 +57,50 @@ it('대화에서는 컨텍스트를 아는 사용 모델을 최근에 쓴 것부
   await open(conversation({model:{provider:'hive',model:'winter',effort:'high'}}))
   await button('추론 수준: high')
   expect(names(await options('추론 수준'))).toEqual(candidates)
+})
+
+it('같은 모델을 대화와 작업 모델에서 서로 다른 서버로 골라 쓴다', async () => {
+  const pc = {provider:'custom:desk',model:'spring',effort:'',endpoint:'desk-api'}
+  const gpu = {...pc,provider:'custom:gpu',endpoint:'gpu-api'}
+  const models = [pc,gpu].map((t,i) => ({...t, group:t.provider, group_name:i ? 'gpu' : 'desk', host:i ? '192.168.1.12:1234' : 'localhost:1234', used:true, context_window:32768, efforts:[]}))
+  reply('/api/models/used',list(models))
+  reply('/api/models',models)
+  reply('/api/accounts',{providers:models.map(m => ({id:m.provider, name:m.group_name, group:m.group, group_name:m.group_name})), accounts:[]})
+  const saves:unknown[] = []
+  reply('/api/conversations/spring/model',(req:RequestInit) => {saves.push(JSON.parse(String(req.body))); return Response.json({})})
+  conversation({id:'other',model:gpu})
+  await open(conversation({model:pc}))
+  await button('대화 모델: desk · spring')
+  const recent = (await options('대화 모델')).slice(0,2)
+  expect(recent.map(row => row.querySelector('small')?.textContent)).toEqual(['desk','gpu'])
+  await element('.pick-group','gpu · 192.168.1.12:1234')
+  localStorage.setItem('theora.look','{"hide":true}')
+  window.dispatchEvent(new StorageEvent('storage',{key:'theora.look'}))
+  await element('.pick-group','gpu · ••••')
+  expect(document.querySelector('.pick-list')?.textContent).not.toContain('192.168.1.12')
+  localStorage.removeItem('theora.look')
+  window.dispatchEvent(new StorageEvent('storage',{key:'theora.look'}))
+  write(await element('.pick-pop input') as HTMLInputElement,'192.168.1.12')
+  await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring']))
+  pickRows()[0].click()
+  await vi.waitFor(() => expect(saves).toEqual([gpu]))
+
+  let roles = {orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}
+  reply('/api/settings/roles',(req:RequestInit) => {
+    if (req.method === 'PUT') roles = {...roles,...JSON.parse(String(req.body)).roles}
+    return Response.json({roles})
+  })
+  await open('/settings/models')
+  await openRole('작업 모델')
+  ;(await button('작업 모델 추가')).click()
+  await element('.pick-group','desk · localhost:1234')
+  write(await element('.pick-pop input') as HTMLInputElement,'localhost')
+  await vi.waitFor(() => expect(names(pickRows())).toEqual(['spring']))
+  pickRows()[0].click()
+  await vi.waitFor(() => expect(roles.implementer).toEqual([{provider:pc.provider,model:pc.model,effort:''}]))
+  await element('.model-pick b','desk · spring')
+  ;(await button('뒤로')).click()
+  await element('.s-open','desk · spring')
 })
 
 it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와 Claude Code의 theora-srt를 구분한다', async () => {

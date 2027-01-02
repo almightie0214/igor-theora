@@ -6,6 +6,7 @@ import { readPreference, savePreference } from './layout'
 import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import { matches, modelLabel, shortWindow } from './models'
+import { hidden, useLook } from './look'
 import type { Price } from './Prices'
 import { Setting } from './Setting'
 import { say } from './text'
@@ -20,7 +21,7 @@ export type UsedModel = Connection & {
   // The company whose accounts all try the model in one order; via is how those that answer it are reached.
   /** What the person wrote down for it. */
   price?: Price
-  group?: string; group_name?: string; via?: Connection[]
+  group?: string; group_name?: string; host?: string; via?: Connection[]
 }
 export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
 
@@ -30,10 +31,10 @@ export const companyOf = (m: UsedModel) => m.group || m.provider
 
 /** Groups models by company, each model once; prefer picks which connection's row stands for a model. */
 export function byCompany(models: UsedModel[], prefer?: (m: UsedModel) => boolean) {
-  const groups: {id: string; name: string; models: CompanyModel[]}[] = []
+  const groups: {id: string; name: string; host?: string; models: CompanyModel[]}[] = []
   for (const m of models) {
     let group = groups.find(g => g.id === companyOf(m))
-    if (!group) groups.push(group = {id: companyOf(m), name: m.group_name || m.provider, models: []})
+    if (!group) groups.push(group = {id: companyOf(m), name: m.group_name || m.provider, host: m.host, models: []})
     const entry = group.models.find(e => e.model.model === m.model)
     if (!entry) group.models.push({model: m, same: [m]})
     else {
@@ -43,6 +44,8 @@ export function byCompany(models: UsedModel[], prefer?: (m: UsedModel) => boolea
   }
   return groups
 }
+
+export const groupLabel = (name: string, host?: string) => host ? name + ' · ' + hidden(host) : name
 
 /** How the accounts that answer a company's model are reached. A CLI judges nothing. */
 export const waysTo = (same: UsedModel[], judges = false) => connections(same.flatMap(m => m.via ?? [m]).filter(way => !judges || way.transport !== 'cli'))
@@ -158,8 +161,9 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
     savePreference(foldedKey, [...next].join('\n'))
   }
   // Models list under their company; a company with several connections names each row's.
-  const groups = companies.map(({id, models: all}) => {
-    const groupName = all[0].model.group_name || name(id)
+  useLook()
+  const groups = companies.map(({id, host, models: all}) => {
+    const groupName = groupLabel(all[0].model.group_name || name(id), host)
     const found = all.filter(e => !needle || matches(e.model, needle) || groupName.toLowerCase().includes(needle))
       .toSorted((a, b) => rank.current.get(entryKey(a))! - rank.current.get(entryKey(b))!)
     const latest = all.filter(e => !earlier.current.has(entryKey(e))), aside = needle ? [] : found.filter(e => !latest.includes(e))

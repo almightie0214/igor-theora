@@ -13,7 +13,7 @@ import { DraftArea } from './DraftArea'
 import { CopyButton, Icon, IconButton } from './icons'
 import { Loading } from './Loading'
 import { Markdown } from './Markdown'
-import { modelLabel } from './models'
+import { targetLabel } from './models'
 import { Leads } from './open'
 import { readPage, settle } from './page'
 import { Permission } from './Permission'
@@ -75,7 +75,7 @@ function Box({text, comments, change, ask, stop, model, pick, chosen, note, arou
     if (e.key === 'Escape') { e.preventDefault(); stop?.() }
     else if (e.key === 'Enter' && !e.altKey && !touch() && (send === 'enter' ? !e.shiftKey : e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!stop) ask() }
   }
-  const name = model ? modelLabel(model.model) : say('모델 고르기')
+  const name = model ? targetLabel(model) : say('모델 고르기')
   return <div className="side-box">
     {comments.length > 0 && <div className="cchips">{comments.map((c, i) => <span className="cchip" key={i}><span className="go" title={firstWords(commentWords(c))}><Icon name="quote"/><b>{commentLine(c)}</b><span>· {oneLine(c.text || c.quote)}</span></span>
       <IconButton name="close" label={say('댓글 빼기')} disabled={busy} onClick={() => change({comments: comments.filter(other => other !== c)})}/></span>)}</div>}

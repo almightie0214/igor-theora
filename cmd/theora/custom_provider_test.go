@@ -108,6 +108,9 @@ func TestCustomProviderCatalogScope(t *testing.T) {
 				if count > 0 && (got.Models[0].Model != "old-chat" || !slices.Equal(got.Models[0].Efforts, []string{"high"}) || !bytes.Contains(data, []byte(`"context_window":65536`))) {
 					t.Fatalf("missing catalog metadata: %s", data)
 				}
+				if count > 0 && (!bytes.Contains(data, []byte(`"host":"localhost:8081"`)) || bytes.Contains(data, []byte("/a/v1"))) {
+					t.Fatalf("expected only the server host and port: %s", data)
+				}
 			}
 			refresh(1)
 			unavailable.Store(true)

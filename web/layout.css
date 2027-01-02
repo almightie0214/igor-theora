@@ -160,7 +160,7 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 .pick-list:focus { outline: 0 }
 .pick-foot { padding: 4px; border-top: 1px solid var(--line) }
 .pick-foot .pick-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left }
-.pick-group { padding: 10px 8px 3px; font-size: .75rem; font-weight: 600; color: var(--soft) }
+.pick-group { padding: 10px 8px 3px; font-size: .75rem; font-weight: 600; color: var(--soft); overflow-wrap: anywhere }
 .pick-group:first-child { padding-top: 6px }
 .pick-none { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
 .find-note { margin: 0; padding: 10px 14px 0; font-size: .8125rem; color: var(--muted) }

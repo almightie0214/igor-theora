@@ -9,7 +9,7 @@ import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { connectionOf } from './connection'
 import { byCompany, checkUsedModels, UsedModels, useUsedModels, waysTo, type UsedModel } from './UsedModels'
 import { ModelList } from './ChatModel'
-import { modelLabel, providerWindow, sameModel, shortWindow, type Model, type Target } from './models'
+import { modelLabel, providerWindow, sameModel, serverName, shortWindow, targetLabel, type Model, type Target } from './models'
 import { renew, renewal } from './NewModels'
 import { roles, rolesPath, type Newer, type Role, type RoleSettings, type Targets } from './roles'
 import './models.css'
@@ -128,7 +128,7 @@ function RolePick({role, label, used, failure, targets, original, choose, childr
 /** What the line of a role says of its models: the first, and how many come after it. */
 function short(targets: Target[]): string {
   if (!targets.length) return say('비어 있음')
-  const first = modelLabel(targets[0].model)
+  const first = targetLabel(targets[0])
   return targets.length > 1 ? say('{name} 외 {n}개', {name: first, n: targets.length - 1}) : first
 }
 
@@ -165,6 +165,7 @@ function ModelGroup({role, targets, auto, go, providers, models, used, usedFailu
       const provider = providers.find(p => p.id === t.provider)
       // Every account of the company tries the model, so the row tells of all that can answer it.
       const own = used?.find(m => sameModel(m,t)), ways = own ? waysTo([own],role === 'judge') : provider ? [connectionOf(provider)] : []
+      const company = serverName(t.provider) ? '' : provider?.group_name || provider?.name || t.provider
       const size = t.context_window || providerWindow(model)
       const problem = role === 'judge' && problems?.[t.provider+'/'+t.model] || skipped?.[t.provider+'/'+t.model]
       const prefix = say('{label} {n}번째', {label, n: i+1}) + ' '
@@ -173,7 +174,7 @@ function ModelGroup({role, targets, auto, go, providers, models, used, usedFailu
       }
       const tiers = model?.service_tiers?.filter(v => v && v !== 'default') ?? []
       const fast = t.service_tier === 'priority'
-      const sizeLabel = say('{name} 컨텍스트 크기 지정', {name: modelLabel(t.model)})
+      const sizeLabel = say('{name} 컨텍스트 크기 지정', {name: targetLabel(t)})
       // Every row has the same cells, empty where a model takes no such setting, so the columns line up.
       return <Fragment key={JSON.stringify([t.provider,t.model])}><div className="s-row model-row" data-order-row>
         <OrderHandle label={prefix+say('순서 변경')} index={i} count={targets.length} move={move}/><span className="model-order">{i+1}</span>
@@ -181,7 +182,7 @@ function ModelGroup({role, targets, auto, go, providers, models, used, usedFailu
           label={prefix+say('우선 처리')} title={fast ? say('우선 처리 · 누르면 기본') : say('기본 · 누르면 우선 처리')}
           onClick={() => update({service_tier:fast ? undefined : 'priority'})}/> : <span/>}
         <RolePick {...pick} original={t} choose={m => choose(m,t)}>{trigger => <button className="model-pick" title={(provider?.name || t.provider)+' · '+say('{name} 모델 바꾸기', {name: t.model})} {...trigger}>
-          <b>{modelLabel(t.model)}</b><span>{[provider?.group_name || provider?.name || t.provider,...ways.length ? [ways.join(', ')] : []].join(' · ')}</span></button>}</RolePick>
+          <b>{targetLabel(t)}</b><span>{[company, ways.join(', ')].filter(Boolean).join(' · ')}</span></button>}</RolePick>
         <span className="model-effort-cell">{!provider?.judge_only && (!model?.efforts ? <EffortField optional={provider?.transport === 'cli' || t.provider.startsWith('custom:')} name={prefix+'effort'} value={t.effort} save={effort => update({effort})}/> :
           !!model.efforts.length && <InlineSelect name={prefix+'effort'} value={t.effort} options={model.efforts} save={effort => update({effort})}/>)}</span>
         {size ? <button className={'model-window'+(t.context_window ? ' is-set' : '')} aria-label={sizeLabel} onClick={() => resize(t)}
@@ -203,7 +204,7 @@ function ContextDialog({target, model, close, save}: {
   const digits = value.replace(/[,\s_]/g,'')
   const size = Number(digits)
   const valid = /^\d+$/.test(digits) && Number.isSafeInteger(size) && size > 0
-  return <SettingsDialog title={say('{name} 컨텍스트 크기', {name: modelLabel(target.model)})} close={close} footer={<>
+  return <SettingsDialog title={say('{name} 컨텍스트 크기', {name: targetLabel(target)})} close={close} footer={<>
     <button className="s-text" onClick={() => save()}>{say('provider 값으로')}</button>
     <button className="s-text" onClick={close}>{say('취소')}</button>
     <button className="s-text primary" disabled={!valid} onClick={() => save(size)}>{say('저장')}</button>
@@ -261,7 +262,7 @@ export function ModelSettings({version, refresh, accounts, inner, go}: {version:
   return <div className="model-settings">
     {!!settings?.newer?.length && <section className="s-group" aria-label={say('새 버전의 모델')}><div className="s-head"><h2>{say('새 버전의 모델')}</h2><small>{say('바꾸기 전까지는 지금 버전을 계속 씁니다')}</small></div>
       {settings.newer.map(n => <div className="s-row" key={n.provider+'/'+n.model}><LineName name={renewal(n)} note={n.roles.map(r => roleName(r)).join(' · ')}/>
-        <button type="button" className="btn s-end" aria-label={say('{model} 새 버전으로 바꾸기', {model: modelLabel(n.model)})} disabled={renewing} onClick={() => void take(n)}>{say('새 버전으로 바꾸기')}</button></div>)}</section>}
+        <button type="button" className="btn s-end" aria-label={say('{model} 새 버전으로 바꾸기', {model: targetLabel(n)})} disabled={renewing} onClick={() => void take(n)}>{say('새 버전으로 바꾸기')}</button></div>)}</section>}
     <UsedModels list={used} providers={providers} refresh={refresh}/>
     {failures}{loading}
     {settings && displayed && <section className="s-group"><div className="s-head"><h2>{say('역할마다 쓰는 모델')}</h2><small>{say('목록에 있는 모델만 순서대로 씁니다')}</small></div>{roles.map(line)}</section>}
