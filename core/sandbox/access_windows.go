@@ -2,15 +2,12 @@ package sandbox
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/elevated"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
@@ -47,7 +44,7 @@ func requestedTargets(p Policy) grantTargets {
 }
 
 func directoryID(path string) (string, error) {
-	h, err := openGrantHandle(path, 0)
+	h, err := elevated.OpenHandle(path, 0)
 	if err != nil {
 		return "", err
 	}
@@ -57,16 +54,16 @@ func directoryID(path string) (string, error) {
 		return "", err
 	}
 	if info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != windows.FILE_ATTRIBUTE_DIRECTORY {
-		return "", errTargetChanged
+		return "", elevated.ErrTargetChanged
 	}
-	return grantID(h)
+	return elevated.FileID(h)
 }
 
 func CheckVolumeWrite(path string) error {
 	if !volumeRoot(path) {
 		return nil
 	}
-	h, err := openGrantHandle(path, windows.WRITE_DAC)
+	h, err := elevated.OpenHandle(path, windows.WRITE_DAC)
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return volumeGuidance(path)
 	}
@@ -102,7 +99,7 @@ func NeedsReadGrant(dir string) bool {
 	if missing == 0 {
 		return false
 	}
-	h, err := openGrantHandle(dir, windows.WRITE_DAC)
+	h, err := elevated.OpenHandle(dir, windows.WRITE_DAC)
 	if err != nil {
 		return false
 	}
@@ -115,86 +112,10 @@ func anyAccount(sid *windows.SID) bool {
 	return sid.IsWellKnown(windows.WinWorldSid) || sid.IsWellKnown(windows.WinAuthenticatedUserSid) || sid.IsWellKnown(windows.WinBuiltinUsersSid)
 }
 
-func grantID(h windows.Handle) (string, error) {
-	var id [24]byte
-	if err := windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, &id[0], uint32(len(id))); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%016x:%x", binary.LittleEndian.Uint64(id[:8]), id[8:]), nil
-}
-
-var errPartialGrant = lang.Errorf("하위 일부에 권리를 주지 못함")
-var errTargetChanged = lang.Errorf("알림 뒤 대상이 바뀌어 권한을 주지 않음")
-
-// Compare the full FILE_ID_INFO and final path on the very handle we use.
-// No write to a link, a hard-linked file, or a redirected ancestor.
-func checkGrantHandle(h windows.Handle, path, expected string) (bool, error) {
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
-		return false, err
-	}
-	file := info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0
-	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return false, errTargetChanged
-	}
-	if file && info.NumberOfLinks > 1 {
-		return false, fmt.Errorf("%w · %s", errMultipleLinks, path)
-	}
-	if file && info.NumberOfLinks == 0 {
-		return false, errTargetChanged
-	}
-	id, err := grantID(h)
-	if err != nil {
-		return false, err
-	}
-	if id != expected {
-		return false, errTargetChanged
-	}
-	final, err := grantName(h)
-	if err != nil {
-		return false, err
-	}
-	if normalizedRoot(final) != normalizedRoot(path) {
-		return false, errTargetChanged
-	}
-	return file, nil
-}
-
-func grantName(h windows.Handle) (string, error) {
-	var name [32768]uint16
-	n, err := windows.GetFinalPathNameByHandle(h, &name[0], uint32(len(name)), 0)
-	if err != nil {
-		return "", err
-	}
-	if n >= uint32(len(name)) {
-		return "", errTargetChanged
-	}
-	return windows.UTF16ToString(name[:n]), nil
-}
-
-func openGrantHandle(path string, access uint32) (windows.Handle, error) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return 0, err
-	}
-	return windows.CreateFile(name, access|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-}
-
-func openGrantTarget(path, expected string, access uint32) (windows.Handle, bool, error) {
-	h, err := openGrantHandle(path, access)
-	if err != nil {
-		return 0, false, err
-	}
-	file, err := checkGrantHandle(h, path, expected)
-	if err != nil {
-		windows.CloseHandle(h)
-		return 0, false, err
-	}
-	return h, file, nil
-}
+func multipleLinks(err error) bool { return errors.Is(err, elevated.ErrMultipleLinks) }
 
 func verifyGrantTarget(path, id string) (bool, error) {
-	h, file, err := openGrantTarget(path, id, 0)
+	h, file, err := elevated.OpenTarget(path, id, 0)
 	if err != nil {
 		return false, err
 	}
@@ -211,7 +132,7 @@ func (d *AccessDenied) Grant() error {
 			return err
 		}
 	}
-	h, _, err := openGrantTarget(path, id, windows.WRITE_DAC)
+	h, _, err := elevated.OpenTarget(path, id, windows.WRITE_DAC)
 	if err == nil {
 		return windows.CloseHandle(h)
 	}
@@ -238,7 +159,7 @@ func (d *AccessDenied) Grant() error {
 	if d.tree {
 		mode = "tree"
 	}
-	args := []string{GrantFolderCommand, mode, d.path, d.id, sid}
+	args := []string{elevated.GrantFolder, mode, d.path, d.id, sid}
 	return runGrant(program, args, system, d.path)
 }
 
@@ -258,15 +179,15 @@ func runGrant(program string, args []string, system, path string) error {
 	if exit == 0 {
 		return nil
 	}
-	if exit == grantFailed {
-		var buf [grantBuffer]byte
+	if exit == elevated.GrantFailed {
+		var buf [elevated.GrantBuffer]byte
 		var n uint32
 		if err := windows.ReadFile(pipe, buf[:], &n, nil); err != nil {
 			return lang.Errorf("%s 권한 변경 결과 읽기 실패: %w", path, err)
 		}
 		return lang.Errorf("%s 권한 변경 실패 · %s", path, buf[:n])
 	}
-	if exit == grantReplyFailed {
+	if exit == elevated.GrantReplyFailed {
 		return lang.Errorf("%s 권한 변경 결과를 전달하지 못했습니다", path)
 	}
 	return lang.Errorf("%s 권한 변경 도중 Theora가 종료됨 · 종료 코드 %d", path, exit)
@@ -296,14 +217,6 @@ func runElevated(program string, args []string, system string) (uint32, error) {
 	return exit, nil
 }
 
-const (
-	GrantFolderCommand = "grant-folder-dac"
-	grantFailed        = 0x20010000
-	grantReplyFailed   = 0x20020000
-	grantBuffer        = 65536
-	grantPrefix        = `\\.\pipe\theora-grant-`
-)
-
 // ShellExecuteEx cannot inherit a redirected stderr. The parent owns the
 // only inbound instance. Reserve the whole reply so the child can exit
 // before the parent reads it. A canceled launch never starts a read.
@@ -314,71 +227,5 @@ func newGrantPipe(nonce string) (windows.Handle, error) {
 	}
 	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(sa))
-	return windows.CreateNamedPipe(windows.StringToUTF16Ptr(grantPrefix+nonce), windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_REJECT_REMOTE_CLIENTS|windows.PIPE_NOWAIT, 1, 0, grantBuffer, 0, &sa)
-}
-
-// Never accept an output path or allow the pipe server to impersonate
-// the elevated client. The reply is diagnostic only, never authorization.
-func GrantExit(args []string) int {
-	if len(args) != 5 || len(args[4]) < 26 || len(args[4]) > 64 {
-		return grantReplyFailed
-	}
-	for _, ch := range args[4] {
-		if !(ch >= 'A' && ch <= 'Z' || ch >= '2' && ch <= '7') {
-			return grantReplyFailed
-		}
-	}
-	lang.Set(lang.Language(strings.ToLower(args[4][26:])))
-	pipe, err := windows.CreateFile(windows.StringToUTF16Ptr(grantPrefix+args[4]), windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
-	if err != nil {
-		return grantReplyFailed
-	}
-	defer windows.CloseHandle(pipe)
-	if err = grantAccess(args[0], args[1], args[2], args[3]); err == nil {
-		return 0
-	}
-	msg := []byte(err.Error())
-	if len(msg) > grantBuffer {
-		msg = append(msg[:grantBuffer-3], "..."...)
-	}
-	var n uint32
-	if err := windows.WriteFile(pipe, msg, &n, nil); err != nil || int(n) != len(msg) {
-		return grantReplyFailed
-	}
-	return grantFailed
-}
-
-func grantAccess(mode, path, expected, user string) error {
-	if mode != "tree" && mode != "single" || !filepath.IsAbs(path) || filepath.Clean(path) != path || volumeRoot(path) {
-		return windows.ERROR_INVALID_PARAMETER
-	}
-	sid, err := windows.StringToSid(user)
-	if err != nil {
-		return err
-	}
-	access := uint32(windows.READ_CONTROL | windows.WRITE_DAC)
-	if mode == "tree" {
-		access |= windows.FILE_LIST_DIRECTORY
-	}
-	h, file, err := openGrantTarget(path, expected, access)
-	if err != nil {
-		return err
-	}
-	target := os.NewFile(uintptr(h), path)
-	defer target.Close()
-	if file {
-		return windows.ERROR_DIRECTORY
-	}
-	var flags byte
-	if mode == "tree" {
-		flags = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
-	}
-	var failures grantFailures
-	if err := failures.addWriteDAC(target, sid, flags); err != nil {
-		return err
-	}
-	if failures.first != nil {
-		return fmt.Errorf("%w · %w", errPartialGrant, failures.first)
-	}
-	return nil
+	return windows.CreateNamedPipe(windows.StringToUTF16Ptr(elevated.GrantPipe+nonce), windows.PIPE_ACCESS_INBOUND|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_REJECT_REMOTE_CLIENTS|windows.PIPE_NOWAIT, 1, 0, elevated.GrantBuffer, 0, &sa)
 }

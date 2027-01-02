@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/elevated"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
 )
@@ -38,13 +38,7 @@ func srtRuntimeDir() (string, error) {
 	return filepath.Join(filepath.Dir(shim), "node_modules", "@almightie0214", "sandbox-runtime"), nil
 }
 
-func normalizedRoot(path string) string {
-	path = fileio.NormalizedPath(path)
-	if unc, ok := strings.CutPrefix(path, `\\?\unc\`); ok {
-		return `\\` + unc
-	}
-	return strings.TrimPrefix(path, `\\?\`)
-}
+func normalizedRoot(path string) string { return elevated.Normalized(path) }
 
 func underRoot(path, root string) bool {
 	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, `\`)+`\`)
@@ -108,30 +102,9 @@ func SRTWindowsHelper() (string, error) {
 	return filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe"), nil
 }
 
-type Registration struct {
-	User struct {
-		Credentials bool   `json:"cred_present"`
-		Installed   int    `json:"marker_version"`
-		Required    int    `json:"setup_version"`
-		SID         string `json:"marker_user_sid"`
-		User        struct {
-			SID   string
-			Group bool `json:"group_exists"`
-		}
-		Profile struct{ State string } `json:"profile_grant"`
-		Grants  struct {
-			State          string
-			Roots, Pending []string
-		} `json:"persistent_grants"`
-	}
-	WFP struct {
-		Loopback bool `json:"allow_loopback"`
-	}
-}
-
 // An unelevated user may not be able to inspect all of the network filters.
-func ReadRegistration(ctx context.Context, exe string) (Registration, error) {
-	var status Registration
+func ReadRegistration(ctx context.Context, exe string) (elevated.Registration, error) {
+	var status elevated.Registration
 	data, stderr, err := runSRTWin(ctx, DefaultStall, exe, "status")
 	if err != nil {
 		return status, fmt.Errorf("%s status · %w · %s", exe, err, stderr)
@@ -140,21 +113,6 @@ func ReadRegistration(ctx context.Context, exe string) (Registration, error) {
 		return status, fmt.Errorf("%s status · %w", exe, err)
 	}
 	return status, nil
-}
-
-func (s Registration) Current() bool {
-	u := s.User
-	return u.Credentials && u.SID != "" && u.SID == u.User.SID && u.User.Group && u.Installed == u.Required && s.WFP.Loopback
-}
-
-func (s Registration) CheckVersion() error {
-	if s.User.Required == 0 {
-		return lang.Errorf("샌드박스 등록 버전을 확인할 수 없습니다")
-	}
-	if s.User.Installed > s.User.Required {
-		return lang.Errorf("PC의 샌드박스 등록 버전 %d가 지원 버전 %d보다 높습니다. 새 Theora 설치 프로그램을 사용하세요", s.User.Installed, s.User.Required)
-	}
-	return nil
 }
 
 func checkSandbox(ctx context.Context) error {
@@ -243,7 +201,7 @@ func AdminFailure() error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "failure.txt")
+	path := filepath.Join(dir, elevated.Failure)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -252,18 +210,6 @@ func AdminFailure() error {
 		return err
 	}
 	return errors.Join(errors.New(string(data)), os.Remove(path))
-}
-
-// The native public install command does only the machine-wide part.
-func (s Registration) RegisterWindows(ctx context.Context, exe string) error {
-	if err := s.CheckVersion(); err != nil {
-		return err
-	}
-	args := []string{"install", "--allow-loopback"}
-	if s.User.Installed != 0 && !s.WFP.Loopback {
-		args = append(args, "--force")
-	}
-	return runRegistration(ctx, exe, args)
 }
 
 func runRegistration(ctx context.Context, exe string, args []string) error {
@@ -285,7 +231,7 @@ func forgetWhere(ctx context.Context, stall time.Duration, match func(path strin
 	if err != nil {
 		return fmt.Errorf("srt-win status: %w: %s%s", err, stderr, out)
 	}
-	var status Registration
+	var status elevated.Registration
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
 		return fmt.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s%s", stderr, out)
 	}

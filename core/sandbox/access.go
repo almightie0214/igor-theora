@@ -8,8 +8,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-var errMultipleLinks = lang.Errorf("이름이 여럿인 파일이라 권한을 바꾸지 않음")
-
 type deniedPath struct {
 	Path, Scope, OwnerSID, TargetID string
 	OwnerMapped                     *bool
@@ -84,7 +82,7 @@ func (targets grantTargets) failure(p deniedPath) error {
 		return lang.Errorf("권한 변경 대상의 식별자를 확인할 수 없음 · %s", path)
 	}
 	file, err := verifyGrantTarget(path, p.TargetID)
-	if errors.Is(err, errMultipleLinks) {
+	if multipleLinks(err) {
 		return err
 	}
 	if err != nil {

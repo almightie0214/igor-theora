@@ -29,3 +29,5 @@ func NeedsReadGrant(string) bool { return false }
 func directoryID(string) (string, error) {
 	return "", lang.Errorf("Windows에서만 사용할 수 있습니다")
 }
+
+func multipleLinks(error) bool { return false }

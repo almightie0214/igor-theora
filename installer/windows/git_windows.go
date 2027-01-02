@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/elevated"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -19,7 +20,7 @@ const gitFailure = "git-failure.txt"
 func installGit(path string) error {
 	dir := filepath.Dir(path)
 	log := filepath.Join(dir, "git-install.log")
-	err := run(dir, path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/NOCANCEL", "/SP-", "/LOG="+log)
+	err := elevated.Run(dir, path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/NOCANCEL", "/SP-", "/LOG="+log)
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	if !ok {
 		return err
