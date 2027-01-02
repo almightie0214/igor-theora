@@ -160,6 +160,8 @@ type workerProcess struct {
 
 // Spawn drains stderr with blocking requests until the job and its descendants exit.
 // The worker appends each chunk to the log before delivering it to stderr.
+// A worker that closes ends its processes itself and may take no more requests. Closing one of them then leaves it to
+// that, and the worker's own Close tells how it went. A worker that died without being closed is an error here.
 func (w *Worker) Spawn(argv []string, env map[string]string, logName string, stderr func([]byte)) (io.ReadWriteCloser, string, error) {
 	res, err := w.call(request{Op: "spawn", Argv: argv, Path: logName, Command: Command{Env: env}})
 	if err != nil {
@@ -184,7 +186,12 @@ func (w *Worker) Spawn(argv []string, env map[string]string, logName string, std
 		drainErr := <-drained
 		_, err := w.call(request{Op: "process-close", Target: p.id})
 		w.commandResult(p.id, &Result{}, true)
-		return errors.Join(stopErr, drainErr, err)
+		select {
+		case <-w.closing:
+			return nil
+		default:
+			return errors.Join(stopErr, drainErr, err)
+		}
 	})
 	return p, res.Path, nil
 }

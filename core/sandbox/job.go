@@ -144,6 +144,7 @@ func (w *Worker) runJob(ctx context.Context, cmd *exec.Cmd, init request, reader
 			}
 			return exited.err
 		case <-ctx.Done():
+			w.BeginClose()
 			w.input.Close()
 		case <-w.closing:
 		}
