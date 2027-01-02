@@ -102,9 +102,9 @@ func TestTaskCoordinatorNoProgressStops(t *testing.T) {
 	f.finish()
 	got := f.result()
 	log := f.log.String()
-	if got.Reason != "no_progress" || got.Round != 2 || !strings.Contains(got.Detail, "조율자") ||
+	if got.Reason != "no_progress" || got.Round != 2 || !strings.Contains(got.Detail, "총괄 모델") ||
 		!strings.Contains(got.Detail, "propose_done") || !strings.Contains(log, got.Detail) ||
-		strings.Count(log, "하네스: 조율자 세션 교체") != 2 || len(received()) != 10 {
+		strings.Count(log, "하네스: 총괄 모델 세션 교체") != 2 || len(received()) != 10 {
 		t.Fatalf("expected one replacement per round, then a stop: %+v\n%s", got, log)
 	}
 }

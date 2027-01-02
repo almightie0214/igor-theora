@@ -23,7 +23,7 @@ func (l *live) reviewDesign(ctx context.Context, folder string, a *taskArgs) err
 	}
 	judge := l.judge()
 	if judge == nil {
-		return lang.Errorf("provider: roles.reviewer 설정 없음")
+		return lang.Errorf("검토 모델이 비어 있음 · 설정 → 모델에서 정해야 함")
 	}
 	words, err := l.designWords(a.Words)
 	if err != nil {

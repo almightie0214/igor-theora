@@ -172,13 +172,13 @@ func TestGateRejectsCheckConflict(t *testing.T) {
 
 func checkExpectationGuidance(t *testing.T, restriction, expected string, coord, author, review []codex.Request) {
 	t.Helper()
-	const priority = "변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선"
+	const priority = "변경 금지는 일반 테스트 갱신 지침과 총괄 모델 결정보다 항상 우선"
 	for role, q := range map[string]codex.Request{"planner": coord[0], "implementer": author[0], "reviewer": review[0]} {
 		if !testdir.ContainsText(q, restriction) || !strings.Contains(q.Instructions, priority) {
 			t.Errorf("%s did not receive the restriction and its priority", role)
 		}
 	}
-	if !gateMessageContains(review, "# 최종 리뷰", "기존 테스트 기대값", "조율자 승인과 관계없이", "직접 실행") {
+	if !gateMessageContains(review, "# 최종 리뷰", "기존 테스트 기대값", "총괄 모델 승인과 관계없이", "직접 실행") {
 		t.Error("missing conflict or test guidance for final review")
 	}
 	for _, word := range []string{priority, "기존 필수 검사", "충돌하는 조건", "재현 근거"} {

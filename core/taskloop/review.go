@@ -63,7 +63,7 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 		return output("", err)
 	}
 	if res.Report == nil {
-		return reject(lang.Say("reviewer returned no findings report: %s", res.Reason))
+		return reject(lang.Say("검토 모델이 지적 보고를 내지 않음: %s", res.Reason))
 	}
 	r.mu.Lock()
 	result := r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})

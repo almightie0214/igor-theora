@@ -89,14 +89,21 @@ func (a *consoleAPI) problems(r *http.Request) (any, error) {
 	return answer, nil
 }
 
-// rebindMended gives conversations the models again once theora.json was mended by hand.
+// rebindMended gives conversations the models again once theora.json was mended by hand, or can be written again. What still keeps
+// Theora from writing it is told where the models are.
 func (a *consoleAPI) rebindMended() error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	if !a.rolesUnread.Load() {
+	if !a.rolesUnread.Load() && a.whyUnsettled() == nil {
 		return nil
 	}
-	return a.loadConversationRoles()
+	err := a.bindRoles()
+	if err == nil {
+		a.settingsChanged()
+	} else if a.whyUnsettled() == nil {
+		return err
+	}
+	return nil
 }
 
 // revealUnread shows a file that cannot be read in the file manager.

@@ -25,10 +25,9 @@ interface Node {
 
 const mark = (model: string) => (model[0] || '?').toUpperCase()
 const words: Record<State, string> = {run: say('도는 중'), done: say('끝남'), fail: say('멈춤#상태'), '': ''}
-const roleNames: Record<string, string> = {reader: say('읽는 모델')}
-const readerOrder = ['reader', 'judge', 'design-review', 'review']
+const readerOrder = ['implementer', 'reader', 'judge', 'design-review', 'review']
 
-/** The conversation's agents as a tree: background commands, reading models, then Tasks with their sessions. */
+/** The conversation's agents as a tree: background commands, the models that work or read for it, then Tasks with their sessions. */
 function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (call?: number) => void, go: (path: string) => void): Node {
   const assistant = data.roles.find(r => r.role === 'assistant')?.model || view.model.model
   const busy = ['working', 'preparing', 'asking', 'rewinding'].includes(view.status)
@@ -41,7 +40,7 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
       go: () => go(panelPath(view.id, 'terminal', {job: j.n, run: data.run})), hint: say('누르면 출력 보기 (터미널)')})
   })
   const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
-    name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: say('{calls}회', {calls: r.calls}),
+    name: roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: say('{calls}회', {calls: r.calls}),
     go: r.call ? () => chat(r.call!) : undefined, hint: say('누르면 그 도구 호출로')}))
   const tasks = data.tasks.map(t => {
     const live = isRunning(t), path = taskPath(t.id, view.id)
@@ -113,7 +112,7 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
           <span className="mi">{n.mark}</span>
           <span className="tx"><b>{n.name}</b><span title={n.fold && typeof n.sub === 'string' ? n.sub : undefined}>{n.sub}</span></span>
           <span className="st">{stat}{n.word}</span></div>
-        {n.said && <button type="button" className="wire" style={{left: x - GX, top: y, width: GX, height: H}} title={say('조율자와 주고받은 말')} aria-label={say('{name}와 조율자가 주고받은 말', {name: n.name})} onClick={n.said}><Icon name="comment"/></button>}
+        {n.said && <button type="button" className="wire" style={{left: x - GX, top: y, width: GX, height: H}} title={say('총괄 모델과 주고받은 말')} aria-label={say('{name}와 총괄 모델이 주고받은 말', {name: n.name})} onClick={n.said}><Icon name="comment"/></button>}
         {n.job && (!n.job.ended_at || n.job.problem) && <div className="job-stop" style={{left: x, top: y + H + 3, width: W, height: H + 6}}>
           <JobControls job={n.job} conversation={view.id} run={data.run}/></div>}
         {n.fold && data.tasks.find(t => t.id === n.key)?.sessions.some(s => s.role === 'orchestrator') &&

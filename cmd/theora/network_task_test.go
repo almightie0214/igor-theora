@@ -22,7 +22,7 @@ import (
 )
 
 const networkCommand = "node packages.cjs"
-const blockedNetworkLine = "네트워크 막힘: unneeded.test — 이 일에 필요한 접속으로 판정되지 않음 (필요 0.01, author)"
+const blockedNetworkLine = "네트워크 막힘: unneeded.test — 이 일에 필요한 접속으로 판단되지 않음 (필요 0.01, chat)"
 const networkOutcome = "Fetch the Node fixture and write the edition note"
 const networkConstraint = "Use the package fixture"
 
@@ -54,17 +54,6 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit, []string) {
 	testdir.WriteJSON(t, spec, map[string]any{"repo": repo, "base": "main", "title": "Edition note", "outcome": networkOutcome,
 		"constraints": []string{networkConstraint}, "criteria": []map[string]string{{"text": "The note is ready", "verify": "review"}}})
 	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, spec)}, n, proxy
-}
-
-// judging has the model at work judge too, as no judge is set.
-func (n *networkAudit) judging(t *testing.T, work testdir.Answer) testdir.Answer {
-	scores := n.scores(t)
-	return func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if toJudge(q) {
-			return scores(r, q)
-		}
-		return work(r, q)
-	}
 }
 
 func (n *networkAudit) scores(t *testing.T) testdir.Answer {
@@ -133,7 +122,7 @@ func assertNetworkAudit(t *testing.T, rows []auditRow) {
 		}
 	}
 	want := map[string][]string{
-		"node-dist.test":     {"false/true/필요 0.95 · 데이터 0.01, author"},
+		"node-dist.test":     {"false/true/필요 0.95 · 데이터 0.01, chat"},
 		"unneeded.test":      {"false/false/" + strings.TrimPrefix(blockedNetworkLine, "네트워크 막힘: unneeded.test — "), "true/false/거부 규칙 web unneeded.test"},
 		"registry.npmjs.org": {"true/true/허용 규칙 web registry.npmjs.org", "true/false/거부 규칙 web registry.npmjs.org"},
 	}

@@ -99,7 +99,7 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 func codexFirstMessage(t *testing.T, c *testConsole) string {
 	t.Helper()
 	target := asCodex("astra")
-	roles := config.Roles{Implementer: []config.Target{target}, Assistant: []config.Target{modelTarget("openai", "chat")}}
+	roles := config.Roles{Implementer: []config.Target{target}, Orchestrator: []config.Target{modelTarget("openai", "chat")}}
 	c.call("PUT", "/api/settings/roles", wire{"roles": roles}, 200)
 	roles.Implementer[0].ServiceTier = "flex"
 	c.call("PUT", "/api/settings/roles", wire{"roles": roles}, 400)
@@ -158,7 +158,7 @@ func logoutCodexAccounts(t *testing.T, c *testConsole, profile string, keys []st
 func TestCodexCLIShellIsItsOwn(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
-	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.Text("asked again"))))
+	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.Text("asked again"))))
 	c := codexConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
 	events := c.events(t.Context(), "")
@@ -184,7 +184,7 @@ func TestCodexCLIShellIsItsOwn(t *testing.T) {
 	c.call("PUT", path+"/mode", map[string]string{"mode": "auto"}, 200)
 	c.call("PUT", path+"/model", asCodex("astra"), 200)
 	c.sendMessage(path, "judged-shell")
-	if card = chat.sandboxPending(); card.Target != "echo judged" || !strings.Contains(card.Reason, "판정") {
+	if card = chat.sandboxPending(); card.Target != "echo judged" || !strings.Contains(card.Reason, "허락 판단") {
 		t.Fatalf("card in auto mode: %+v", card)
 	}
 	chat.sandboxAnswer(card, "deny")

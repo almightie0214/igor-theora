@@ -379,7 +379,7 @@ func TestClaudeCLIAccountFallback(t *testing.T) {
 	}
 	c.call("PUT", "/api/accounts/order", wire{"group": "anthropic", "accounts": keys}, 200)
 	c.call("POST", "/api/accounts", wire{"provider": "anthropic", "key": "direct"}, 200)
-	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Assistant: []config.Target{modelTarget("anthropic", "chat")}}}, 200)
+	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Orchestrator: []config.Target{modelTarget("anthropic", "chat")}}}, 200)
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "first-message", "full", modelTarget(claudeID, "claude-sonnet-5-5"))
 	c.waitReply(events, path, "answer from claude-cli-2")

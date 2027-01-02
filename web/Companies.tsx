@@ -51,7 +51,7 @@ export function Companies({shown, auto, models, save, rows}: {shown: Company[]; 
     const {group, name, judge} = company, own = auto.companies[i]?.group === group ? auto.companies[i] : undefined
     return <div className="company" role="group" aria-label={name} data-order-row={own && movable || undefined} key={group}>
       {own && movable && <OrderHandle label={say('{name} 순서 변경', {name})} index={i} count={tried} move={(from, to) => save({companies: reordered(auto.companies, from, to)})}/>}
-      <div className="company-who"><b>{name}</b>{judge ? <small>{say('판정 전용')}</small> : own && !own.main && <small>{missing(company)}</small>}</div>
+      <div className="company-who"><b>{name}</b>{judge ? <small>{say('허락 판단 전용')}</small> : own && !own.main && <small>{missing(company)}</small>}</div>
       <div className="company-accounts">{rows(company)}</div>
     </div>
   }

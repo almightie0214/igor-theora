@@ -15,12 +15,12 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const base = {provider:'openai', model:'orchard', effort:'low'}
   const target = {provider:'openai', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
-  let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], assistant:[], judge:[]}
+  let roles = {orchestrator:[base], implementer:[base], reviewer:reviewers, reader:[], judge:[]}
   const writes: typeof roles[] = []
   let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
     if (req.method === 'PUT') {
-      roles = JSON.parse(String(req.body)).roles
+      roles = {...roles,...JSON.parse(String(req.body)).roles}
       writes.push(roles)
     }
     return Response.json({roles, target_problems:{reader:{'coral/open':readerProblem}}})
@@ -48,10 +48,10 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const names = () => rows().map(row => row.querySelector('.ell')!.textContent)
   const pick = async (name: string) => (await element('.pick-pop [role="option"]',name)).click()
   await open('/settings/models')
-  await openRole('구현자')
+  await openRole('작업 모델')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
-  expect(document.querySelector('[aria-label="구현자 1번째 우선 처리"]')).toBeNull()
-  ;(await button('구현자 모델 추가')).click()
+  expect(document.querySelector('[aria-label="작업 모델 1번째 우선 처리"]')).toBeNull()
+  ;(await button('작업 모델 추가')).click()
   const spring = await element('.pick-pop [role="option"]','spring')
   expect(Array.from(document.querySelectorAll('.pick-pop .pick-group'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
   expect(names()).toEqual(['orchard','spring','terminal','quiet','open'])
@@ -60,15 +60,15 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   spring.click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
   await vi.waitFor(() => expect(rows()).toEqual([]))
-  const fast = await button('구현자 2번째 우선 처리')
+  const fast = await button('작업 모델 2번째 우선 처리')
   expect(fast.getAttribute('aria-pressed')).toBe('false')
   fast.click()
   await vi.waitFor(() => expect(writes[1]?.implementer).toEqual([base,{...target,service_tier:'priority'}]))
-  await openRole('읽기')
-  ;(await button('읽기 모델 추가')).click()
+  await openRole('웹 읽기 모델')
+  ;(await button('웹 읽기 모델 추가')).click()
   await pick('open')
   await vi.waitFor(() => expect(writes[2]?.reader).toEqual([{provider:'coral',model:'open',effort:'high'}]))
-  const effort = await element('input[aria-label="읽기 1번째 effort"]') as HTMLInputElement
+  const effort = await element('input[aria-label="웹 읽기 모델 1번째 effort"]') as HTMLInputElement
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(effort,'max')
   effort.dispatchEvent(new Event('input',{bubbles:true}))
   effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
@@ -82,18 +82,14 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await pick('quiet')
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   await element('.model-group .model-pick','quiet')
-  await openRole('대화 대체')
-  ;(await button('대화 대체 모델 추가')).click()
-  await pick('quiet')
-  await vi.waitFor(() => expect(writes[5]?.assistant).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
-  ;(await button('대화 대체 1번째 지우기')).click()
-  await vi.waitFor(() => expect(writes[6]?.assistant).toEqual([]))
+  ;(await button('웹 읽기 모델 1번째 지우기')).click()
+  await vi.waitFor(() => expect(writes[5]?.reader).toEqual([]))
   writes.splice(0)
   const priority = {...target,service_tier:'priority'}
   roles = {...roles,implementer:[base,priority],reader:[]}
   const before = roles
   sendEvent('settings',{})
-  await openRole('구현자')
+  await openRole('작업 모델')
   await element('.model-group .model-pick','spring')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   const size = await element('dialog input[inputmode="numeric"]') as HTMLInputElement
@@ -103,22 +99,22 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[], alone:true,
+    orchestrator:[assigned], implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], reader:[], judge:[],
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   ;(await button('provider 값으로')).click()
   await vi.waitFor(() => expect(writes[1]).toEqual(before))
-  await openRole('리뷰어')
-  moveDownAndBack(await button('리뷰어 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
+  await openRole('검토 모델')
+  moveDownAndBack(await button('검토 모델 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
   await vi.waitFor(() => expect(writes.slice(2).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
   roles = {...roles,orchestrator:[]}
   sendEvent('settings',{})
-  await openRole('조율자')
-  await element('.s-inner .s-head','없으면 Task를 돌릴 수 없음')
+  await openRole('총괄 모델')
+  await element('.s-inner .s-head','없으면 Task를 돌리지 못하고, 막힌 대화를 이어받지 않습니다')
   expect(document.body.textContent).not.toContain('새 대화의 기본값')
-  await openRole('판정')
-  ;(await button('판정 모델 추가')).click()
+  await openRole('허락 판단 모델')
+  ;(await button('허락 판단 모델 추가')).click()
   // A model shows without its hyphens; the full id stays in the title.
   expect((await element('.pick-pop [role="option"]','jev latest')).title).toBe('jev-latest')
   // The judge picks from the used models as well: those an API answers, and those that only judge.
@@ -126,18 +122,20 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await pick('jev latest')
   const jev = {provider:'typesafe',model:'jev-latest',effort:''}
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev]))
-  ;(await button('판정 모델 추가')).click()
+  await element('.model-group p[role=status]','글을 쓸 수 있는 모델을 더하세요')
+  ;(await button('허락 판단 모델 추가')).click()
   await pick('spring')
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev,{...target,effort:'low'}]))
+  expect(document.querySelector('.model-group p[role=status]')).toBeNull()
   reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
-    ? Response.json({role:'reviewer',error:'리뷰어 · 중복 대상'},{status:400}) : Response.json({roles}))
-  await openRole('조율자')
-  ;(await button('조율자 모델 추가')).click()
+    ? Response.json({role:'reviewer',error:'검토 모델 · 중복 대상'},{status:400}) : Response.json({roles}))
+  await openRole('총괄 모델')
+  ;(await button('총괄 모델 추가')).click()
   await pick('spring')
   // What was pressed here says why it was not kept, and the list tells which role has to change.
-  expect((await element('.model-group [role="alert"]','리뷰어 · 중복 대상')).textContent).toBe('리뷰어 · 중복 대상')
+  expect((await element('.model-group [role="alert"]','검토 모델 · 중복 대상')).textContent).toBe('검토 모델 · 중복 대상')
   ;(await button('뒤로')).click()
-  await element('[data-setting="reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  await element('[data-setting="reviewer"] [role="alert"]','검토 모델 · 중복 대상')
   expect(document.querySelector('[data-setting="orchestrator"] [role="alert"]')).toBeNull()
 })
 
@@ -194,7 +192,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(order.mock.calls[0][0].method).toBe('PUT')
   expect(JSON.parse(String(order.mock.calls[0][0].body))).toEqual({group:'anthropic',accounts:['anthropic-2','anthropic','anthropic-3','claude-cli']})
   ;(await button('계정 추가')).click()
-  await element('dialog','판정 전용')
+  await element('dialog','허락 판단 전용')
   ;(await element('dialog .provider-pick','Google')).click()
   const input = await element('.s-dialog input[type=password]') as HTMLInputElement
   input.value = 'fixture-secret'
@@ -745,7 +743,7 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
 })
 
-it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
+it('관계도는 대화 도우미에서 백그라운드 명령·웹 읽기 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
   const running = {...task, status: 'running', display_status: 'running', round: 2, started_at: stamp}
   const landed = {...task, id: 'T-11', title: 'Shell output', status: 'stopped', display_status: 'stopped', end_reason: 'passed', round: 1, started_at: stamp, ended_at: stamp}
   const session = (role: string, piece: string | null, model: string, ended_at: string | null = null) =>
@@ -769,7 +767,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
   await element('.gnode', '조각 1')
   // The ended Task starts folded; the running one shows its coordinator and piece.
-  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', '조각 1', '리뷰어', 'T-11 Shell output'])
+  expect(names()).toEqual(['대화 도우미', 'npm run dev', '웹 읽기 모델', 'T-12 Harvest report', '총괄 모델', '조각 1', '검토 모델', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', '조각 1')).textContent).toContain('gpt-6.2-astra')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
@@ -788,9 +786,9 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   sendEvent('background', {conversation: 'spring'})
   await vi.waitFor(() => expect(agents).toHaveBeenCalledTimes(reads + 2))
   ;(await button('T-11 펼치기')).click()
-  await vi.waitFor(() => expect(names().filter(n => n === '조율자')).toHaveLength(2))
+  await vi.waitFor(() => expect(names().filter(n => n === '총괄 모델')).toHaveLength(2))
   // The reading model opens the turn's tool list at the call it served.
-  ;(await element('.gnode[role=button]', '읽는 모델')).click()
+  ;(await element('.gnode[role=button]', '웹 읽기 모델')).click()
   expect(location.hash).toBe('#call-5')
   await element('.wk', 'example.test')
   ;(await element('.gnode[role=button]', '조각 1')).click()
@@ -1122,6 +1120,23 @@ const seedAnswer = (id: number, decision: string): Item => ({id, kind: 'permissi
 const call = (id: number, kind: ToolCall['kind'], target: string, more: Partial<ToolCall> = {}): ToolCall => ({id, kind, name: kind, target, ...more})
 const told = (node: Element) => node.textContent?.replace(/\s+/g, ' ').trim()
 
+it('작업 모델이 한 일은 맡긴 줄 하나에 접히고, 아직 하는 중이면 지금까지 한 일을 세어 보인다', async () => {
+  const pages = (work: number, id: number) => [call(id, 'read', '/orchard/seeds.txt', {work}), call(id + 1, 'edit', '/orchard/pages.txt', {work, change: {added: 2, deleted: 0}})]
+  await open(conversation({status: 'working', items: [
+    {id: 1, kind: 'human', seq: 1, text: 'Number the pages.', recorded_at: stamp},
+    {id: 6, kind: 'tools', recorded_at: stamp, calls: [...pages(1, 2), call(4, 'delegate', 'Number the pages', {work: 1, model: 'claude-sonnet-5-6'}), ...pages(2, 5)]},
+  ]}))
+  ;(await element('.toolsum', '작업 1번 맡김')).click()
+  const lines = () => [...document.querySelectorAll('.wk')].map(told)
+  await element('.wk', '작업을 맡김')
+  expect(lines()).toEqual([expect.stringMatching(/^작업을 맡김Number the pages.*sonnet 5\.6/i), '작업 모델파일 1개 고침 · 파일 1개 읽음'])
+  reply('/api/conversations/spring/steps/4', {input: {title: 'Number the pages', text: 'Write pages.txt.'}, output: 'Both numbers are in.'})
+  ;(await element('.wk', '작업을 맡김')).click()
+  await element('.wkb', 'Both numbers are in.')
+  await element('.wkb', 'Write pages.txt.')
+  expect(lines().slice(1, 3)).toEqual(['읽음seeds.txt', '고침pages.txt+2'])
+})
+
 it('한 턴이 한 일은 말 아래 한 줄로 세어 보이고, 누르면 원래 자리에서 펼쳐지고 다시 누르면 닫힌다', async () => {
   await open(conversation({items: [
     {id: 1, kind: 'human', seq: 1, text: 'Sort the seeds.', recorded_at: stamp},
@@ -1159,7 +1174,7 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   expect(document.querySelectorAll('.flow')).toHaveLength(1)
 })
 
-it('판정이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출만 한 번 허용한다', async () => {
+it('허락 판단 모델이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출만 한 번 허용한다', async () => {
   const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .62, export: .88, system: .1, critical: .2, asked: .03}}}
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
   const pass = vi.fn((_: RequestInit) => Response.json({ok: true}))
@@ -1458,15 +1473,15 @@ it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트�
   expect(Array.from(panel.querySelectorAll('time'), t => t.dateTime)).toEqual([stamp, '2026-12-01T12:01:00Z'])
   await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
   ;(await button('세션 고르기')).click()
-  const picker = await element('dialog', '리뷰어')
-  for (const label of ['A2', '조율자', worker.piece]) {
+  const picker = await element('dialog', '검토 모델')
+  for (const label of ['A2', '총괄 모델', worker.piece]) {
     expect(picker.textContent).toContain(label)
   }
-  ;(await button('리뷰어')).click()
+  ;(await button('검토 모델')).click()
   await element('[role="tabpanel"]', 'Binding edition')
   expect(panel.textContent).not.toContain('Sorting pages')
   ;(await button('컨텍스트')).click()
-  await element('[role="tabpanel"] button', '리뷰어')
+  await element('[role="tabpanel"] button', '검토 모델')
   ;(await button('보고')).click()
   await element('[role="tabpanel"]', 'Binding edition')
 })

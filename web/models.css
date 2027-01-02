@@ -90,5 +90,7 @@ input.s-quiet.model-effort:hover, input.s-quiet.model-effort:focus { background:
   }
 }
 @media (max-width:759.98px) {
+  /* What the role does takes the lines under its name, from where the rest of the page begins. */
+  .model-settings .s-inner > .s-head > small { flex-basis:100%; margin-right:-36px; padding-left:12px }
   .model-settings .s-inner > .s-head > .s-end { flex-basis:100%; justify-content:flex-end; margin-right:-36px }
 }

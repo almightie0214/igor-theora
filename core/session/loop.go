@@ -59,7 +59,9 @@ type Session struct {
 	// would give any now.
 	Hurry     <-chan struct{}
 	WordsWait func() bool
-	Thoughts  bool // The requests ask for a summary of the thinking.
+	// Unattended is an assistant whose next request waits on no person, so the end of its record is not kept for one.
+	Unattended bool
+	Thoughts   bool // The requests ask for a summary of the thinking.
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
 	// Rebuild the assistant instructions and local tools when the language changes.
@@ -144,7 +146,7 @@ func (s Session) validateInput() error {
 		return errors.New("session requires a provider and a contract")
 	}
 	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
-		return lang.Errorf("reader는 격리된 새 세션에서만 실행 가능")
+		return lang.Errorf("웹 읽기 모델은 격리된 새 세션에서만 실행 가능")
 	}
 	return s.Tools.validateRole(s.Role)
 }
@@ -390,7 +392,7 @@ func (s *conversation) request() codex.Request {
 	}
 	// A conversation's next request waits on a person, often past the short
 	// retention, so its end is kept as long as the head and memory are.
-	if last := len(req.Items) - 1; s.Role == "assistant" && last >= 0 && !slices.Contains(req.LongCache, last) {
+	if last := len(req.Items) - 1; s.Role == "assistant" && !s.Unattended && last >= 0 && !slices.Contains(req.LongCache, last) {
 		req.LongCache = append(req.LongCache, last)
 	}
 	return req

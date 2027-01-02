@@ -26,12 +26,13 @@ func (f *ResponseFailure) Unwrap() error { return f.cause }
 // ErrTargetSetting identifies a target unusable with the current catalog.
 // A call skips it for the role's next target without asking the provider.
 type ErrTargetSetting struct {
-	Role, Target string
-	Reason       error
+	Role   error // what the person calls it
+	Target string
+	Reason error
 }
 
 func (e *ErrTargetSetting) Error() string {
-	return "roles." + e.Role + ": " + e.Target + ": " + e.Reason.Error()
+	return e.Role.Error() + ": " + e.Target + ": " + e.Reason.Error()
 }
 func (e *ErrTargetSetting) Unwrap() error { return e.Reason }
 
@@ -46,7 +47,7 @@ func DescribeFailure(err error) *ResponseFailure {
 func classifyFailure(err error) (kind, meaning, raw string) {
 	if e, ok := errors.AsType[*ErrTargetSetting](err); ok {
 		// An attempt already names its target.
-		return "setting", lang.Say("건너뜀 · roles.%s: %s", e.Role, e.Reason), ""
+		return "setting", lang.Say("건너뜀 · %w: %w", e.Role, e.Reason), ""
 	}
 	if e, ok := errors.AsType[*ErrQuotaReached](err); ok {
 		return "quota", lang.Say("계정 한도에 도달함"), e.Body

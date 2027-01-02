@@ -14,10 +14,10 @@ interface Check {
 export interface Standing { repo: string; mode?: Mode | ''; planning?: boolean }
 
 const examples: Record<string, string> = {read: 'src/config.ts', write: 'deploy/prod.yml', web: 'docs.example.com', mcp: 'github/delete_repo', computer: 'kakaotalk.exe'}
-const effects: Record<string, [string, string]> = {...ruleEffects, judge: [say('판정 모델이 정함'), 'info']}
+const effects: Record<string, [string, string]> = {...ruleEffects, judge: [say('허락 판단 모델이 정함'), 'info']}
 const commands: Record<string, string> = {
   allow: say('명령이 연결할 때는 허용'), ask: say('명령이 연결할 때는 묻기'), deny: say('명령이 연결할 때는 거부'),
-  judge: say('명령이 연결할 때는 판정 모델이 정함'), free: say('전체 권한에서는 명령의 연결을 막지 않습니다'),
+  judge: say('명령이 연결할 때는 허락 판단 모델이 정함'), free: say('전체 권한에서는 명령의 연결을 막지 않습니다'),
 }
 
 function why({reading, rule, reason, effect}: Check) {

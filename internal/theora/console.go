@@ -55,9 +55,10 @@ type consoleAPI struct {
 	packSlots              chan struct{}
 	portErr                error
 	rolesMu                sync.Mutex
-	bindMu                 sync.Mutex  // the models of conversations are bound by one at a time
-	rolesUnread            atomic.Bool // theora.json could not be read when the models were last bound
-	consoleSettingsMu      sync.Mutex  // also from reading how long archives are kept until one is deleted
+	bindMu                 sync.Mutex            // the models of conversations are bound by one at a time
+	rolesUnread            atomic.Bool           // theora.json could not be read when the models were last bound
+	unsettled              atomic.Pointer[error] // why the lists that Theora writes could not be saved then
+	consoleSettingsMu      sync.Mutex            // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob

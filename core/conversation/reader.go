@@ -80,7 +80,7 @@ func (l *live) externalMCP(ctx context.Context, question, output string) (string
 
 func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools ...session.HarnessTool) (string, error) {
 	if l.reader == nil {
-		return "", lang.Errorf("provider: roles.reader 설정 없음")
+		return "", lang.Errorf("웹 읽기 모델이 비어 있음 · 설정 → 모델에서 정해야 함")
 	}
 	result, err := r.resultTool()
 	if err != nil {

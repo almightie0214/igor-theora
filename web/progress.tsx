@@ -118,7 +118,7 @@ function Pieces({ pieces, round, live, navigate, path: taskURL }: { pieces: Piec
         <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>
       </tr>
       {failed && (piece.report?.summary || piece.report?.detail) && <tr className="piece-explanation"><td colSpan={5} className="expand">
-        <div className="interp"><b>{say('구현자')}</b> {withSecrets([piece.report.summary, piece.report.detail].filter(Boolean).join('\n'))}</div>
+        <div className="interp"><b>{say('작업 모델')}</b> {withSecrets([piece.report.summary, piece.report.detail].filter(Boolean).join('\n'))}</div>
       </td></tr>}</Fragment>
     })}</tbody></table>
 }

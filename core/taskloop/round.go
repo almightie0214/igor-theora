@@ -149,8 +149,8 @@ func (r *run) coordinate() (string, error) {
 		case session.NoProgress:
 			// A proposal can advance the round without ending the session.
 			if replacedRound == r.round {
-				r.noProgressDetail = lang.Say("%d회차에서 조율자 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
-				if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("조율자 무진전으로 종료"), r.noProgressDetail); err != nil {
+				r.noProgressDetail = lang.Say("%d회차에서 총괄 모델 세션을 한 번 교체한 뒤에도 propose_done 판정 없이 무진전이 반복되어 Task를 멈춤", r.round)
+				if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("총괄 모델 무진전으로 종료"), r.noProgressDetail); err != nil {
 					return "", err
 				}
 				return "no_progress", nil
@@ -158,11 +158,11 @@ func (r *run) coordinate() (string, error) {
 			replacedRound = r.round
 			fallthrough
 		case session.ContextFull:
-			if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("조율자 세션 교체"), lang.Say("진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함")); err != nil {
+			if err := r.decide("decision", "harness", store.StateText(string(res.Reason)), lang.Say("총괄 모델 세션 교체"), lang.Say("진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함")); err != nil {
 				return "", err
 			}
 		default:
-			return "", lang.Errorf("orchestrator stopped: %s", res.Reason)
+			return "", lang.Errorf("총괄 모델이 멈춤: %s", res.Reason)
 		}
 	}
 }

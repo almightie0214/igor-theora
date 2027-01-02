@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply } from './console_fixture'
+import { button, conversation, element, open, reply, sendEvent } from './console_fixture'
 
 const press = async (name: string) => (await button(name)).click()
 const pick = async (text: string) => (await element('dialog .provider-pick', text)).click()
@@ -132,7 +132,7 @@ it('회사의 순서를 바꾸며, 주소로 연결할 서비스는 추가 목�
   const names = () => Array.from(document.querySelectorAll('.company-who b'), b => b.textContent)
   await vi.waitFor(() => expect(names()).toEqual(['Anthropic', 'OpenAI', 'Hive', 'TypeSafe (Jev)']))
   await element('.company[aria-label="Hive"] .company-who [role=alert]', '목록 조회 실패')
-  await element('.company[aria-label="TypeSafe (Jev)"] .company-who', '판정 전용')
+  await element('.company[aria-label="TypeSafe (Jev)"] .company-who', '허락 판단 전용')
   expect(Array.from(document.querySelectorAll('.s-account'), row => !!row.querySelector('em'))).toEqual([false, false, true, false, false])
   // The accounts of a company have handles of their own, and the keys move the company alone.
   const handle = await button('OpenAI 순서 변경')
@@ -180,14 +180,52 @@ it('새 대화는 계정이 없으면 계정 추가 하나만, 있으면 프로�
   await vi.waitFor(() => expect([document.querySelector('.empty .step'), document.querySelector('.empty .ideas')]).toEqual([null, null]))
 })
 
-it('비어 있는 역할은 저절로 채운 모델을 보이고, 직접 정하면 그것으로 시작해 다시 자동으로 되돌리며, 대화 대체는 모두 빼면 아무도 이어받지 않는다', async () => {
-  const astra = {provider: 'openai', model: 'gpt-6.3-astra', effort: 'high'}, opus = {provider: 'anthropic', model: 'claude-opus-5-6', effort: 'high'}
-  let roles: Record<'assistant' | 'reader' | 'judge' | 'implementer' | 'reviewer' | 'orchestrator', unknown[]> & {alone?: boolean} = {assistant: [], reader: [], judge: [], implementer: [], reviewer: [], orchestrator: []}
-  const writes: typeof roles[] = []
+const astra = {provider: 'openai', model: 'gpt-6.3-astra', effort: 'high'}, opus = {provider: 'anthropic', model: 'claude-opus-5-6', effort: 'high'}
+
+it('계정을 연결해 목록에 적은 모델을 계정 화면에 보이고, 적지 못했으면 까닭을 보인다', async () => {
+  const none = {orchestrator: [], implementer: [], reviewer: [], reader: [], judge: []}
+  let settings: object = {roles: {...none, orchestrator: [opus]}, auto: ['orchestrator', 'implementer', 'reviewer', 'reader']}
+  reply('/api/settings/roles', () => Response.json(settings))
+  await open('/settings/accounts')
+  await element('[aria-label="연결한 계정"]')
+  expect(document.querySelector('.set-dlg p[role=status]')).toBeNull()
+  const luna = {...astra, model: 'gpt-6-luna'}
+  settings = {roles: {...none, orchestrator: [opus, astra], implementer: [astra], reader: [luna]}, auto: ['orchestrator', 'implementer', 'reviewer', 'reader']}
+  sendEvent('settings', {})
+  await element('[aria-label="연결한 계정"] [role=status]', '역할마다 쓸 모델을 적어 두었습니다: gpt 6.3 astra (총괄 모델 · 작업 모델), gpt 6 luna (웹 읽기 모델)')
+  settings = {...settings, unsettled: '자동 설정을 저장하지 못했습니다: 디스크가 가득 참'}
+  sendEvent('settings', {})
+  await element('[aria-label="연결한 계정"] [role=alert]', '디스크가 가득 참')
+})
+
+it('역할이 쓰는 모델의 새 버전을 알리고, 누를 때만 바꾼다', async () => {
+  let newer = [{provider: 'anthropic', model: 'claude-opus-5-6', to: 'claude-opus-5-7', roles: ['orchestrator', 'reviewer']}]
+  const taken: unknown[] = []
+  reply('/api/settings/roles', () => Response.json({roles: {orchestrator: [opus], implementer: [], reviewer: [opus], reader: [], judge: []}, auto: [], newer}))
+  reply('/api/settings/roles/newer', (req: RequestInit) => { taken.push(JSON.parse(String(req.body))); newer = []; return Response.json({ok: true}) })
+  await open('/')
+  await element('.banner[role=status]', '새 버전의 모델이 나왔습니다: claude opus 5.6 → claude opus 5.7')
+  await press('닫기')
+  await vi.waitFor(() => expect(document.querySelector('.banner[role=status]')).toBeNull())
+  // The news stays closed, and the settings still offer the version.
+  await open('/settings/models', true)
+  await element('[aria-label="새 버전의 모델"] .s-row', '총괄 모델 · 검토 모델')
+  expect([document.querySelector('.banner[role=status]'), taken.length]).toEqual([null, 0])
+  await press('claude opus 5.6 새 버전으로 바꾸기')
+  await vi.waitFor(() => expect([document.querySelector('[aria-label="새 버전의 모델"]'), taken]).toEqual([null, [{provider: 'anthropic', model: 'claude-opus-5-6'}]]))
+})
+
+it('자동 설정이 적은 목록을 고치면 그 목록만 저장하고, 비우면 무엇을 못 하는지 보이며, 다시 자동 설정으로 채운다', async () => {
+  const filled = [astra, opus]
+  let roles: Record<string, typeof filled> = {orchestrator: filled, implementer: filled, reviewer: [], reader: [], judge: []}
+  const writes: unknown[] = []
   reply('/api/settings/roles', (req: RequestInit) => {
-    if (req.method === 'PUT') { roles = JSON.parse(String(req.body)).roles; writes.push(roles) }
-    const filled = (['orchestrator', 'implementer', 'assistant'] as const).filter(role => !roles[role].length && !(role === 'assistant' && roles.alone))
-    return Response.json({roles, auto: Object.fromEntries(filled.map(role => [role, [astra, opus]]))})
+    if (req.method === 'PUT') {
+      const sent: Record<string, typeof filled | null> = JSON.parse(String(req.body)).roles
+      writes.push(sent)
+      for (const [role, list] of Object.entries(sent)) roles = {...roles, [role]: list ?? filled}
+    }
+    return Response.json({roles, auto: Object.keys(roles).filter(role => JSON.stringify(roles[role]) === JSON.stringify(filled))})
   })
   reply('/api/accounts', {providers: [{id: 'openai', name: 'OpenAI', group: 'openai', group_name: 'OpenAI'}, {id: 'anthropic', name: 'Anthropic', group: 'anthropic', group_name: 'Anthropic'}], accounts: []})
   reply('/api/models', [])
@@ -195,27 +233,16 @@ it('비어 있는 역할은 저절로 채운 모델을 보이고, 직접 정하�
   reply('/api/models/used', {problems: {}, effort_candidates: [], models: [own(astra, 'OpenAI'), own({...astra, model: 'gpt-6.2-astra'}, 'OpenAI', {used: false, older: true}), own(opus, 'Anthropic'),
     own({...opus, model: 'claude-opus-5-5'}, 'Anthropic', {older: true}), own({...opus, model: 'claude-opus-4-5'}, 'Anthropic', {used: false, older: true})]})
   await open('/settings/models')
-  await element('[data-setting="implementer"]', '자동 · gpt 6.3 astra 외 1개')
-  ;(await element('[data-page="implementer"]')).click()
-  await element('.s-inner .s-row', 'Anthropic · high')
-  await press('직접 정하기')
-  await element('.model-group .model-pick', 'claude opus 5.6')
-  await press('자동으로 되돌리기')
-  await vi.waitFor(() => expect(writes.map(w => w.implementer)).toEqual([[astra, opus], []]))
-  await button('직접 정하기')
-  await press('뒤로')
-  ;(await element('[data-page="assistant"]', '자동 · gpt 6.3 astra 외 1개')).click()
-  await element('.model-group .s-note', '원하지 않는 회사는 직접 정해서 빼세요')
-  writes.length = 0
-  await press('직접 정하기')
-  await press('대화 대체 1번째 지우기')
+  await element('[data-setting="reviewer"]', '비어 있음')
+  ;(await element('[data-page="implementer"]', 'gpt 6.3 astra 외 1개')).click()
+  await element('.model-group', '자동 설정이 회사마다 모델 하나씩 적은 목록입니다')
+  await press('작업 모델 2번째 지우기')
   await vi.waitFor(() => expect(document.querySelectorAll('.model-group .model-pick')).toHaveLength(1))
-  await press('대화 대체 1번째 지우기')
-  await element('.s-inner', '선택한 대화 모델만 사용')
-  expect(document.querySelector('.model-group .s-row')).toBeNull()
-  await press('자동으로 되돌리기')
-  await vi.waitFor(() => expect(writes.map(w => [w.assistant, w.alone])).toEqual([[[astra, opus], false], [[opus], false], [[], true], [[], false]]))
-  await button('직접 정하기')
+  await press('작업 모델 1번째 지우기')
+  await element('.s-inner .s-head', '없으면 Task를 돌리지 못하고, 대화 모델이 큰 일도 직접 합니다')
+  await press('자동 설정으로 채우기')
+  await vi.waitFor(() => expect(writes).toEqual([{implementer: [astra]}, {implementer: []}, {implementer: null}]))
+  await element('.model-group', '자동 설정이 회사마다 모델 하나씩 적은 목록입니다')
   // Earlier versions that nobody wants are folded, and a search finds them.
   await press('뒤로')
   const list = await element('button.um-pick', '3 / 3')

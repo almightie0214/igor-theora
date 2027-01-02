@@ -215,9 +215,9 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		when := lang.Say("다음 run의 첫 조율자 요청 전에 전달합니다.")
+		when := lang.Say("다음 run의 첫 총괄 모델 요청 전에 전달합니다.")
 		if state == "running" || state == "landing" {
-			when = lang.Say("조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다.")
+			when = lang.Say("총괄 모델의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다.")
 		}
 		_, err = fmt.Fprintln(out, when)
 		return err

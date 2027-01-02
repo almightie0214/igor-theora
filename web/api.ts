@@ -2,8 +2,8 @@ import type { Attention } from './attention'
 import { say } from './text'
 import { consoleFetch } from './login'
 const roleNames: Record<string, string> = {
-  orchestrator: say('조율자'), implementer: say('구현자'), reviewer: say('리뷰어'), assistant: say('대화#역할'), reader: say('읽기#역할'),
-  judge: say('판정#역할'), 'design-review': say('설계 판정'), review: say('변경 검토'), side: say('곁질문'),
+  orchestrator: say('총괄 모델'), implementer: say('작업 모델'), reviewer: say('검토 모델'), reader: say('웹 읽기 모델'), judge: say('허락 판단 모델'),
+  assistant: say('대화#역할'), 'design-review': say('설계 검토'), review: say('변경 검토'), side: say('곁질문'),
 }
 
 export function roleName(role: string, piece?: string | null) {
@@ -109,7 +109,7 @@ export const subscriptionName = (id:string) => id === 'claude' ? say('Claude 구
 
 export interface AccountProvider { /** A new account is connected by the address, not by this name. */ by_address?: boolean; multi_account?: boolean; transport?: 'cli'|'direct'; subscription?: boolean; isolation?: 'agent'|'theora-srt'; id: string; name: string; group: string; group_name: string; optional_key?: boolean; key: boolean; service_account: boolean; judge_only: boolean }
 type ModelName = {provider: string; model: string}
-/** What Theora picks by itself: the companies in the order they are tried, each with the model that fills the roles left open. */
+/** The companies in the order they are tried, each with its main model of now. */
 export interface Auto { companies: {group: string; main?: ModelName}[] }
 export const autoPath = '/api/settings/auto'
 export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }

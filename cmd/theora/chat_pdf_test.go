@@ -80,6 +80,7 @@ func TestChatReadPDF(t *testing.T) {
 	testdir.Write(t, filepath.Join(repo, "seeds.txt"), string(wide))
 	provider := make(chatProvider)
 	c := &pdfChat{chatConnect(t, home, profile, repo, provider.chatServe), provider}
+	c.alone()
 	c.chatReady(provider)
 
 	const plans = "What do the plans say?"

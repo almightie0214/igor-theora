@@ -73,7 +73,7 @@ func (l *live) tools() []session.HarnessTool {
 		{"todo", lang.Say("할 일 목록 전체를 바꾼다."), map[string]any{"items": array(todo)}, []string{"items"}, l.todo},
 		{"task_status", lang.Say("Task 진행 상태를 본다."), withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
 		{"task_record", lang.Say("Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다."), withID, []string{"id"}, l.taskRecord},
-		{"tell", lang.Say("Task 조율자에게 말을 보낸다."), map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
+		{"tell", lang.Say("Task 총괄 모델에게 말을 보낸다."), map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
 		{"task_stop", lang.Say("실행 중인 Task를 멈춘다."), withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
 			return lang.Say("멈춤 요청"), l.StopTask(a.ID)
 		}},
@@ -89,9 +89,12 @@ func (l *live) tools() []session.HarnessTool {
 			return t.run(ctx, a)
 		}))
 	}
+	if l.hands() {
+		ts = append(ts, l.delegateTool())
+	}
 	ts = append(ts, l.workspaceTools()...)
 	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), append(l.browseTools(), l.computerTools()...)...)
-	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 읽는 모델에 보내 웹 페이지나 PDF를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
+	return append(ts, l.webTool("web_read", "url", lang.Say("주소와 질문을 웹 읽기 모델에 보내 웹 페이지나 PDF를 읽는다.")), l.webTool("web_search", "query", lang.Say("검색어와 질문으로 외부 자료를 찾는다.")))
 }
 
 // visualTools draw in the chat and on the conversation's canvas. A drawing is HTML (SVG

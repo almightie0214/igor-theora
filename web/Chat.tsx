@@ -63,8 +63,8 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
   const path = archived && !item.delivered_at && !item.withdrawn ? conversationEndpoint(conversation)+'?before='+(item.id+1)+'&limit=1&refresh=1' : ''
   const read = useRead<View>(path,changed)
   const tell = read?.data?.items.find(row => row.id === item.id) || item
-  return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b>{' '}{say('조율자에게 전함')}{' · '}<i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
-    {tell.withdrawn ? say('거둠') : tell.delivered_at ? say('{time} 전해짐', {time: timeOf(tell.delivered_at)}) : <>{say('아직 전해지지 않음 · 조율자 다음 요청 때 들어감')}{' '}<Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
+  return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b>{' '}{say('총괄 모델에게 전함')}{' · '}<i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
+    {tell.withdrawn ? say('거둠') : tell.delivered_at ? say('{time} 전해짐', {time: timeOf(tell.delivered_at)}) : <>{say('아직 전해지지 않음 · 총괄 모델 다음 요청 때 들어감')}{' '}<Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
     {read?.error && <span role="alert">{read.error}</span>}</div>
 }
 function taskStatus(t: Task) {

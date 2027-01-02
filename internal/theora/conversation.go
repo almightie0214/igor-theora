@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -43,13 +42,12 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.loadConversationRoles()
+	a.bindRoles()
 	return nil
 }
 
+// loadConversationRoles is the part of bindRoles that reads the lists.
 func (a *consoleAPI) loadConversationRoles() error {
-	a.bindMu.Lock()
-	defer a.bindMu.Unlock()
 	roles, err := provider.Load(a.home, a.profile, io.Discard, a.providerClient, a.db)
 	// Typed nil roles must stay nil interfaces.
 	var reader, design session.Provider
@@ -63,8 +61,12 @@ func (a *consoleAPI) loadConversationRoles() error {
 	if roles.Reviewer != nil {
 		design = roles.Reviewer
 	}
+	var delegate conversation.Delegate
+	if roles.Implementer != nil {
+		delegate = conversation.Delegate{Provider: roles.Implementer, Model: roles.Implementer.Model()}
+	}
 	checker := judge.Checker{Home: a.home, Roles: roles, Unread: err, Problems: &a.judgeProblems}
-	a.conversations.SetProviders(chat, reader, design, checker, err)
+	a.conversations.SetProviders(chat, reader, design, delegate, checker, err)
 	a.rolesUnread.Store(roles.Unread != nil)
 	return cmp.Or(err, roles.Unread)
 }
@@ -361,23 +363,21 @@ func (a *consoleAPI) conversationDefaults(r *http.Request) (any, error) {
 	return map[string]any{"mode": mode, "model": model}, clientError(err)
 }
 
-// firstModel is the model that a new conversation begins with: the one used last or, once that is an earlier version, the
-// latest of its family. Without one it is the main model of the first company.
+// firstModel is the model that a new conversation begins with: the one that was used last. Once that left the lists for a later
+// version, it is the later one that the person has among those that lead. Before the first conversation it is the first of those.
 func (a *consoleAPI) firstModel(ctx context.Context, last *config.ChatTarget) (*config.ChatTarget, error) {
 	c, err := a.readUsedModels(ctx, noLookup)
 	if err != nil {
 		return nil, err
 	}
-	auto, err := a.auto(ctx)
+	roles, err := configuredRoles(a.home)
 	if err != nil {
 		return nil, err
 	}
-	candidates := c.inPlaceOf(last)
-	for _, company := range auto {
-		if company.Main.Model != "" {
-			t := company.Main
-			t.Effort = company.Talk
-			candidates = append(candidates, config.ChatTarget{Target: t, Endpoint: company.Endpoint})
+	candidates := c.inPlaceOf(last, roles.Orchestrator)
+	for _, t := range roles.Orchestrator {
+		if m := c.row(t); m != nil {
+			candidates = append(candidates, m.at("medium"))
 		}
 	}
 	for _, t := range candidates {
@@ -388,32 +388,27 @@ func (a *consoleAPI) firstModel(ctx context.Context, last *config.ChatTarget) (*
 	return nil, nil
 }
 
-// inPlaceOf is the model that was used last, if it is still offered, and then the latest of its family.
-func (c *usedCatalog) inPlaceOf(last *config.ChatTarget) (candidates []config.ChatTarget) {
+// inPlaceOf is the model that was used last, behind the later version of it that leads where the lists have that one alone.
+func (c *usedCatalog) inPlaceOf(last *config.ChatTarget, lead []config.Target) (candidates []config.ChatTarget) {
 	if last == nil {
 		return nil
 	}
-	at := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.Provider == last.Provider && m.Model == last.Model })
-	if at < 0 {
+	was := c.row(last.Target)
+	if was == nil {
 		return nil
 	}
-	was := c.Models[at]
-	if was.Used {
-		candidates = append(candidates, *last)
-	}
-	for _, same := range []bool{true, false} { // the connection that was used before the others of the company
-		for _, m := range c.Models {
-			if (m.Provider == was.Provider) != same || m.Group != was.Group || m.Family != was.Family || !m.Used || m.Older {
-				continue
-			}
-			next := config.ChatTarget{Target: config.Target{Provider: m.Provider, Model: m.Model, Effort: provider.EffortNear(m.Efforts, last.Effort, m.Transport == "cli" || m.Endpoint != "")}, Endpoint: m.Endpoint}
-			if m.checkTier(last.ServiceTier) == nil {
-				next.ServiceTier = last.ServiceTier
-			}
-			candidates = append(candidates, next)
+	for _, t := range lead {
+		m := c.row(t)
+		if was.Used || m == nil || m.Group != was.Group || m.Family != was.Family || m.Older {
+			continue
 		}
+		next := m.at(last.Effort)
+		if m.checkTier(last.ServiceTier) == nil {
+			next.ServiceTier = last.ServiceTier
+		}
+		candidates = append(candidates, next)
 	}
-	return candidates
+	return append(candidates, *last)
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
 	list, err := a.conversations.Folders(r.URL.Query().Get("path"))

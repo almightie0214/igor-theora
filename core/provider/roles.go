@@ -2,7 +2,6 @@
 package provider
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,12 +26,13 @@ type Role struct {
 
 type Roles struct {
 	Orchestrator, Implementer, Reviewer, Reader *Role
-	assistant, judge                            *Role
+	judge                                       *Role
 	pool                                        *accounts
-	auto                                        Auto
-	autoAssistant                               bool  // Theora chose who takes a conversation over, not the person
 	Unread                                      error // why theora.json gives no roles; the models of conversations still answer
 }
+
+// Model is the one that the role tries first.
+func (r *Role) Model() string { return r.targets[0].Model }
 
 // Chat binds the model a conversation chose.
 func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
@@ -44,28 +44,14 @@ func (roles Roles) Chat(t config.ChatTarget) (*Role, error) {
 		return nil, lang.Errorf("%s 제공자가 사라졌거나 주소 또는 규격이 바뀌었습니다. 대화 모델을 다시 고르세요", t.Provider)
 	}
 	role := roles.Target("assistant", t.Target)
-	if roles.assistant != nil {
-		others := slices.Clone(roles.assistant.targets)
-		if roles.autoAssistant { // What was said goes to no other company before the best model of its own.
-			slices.SortStableFunc(others, func(a, b config.Target) int {
-				return cmp.Compare(roles.foreign(a, p), roles.foreign(b, p))
-			})
-		}
-		for _, next := range others {
+	if roles.Orchestrator != nil { // Those that lead take the conversation over, and no other model does.
+		for _, next := range roles.Orchestrator.targets {
 			if next.Provider != t.Provider || next.Model != t.Model {
 				role.targets = append(role.targets, next)
 			}
 		}
 	}
 	return role, nil
-}
-
-// foreign is 1 for a model of another company than that of p.
-func (roles Roles) foreign(t config.Target, p codex.Provider) int {
-	if own, _ := roles.pool.providers.Find(t.Provider); own.Group() == p.Group() {
-		return 0
-	}
-	return 1
 }
 
 func (roles Roles) Target(name string, t config.Target) *Role {
@@ -107,16 +93,10 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	for _, a := range signedIn {
 		providers = append(providers, a.Provider)
 	}
-	var auto Auto
-	autoAssistant := len(configured.Assistant) == 0
 	if unread == nil {
 		if err := states.ApplyModelWindows(context.Background(), registry, providers); err != nil {
 			return Roles{}, err
 		}
-		if auto, err = registry.Auto(context.Background(), home, dir, states); err != nil {
-			return Roles{}, err
-		}
-		configured = auto.Fill(configured)
 	}
 	pool := &accounts{providers: registry, dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress, home: home}
 	bind := func(name string, targets []config.Target) *Role {
@@ -127,45 +107,56 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	}
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
-		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader),
-		assistant: bind("assistant", configured.Assistant), judge: bind("judge", configured.Judge), pool: pool, auto: auto, autoAssistant: autoAssistant, Unread: unread,
+		Reviewer: bind("reviewer", configured.Reviewer), Reader: bind("reader", configured.Reader), judge: bind("judge", configured.Judge), pool: pool, Unread: unread,
 	}, nil
 }
 
-// LoadWork is Load for a command. The console reads the lists of models, which a person who signed in from the terminal may
-// never have opened, so while a role of a Task has no model this reads the list of each account that has none.
+// LoadWork is Load for a command. The console settles the lists of the roles, which a person who signed in from the terminal may
+// never have opened, so while a role of a Task has no model this reads the list of each account that has none, and settles them.
 func LoadWork(ctx context.Context, home, profile string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	roles, err := Load(home, profile, progress, client, states)
 	if err != nil || roles.Unread != nil || roles.Orchestrator != nil && roles.Implementer != nil && roles.Reviewer != nil {
 		return roles, err
 	}
-	pool, asked := roles.pool, map[string]bool{}
-	signedIn, _, err := pool.providers.Accounts(pool.dir)
-	if err != nil {
+	pool := roles.pool
+	if err := pool.readLists(ctx); err != nil {
 		return Roles{}, err
 	}
+	if err := pool.providers.Settle(ctx, home, pool.dir, states); err != nil {
+		return Roles{}, err
+	}
+	return Load(home, profile, progress, client, states)
+}
+
+// readLists reads the models of each account that has none yet.
+func (pool *accounts) readLists(ctx context.Context) error {
+	signedIn, _, err := pool.providers.Accounts(pool.dir)
+	if err != nil {
+		return err
+	}
+	asked := map[string]bool{}
 	for _, a := range signedIn {
 		p, ok := pool.providers.Find(a.Provider)
 		if !ok || p.JudgeOnly || asked[p.ID] {
 			continue
 		}
 		asked[p.ID] = true
-		known, err := states.LoadModels(ctx, p)
+		known, err := pool.states.LoadModels(ctx, p)
 		if err != nil {
-			return Roles{}, err
+			return err
 		}
 		if len(known) > 0 {
 			continue
 		}
 		problem, err := pool.refreshCatalog(ctx, p, "", false)
 		if err != nil {
-			return Roles{}, err
+			return err
 		}
 		if problem != nil {
 			pool.report(problem)
 		}
 	}
-	return Load(home, profile, progress, client, states)
+	return nil
 }
 
 func ReadCheckedRoles(home string) (config.Roles, error) {
@@ -177,6 +168,9 @@ func ReadCheckedRoles(home string) (config.Roles, error) {
 }
 
 func (list Registry) readCheckedRoles(home string) (config.Roles, error) {
+	if err := config.Upgrade(home); err != nil {
+		return config.Roles{}, err
+	}
 	roles, err := config.ReadRoles(home)
 	if err != nil {
 		return roles, err
@@ -211,13 +205,13 @@ func (list Registry) targetProblem(role string, t config.Target, duplicate bool,
 	p, known := list.Find(t.Provider)
 	switch {
 	case !validThresholds(role, t.Thresholds):
-		return lang.Errorf("thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다")
+		return lang.Errorf("thresholds는 허락 판단 모델에 0에서 1 사이로 설정해야 합니다")
 	case !known:
 		return lang.Errorf("알 수 없는 provider %q", t.Provider)
 	case role == "judge" && p.Transport() == "cli":
-		return lang.Errorf("판정 역할에는 직접 API만 사용할 수 있습니다")
+		return lang.Errorf("허락 판단 모델에는 직접 API만 사용할 수 있습니다")
 	case p.JudgeOnly && role != "judge":
-		return lang.Errorf("%s은 판정 역할에서만 사용할 수 있습니다", p.Name)
+		return lang.Errorf("%s은 허락 판단 모델로만 쓸 수 있습니다", p.Name)
 	case strings.TrimSpace(t.Model) == "":
 		return lang.Errorf("model이 필요합니다")
 	case t.ServiceTier != "" && !p.SupportsServiceTier():
@@ -245,7 +239,7 @@ func validThresholds(role string, th *config.Thresholds) bool {
 }
 
 func (roles Roles) targets(yield func(*Role, config.Target) bool) {
-	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Reader, roles.assistant, roles.judge} {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Reader, roles.judge} {
 		if r == nil {
 			continue
 		}
@@ -342,7 +336,7 @@ func (roles Roles) checkModel(provider, model string, info codex.Model) error {
 
 func checkModel(t config.Target, role string, info codex.Model) error {
 	if problem := settingProblem(t, info); problem != nil {
-		return &codex.ErrTargetSetting{Role: role, Target: t.Provider + "/" + t.Model, Reason: problem}
+		return &codex.ErrTargetSetting{Role: roleNames[role], Target: t.Provider + "/" + t.Model, Reason: problem}
 	}
 	return nil
 }
@@ -398,8 +392,9 @@ type SettingError struct {
 	Problem error
 }
 
-var roleNames = map[string]error{"assistant": lang.Errorf("대화 도우미"), "orchestrator": lang.Errorf("조율자"), "implementer": lang.Errorf("구현자"),
-	"reviewer": lang.Errorf("리뷰어"), "reader": lang.Errorf("읽기"), "judge": lang.Errorf("판정")}
+// roleNames has what a person calls each name of a Role.
+var roleNames = map[string]error{"orchestrator": lang.Errorf("총괄 모델"), "implementer": lang.Errorf("작업 모델"), "reviewer": lang.Errorf("검토 모델"),
+	"reader": lang.Errorf("웹 읽기 모델"), "judge": lang.Errorf("허락 판단 모델"), "assistant": lang.Errorf("대화 모델")}
 
 func (e *SettingError) Error() string { return e.Unwrap().Error() }
 func (e *SettingError) Unwrap() error { return lang.Errorf("%w · %w", roleNames[e.Role], e.Problem) }
@@ -427,7 +422,12 @@ func (registry Registry) SettingProblems(ctx context.Context, roles config.Roles
 				}
 				lists[t.Provider] = models
 			}
-			if problem := settingProblem(t, models[t.Model]); problem != nil {
+			// Until the provider has given its list, as on a computer that the settings were brought to, nothing tells against one.
+			listed := false
+			for _, m := range models {
+				listed = listed || !m.ManualOnly
+			}
+			if problem := settingProblem(t, models[t.Model]); listed && problem != nil {
 				problems = append(problems, TargetProblem{name, t, i, problem})
 			}
 		}

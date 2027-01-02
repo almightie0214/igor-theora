@@ -318,7 +318,7 @@ func TestACPAssistantFallback(t *testing.T) {
 	})
 	c := startConsole(t, home, profile, server)
 	backup := addAgent(c, "http")
-	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Assistant: []config.Target{backup}}}, 200)
+	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Orchestrator: []config.Target{backup}}}, 200)
 	events := c.events(t.Context(), "")
 	path := c.createConversationWithMode(projectRepo(t), "fallback request", "full")
 	c.waitReply(events, path, "agent reply")

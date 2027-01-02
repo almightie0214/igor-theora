@@ -8,7 +8,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 func (a *consoleAPI) providerSettings(*http.Request) (any, error) {
@@ -47,8 +46,7 @@ func (a *consoleAPI) changeProviders(change func(*config.ProviderSettings) error
 	if err := config.SaveProviders(a.home, all); err != nil {
 		return err
 	}
-	defer a.settingsChanged()
-	if err := a.loadConversationRoles(); err != nil {
+	if err := a.accountsChanged(); err != nil {
 		return lang.Errorf("제공자를 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
 	return nil
@@ -63,11 +61,11 @@ func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {
 	if err != nil {
 		return err
 	}
-	dir, err := config.SecretsDir(a.profile)
+	auto, err := config.ReadAuto(a.home)
 	if err != nil {
 		return err
 	}
-	registry, err := provider.Providers(a.home)
+	registry, dir, err := a.keyring()
 	if err != nil {
 		return err
 	}
@@ -79,8 +77,9 @@ func (a *consoleAPI) checkProviderRemoval(body config.ProviderSettings) error {
 		if slices.ContainsFunc(body.Custom, func(p config.CustomProvider) bool { return reflect.DeepEqual(p, old) }) {
 			continue
 		}
-		for _, targets := range roles.All() {
-			if slices.ContainsFunc(targets, func(t config.Target) bool { return t.Provider == old.ID }) {
+		for role, targets := range roles.All() {
+			// A list that Theora writes goes along with the accounts.
+			if !auto.Wrote(role, targets) && slices.ContainsFunc(targets, func(t config.Target) bool { return t.Provider == old.ID }) {
 				return &apiError{400, lang.Errorf("%s: 먼저 역할에서 이 제공자를 빼세요", old.ID)}
 			}
 		}

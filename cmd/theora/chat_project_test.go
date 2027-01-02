@@ -335,18 +335,13 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	const question = "What ink should I sign with?"
 	const remembered = "Proof signatures use violet ink."
 	home, profile := configuredHome(t)
-	settings, err := config.ReadRoles(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	settings := allRoles(modelTarget("openai", "chat"))
 	for _, targets := range settings.All() {
 		for i := range targets {
 			targets[i].ContextWindow = 2000
 		}
 	}
-	if err := config.SaveRoles(home, settings); err != nil {
-		t.Fatal(err)
-	}
+	writeSettings(t, home, settings)
 	review := "Review the accumulated proofs.\n" + strings.Repeat("One linen cover and two folded sheets per copy.\n", 180)
 	reviewed := testdir.Text("Review complete.")
 	reviewed.Usage.Input = 1850

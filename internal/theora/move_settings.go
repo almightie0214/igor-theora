@@ -20,7 +20,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
-const movedFormat = 1
+// movedFormat is that of the files written now. Those of the format before it come in too.
+const movedFormat = 2
 
 // movedSettings is the file that carries the settings to another computer. Accounts, keys, the rules of permission and the
 // phones that hear of news stay where they are.
@@ -28,10 +29,11 @@ type movedSettings struct {
 	Format    int                     `json:"theora_settings"`
 	Console   json.RawMessage         `json:"console,omitempty"`
 	Providers []config.CustomProvider `json:"custom_providers,omitempty"`
-	Roles     *config.Roles           `json:"roles,omitempty"`
+	Models    *config.Roles           `json:"models,omitempty"`
+	Earlier   json.RawMessage         `json:"roles,omitempty"` // the roles as format 1 has them
 	Unused    []config.ModelName      `json:"unused_models"`
-	// Auto and Older are left out while the person settled nothing of them, for an earlier Theora does not read them.
-	Auto   *config.Auto           `json:"auto,omitempty"`
+	// Auto and Older are left out while the person settled nothing of them.
+	Auto   *config.Companies      `json:"auto,omitempty"`
 	Older  []config.ModelName     `json:"used_models,omitempty"`
 	Prices config.Prices          `json:"prices,omitempty"`
 	MCP    map[string]movedServer `json:"mcp,omitempty"`
@@ -130,14 +132,14 @@ func (a *consoleAPI) exportSettings(*http.Request) (any, error) {
 	if err := errors.Join(err1, err2, err3, err4, err5, err6, err7, invalid["mcp.json"]); err != nil {
 		return nil, clientError(err)
 	}
-	if len(changedFields(config.Auto{}, auto)) > 0 {
-		file.Auto = &auto
+	if len(changedFields(config.Companies{}, auto.Companies)) > 0 {
+		file.Auto = &auto.Companies
 	}
 	file.Older = older
 	for i, p := range providers.Custom {
 		providers.Custom[i] = shownProvider(p, mask)
 	}
-	file.Providers, file.Roles, file.Unused, file.Prices, file.Memory = providers.Custom, &roles, append([]config.ModelName{}, unused...), prices, guides[0].Text
+	file.Providers, file.Models, file.Unused, file.Prices, file.Memory = providers.Custom, &roles, append([]config.ModelName{}, unused...), prices, guides[0].Text
 	file.MCP = map[string]movedServer{}
 	for name, s := range servers {
 		file.MCP[name] = shownServer(s, mask)
@@ -153,10 +155,15 @@ func readMoved(text string) (file movedSettings, err error) {
 	if json.Unmarshal(data, &head) != nil || head.Format == nil {
 		return file, &apiError{400, lang.Errorf("Theora 설정 파일이 아닙니다")}
 	}
-	if *head.Format != movedFormat {
+	if *head.Format < 1 || *head.Format > movedFormat {
 		return file, &apiError{400, lang.Errorf("이 Theora가 읽을 수 없는 설정 파일입니다 (형식 %d)", *head.Format)}
 	}
-	if err := fileio.DecodeJSON("theora_settings", data, &file, true); err != nil {
+	if err = fileio.DecodeJSON("theora_settings", data, &file, true); err == nil && file.Earlier != nil {
+		var roles config.Roles
+		roles, err = config.EarlierRoles(file.Earlier)
+		file.Models = &roles
+	}
+	if err != nil {
 		return file, &apiError{400, lang.Errorf("설정 파일을 가져올 수 없습니다: %w", err)}
 	}
 	return file, nil
@@ -279,7 +286,7 @@ func commandLine(args []string) string {
 }
 
 func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
-	if file.Roles == nil {
+	if file.Models == nil {
 		return nil, nil
 	}
 	have, err1 := config.ReadProviders(a.home)
@@ -290,7 +297,13 @@ func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
 	if err := errors.Join(err1, err2, err3, err4, err5); err != nil {
 		return nil, clientError(err)
 	}
-	line := movedLine{ID: "roles", Kind: "roles", Changes: changedFields(roles, *file.Roles), take: []way{exchange(roles, *file.Roles, a.changeRoles)}}
+	next := *file.Models
+	for role, list := range roles.All() { // One that was never settled there stays as it is here.
+		if there := next.List(role); *there == nil {
+			*there = list
+		}
+	}
+	line := movedLine{ID: "roles", Kind: "roles", Changes: changedFields(roles, next), take: []way{exchange(roles, next, a.changeRoles)}}
 	if file.Unused != nil && !slices.Equal(file.Unused, unused) {
 		line.Changes = append(line.Changes, "unused")
 		line.take = append(line.take, exchange(unused, file.Unused, a.changeModels(config.ReadUnusedModels, config.SaveUnusedModels)))
@@ -299,13 +312,13 @@ func (a *consoleAPI) movedRoles(file movedSettings) ([]movedLine, error) {
 		line.Changes = append(line.Changes, "used")
 		line.take = append(line.take, exchange(older, file.Older, a.changeModels(config.ReadOlderModels, config.SaveOlderModels)))
 	}
-	if file.Auto != nil && len(changedFields(auto, *file.Auto)) > 0 {
+	if file.Auto != nil && len(changedFields(auto.Companies, *file.Auto)) > 0 {
 		line.Changes = append(line.Changes, "auto")
-		line.take = append(line.take, exchange(auto, *file.Auto, a.changeAuto))
+		line.take = append(line.take, exchange(auto.Companies, *file.Auto, a.changeAuto))
 	}
 	line = a.unchanged(line)
 	// Those that the file brings are among them by then.
-	if err := provider.WithCustom(append(have.Custom, file.Providers...)).CheckRoles(*file.Roles); err != nil {
+	if err := provider.WithCustom(append(have.Custom, file.Providers...)).CheckRoles(next); err != nil {
 		line.Held = err.Error()
 	}
 	return []movedLine{line}, nil

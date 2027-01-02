@@ -80,7 +80,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			if selected := r.opts.roles.Implementer.RetryTarget(dest, attempt == 2); selected != nil {
 				p = selected
 			} else if attempt == 2 {
-				return lang.Errorf("다음 순위 구현자 없음: %w", last)
+				return lang.Errorf("다음 순위 작업 모델 없음: %w", last)
 			}
 		}
 		w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
@@ -103,7 +103,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 			}
 		}
 		if err == nil {
-			err = lang.Errorf("구현자 세션 %s: %v", res.Reason, res.Report)
+			err = lang.Errorf("작업 모델 세션 %s: %v", res.Reason, res.Report)
 		}
 		last = err
 	}

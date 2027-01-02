@@ -212,6 +212,19 @@ func (c *usedCatalog) checkChat(t *config.ChatTarget) error {
 	return &apiError{400, lang.Errorf("사용 모델 목록에 없어 대화에 쓸 수 없습니다. 제공자 로그인과 모델 목록을 확인하세요")}
 }
 
+// row is a model of the lists, and nil for one that no list has.
+func (c *usedCatalog) row(t config.Target) *usedModel {
+	if at := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.Provider == t.Provider && m.Model == t.Model }); at >= 0 {
+		return &c.Models[at]
+	}
+	return nil
+}
+
+// at is the model as a conversation has it, with the level that it takes nearest to effort.
+func (m usedModel) at(effort string) config.ChatTarget {
+	return config.ChatTarget{Target: config.Target{Provider: m.Provider, Model: m.Model, Effort: provider.EffortNear(m.Efforts, effort, m.Transport == "cli" || m.Endpoint != "")}, Endpoint: m.Endpoint}
+}
+
 func (m usedModel) checkTier(tier string) error {
 	if tier == "" {
 		return nil
@@ -333,9 +346,9 @@ func (a *consoleAPI) saveUsedModels(r *http.Request) (any, error) {
 	unused, earlier := c.kept(c.unused, changed), c.kept(c.older, changed)
 	for _, name := range changed {
 		at := slices.IndexFunc(c.Models, func(m usedModel) bool { return m.ModelName == name })
-		if older := c.Models[at].Older; older && *body.Used {
+		if *body.Used && c.Models[at].Older {
 			earlier = append(earlier, name)
-		} else if !older && !*body.Used {
+		} else if !*body.Used { // Also of an earlier one, which a conversation may have used last.
 			unused = append(unused, name)
 		}
 	}

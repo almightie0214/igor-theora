@@ -86,7 +86,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	}
 	c.sandboxSend("Write", testdir.CallReply("shell", "command", writeCommand))
 	p := c.sandboxPending()
-	if !strings.Contains(p.Reason, "읽기 전용으로 판정되지 않음") {
+	if !strings.Contains(p.Reason, "읽기 전용으로 판단되지 않음") {
 		t.Fatal(p)
 	}
 	c.sandboxAnswer(p, "deny")

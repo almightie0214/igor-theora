@@ -296,7 +296,7 @@ func (pool *accounts) skipTarget(err error) bool {
 	if !ok {
 		return errors.Is(err, codex.ErrClientVersion) || accountBlocked(err)
 	}
-	if _, shown := pool.reported.LoadOrStore([2]string{setting.Role, setting.Target}, true); !shown {
+	if _, shown := pool.reported.LoadOrStore([2]any{setting.Role, setting.Target}, true); !shown {
 		pool.report(err)
 	}
 	return true

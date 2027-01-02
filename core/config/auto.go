@@ -4,17 +4,32 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-// Auto is what the person settled of the models that Theora picks by itself for the roles that they left open.
-type Auto struct {
+// Companies is what the person settled of the companies that they have accounts of.
+type Companies struct {
 	// Order has the companies as they are tried. One that is missing comes after them.
 	Order []string `json:"order,omitempty"`
 	// Main names, for a company, the family of the model that does its work. Only v0.7.0 let a person choose it, and who did
 	// keeps it.
 	Main map[string]string `json:"main,omitempty"`
+}
+
+// Auto is what Theora goes by when it writes the lists of the roles by itself.
+type Auto struct {
+	Companies
+	// Filled has the lists as Theora wrote them, by role. One that is otherwise by now is the person's.
+	Filled map[string][]Target `json:"filled,omitempty"`
+}
+
+// Wrote tells whether the list of a role is still as Theora wrote it.
+func (a Auto) Wrote(role string, list []Target) bool {
+	was, wrote := a.Filled[role]
+	return wrote && list != nil && slices.EqualFunc(list, was, func(a, b Target) bool { return reflect.DeepEqual(a, b) })
 }
 
 func ReadAuto(home string) (Auto, error) {
@@ -26,20 +41,6 @@ func ReadAuto(home string) (Auto, error) {
 		err = nil
 	}
 	return settings.Auto, err
-}
-
-// ChangeAuto saves what change makes of it. An account may come while the person orders the companies.
-func ChangeAuto(home string, change func(*Auto) error) error {
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
-	auto, err := ReadAuto(home)
-	if err == nil {
-		err = change(&auto)
-	}
-	if err != nil {
-		return err
-	}
-	return writeSetting(home, "auto", auto)
 }
 
 // ReadOlderModels lists the earlier versions that a person turned on beside the latest of each family.

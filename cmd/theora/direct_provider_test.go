@@ -335,7 +335,7 @@ func TestDirectProviderReaderSearch(t *testing.T) {
 	c := startConsole(t, home, profile, server)
 	c.call("PUT", settingsProviders, config.ProviderSettings{Custom: []config.CustomProvider{{ID: "custom:assistant", BaseURL: "http://localhost:8081/v1", Format: "responses"}}}, 200)
 	c.call("POST", "/api/accounts", map[string]string{"provider": "custom:assistant"}, 200)
-	roles := config.Roles{Reader: []config.Target{{Provider: "openai", Model: "reader", Effort: "low", ServiceTier: "priority"}}}
+	roles := config.Roles{Reader: []config.Target{{Provider: "openai", Model: "reader", Effort: "low", ServiceTier: "priority"}}, Judge: []config.Target{{Provider: "custom:assistant", Model: "chat"}}}
 	c.call("PUT", "/api/settings/roles", map[string]any{"roles": roles}, 200)
 	events := c.events(t.Context(), "")
 	path := c.createWithModel(projectRepo(t), "Find the print run.", "full", config.Target{Provider: "custom:assistant", Model: "chat"})

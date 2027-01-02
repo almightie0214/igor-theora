@@ -95,17 +95,17 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   ;(await button('우선 처리')).click()
   const fast = {...target,service_tier:'priority'}
   await vi.waitFor(()=>expect(saves).toEqual([fast]))
-  let roles = {assistant:[],implementer:[],orchestrator:[],reviewer:[],reader:[],judge:[]}
+  let roles = {orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}
   reply('/api/settings/roles',(req:RequestInit)=>{
-    if (req.method==='PUT') roles=JSON.parse(String(req.body)).roles
+    if (req.method==='PUT') roles={...roles,...JSON.parse(String(req.body)).roles}
     return Response.json({roles})
   })
   await open('/settings/models')
-  await openRole('구현자')
-  ;(await button('구현자 모델 추가')).click()
+  await openRole('작업 모델')
+  ;(await button('작업 모델 추가')).click()
   ;(await element('.pick-pop [role="option"]','astra')).click()
   await element('.model-pick','OpenAI · 구독 · CLI')
-  ;(await button('구현자 1번째 우선 처리')).click()
+  ;(await button('작업 모델 1번째 우선 처리')).click()
   await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
 })
 
@@ -140,7 +140,7 @@ it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이�
   reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},
     {id:'claude-cli',name:'Claude Code',transport:'cli',group:'anthropic',group_name:'Anthropic'}],accounts:[]})
   reply('/api/models',[])
-  reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
+  reply('/api/settings/roles',{roles:{orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}})
   await open('/settings/models')
   const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
   pick.click()
@@ -172,7 +172,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   reply('/api/accounts',{providers:[{id:'anthropic',name:'Anthropic',group:'anthropic',group_name:'Anthropic'},{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'},
     {id:'coral',name:'Coral',group:'coral',group_name:'Coral'}],accounts:[]})
   reply('/api/models',[])
-  reply('/api/settings/roles',{roles:{assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}})
+  reply('/api/settings/roles',{roles:{orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}})
   let finish!: (ok:boolean) => void
   const save = vi.fn(async (req:RequestInit) => {
     const ok = await new Promise<boolean>(resolve => {finish = resolve})
@@ -194,10 +194,10 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   const search = await element('input[aria-label="모델 찾기"]') as HTMLInputElement
   await vi.waitFor(() => expect(document.activeElement).toBe(search))
   const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
-  expect(rows()).toEqual(['spring','autumn','planner조율자·구현자','fixture'])
+  expect(rows()).toEqual(['spring','autumn','planner총괄 모델·작업 모델','fixture'])
   const fixed = Array.from(document.querySelectorAll<HTMLLabelElement>('.um-item.fixed'))
   expect(fixed.map(row => [row.title,row.querySelector('input')!.checked && row.querySelector('input')!.disabled])).toEqual([
-    ['조율자·구현자가 씀 · 역할에서 빼야 끌 수 있음',true]])
+    ['총괄 모델·작업 모델이 씀 · 역할에서 빼야 끌 수 있음',true]])
   const groupButton = await element('.um-group','OpenAI') as HTMLButtonElement
   groupButton.focus()
   groupButton.click()
@@ -218,7 +218,7 @@ it('사용 모델 드롭다운에서 찾아 바로 켜고 끄며, Esc는 드롭�
   type(search,'zzz')
   await element('.um-empty','맞는 모델 없음')
   type(search,'openai')
-  await vi.waitFor(() => expect(rows()).toEqual(['autumn','planner조율자·구현자','fixture']))
+  await vi.waitFor(() => expect(rows()).toEqual(['autumn','planner총괄 모델·작업 모델','fixture']))
   type(search,'TUR')
   await vi.waitFor(() => expect(rows()).toEqual(['fixture']))
   expect(document.querySelector('.um-item mark')?.textContent).toBe('tur')
@@ -292,27 +292,27 @@ it('답한 모델을 연결과 상관없이 같은 이름으로 보이고, 구�
 })
 
 it('켠 모델이 없으면 역할 추가 단추를 감추고, 목록을 못 읽으면 펼친 자리에 원인을 보인다', async () => {
-  const empty = {assistant:[],reader:[],judge:[],implementer:[],reviewer:[],orchestrator:[]}
+  const empty = {orchestrator:[],implementer:[],reviewer:[],reader:[],judge:[]}
   reply('/api/settings/roles',{roles:empty})
   reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[])
   let fail = false
   reply('/api/models/used',() => fail ? Response.json({error:'목록 읽기 실패'},{status:500}) : Response.json(list([])))
   await open('/settings/models/judge')
-  await element('h2','판정')
-  expect(document.querySelector('button[aria-label="판정 모델 추가"]')).toBeNull()
-  await openRole('구현자')
-  expect(document.querySelector('button[aria-label="구현자 모델 추가"]')).toBeNull()
+  await element('h2','허락 판단 모델')
+  expect(document.querySelector('button[aria-label="허락 판단 모델 추가"]')).toBeNull()
+  await openRole('작업 모델')
+  expect(document.querySelector('button[aria-label="작업 모델 추가"]')).toBeNull()
   fail = true
   sendEvent('settings',{})
-  ;(await button('구현자 모델 추가')).click()
+  ;(await button('작업 모델 추가')).click()
   await element('.pick-pop [role="alert"]','목록 읽기 실패')
 })
 
 it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 그 역할 줄에 이유를 보이고, 빈 effort 칸은 자리 글로 보인다', async () => {
   const plain = {provider:'openai',model:'plain',effort:'low'}
   const vague = {provider:'openai',model:'vague',effort:''}
-  reply('/api/settings/roles',{roles:{assistant:[],reader:[plain,vague],judge:[],implementer:[],reviewer:[],orchestrator:[]},
+  reply('/api/settings/roles',{roles:{orchestrator:[],implementer:[],reviewer:[],reader:[plain,vague],judge:[]},
     target_problems:{reader:{'openai/plain':'effort "low"를 지원하지 않습니다(지원: 없음)','openai/vague':'목록이 effort를 알려 주지 않아 effort를 적어야 합니다'}}})
   reply('/api/accounts',{providers:[{id:'openai',name:'OpenAI',group:'openai',group_name:'OpenAI'}],accounts:[]})
   reply('/api/models',[{provider:'openai',model:'plain',configured:false,context_window:100000,efforts:[],service_tiers:[]},
@@ -320,9 +320,9 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
   reply('/api/models/used',list([{provider:'openai',model:'plain',used:true,context_window:100000,efforts:[],roles:['reader']}]))
   await open('/settings/models')
   await element('[data-setting="reader"] [role="alert"]','effort "low"를 지원하지 않습니다(지원: 없음)')
-  await openRole('읽기')
+  await openRole('웹 읽기 모델')
   await element('.model-group .model-error','effort "low"를 지원하지 않습니다(지원: 없음)')
   await element('.model-group .model-error','effort를 적어야 합니다')
-  const field = await element('input[aria-label="읽기 2번째 effort"]') as HTMLInputElement
+  const field = await element('input[aria-label="웹 읽기 모델 2번째 effort"]') as HTMLInputElement
   expect([field.value,field.placeholder]).toEqual(['','effort'])
 })

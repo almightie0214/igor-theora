@@ -34,7 +34,7 @@ func TestTaskMissingRolesLeavesChatAvailable(t *testing.T) {
 	only := config.Roles{Orchestrator: []config.Target{unsized}}
 	c.call("PUT", "/api/settings/roles", map[string]any{"roles": only}, 200)
 	got := string(c.call("POST", "/api/tasks/"+id+"/run", nil, 409))
-	if !strings.Contains(got, "구현자 모델") || !strings.Contains(got, "리뷰어 모델") || strings.Contains(got, "조율자") {
+	if !strings.Contains(got, "작업 모델") || !strings.Contains(got, "검토 모델") || strings.Contains(got, "총괄 모델") {
 		t.Fatal(got)
 	}
 	offline.Store(false)
@@ -43,12 +43,12 @@ func TestTaskMissingRolesLeavesChatAvailable(t *testing.T) {
 	target := only.Orchestrator[0]
 	only.Reviewer = []config.Target{target, target}
 	problem := string(c.call("PUT", "/api/settings/roles", map[string]any{"roles": only}, 400))
-	if !strings.Contains(problem, `"role":"reviewer"`) || !strings.Contains(problem, "리뷰어 · 2번째 대상: 중복") || strings.Contains(problem, "roles.") {
+	if !strings.Contains(problem, `"role":"reviewer"`) || !strings.Contains(problem, "검토 모델 · 2번째 대상: 중복") || strings.Contains(problem, "roles.") {
 		t.Fatal(problem)
 	}
 	writeSettings(t, home, only)
 	got = string(c.call("POST", "/api/tasks/"+id+"/run", nil, 409))
-	if !strings.Contains(got, "theora.json: 리뷰어 · 2번째 대상: 중복") {
+	if !strings.Contains(got, "theora.json: 검토 모델 · 2번째 대상: 중복") {
 		t.Fatal(got)
 	}
 }

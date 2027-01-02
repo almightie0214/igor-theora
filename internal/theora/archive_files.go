@@ -143,8 +143,8 @@ func conversationArchiveFile(f string) bool {
 }
 
 // conversationFolders are the folders of a conversation whose files go into its archive:
-// what the person attached, also to words not sent yet, and the canvas.
-var conversationFolders = []string{"images", "files", "canvas", "drafts"}
+// what the person attached, also to words not sent yet, the canvas, and the records of work handed to another model.
+var conversationFolders = []string{"images", "files", "canvas", "drafts", conversation.WorkFolder}
 
 func taskArchiveFile(f string) bool {
 	if strings.HasPrefix(f, "transcript-") {

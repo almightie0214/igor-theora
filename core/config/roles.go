@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -37,37 +38,89 @@ type Thresholds struct {
 	Asked    *float64 `json:"asked,omitempty"`
 }
 
+// Roles has the models that do each kind of work, in the order they are tried. No other model does that work, so an empty list
+// leaves it undone. A list that is nil was never settled, and Theora writes it once there is an account.
 type Roles struct {
-	Assistant []Target `json:"assistant"`
-	// Alone says that the person took out every model that would take a conversation over. Where nobody chose any yet the list
-	// is empty too, and Theora fills it.
-	Alone        bool     `json:"alone,omitempty"`
+	// Orchestrator leads a Task, and takes a conversation over from the model that was picked for it.
 	Orchestrator []Target `json:"orchestrator"`
-	Implementer  []Target `json:"implementer"`
-	Reviewer     []Target `json:"reviewer"`
-	Reader       []Target `json:"reader"`
-	Judge        []Target `json:"judge"`
+	// Implementer changes the files of a Task, and does the work that the model of a conversation hands over.
+	Implementer []Target `json:"implementer"`
+	Reviewer    []Target `json:"reviewer"`
+	Reader      []Target `json:"reader"`
+	Judge       []Target `json:"judge"`
+}
+
+var roleNames = []string{"orchestrator", "implementer", "reviewer", "reader", "judge"}
+
+// List is the list of a role, and nil for a name that is none.
+func (r *Roles) List(role string) *[]Target {
+	switch role {
+	case "orchestrator":
+		return &r.Orchestrator
+	case "implementer":
+		return &r.Implementer
+	case "reviewer":
+		return &r.Reviewer
+	case "reader":
+		return &r.Reader
+	case "judge":
+		return &r.Judge
+	}
+	return nil
 }
 
 func (r Roles) All() iter.Seq2[string, []Target] {
 	return func(yield func(string, []Target) bool) {
-		if yield("assistant", r.Assistant) && yield("orchestrator", r.Orchestrator) && yield("implementer", r.Implementer) &&
-			yield("reviewer", r.Reviewer) && yield("reader", r.Reader) {
-			yield("judge", r.Judge)
+		for _, role := range roleNames {
+			if !yield(role, *r.List(role)) {
+				return
+			}
 		}
 	}
 }
 
 func ReadRoles(home string) (Roles, error) {
 	var settings struct {
-		Roles Roles `json:"roles"`
+		Models Roles `json:"models"`
 	}
 	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
-	return settings.Roles, err
+	return settings.Models, err
 }
 
-func SaveRoles(home string, roles Roles) error {
-	return saveSetting(home, "roles", roles)
+// ChangeModels saves what change makes of the lists of the roles and of what Theora goes by to write them, the two at once.
+func ChangeModels(home string, change func(*Roles, *Auto) error) error {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	if err := upgrade(home); err != nil {
+		return err
+	}
+	roles, err := ReadRoles(home)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	auto, err := ReadAuto(home)
+	if err != nil {
+		return err
+	}
+	text := func(v any) string {
+		data, _ := json.Marshal(v)
+		return string(data)
+	}
+	models, settled := text(roles), text(auto)
+	if err := change(&roles, &auto); err != nil {
+		return err
+	}
+	changed := map[string]any{}
+	if text(roles) != models {
+		changed["models"] = roles
+	}
+	if text(auto) != settled {
+		changed["auto"] = auto
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	return writeSettings(home, changed)
 }
 
 type ModelName struct {
@@ -97,10 +150,10 @@ var settingsMu sync.Mutex
 func saveSetting(home, key string, value any) error {
 	settingsMu.Lock()
 	defer settingsMu.Unlock()
-	return writeSetting(home, key, value)
+	return writeSettings(home, map[string]any{key: value})
 }
 
-func writeSetting(home, key string, value any) error {
+func writeSettings(home string, changed map[string]any) error {
 	dir := filepath.Join(home, "config")
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
@@ -120,7 +173,7 @@ func writeSetting(home, key string, value any) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	doc[key] = value
+	maps.Copy(doc, changed)
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)

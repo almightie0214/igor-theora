@@ -14,7 +14,7 @@ func (l *live) name(ctx context.Context) {
 	was, first, answer, err := l.Store.Unnamed(l.c.ID)
 	if err == nil && answer != "" && was == store.FirstTitle(first) {
 		l.Engine.mu.Lock()
-		checker := l.judgeFor(l.model)
+		checker := l.checker
 		l.Engine.mu.Unlock()
 		// The turn is over: what this takes belongs to the conversation and to no turn.
 		checker.Usage = func(response codex.Response) error {

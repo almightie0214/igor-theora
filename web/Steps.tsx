@@ -41,6 +41,7 @@ export function deeds(calls: ToolCall[]) {
   const files = (kind: ToolCall['kind']) => new Set(of(kind).map(c => c.target)).size
   const pushes = done.filter(pushed).length, tools = of('mcp').length + of('other').length - pushes
   const counts = [
+    [say('작업 {n}번 맡김', {n: of('delegate').length}), of('delegate').length],
     [say('파일 {n}개 고침', {n: files('edit')}), files('edit')],
     [say('명령 {n}번', {n: of('shell').length}), of('shell').length],
     [say('파일 {n}개 읽음', {n: files('read')}), files('read')],
@@ -56,14 +57,21 @@ export function deeds(calls: ToolCall[]) {
     || (thoughts.length < calls.length ? say('도구 {n}번', {n: calls.length - thoughts.length}) : thought(thoughts))
 }
 
-/** One line of the opened work: a call, edits of one file one after another, or reads and searches that belong together. */
-type Row = {calls: ToolCall[]; group?: boolean}
+/** One line of the opened work: a call, edits of one file one after another, or reads and searches that belong together. handed: what the
+ * other model did with the work that the call handed over. There is no call while it goes on, and where a card splits what it did. */
+type Row = {calls: ToolCall[]; group?: boolean; handed?: ToolCall[]}
 function rowsOf(calls: ToolCall[]) {
   const rows: Row[] = []
   const looks = (c: ToolCall) => !c.status && (c.kind === 'read' || c.kind === 'search')
   for (const c of calls) {
     const row = rows.at(-1), before = row?.calls.at(-1)
-    if (row && before && looks(c) && looks(before)) { row.calls.push(c); row.group = true }
+    if (c.work) {
+      const same = row && !before && row.handed![0].work === c.work
+      if (c.kind !== 'delegate') { if (same) row.handed!.push(c); else rows.push({calls: [], handed: [c]}) }
+      else if (same) row.calls.push(c)
+      else rows.push({calls: [c]})
+    }
+    else if (row && before && looks(c) && looks(before)) { row.calls.push(c); row.group = true }
     else if (row && before && c.kind === 'edit' && before.kind === 'edit' && !c.status && !before.status && c.target === before.target) row.calls.push(c)
     else rows.push({calls: [c]})
   }
@@ -75,16 +83,16 @@ const toolNames: Record<string, string> = {
   web_search: say('웹 검색'), web_read: say('웹 읽기'), todo: say('할 일'), tell: say('전달'), recall: say('기억'), past: say('지난 대화 찾기'), ask_human: say('질문'),
   ask: say('질문'), report: say('보고'), verdict: say('판정'), spawn: say('조각에 맡김'), wait: say('조각을 기다림'), answer: say('조각에 답함'), fix: say('고치게 함'), stop: say('조각을 멈춤'), review: say('리뷰를 맡김'),
   decide: say('결정'), rollback: say('되돌림'), propose_done: say('후보를 냄'), handoff: say('인계 적음'),
-  git_push: say('올리기'), git_fetch: say('원격 읽기'), show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
+  delegate: say('작업 맡기기'), git_push: say('올리기'), git_fetch: say('원격 읽기'), show_visual: say('그림'), canvas_put: say('캔버스'), canvas_remove: say('캔버스'), nothing_to_report: say('볼 것 없음'),
 }
-const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), computer: say('PC의 앱'), mcp: 'MCP', other: say('도구'), think: say('생각')}
+const kindNames: Record<ToolCall['kind'], string> = {read: say('읽기'), search: say('찾기'), edit: say('편집'), shell: say('셸 명령'), web: say('웹'), browser: say('브라우저'), computer: say('PC의 앱'), mcp: 'MCP', delegate: say('작업 모델'), other: say('도구'), think: say('생각')}
 const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_') ? 'Task' : c.name.startsWith('agent_') || c.kind !== 'other' ? kindNames[c.kind] : c.name)
 /** What the model did in the browser. The name of what it pressed is the page's own. */
 const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), taken: say('사람이 넘겨받음'), failed: say('실패')}
-export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', computer: 'screen', mcp: 'plug', other: 'plug', think: 'think'}
+export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', computer: 'screen', mcp: 'plug', delegate: 'cube', other: 'plug', think: 'think'}
 
 const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['refused', say('하지 말라고 함')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
-const rulings = {allow: say('판정 통과'), deny: say('판정이 막음'), ask: say('판정이 물어봄')}
+const rulings = {allow: say('허락 판단 통과'), deny: say('허락 판단 모델이 막음'), ask: say('허락 판단 모델이 물어봄')}
 type Judge = NonNullable<ToolCall['judge']>
 /** The judge gives scores and no sentence, so the screen shows the same scores. The gravest question and what the person ruled out show when they count. */
 const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
@@ -129,6 +137,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
     }
     case 'computer': return line(shape, c.app || nameOf(c), c.did === 'look' ? say('창 봄') : c.did ? deed[c.did](c.target) : '', lasted(ms))
     case 'browser': return line(shape, nameOf(c), c.did ? deed[c.did](c.target) : '', lasted(ms))
+    case 'delegate': return line(shape, done ? say('작업을 맡김') : nameOf(c), c.target, c.model && modelLabel(c.model), lasted(ms))
     case 'think': return line(shape, thought([c]), '')
     default: return pushed(c) ? line('up', done ? say('올림') : say('올리지 못함'), c.target, done && !!c.commits && say('커밋 {n}개', {n: c.commits}), lasted(ms))
       : line(shape, nameOf(c), c.target, lasted(ms))
@@ -187,7 +196,7 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
       {!!c.pages.length && <div className="pages">{c.pages.map(url => <PageLink url={url} key={url}/>)}</div>}<Found text={d.output}/></>
     // What the page of another site says came from the model that read it.
     if (c.kind === 'browser' || c.kind === 'computer') return <><Values input={d.input}/><Found text={d.output}/></>
-    if (c.kind === 'mcp' || c.kind === 'other') return <><Values input={d.input}/><Output text={d.output}/></>
+    if (c.kind === 'mcp' || c.kind === 'other' || c.kind === 'delegate') return <><Values input={d.input}/><Output text={d.output}/></>
     return <>{copy}<Output text={d.output} numbers={c.kind === 'read' && !!c.first_line}/></>
   }
   // A call the judge blocked never ran, so there is only what it was given.
@@ -195,6 +204,15 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
     {c.scope && <div className="where">{c.scope}</div>}
     {d.files?.map(path => <div className="full-output" key={path}><Link to={{kind: 'file', path}}>{say('전체 출력 보기')}</Link></div>)}
     {c.judge && <Judged judge={c.judge}/>}</>
+}
+
+/** What the other model did, with no number of the work, so that it reads like any calls. */
+const Handed = ({calls, place}: {calls: ToolCall[]; place: Place}) => <Steps calls={calls.map(c => ({...c, work: undefined}))} place={place}/>
+function HandedRow({calls, place}: {calls: ToolCall[]; place: Place}) {
+  const [open, setOpen] = useState(false)
+  return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Icon name={shapes.delegate}/><span className="wv">{kindNames.delegate}</span><span className="wm">{deeds(calls)}</span></button></div>
+    {open && <div className="wkb"><Handed calls={calls} place={place}/></div>}</div>
 }
 
 function StepRow({row, place}: {row: Row; place: Place}) {
@@ -205,11 +223,11 @@ function StepRow({row, place}: {row: Row; place: Place}) {
     {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && opens && <IconButton name="file" label={say('파일 열기')} onClick={() => opens.open(path, c.first_line)}/>}
     {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.folder))}/>}</div>
-    {open && <div className="wkb">{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} steps={place.steps} key={call.id}/>)}</div>}</div>
+    {open && <div className="wkb">{row.handed && <Handed calls={row.handed} place={place}/>}{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} steps={place.steps} key={call.id}/>)}</div>}</div>
 }
 
 /** The calls of one place in a turn, a line each. apart keeps lines that would otherwise be put together. */
 export function Steps({calls, place, apart}: {calls: ToolCall[]; place: Place; apart?: boolean}) {
   const rows = apart ? calls.map(c => ({calls: [c]})) : rowsOf(calls)
-  return <div className="wkbox">{rows.map(row => <StepRow row={row} place={place} key={row.calls[0].id}/>)}</div>
+  return <div className="wkbox">{rows.map((row: Row) => row.calls.length ? <StepRow row={row} place={place} key={row.calls[0].id}/> : <HandedRow calls={row.handed!} place={place} key={row.handed![0].id}/>)}</div>
 }

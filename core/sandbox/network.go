@@ -167,7 +167,7 @@ func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy netwo
 		}
 	}
 	w.mu.Unlock()
-	allow, reason := false, lang.Say("접속 판정 없음")
+	allow, reason := false, lang.Say("접속 판단 없음")
 	if policy != nil {
 		// The launcher does not say which command connects, so the question stays while any of them can use the answer.
 		asked, close := context.WithCancel(ctx)

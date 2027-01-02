@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -214,37 +215,20 @@ func (l *live) read(f *firstInput, kind, name, path string) (text string, missin
 
 // writeFirstInput gives a new conversation its first input, but for what its plugins add.
 func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput) error {
-	home, c := l.Home, l.c
+	home := l.Home
 	if err := os.MkdirAll(filepath.Join(home, "memory"), 0700); err != nil {
 		return err
 	}
-	parent := filepath.Dir(filepath.Dir(c.Dir))
-	var b strings.Builder
-	b.WriteString(lang.Say("프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project))
-	if branch != "" && c.Worktree == nil { // The last part tells of a worktree.
-		b.WriteString(lang.Say("브랜치 %s\n", branch))
+	where, err := l.projectInput(branch, s, f)
+	if err != nil {
+		return err
 	}
-	b.WriteString(lang.Say("언어 %s\n", lang.Current()))
-	if c.Task != "" {
-		b.WriteString(lang.Say("연결된 Task %s\n", c.Task))
-	}
-	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
-		name := contractNames[i]
-		body, missing, err := l.read(f, "file", name, filepath.Join(c.Folder, name))
-		if err != nil {
-			return err
-		}
-		if *text = body; missing {
-			b.WriteString(lang.Say("(%s 파일 없음; 읽을 필요 없음)\n", name))
-		}
-	}
-	user, project := userMemoryPath(home), projectMemoryPath(parent)
+	user, project := userMemoryPath(home), projectMemoryPath(filepath.Dir(filepath.Dir(l.c.Dir)))
 	if f.keepOut(l.leftOut); l.leftOut.Has(store.LeftMemory) {
-		b.WriteString(lang.Say("사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project))
-		f.add("project", "", b.String())
+		f.add("project", "", where+lang.Say("사람이 이 대화에서 기억을 뺐다. 찾아 읽지 않는다. 기억해 달라고 하면 사용자 기억은 %s, 프로젝트 기억은 %s에 쓴다.\n", user, project))
 		return nil
 	}
-	f.add("project", "", b.String())
+	f.add("project", "", where)
 	for _, p := range []struct{ kind, title, path string }{{"user_memory", lang.Say("사용자 기억"), user}, {"project_memory", lang.Say("프로젝트 기억"), project}} {
 		body, missing, err := l.read(f, p.kind, "", p.path)
 		if err != nil {
@@ -259,6 +243,31 @@ func (l *live) writeFirstInput(branch string, s *session.Session, f *firstInput)
 		f.add(p.kind, "", text)
 	}
 	return nil
+}
+
+// projectInput tells where a session of the conversation works, and gives it the instructions of the project.
+func (l *live) projectInput(branch string, s *session.Session, f *firstInput) (string, error) {
+	c := l.c
+	var b strings.Builder
+	b.WriteString(lang.Say("프로젝트 %s\n경로 %s\n", filepath.Base(c.Project), c.Project))
+	if branch != "" && c.Worktree == nil { // The last part tells of a worktree.
+		b.WriteString(lang.Say("브랜치 %s\n", branch))
+	}
+	b.WriteString(lang.Say("언어 %s\n", lang.Current()))
+	if c.Task != "" {
+		b.WriteString(lang.Say("연결된 Task %s\n", c.Task))
+	}
+	for i, text := range []*string{&s.AgentsMD, &s.ClaudeMD} {
+		name := contractNames[i]
+		body, missing, err := l.read(f, "file", name, filepath.Join(c.Folder, name))
+		if err != nil {
+			return "", err
+		}
+		if *text = body; missing {
+			b.WriteString(lang.Say("(%s 파일 없음; 읽을 필요 없음)\n", name))
+		}
+	}
+	return b.String(), nil
 }
 
 func (l *live) optionalText(path string) (text string, missing, barred bool, err error) {
@@ -278,7 +287,27 @@ func (l *live) optionalText(path string) (text string, missing, barred bool, err
 	return string(b), false, false, err
 }
 
+func (l *live) assistantContract() string {
+	text := strings.NewReplacer("{{planMark}}", planMark(), "{{other}}", otherOption(lang.Current()), "{{writeOwn}}", writeOwn(lang.Current()), "{{recommended}}", recommended()).Replace(contract.Text())
+	if l.hands() {
+		text += "\n" + delegating.Text()
+	}
+	return text + "\n" + l.placeAdvice()
+}
+
+// placeAdvice tells a model what its commands run under, and of a folder that is no project.
+func (l *live) placeAdvice() string {
+	advice := sandbox.ShellAdvice()
+	if l.currentMode() == "full" {
+		advice = lang.Say("전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 허락 판단 모델의 검토를 거친다.")
+	}
+	if config.IsPlayground(l.Profile, l.c.Project) {
+		advice += "\n" + playgroundAdvice()
+	}
+	return advice
+}
+
 // playgroundAdvice tells the model of a folder that is no project.
 func playgroundAdvice() string {
-	return lang.Say("이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. 사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. 그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 판정 모델이 확인한다.")
+	return lang.Say("이 대화는 프로젝트 없이 시작했다. 작업 폴더는 이 대화 전용으로 만든 빈 Git 저장소이고 새 파일과 실험은 여기에 둔다. 사람이 다른 폴더나 프로젝트의 파일을 고쳐 달라고 하면 그 폴더의 절대 경로로 read·search·write·edit를 쓰고, 셸은 dir에 그 폴더를 준다. 그 폴더나 상위 폴더에 AGENTS.md나 CLAUDE.md가 있으면 먼저 읽고 따른다. 작업 폴더 밖 쓰기는 권한 모드에 따라 사람에게 묻거나 허락 판단 모델이 확인한다.")
 }

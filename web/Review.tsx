@@ -96,5 +96,5 @@ export function ReviewPick({conversation, range, current, accounts, close}: {con
   return <Modal title={say('검토 받기') + ' · ' + rangeName(range)} close={close}><div className="rvpick" ref={box}>
     <p className="dim">{say('고른 모델은 이 변경을 읽기만 하고 설명과 지적을 남깁니다. 대화의 앞 내용은 보내지 않습니다.')}</p>
     {failed && <div className="interp" role="alert">{withSecrets(failed)}</div>}
-    {ready ? <ModelList groups={groups} recent={recent} head={reviewer ? say('Task 리뷰어') : say('이 대화의 모델')} limits={limits}/> : <Loading/>}</div></Modal>
+    {ready ? <ModelList groups={groups} recent={recent} head={reviewer ? say('Task 검토 모델') : say('이 대화의 모델')} limits={limits}/> : <Loading/>}</div></Modal>
 }

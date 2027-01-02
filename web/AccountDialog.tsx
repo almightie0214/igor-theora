@@ -27,7 +27,7 @@ function providerMethods(item: AccountProvider): Method[] {
   const subscription = subscriptionName(item.id)
   if (subscription) out.push({id:item.id+':sub', title:say('{name}으로 로그인', {name: subscription}), detail:say('구독 한도를 씁니다. 비공식 연결이라 서비스가 바뀌면 멈출 수 있습니다'), step:{page:'subscription', provider:item.id}})
   if (item.transport === 'cli') out.push({id:item.id+':cli', title:item.name, detail:say('이 PC에 설치한 공식 명령으로 연결합니다'), step:{page:'cli', provider:item.id}})
-  if (item.key) out.push({id:item.id+':key', title:own ? ownName(item.id) : item.judge_only ? say('판정 전용 API 키') : item.name === item.group_name ? say('API 키') : say('{name} API 키', {name: item.name}),
+  if (item.key) out.push({id:item.id+':key', title:own ? ownName(item.id) : item.judge_only ? say('허락 판단 전용 API 키') : item.name === item.group_name ? say('API 키') : say('{name} API 키', {name: item.name}),
     detail:own ? say('이미 적은 주소에 키를 더합니다') : item.judge_only ? say('도구를 써도 되는지 판단할 때만 씁니다') : say('쓴 만큼 요금이 나옵니다'), step:{page:'key', provider:item.id}})
   if (item.service_account) out.push({id:item.id+':sa', title:item.name, detail:say('Google Cloud 서비스 계정을 씁니다'), step:{page:'service', provider:item.id}})
   return out
@@ -42,7 +42,7 @@ function buildGroups(providers: AccountProvider[]): VendorGroup[] {
     // What most people have comes first, and what only judges last.
     const rank = (m:Method) => members.find(p => p.id === m.step.provider)?.judge_only ? 9 : ['subscription','cli','key','service'].indexOf(m.step.page)
     const methods = members.flatMap(providerMethods).toSorted((a,b) => rank(a) - rank(b))
-    if (methods.length) groups.push({id:group, name:members[0].group_name, hint:members.every(m => m.judge_only) ? say('판정 전용') : products[group], methods})
+    if (methods.length) groups.push({id:group, name:members[0].group_name, hint:members.every(m => m.judge_only) ? say('허락 판단 전용') : products[group], methods})
   }
   groups.push({id:'custom', name:say('사용자 지정'), hint:say('주소나 명령을 직접 적기'), methods:[
     {id:'custom:api', title:say('API 주소'), detail:say('OpenAI, Anthropic, Gemini 규격을 따르는 서버'), step:{page:'custom-api'}},
