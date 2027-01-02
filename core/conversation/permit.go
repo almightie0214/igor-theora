@@ -95,7 +95,7 @@ func (l *live) permitFor(h *handover, ctx context.Context, asks []session.Ask) (
 			}
 			var err error
 			refused[i], err = l.permitNow(h, ctx, a.Call, a.Aid)
-			if err != nil || refused[i].Text != "" && a.Agent.ID != "" { // An agent asks once for all the files that it changes.
+			if err != nil || refused[i].Text != "" && a.Agent.ID != "" { // A native file call needs permission for every target.
 				return refused, err
 			}
 		}
@@ -133,53 +133,69 @@ func (l *live) holdRiskyDelete(h *handover, ctx context.Context, call codex.Item
 }
 
 func (l *live) permitNow(h *handover, ctx context.Context, call codex.Item, aid session.Aid) (session.ToolResult, error) {
-	denied := func(text string, err error) (session.ToolResult, error) {
-		return session.ToolResult{Text: text, Failed: text != ""}, err
-	}
 	p := Pending{ID: rand.Text(), Tool: call.Name, arguments: call.Arguments, change: aid.Change, agent: aid.Agent, under: &l.under}
 	l.exec.callCtx = ctx
 	l.permitting(call.CallID)
 	action, t, err := l.target(call, &p)
 	if err != nil {
-		return denied("error: "+err.Error(), nil)
+		return l.step.permissionResult("error: "+err.Error(), nil)
 	}
 	only := l.under.only
 	if only != nil && !only.runs(call.Name, action, aid.Agent.ID) {
-		return denied(l.step.blocked("error: "+only.refusal.Error(), nil))
+		return l.step.permissionResult(l.step.blocked("error: "+only.refusal.Error(), nil))
 	}
 	if action == "" {
 		return session.ToolResult{}, nil
 	}
 	p.Action, p.Target = action, t
 	if action == "shell" {
-		p.Dir = shellDirectory(l.c.Folder, p.Dir)
-		if aid.Read != nil {
-			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
-				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: store.Cut(path, 140)}
-				if out, err := l.permitCall(ctx, r); out != "" || err != nil {
-					return out, true, err
-				}
-				if err := ctx.Err(); err != nil {
-					return "", true, err
-				}
-				out, failed := aid.Read(path)
-				return out, failed, nil
-			})
-			if out != "" || err != nil {
-				return session.ToolResult{Text: out}, err
-			}
-		}
-		if only != nil {
-			return denied(l.permitReading(ctx, p))
-		}
-		return denied(l.permitShell(ctx, p))
+		return l.permitCommand(ctx, p, aid)
 	}
 	out, err := l.permitTool(ctx, p, json.RawMessage(p.arguments), only != nil)
 	if err == nil && out == "" && action == "write" && l.holdRiskyDelete(h, ctx, call, aid, p) {
 		out = "error: " + lang.Say("기존 줄을 많이 지우는 변경이라 실행 전에 보류했다. 대화 모델이 하네스 기록의 diff를 보고 결정한다. 이 변경만 허용하려면 continue와 approve_change=true를, 그만두려면 stop=true를 주고, approve_change 없이 계속하면 다시 점검한다.")
 		l.step.blocked(out, nil)
 	}
-	return denied(out, err)
+	return l.step.permissionResult(out, err)
+}
+
+func (s *Step) permissionResult(text string, err error) (session.ToolResult, error) {
+	return session.ToolResult{Text: text, Failed: text != "", Denied: text != "" && s.Status == "blocked"}, err
+}
+
+func (l *live) permitCommand(ctx context.Context, p Pending, aid session.Aid) (session.ToolResult, error) {
+	p.Dir = shellDirectory(l.c.Folder, p.Dir)
+	effect := "allow"
+	// A command that the file reader handles never reaches the shell judge.
+	if l.under.mode == "full" && l.under.only == nil && (aid.Read == nil || shellReadParts(p.Target, sandbox.ShellName) == nil) {
+		effect = "judge"
+	}
+	if out, err := l.priorDecline(ctx, &p, effect); err != nil || out != "" {
+		return l.step.permissionResult(l.step.blocked(out, err))
+	}
+	if aid.Read != nil {
+		out, err := readShell(p.Target, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
+			if p.fixed {
+				return humanDenial(p.declined.Reason), true, nil
+			}
+			r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: store.Cut(path, 140)}
+			if out, err := l.permitCall(ctx, r); out != "" || err != nil {
+				return out, true, err
+			}
+			if err := ctx.Err(); err != nil {
+				return "", true, err
+			}
+			out, failed := aid.Read(path)
+			return out, failed, nil
+		})
+		if out != "" || err != nil {
+			return session.ToolResult{Text: out, Denied: l.step.Status == "blocked"}, err
+		}
+	}
+	if l.under.only != nil {
+		return l.step.permissionResult(l.permitReading(ctx, p))
+	}
+	return l.step.permissionResult(l.permitShell(ctx, p))
 }
 
 func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, only bool) (string, error) {
@@ -404,6 +420,18 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if d.Effect != "deny" {
+		if out, err := l.priorDecline(ctx, &p, d.Effect); out != "" || err != nil {
+			return out, err
+		}
+	}
+	return l.authorizeDecision(ctx, p, d, mode)
+}
+
+func (l *live) authorizeDecision(ctx context.Context, p Pending, d permission.Decision, mode string) (string, error) {
+	if p.fixed && d.Effect != "deny" {
+		d.Effect, d.Fixed, d.Reason = "ask", true, p.why
+	}
 	if d.Effect == "ask" || d.Effect == "judge" {
 		if kept, err := l.kept(l.c, p); err != nil {
 			return "", err
@@ -412,7 +440,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		}
 	}
 	l.locate(&p, d)
-	d, err = l.reviewDecision(ctx, p, d, mode)
+	d, err := l.reviewDecision(ctx, p, d, mode)
 	if err != nil {
 		return "", err
 	}

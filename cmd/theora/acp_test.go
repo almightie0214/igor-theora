@@ -128,11 +128,65 @@ func TestACPPermissionsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestACPReadPermissions(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	c := startConsole(t, home, profile, "")
+	repo := projectRepo(t)
+	target := addAgent(c, "cards")
+	for name, effect := range map[string]string{"check.txt": "ask", "second.txt": "ask", "private.txt": "deny", "host.txt": "ask"} {
+		c.call("POST", "/api/permissions", permission.Rule{Project: repo, Action: "read", Target: name, Effect: effect}, 200)
+	}
+	events := c.events(t.Context(), "")
+	path := c.createWithModel(repo, "read-batch", "default", target)
+	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
+	for _, name := range []string{"check.txt", "second.txt"} {
+		p := chat.sandboxPending()
+		if p.Action != "read" || filepath.Base(p.Target) != name {
+			t.Fatal(p)
+		}
+		chat.sandboxAnswer(p, "allow_once")
+	}
+	p := chat.sandboxPending()
+	if p.Action != "read" || p.Target != "host.txt" {
+		t.Fatal(p)
+	}
+	c.call("POST", path+"/asks/"+p.ID, wire{"decision": "deny", "reason": "no host access"}, 200)
+	waitConsole(t, events, "idle after second silence", func() bool { return c.view(path).Status == "idle" })
+	c.checkReadRefusals(path)
+}
+
+func (c *testConsole) checkReadRefusals(path string) {
+	t := c.t
+	v := c.view(path)
+	var notices []string
+	for _, item := range v.Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "답 없이") {
+			notices = append(notices, item.Text)
+		}
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "no host access") || !strings.Contains(notices[0], "host.txt") {
+		t.Fatal(notices)
+	}
+	for _, step := range toolSteps(v) {
+		if step.Name == "agent_search" && strings.Contains(c.toolStep(path, step.ID).Output, "private.txt") {
+			return
+		}
+	}
+	t.Fatal(toolSteps(v))
+}
+
 // askedMeanwhile has the person turn to asking while Theora backs up what it let the agent change.
 func (c *sandboxChat) askedMeanwhile(home string) {
 	c.t.Helper()
 	c.call("PUT", c.path+"/mode", wire{"mode": "full"}, 200)
 	c.sendMessage(c.path, "change-one")
+	// A change of mode is not consent. Without a judge, get explicit permission.
+	p := c.sandboxPending()
+	if p.Target != "note.txt" || p.Keep != "" {
+		c.t.Fatal(p)
+	}
+	c.sandboxAnswer(p, "allow_once")
 	c.waitReply(c.eventsCh, c.path, "allowed")
 	dir := oneArchivePath(c.t, home, "projects", "*", "conversations", filepath.Base(c.path))
 	release, err := fileio.LockFile(c.t.Context(), filepath.Join(dir, "objects.lock"), true) // The next backup waits for it.
@@ -151,7 +205,11 @@ func (c *sandboxChat) askedMeanwhile(home string) {
 	if err := release(); err != nil {
 		c.t.Fatal(err)
 	}
-	c.sandboxAnswer(c.sandboxPending(), "deny")
+	p = c.sandboxPending()
+	if p.Target != "another.txt" {
+		c.t.Fatal(p)
+	}
+	c.sandboxAnswer(p, "deny")
 	c.waitReply(c.eventsCh, c.path, "denied")
 }
 
@@ -337,27 +395,23 @@ func (c *testConsole) agyRefusal(path string, events consoleEvents) {
 		c.t.Fatal(p)
 	}
 	c.call("POST", path+"/asks/"+p.ID, wire{"decision": "deny", "reason": "not this command"}, 200)
-	waitConsole(c.t, events, "idle after refusal", func() bool { return c.view(path).Status == "idle" })
+	c.waitReply(events, path, "remaining work complete")
 	v := c.view(path)
 	steps := toolSteps(v)
-	last := steps[len(steps)-1]
-	if last.Name != "agent_execute" || !strings.Contains(c.toolStep(path, last.ID).Output, "not this command") {
-		c.t.Fatal(last)
-	}
-	var lines []string
-	for _, item := range v.Items {
-		if item.Kind == "notice" && strings.Contains(item.Text, "답 없이") {
-			lines = append(lines, item.Text)
+	last := steps[len(steps)-4:]
+	for i, name := range []string{"agent_execute", "agent_execute", "shell", "todo"} {
+		if last[i].Name != name || i < 3 && !strings.Contains(c.toolStep(path, last[i].ID).Output, "not this command") {
+			c.t.Fatal(last)
 		}
 	}
-	for _, part := range []string{"run_command", "echo spoof", "agy", "not this command", "이어서"} {
-		if len(lines) != 1 || !strings.Contains(lines[0], part) {
-			c.t.Fatal(lines)
+	for _, item := range v.Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "답 없이") {
+			c.t.Fatal(item)
 		}
 	}
 	var usage store.UsageReport
 	c.get("/api/usage?by=model", &usage)
-	if usage.Total.Subscriptions != 3 {
+	if usage.Total.Subscriptions != 4 {
 		c.t.Fatal(usage.Total)
 	}
 }
@@ -396,18 +450,32 @@ func TestACPMixedReader(t *testing.T) {
 func TestACPActionJudge(t *testing.T) {
 	t.Parallel()
 	var judged atomic.Bool
-	c := actionConsole(t, testdir.Check(scoreReply("read_only", 0.9), func(q codex.Request) {
+	read := testdir.Check(scoreReply("read_only", 0.9), func(q codex.Request) {
 		judged.Store(true)
 		if state := actionState(t, q); state.Command != "pwd" {
 			t.Error(state.Command)
 		}
-	}))
+	})
+	c := actionConsole(t, testdir.Steps(read, read, testdir.Fixed(riskScores(0.1, 0.95, 0.1)), testdir.Check(riskScores(0.1, 0.95, 0.99), func(q codex.Request) {
+		if !testdir.ContainsText(q, "run the echo check") || !testdir.ContainsText(q, "blocked") {
+			t.Error("missing new evidence or earlier automatic refusal")
+		}
+	})))
 	target := addAgent(c.testConsole, "judge")
 	path := c.createWithModel(c.repo, "judge this", "default", target)
 	c.waitReply(c.eventsCh, path, "judged")
 	if !judged.Load() {
 		t.Fatal("judge was bypassed")
 	}
+	c.path = path
+	c.call("PUT", path+"/mode", wire{"mode": "full"}, 200)
+	c.sendMessage(path, "check after clarification")
+	p := c.sandboxPending()
+	if p.Tool != "ask_human" {
+		t.Fatal(p)
+	}
+	c.call("POST", path+"/asks/"+p.ID, conversation.Answer{Decision: "answer", Answers: map[string][]string{"Which check?": {"run the echo check"}}}, 200)
+	c.waitReply(c.eventsCh, path, "clarified")
 }
 
 func TestACPAssistantFallback(t *testing.T) {

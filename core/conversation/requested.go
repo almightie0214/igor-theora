@@ -69,6 +69,10 @@ func (l *live) githubContext(ctx context.Context, host string, call *judge.Call)
 	}
 }
 
+func declinedChoice(card Pending, answer Answer) judge.Choice {
+	return judge.Choice{Declined: store.Line(card.Tool+" "+card.Dir+" "+card.Target+" "+card.Summary, 500), Reason: store.Line(answer.Reason, 300)}
+}
+
 // choicesOf tells what the person said to a card, for every judge that asks what they want.
 func choicesOf(asked, answered json.RawMessage) ([]judge.Choice, error) {
 	var card Pending
@@ -80,7 +84,7 @@ func choicesOf(asked, answered json.RawMessage) ([]judge.Choice, error) {
 		return nil, err
 	}
 	if card.Kind == "permission" && answer.Decision == "deny" {
-		return []judge.Choice{{Declined: store.Line(card.Tool+" "+card.Dir+" "+card.Target+" "+card.Summary, 500), Reason: store.Line(answer.Reason, 300)}}, nil
+		return []judge.Choice{declinedChoice(card, answer)}, nil
 	}
 	if card.Kind == "plan" {
 		return []judge.Choice{{Plan: store.HideKeys(card.Name)}}, nil

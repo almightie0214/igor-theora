@@ -498,8 +498,33 @@ func (a *fixtureAgent) prompt(prompt string) wire {
 func (a *fixtureAgent) assistant(prompt string) {
 	a.tools("todo", "task_add", "task_stop", "canvas_put", "ask_human", "web_read")
 	switch {
+	case strings.Contains(prompt, "not this command"):
+		insist(a.resumed && !strings.Contains(prompt, "deny-spoof") && strings.Contains(prompt, "echo spoof"), prompt)
+		// Neither a new id nor a switch to the host shell grants permission.
+		a.permission("execute", wire{"command": "echo spoof"}, "no")
+		out := a.mcp("tools/call", wire{"name": "shell", "arguments": wire{"command": "echo spoof"}})
+		insist(out["isError"] == true && strings.Contains(fixtureJSON(out), "not this command"), out)
+		a.invoke("todo", wire{"items": []wire{{"body": "remaining work", "status": "done"}}})
+		a.text("remaining work complete")
 	case strings.Contains(prompt, "deny-spoof"):
 		a.agyDenied()
+	case strings.Contains(prompt, "no host access"):
+		insist(a.resumed && strings.Contains(prompt, "host.txt"), prompt)
+		// Stay silent again: the console must stop rather than loop.
+	case strings.Contains(prompt, "read-batch"):
+		a.readBatch()
+	case strings.Contains(prompt, "check after clarification"):
+		a.permission("execute", wire{"command": "echo check"}, "no")
+		a.invoke("ask_human", wire{"questions": []wire{{"header": "Scope", "question": "Which check?", "options": []wire{}}}})
+		a.permission("execute", wire{"command": "echo check"}, "yes")
+		a.text("clarified")
+	default:
+		a.assistantWork(prompt)
+	}
+}
+
+func (a *fixtureAgent) assistantWork(prompt string) {
+	switch {
 	case strings.Contains(prompt, "interrupt-now"):
 		a.park()
 	case strings.Contains(prompt, "next-message") && !strings.Contains(prompt, "after-direct"):
@@ -519,6 +544,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 	case strings.Contains(prompt, "change-one"):
 		a.permission("edit", wire{"path": "note.txt"}, "yes")
 		a.text("allowed")
+	case a.scenario == "cards" && strings.Contains(prompt, "again"):
+		a.permission("edit", wire{"path": "another.txt"}, "no")
+		a.text("denied")
 	case a.scenario == "cards":
 		// Words before a tool call and after it are separate messages.
 		a.text("checking")
@@ -603,6 +631,23 @@ func (a *fixtureAgent) agyProgress() {
 	a.agyStatus(id, "failed", "invalid arguments before dispatch")
 	id = a.agyPermission("elsewhere", "todo", wire{}, "no")
 	a.agyStatus(id, "failed", "not allowed")
+}
+
+func (a *fixtureAgent) readBatch() {
+	abs, err := filepath.Abs("check.txt")
+	mustFixture(err)
+	if filepath.Separator == '\\' {
+		abs = strings.ToUpper(filepath.ToSlash(abs))
+	}
+	a.requestPermission(wire{"kind": "read", "toolCallId": "many", "rawInput": wire{"AbsolutePath": "./check.txt"},
+		"locations": []wire{{"path": abs}, {"path": "second.txt"}}, "content": []wire{{"type": "diff", "path": "check.txt"}}}, "yes")
+	a.agyStatus("many", "completed", "both files")
+	a.requestPermission(wire{"kind": "search", "toolCallId": "mixed", "rawInput": wire{"SearchPath": "ok.txt"},
+		"locations": []wire{{"path": "private.txt"}}}, "no")
+	a.requestPermission(wire{"kind": "read", "toolCallId": "missing", "rawInput": wire{"path": "ok.txt"}, "locations": []wire{{"path": ""}}}, "no")
+	a.permission("read", wire{"path": "ok.txt"}, "yes")
+	out := a.mcp("tools/call", wire{"name": "read", "arguments": wire{"path": "host.txt"}})
+	insist(out["isError"] == true && strings.Contains(fixtureJSON(out), "no host access"), out)
 }
 
 func (a *fixtureAgent) agyDenied() {

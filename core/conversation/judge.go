@@ -84,7 +84,7 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	if err != nil {
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
-	action.Conversation = words
+	action.Conversation = p.withDecline(words)
 	action.Attempts, err = l.attempts()
 	if err != nil {
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}

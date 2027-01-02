@@ -107,6 +107,25 @@ func (s *Store) RecentConversationWords(id string, first int, replies bool) ([]R
 	}, id, first, replies)
 }
 
+type PermissionDecline struct {
+	Data, Card json.RawMessage
+	LaterInput bool
+}
+
+// PermissionDeclines keeps a refusal from falling out of the judge's short
+// context just because other topics intervened. Never inherit a fork's cards.
+func (s *Store) PermissionDeclines(id string) ([]PermissionDecline, error) {
+	return readRows(s.db, `WITH last_word AS (
+ SELECT max(r.id) AS at FROM events r WHERE r.conversation_id=?1 AND
+ ((r.kind='turn' AND r.role='human') OR (r.kind!='permission' AND `+chosen+`))
+) SELECT cast(r.data AS blob), cast(q.data AS blob), r.id<coalesce((SELECT at FROM last_word),0)
+ FROM events r JOIN conversations c ON c.id=r.conversation_id`+cardOf+`
+ WHERE r.conversation_id=?1 AND r.kind='permission' AND r.role='answer' AND r.data->>'decision'='deny'
+ AND r.recorded_at>=c.created_at AND q.id IS NOT NULL ORDER BY r.id DESC`, func(r *sql.Rows, w *PermissionDecline) error {
+		return r.Scan((*[]byte)(&w.Data), (*[]byte)(&w.Card), &w.LaterInput)
+	}, id)
+}
+
 // RecentAttempts reads only the last few operations since the latest delivered message, without tool output or file contents.
 func (s *Store) RecentAttempts(id string) ([]json.RawMessage, error) {
 	return readRows(s.db, `SELECT cast(data AS blob) FROM events WHERE conversation_id=?1 AND kind='turn' AND role='tool'

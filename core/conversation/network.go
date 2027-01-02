@@ -115,6 +115,7 @@ func (l *live) reviewExternal(ctx context.Context, p *Pending, tool string, args
 	if err != nil {
 		r = judge.Ruling{Effect: "deny", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	} else {
+		call.Conversation = p.withDecline(call.Conversation)
 		r = l.actionJudge(true).ReviewExternal(ctx, call)
 	}
 	l.recordRuling(*p, r)
@@ -142,14 +143,28 @@ func (l *live) permitAsked(ctx context.Context, p Pending, args json.RawMessage)
 	if d.Effect == "deny" {
 		return denied(), nil
 	}
+	if out, err := l.priorDecline(ctx, &p, d.Effect); out != "" || err != nil {
+		return out, err
+	}
 	if kept, err := l.kept(l.c, p); err != nil || kept != nil {
 		return "", err
 	}
+	if out, err := l.confirmExternal(ctx, p, args, d, tool); err != nil || out != "" {
+		return out, err
+	}
+	d, err = l.decision(p, mode)
+	if err == nil && d.Effect == "deny" {
+		return denied(), nil
+	}
+	return "", err
+}
+
+func (l *live) confirmExternal(ctx context.Context, p Pending, args json.RawMessage, d permission.Decision, tool string) (string, error) {
 	ask := p.fixed || d.Effect == "ask"
 	if !ask {
 		r := l.reviewExternal(ctx, &p, tool, args)
 		if r.Effect == "deny" {
-			return blocked(r.Reason.Error()), nil
+			return lang.Say("도구 호출 막힘: %s — %s", tool, r.Reason.Error()), nil
 		}
 		ask = r.Effect == "ask"
 	}
@@ -159,13 +174,7 @@ func (l *live) permitAsked(ctx context.Context, p Pending, args json.RawMessage)
 		if errors.Is(err, errWords) {
 			return "error: " + err.Error(), nil
 		}
-		if err != nil || out != "" {
-			return out, err
-		}
+		return out, err
 	}
-	d, err = l.decision(p, mode)
-	if err == nil && d.Effect == "deny" {
-		return denied(), nil
-	}
-	return "", err
+	return "", nil
 }

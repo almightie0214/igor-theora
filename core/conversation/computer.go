@@ -213,6 +213,9 @@ func (l *live) permitProgram(ctx context.Context, p Pending, w desktop.Window) (
 }
 
 func (l *live) askOf(ctx context.Context, p Pending) (string, error) {
+	if out, err := l.priorDecline(ctx, &p, "ask"); out != "" || err != nil {
+		return out, err
+	}
 	p.Kind = "permission"
 	out, err := l.ask(ctx, &p)
 	if errors.Is(err, errWords) {

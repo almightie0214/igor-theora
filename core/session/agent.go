@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -82,7 +83,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		return resp, a.err
 	}
 	if err == nil {
-		err = a.complete(resp)
+		err = a.complete()
 	}
 	if err != nil && s.cliEnd.Reason != "" {
 		return resp, lang.Errorf("종료 보고 후 에이전트 오류: %v", err)
@@ -95,9 +96,11 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	return resp, err
 }
 
-func (a *agentTurn) complete(resp codex.Response) error {
+func (a *agentTurn) complete() error {
 	if a.verdict == nil {
-		a.unanswered(resp)
+		if a.Role == "assistant" && a.denied != nil && a.ctx.Err() == nil && !a.hurry.waiting() {
+			a.refusals.last = a.denied
+		}
 		return nil
 	}
 	call := *a.verdict
@@ -106,20 +109,6 @@ func (a *agentTurn) complete(resp codex.Response) error {
 	var err error
 	a.cliEnd.Report, a.cliEnd.Reason, err = a.finishCall(a.ctx, call, &completed[0], false)
 	return err
-}
-
-// Do not start another request for unfinished to-dos after a CLI ended its turn on a refusal.
-func (a *agentTurn) unanswered(resp codex.Response) {
-	if a.denied == nil || a.Role != "assistant" || a.ctx.Err() != nil || a.hurry.waiting() {
-		return
-	}
-	for _, item := range resp.Items {
-		if strings.TrimSpace(item.Text) != "" {
-			return
-		}
-	}
-	a.endChecked = true
-	a.record(Event{NoReply: a.denied})
 }
 
 func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn {
@@ -169,7 +158,7 @@ func (a *agentTurn) said(text string) error {
 	}
 	a.written = nil
 	if strings.TrimSpace(text) != "" {
-		a.denied = nil
+		a.denied, a.refusals.last = nil, nil
 	}
 	a.conversation.said(text)
 	return a.log.err
@@ -210,6 +199,8 @@ func (a *agentTurn) runCall(ctx context.Context, call codex.Item) agentcli.ToolR
 		// Record what the agent got: no result.
 		batch[0].result, batch[0].report, batch[0].err, batch[0].media = ToolResult{Failed: true, Text: "error: " + lang.Say("에이전트가 결과를 기다리지 않고 도구 호출을 끊음")}, nil, nil, nil
 		batch[0].cut = true
+	} else if batch[0].result.Denied {
+		a.denied = &DeniedCall{call, a.agent.ID, call.Name, batch[0].result.Text}
 	}
 	a.cliEnd.Report, a.cliEnd.Reason, a.err = a.finishCall(a.ctx, call, &batch[0], false)
 	out := agentcli.ToolResult{Text: batch[0].result.Text, Failed: batch[0].result.Failed}
@@ -247,6 +238,9 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 	for _, m := range pending {
 		before := len(a.tail)
 		a.appendMessage(m)
+		if m.From == "human" {
+			a.denied = nil
+		}
 		if len(a.tail) == before {
 			continue
 		}
@@ -296,13 +290,17 @@ func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	call := nativeItem(t)
 	call.CallID = a.nativeID(t)
 	if t.Refusal != "" {
-		a.denied = &DeniedCall{call, a.agent.ID, cmp.Or(t.Name, t.Kind, t.Title, call.Name), t.Refusal}
+		if a.denied == nil || a.denied.Call.CallID != call.CallID {
+			a.denied = &DeniedCall{call, a.agent.ID, cmp.Or(t.Name, t.Kind, t.Title, call.Name), t.Refusal}
+		} else {
+			a.denied.Tool = cmp.Or(t.Name, t.Kind, a.denied.Tool)
+		}
 	}
 	delete(a.native, t.ToolCallID)
 	a.start(call)
 	if t.Status == "completed" && slices.Contains([]string{"edit", "write", "move", "delete"}, t.Kind) {
 		// The native item contains the entire patch. A WorkFact represents one path.
-		if paths := toolPaths(t); len(paths) == 1 {
+		if paths := a.toolPaths(t); len(paths) == 1 && paths[0] != "" {
 			a.recordChange(paths[0])
 		}
 	}
@@ -324,43 +322,34 @@ func (a *agentTurn) nativeID(t agentcli.ToolCall) string {
 	return a.native[t.ToolCallID]
 }
 
-func toolPaths(t agentcli.ToolCall) []string {
-	var args struct {
-		Path            string
-		FilePath        string `json:"file_path"`
-		File            string `json:"filePath"`
-		TargetFile      string
-		TargetSnake     string `json:"target_file"`
-		AbsolutePath    string
-		AbsoluteSnake   string `json:"absolute_path"`
-		DirectoryPath   string
-		DirectorySnake  string `json:"directory_path"`
-		SearchPath      string
-		SearchPathSnake string `json:"search_path"`
-		SearchDirectory string
-		SearchDirSnake  string `json:"search_directory"`
-		Directory       string
-	}
-	json.Unmarshal(t.RawInput, &args)
+func (a *agentTurn) toolPaths(t agentcli.ToolCall) []string {
 	var paths []string
 	seen := map[string]bool{}
 	add := func(path string) {
-		if !seen[path] {
-			seen[path] = true
+		key := pathKey(a.dir, path)
+		if !seen[key] {
+			seen[key] = true
 			paths = append(paths, path)
 		}
 	}
-	for _, path := range []string{
-		args.Path, args.FilePath, args.File,
-		args.TargetFile, args.TargetSnake,
-		args.AbsolutePath, args.AbsoluteSnake,
-		args.DirectoryPath, args.DirectorySnake,
-		args.SearchPath, args.SearchPathSnake,
-		args.SearchDirectory, args.SearchDirSnake,
-		args.Directory,
-	} {
-		if path != "" {
+	var args map[string]json.RawMessage
+	_ = json.Unmarshal(t.RawInput, &args)
+	for _, key := range slices.Sorted(maps.Keys(args)) {
+		switch strings.ToLower(strings.ReplaceAll(key, "_", "")) {
+		case "path", "filepath", "targetfile", "absolutepath", "directorypath", "searchpath", "searchdirectory", "directory":
+			var path string
+			if json.Unmarshal(args[key], &path) != nil {
+				return []string{""}
+			}
 			add(path)
+		case "paths", "filepaths":
+			var names []string
+			if json.Unmarshal(args[key], &names) != nil || len(names) == 0 {
+				return []string{""}
+			}
+			for _, path := range names {
+				add(path)
+			}
 		}
 	}
 	for _, loc := range t.Locations {
@@ -469,9 +458,12 @@ func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (
 	if !ok || call.command != "" && name != "shell" {
 		return lang.Say("잘못된 도구 인자"), nil
 	}
-	paths := toolPaths(t)
+	paths := a.toolPaths(t)
 	if strings.EqualFold(t.Kind, "move") {
 		return lang.Say("여러 경로나 이동은 승인할 수 없습니다"), nil
+	}
+	if slices.Contains(paths, "") {
+		return lang.Say("잘못된 도구 인자"), nil
 	}
 	if name == "shell" {
 		return a.nativeShell(ctx, t, call, len(paths))
@@ -501,11 +493,8 @@ func (a *agentTurn) nativeShell(ctx context.Context, t agentcli.ToolCall, call n
 }
 
 func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name string, paths []string) (string, error) {
-	if len(paths) == 0 || paths[0] == "" {
+	if len(paths) == 0 {
 		return lang.Say("잘못된 도구 인자"), nil
-	}
-	if name == "read" && len(paths) != 1 {
-		return lang.Say("여러 경로나 이동은 승인할 수 없습니다"), nil
 	}
 	if name == "write" || a.Role != "assistant" {
 		for _, path := range paths {
@@ -541,8 +530,14 @@ func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, na
 			Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent}}
 	}
 	refused, err := a.Permit(ctx, asks)
-	for _, out := range refused {
+	for i, out := range refused {
 		if out.Text != "" {
+			a.denied = &DeniedCall{asks[i].Call, a.agent.ID, name, out.Text}
+			if len(args) > 1 {
+				var file struct{ Path string }
+				_ = json.Unmarshal([]byte(args[i]), &file)
+				return "error: " + file.Path + ": " + strings.TrimPrefix(out.Text, "error: "), err
+			}
 			return out.Text, err
 		}
 	}

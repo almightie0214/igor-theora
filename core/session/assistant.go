@@ -136,7 +136,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 			return failed(ctx, err)
 		}
 	}
-	s.endChecked, s.cliEnd = false, Result{}
+	s.endChecked, s.cliEnd, s.refusals = false, Result{}, cliRefusals{}
 	defer s.listen()()
 	var result Result
 	stopped, err := s.interruptible(ctx, func(turn context.Context) (err error) {
@@ -174,8 +174,16 @@ func (s *conversation) interruptible(ctx context.Context, work func(context.Cont
 	return ctx.Err() == nil && errors.Is(context.Cause(working), interrupted), err
 }
 
-// endTurn ends the assistant's turn unless the caller, asked once per turn, has a notice that holds it open.
+// A silent CLI gets one continuation, not a replay of the last request.
 func (s *conversation) endTurn() (Reason, error) {
+	if d := s.refusals.last; d != nil && !s.hurry.waiting() {
+		if s.refusals.continued {
+			s.record(Event{NoReply: d})
+			return TurnEnd, s.log.err
+		}
+		s.refusals.continued = true
+		return s.holdTurn(lang.Say("[하네스 알림] %q 요청이 거부됐다. 거부 이유: %q. 거부된 일은 다른 도구로도 다시 시도하지 말고, 이미 끝난 일을 반복하지 마세요. 허용된 나머지 일을 계속하고, 할 수 없는 일과 이유를 사람에게 알려 주세요.", d.operation(), strings.TrimPrefix(d.Reason, "error: ")))
+	}
 	if s.BeforeTurnEnd == nil || s.endChecked {
 		return TurnEnd, nil
 	}
@@ -184,6 +192,10 @@ func (s *conversation) endTurn() (Reason, error) {
 	if err != nil || notice == "" {
 		return TurnEnd, err
 	}
+	return s.holdTurn(notice)
+}
+
+func (s *conversation) holdTurn(notice string) (Reason, error) {
 	item := message(notice)
 	s.appendTail(s.log.writeEntry(entry[any]{Source: "harness", Item: item, Holds: true}), item, "")
 	return "", s.log.err
