@@ -19,7 +19,7 @@ Theora는 내 컴퓨터의 프로젝트를 열어 인공지능 모델과 코드�
 
 ### Windows 앱 설치
 
-1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.7.0`의 설치 파일 이름은 `Theora-0.7.0-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
+1. 64비트 Windows에서 [배포 페이지](https://github.com/almightie0214/igor-theora/releases)의 태그와 파일 이름을 확인한다. `v0.8.0`의 설치 파일 이름은 `Theora-0.8.0-x64.exe`다. 서명되지 않은 파일이라 Windows가 경고할 수 있다.
 2. 일반 사용자로 설치 파일을 실행한다. 모델의 명령을 격리하는 샌드박스를 등록할 때 관리자 승인이 필요하다. **공유 PC에서는 ‘내 프로필의 개발 도구와 설정 읽기 허용’을 끈다.** 다른 사용자의 샌드박스에서도 내 설정 파일에 든 인증 정보를 읽을 수 있다.
 3. 시작 메뉴에서 **Theora**를 연다. 설치나 권한 설정에 문제가 있으면 [Windows 설치와 제거](#windows-설치와-제거)를 참고한다.
 
@@ -406,9 +406,9 @@ go build -tags 'production,devtools' -ldflags '-H=windowsgui' -o "$appHome\bin\t
 <details>
 <summary>Windows 설치 파일 빌드와 배포</summary>
 
-Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.7.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.7.0-x64.exe`다. srt 버전을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.8.0`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.8.0-x64.exe`다. srt 버전을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.7.0`은 제품 버전 `0.7.0`과 Windows 파일 버전 `0.7.0.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.7.0 릴리스 노트](docs/releases/v0.7.0.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.8.0`은 제품 버전 `0.8.0`과 Windows 파일 버전 `0.8.0.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.8.0 릴리스 노트](docs/releases/v0.8.0.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
 
 공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 버전은 `0.0.0`이다.
 
