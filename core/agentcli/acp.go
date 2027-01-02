@@ -20,7 +20,8 @@ type Turn struct {
 	Stall               time.Duration
 	// The context of Invoke and Permit ends when the agent stops waiting for that call.
 	Invoke  func(ctx context.Context, name, args string) (ToolResult, error)
-	Permit  func(context.Context, ToolCall) (bool, error)
+	Permit  func(context.Context, ToolCall) (refusal string, err error)
+	Running func([]ToolCall)
 	Observe func(ToolCall, string) error
 	// Said takes the words the agent wrote before a tool call, ahead of that call.
 	Said func(string) error
@@ -134,6 +135,10 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 	}
 	err = cmd.connect(ctx, t.Dir, t.Stall, func(c *client) (err error) {
 		c.turn = &t
+		c.agy = cmd.Provider.ID == "agy"
+		if c.agy && len(t.Tools) > 0 {
+			t.Tools = append(t.Tools[:len(t.Tools):len(t.Tools)], waitSpec())
+		}
 		init, err := c.initialize(cmd.Provider.ID == "grok-cli")
 		if err != nil {
 			return err
@@ -249,9 +254,14 @@ func (c *client) prompt(sid string, blocks []object) (codex.Response, error) {
 	defer c.listen()()
 	err := c.call("session/prompt", object{"sessionId": sid, "prompt": blocks}, &result)
 	c.callbacks.Lock()
-	defer c.callbacks.Unlock()
 	c.active = false
-	err = c.unfinished(err)
+	if c.agyHost != nil {
+		c.callbacks.Unlock()
+		c.agyHost.endCalls()
+		c.callbacks.Lock()
+	}
+	defer c.callbacks.Unlock()
+	err = c.unfinished(errors.Join(err, c.deliveryErr))
 	c.usage(result.Meta.Antigravity.TurnUsage)
 	c.usage(result.Usage)
 	if err == nil && result.StopReason != "end_turn" {

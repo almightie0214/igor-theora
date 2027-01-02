@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -14,34 +16,29 @@ import (
 
 type installation struct {
 	Version     string    `json:"version"`
-	Accelerator string    `json:"accelerator"`
-	Model       string    `json:"model"`
 	InstalledAt time.Time `json:"installed_at"`
 }
 
 // Status is a snapshot of local installation, runtime and download progress.
 type Status struct {
-	hardware
 	Progress
-	EffectiveLanguage string  `json:"effective_language"`
-	RecommendedModel  string  `json:"recommended_model"`
-	Models            []Model `json:"models"`
-	Installed         bool    `json:"installed"`
-	Accelerator       string  `json:"accelerator"`
-	Model             string  `json:"model"`
-	DiskBytes         int64   `json:"disk_bytes"`
-	LanguageMismatch  bool    `json:"language_mismatch"`
-	Running           bool    `json:"running"`
-	Starting          bool    `json:"starting"`
-	Port              int     `json:"port"`
-	LastError         string  `json:"last_error"`
-	Mode              string  `json:"mode"`
+	Supported         bool   `json:"supported"`
+	EffectiveLanguage string `json:"effective_language"`
+	Installed         bool   `json:"installed"`
+	Previous          bool   `json:"previous"`
+	SizeBytes         int64  `json:"size_bytes"`
+	DiskBytes         int64  `json:"disk_bytes"`
+	LanguageMismatch  bool   `json:"language_mismatch"`
+	Running           bool   `json:"running"`
+	Starting          bool   `json:"starting"`
+	LastError         string `json:"last_error"`
+	Mode              string `json:"mode"`
 }
 
 // Engine owns only the managed speech files and child process for one console.
 type Engine struct {
 	installer
-	hardware  hardware
+	program   string
 	installed installation
 	state     Status
 	process   *runningProcess
@@ -49,16 +46,27 @@ type Engine struct {
 }
 
 // NewEngine reads what is installed and starts nothing.
-func NewEngine(ctx context.Context, home string, transport http.RoundTripper, changed func()) *Engine {
-	e := &Engine{}
+func NewEngine(ctx context.Context, home, executable string, transport http.RoundTripper, changed func()) *Engine {
+	name := "theora-asr"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	e := &Engine{program: filepath.Join(filepath.Dir(executable), name)}
 	e.open(ctx, filepath.Join(home, "voice"), transport, changed, &e.installed)
-	e.hardware = detectHardware(e.ctx)
 	go e.idleLoop()
 	return e
 }
 func (e *Engine) installedLocked() bool {
-	_, ok := modelByID(e.installed.Model)
-	return ok && e.installed.Version == engineVersion && regularFile(filepath.Join(e.root, "bin", serverName())) && regularFile(filepath.Join(e.root, "models", vadName)) && regularFile(e.modelPath(e.installed.Model))
+	if e.installed.Version != engineVersion {
+		return false
+	}
+	for _, f := range models {
+		info, err := os.Lstat(filepath.Join(e.root, "tinyasr", f.name))
+		if err != nil || !info.Mode().IsRegular() || info.Size() != f.size {
+			return false
+		}
+	}
+	return true
 }
 
 // Status reports effective mode without starting or downloading anything.
@@ -66,21 +74,14 @@ func (e *Engine) Status(cfg config.VoiceSettings, language lang.Language) Status
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.state
-	s.hardware, s.Progress = e.hardware, e.progress
+	s.Supported, s.Progress = regularFile(e.program), e.progress
 	s.EffectiveLanguage = effectiveLanguage(cfg, language)
-	s.RecommendedModel = recommended(e.hardware, s.EffectiveLanguage)
-	s.Installed = e.installedLocked()
-	s.Model, s.Accelerator = e.installed.Model, e.installed.Accelerator
-	s.Models = append([]Model{}, models...)
-	for i := range s.Models {
-		s.Models[i].Downloaded = regularFile(e.modelPath(s.Models[i].ID))
+	s.LanguageMismatch = localCode(s.EffectiveLanguage) == ""
+	s.Installed = e.installedLocked() && s.Supported
+	s.Previous = e.installed.Version != "" && e.installed.Version != engineVersion
+	for _, f := range models {
+		s.SizeBytes += f.compressed
 	}
-	selected := s.Model
-	if cfg.ManagedModel != "" {
-		selected = cfg.ManagedModel
-	}
-	m, _ := modelByID(selected)
-	s.LanguageMismatch = m.EnglishOnly && !english(s.EffectiveLanguage)
 	s.Mode = "none"
 	if cfg.Source == "custom" || (cfg.Source == "" && cfg.URL != "") {
 		if strings.TrimSpace(cfg.URL) != "" {

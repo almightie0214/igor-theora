@@ -35,6 +35,7 @@ type consoleAPI struct {
 	codes                  loginCodes
 	stop                   shutdown
 	output                 *consoleOutput
+	update                 appUpdate
 	ctx                    context.Context
 	conversations          *conversation.Engine
 	streams                map[chan string]bool // true for a screen in the background, which hears only of new states
@@ -223,7 +224,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
-	api.voiceEngine = speech.NewEngine(ctx, home, transport, api.settingsChanged)
+	api.voiceEngine = speech.NewEngine(ctx, home, executable, transport, api.settingsChanged)
 	api.speaker = speech.NewSpeaker(ctx, home, executable, transport, api.settingsChanged)
 	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
 	api.packing, api.unpacked, api.packSlots = map[string]*packing{}, map[string]error{}, packSlots()

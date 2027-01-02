@@ -62,7 +62,7 @@ func (l *live) permitPush(ctx context.Context, p Pending) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	refused, err := l.permitAsked(ctx, p, fingerprint(p.Request, out.Commit), args)
+	refused, err := l.permitAsked(ctx, p, args)
 	if refused == "" && err == nil {
 		l.letGo = letGo{out.Place, out.Branch, out.Commit, address}
 	}

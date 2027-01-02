@@ -21,6 +21,7 @@ type DesktopEvent struct {
 	Sequence   uint64        `json:",omitempty"`
 	Error      string        `json:",omitempty"`
 	PortNotice string        `json:",omitempty"`
+	Update     string        `json:",omitempty"` // what a person asked about an update on a screen outside the app
 	err        error         // what Error says
 }
 
@@ -98,6 +99,13 @@ func (o *consoleOutput) publish(e DesktopEvent) {
 			close(ch)
 		}
 	}
+}
+
+// heard tells whether an app listens.
+func (o *consoleOutput) heard() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return len(o.clients) > 0
 }
 
 // lastErrors are the last twenty that the console told of since it started.

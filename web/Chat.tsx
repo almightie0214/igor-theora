@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import { conversationEndpoint, conversationPath, endReason, errorText, exceptionText, isRunning, isStopped, nothingToChange, panelPath, request, taskEndpoint, taskPath, type AccountList, type Task } from './api'
 import { decisions, taskDot, type Answer, type Item, type NextWord, type Pending, type Spent, type ToolCall, type View } from './conversation'
 import { ForkedOff, forkLines, forkOff, Forks } from './fork'
-import { Blocked, Fresh, Kept, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
+import { Fresh, Kept, Packed, Refused, ScheduledBy, Switched } from './ChatLines'
 import { useNow } from './Quota'
 import { ago, dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { hideSecrets, oneLine, withSecrets } from './Secret'
@@ -162,13 +162,12 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   const humans = useMemo(() => items.filter(it => it.kind === 'human' && it.seq != null), [items])
   const changed = useMemo(() => new Set(view.turns.map(t => t.seq)), [view.turns]), lastChanged = view.turns.at(-1)?.seq
   const asks = new Map<string,Pending>()
-  const answerRows = new Map<string,number>(), answers = new Map<string,Answer>(), passes = new Map<number,{row: number; decision: string}>()
+  const answerRows = new Map<string,number>(), answers = new Map<string,Answer>()
   for (const {id, data} of items) {
     if (data && 'tool' in data) asks.set(data.id,data)
     else if (data && 'decision' in data) {
       answerRows.set(data.id,id)
       answers.set(data.id,data)
-      if (data.step) passes.set(data.step,{row: id, decision: data.decision})
     }
   }
   const {work,think,save} = usePreferences(), hideThoughts = think === 'hide'
@@ -276,7 +275,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
   },[anchor,jump,view,older,end,error,chosen])
   const latest = view.sent.at(-1) ?? items.findLast(it => it.kind === 'human' || it.kind === 'assistant')
   // What the assistant writes between the calls of one turn reads as one passage: one time and one copy, at its end.
-  // Unfolded calls, a drawing or a blocked call in between split it.
+  // Unfolded calls, a drawing or a refusal in a scheduled turn split it.
   const passage = new Map<Item, Item[]>(), within = new Set<Item>()
   let run: Item[] = []
   // The turn that a schedule began, in which nobody was there to ask.
@@ -301,7 +300,7 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
       }
     }
     if (it.kind === 'assistant' && !line) run.push(it)
-    else if (line || it.kind !== 'tools' && it.kind !== 'chapter' || isOpen(turn) || it.calls?.some(c => visual && c.visual || c.request || refused(turn, c))) closeRun()
+    else if (line || it.kind !== 'tools' && it.kind !== 'chapter' || isOpen(turn) || it.calls?.some(c => visual && c.visual || refused(turn, c))) closeRun()
   }
   closeRun()
   const textOf = (it?: Item) => it ? (passage.get(it) ?? [it]).map(part => part.text || '').join('\n\n') : ''
@@ -365,7 +364,6 @@ export function Chat({view,shown,news,finding,setFinding,accounts,tasks,current,
         const drawings = (it.calls || []).flatMap(c => c.visual ? [{id: c.id, title: c.visual}] : [])
         const changes = turn?.seq != null && changed.has(turn.seq) ? (path: string) => navigate(panelPath(view.id,'changes',{range: 'turn:' + turn.seq!, path})) : undefined
         return <>{turn && isOpen(turn) && <Steps calls={it.calls || []} place={{steps: conversationEndpoint(view.id)+'/steps', folder: view.folder, changes}}/>}
-          {(it.calls || []).filter(c => c.request).map(c => <Blocked call={c} conversation={view.id} answer={passes.get(c.id)} refresh={refresh} key={c.id}/>)}
           {(it.calls || []).filter(c => refused(turn, c)).map(c => <Refused call={c} key={c.id}/>)}
           {visual && drawings.map(v => <div className="msg" key={v.id}><VisualFigure conversation={view.id} visual={v} pick={text => visual.pick(v,text)} big={() => visual.open(v)} toCanvas={() => visual.toCanvas(v)}/></div>)}</>
       }

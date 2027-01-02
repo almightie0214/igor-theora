@@ -47,6 +47,7 @@ try {
 $licenses = "$stage\licenses"
 New-Item -Type Directory $licenses | Out-Null
 Copy-Item LICENSE "$licenses\Theora.txt"
+Invoke-BuildStep node.exe @('installer/build-asr.mjs',$out,$licenses)
 Copy-Item "$(go env GOROOT)\LICENSE" "$licenses\Go.txt"
 # Without production, Wails asks Git for its own version at every start, and Windows opens a terminal for it.
 # devtools keeps the developer tools of the pages in the app.
@@ -73,15 +74,15 @@ Get-ChildItem "$pkg\node_modules" -File -Recurse -Filter 'LICENSE*' | ForEach-Ob
     Copy-Item -LiteralPath $_.FullName -Destination "$licenses\$($_.Directory.Name)-$($_.Name)"
 }
 $flags = "-s -w -X main.version=$srt"
-# Setup asks for administrator approval again only when this changes. Leave out what every release changes in the
-# program although it does the same: the translations, the commit and the paths.
-$blank = "$stage\blank.json"
-[IO.File]::WriteAllText($blank, '{}')
-$texts = @{}
-Get-ChildItem core\lang -Recurse -File -Include *.json,*.md | ForEach-Object { $texts[$_.FullName] = $blank }
-[IO.File]::WriteAllText("$stage\overlay.json", (@{Replace=$texts} | ConvertTo-Json))
-Invoke-BuildStep go @('build','-trimpath','-buildvcs=false','-overlay',"$stage\overlay.json",'-ldflags',"$flags -buildid=",'-o',"$stage\code.exe",'./installer/windows')
-$code = (Get-FileHash "$stage\code.exe").Hash + (Get-FileHash "$PSScriptRoot\bootstrap.ps1").Hash
+# Setup asks for administrator approval again only when this changes: what the app has the administrator copy do later, and
+# how the copy is put in place. Everything else in the copy runs only right after an approval has replaced it.
+$code = go run installer/windows/admin_code.go
+if ($LASTEXITCODE -or $code -notmatch '^[0-9A-F]{64}$') { throw 'Cannot tell what the administrator copy does' }
+$problems = $null
+$tokens = [Management.Automation.PSParser]::Tokenize([IO.File]::ReadAllText("$PSScriptRoot\bootstrap.ps1"), [ref]$problems)
+if ($problems.Count) { throw $problems[0].Message }
+$placing = ($tokens | Where-Object { $_.Type -notin 'Comment','NewLine' } | ForEach-Object { "$($_.Type) $($_.Content)" }) -join "`n"
+$code += [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($placing))).Replace('-','')
 Write-Host 'administrator code' $code
 Invoke-BuildStep go @('build','-ldflags',"$flags -X main.adminCode=$code",'-o',"$out\theora-setup.exe",'./installer/windows')
 Invoke-BuildStep go @('build','-tags',$tags,'-ldflags',"-s -w -H=windowsgui -X github.com/almightie0214/igor-theora/internal/theora.Version=$Version",'-o',"$out\theora-app.exe",'./cmd/theora-app')

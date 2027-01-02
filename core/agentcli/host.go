@@ -46,24 +46,40 @@ type host struct {
 	mu                     sync.Mutex
 	active                 sync.WaitGroup
 	closed                 bool
-	tools                  []codex.ToolSpec
-	invoke                 func(context.Context, string, string) (ToolResult, error)
+	// Only agy needs to continue a tool across multiple MCP requests.
+	life    context.Context
+	cancel  context.CancelFunc
+	jobs    sync.WaitGroup
+	last    <-chan struct{}
+	next    int
+	waiting map[int]*hostCall
+	tools   []codex.ToolSpec
+	invoke  func(context.Context, string, string) (ToolResult, error)
 }
 
-// call receives the request's context, which ends when the agent stops waiting for the result.
+// The host serializes tools on the transcript even when MCP requests overlap.
 func (c *client) host(call func(context.Context, string, string) (ToolResult, error)) (*host, error) {
 	invoke := func(ctx context.Context, name, args string) (ToolResult, error) {
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
-		if !c.active || c.ctx.Err() != nil {
+		if !c.active || c.ctx.Err() != nil || ctx.Err() != nil {
 			return ToolResult{Failed: true, Text: "error: " + lang.Say("실행 중인 턴 없음")}, nil
 		}
-		if err := c.flush(); err != nil {
+		if err := c.toolBegins(); err != nil {
 			return ToolResult{}, err
 		}
 		c.busy.Store(true)
 		defer c.busy.Store(false)
+		var resume func()
+		if c.agy {
+			c.reached(name, args)
+			resume = c.release()
+		}
 		result, err := call(ctx, name, args)
+		if resume != nil {
+			resume()
+		}
+		c.running()
 		if err == nil {
 			err = c.leaveForWords() // The result took them along, unless the agent had left the call.
 		}
@@ -74,12 +90,21 @@ func (c *client) host(call func(context.Context, string, string) (ToolResult, er
 		return nil, err
 	}
 	h := &host{tools: c.turn.Tools, invoke: invoke, address: "http://" + ln.Addr().String() + "/mcp", authorization: "Bearer " + rand.Text(), done: make(chan error, 1)}
+	if c.agy {
+		c.agyHost = h
+		h.life, h.cancel = context.WithCancel(c.alive)
+		h.waiting = make(map[int]*hostCall)
+		c.sequenceStream()
+	}
 	h.server = &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	go func() { h.done <- h.server.Serve(ln) }()
 	return h, nil
 }
 
 func (h *host) stop() error {
+	if h.cancel != nil {
+		h.endCalls()
+	}
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
@@ -142,7 +167,15 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, code := h.dispatch(r.Context(), req)
-	reply := object{"jsonrpc": "2.0", "id": req.ID}
+	h.reply(w, req.ID, result, code)
+}
+
+func (h *host) reply(w http.ResponseWriter, id json.RawMessage, result any, code int) {
+	continued, _ := result.(*hostCall)
+	if continued != nil {
+		result = continued.notice().mcp()
+	}
+	reply := object{"jsonrpc": "2.0", "id": id}
 	if code != 0 {
 		reply["error"] = object{"code": code, "message": result}
 	} else {
@@ -150,9 +183,15 @@ func (h *host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := json.Marshal(reply)
 	if err != nil {
-		data, _ = json.Marshal(object{"jsonrpc": "2.0", "id": req.ID, "error": object{"code": -32603, "message": err.Error()}})
+		data, _ = json.Marshal(object{"jsonrpc": "2.0", "id": id, "error": object{"code": -32603, "message": err.Error()}})
 	}
-	fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
+	_, err = fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
+	if continued != nil && (err != nil || http.NewResponseController(w).Flush() != nil) {
+		h.mu.Lock()
+		delete(h.waiting, continued.id)
+		h.mu.Unlock()
+		continued.cancel()
+	}
 }
 
 func (h *host) dispatch(ctx context.Context, req packet) (any, int) {
@@ -187,11 +226,7 @@ func (h *host) dispatch(ctx context.Context, req packet) (any, int) {
 				if len(p.Arguments) == 0 {
 					p.Arguments = json.RawMessage(`{}`)
 				}
-				result, err := h.invoke(ctx, t.Name, string(p.Arguments))
-				if err != nil {
-					result = ToolResult{Failed: true, Text: "error: " + lang.Say("도구 실행 중단")}
-				}
-				return result.mcp(), 0
+				return h.call(ctx, t.Name, string(p.Arguments)), 0
 			}
 		}
 		return lang.Say("허용되지 않은 도구"), -32602

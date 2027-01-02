@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -158,8 +157,6 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	l.reach(ctx, &p, plan, scope)
 	effect, judged := l.shellEffect(ctx, &p, plan, d, kept, expand, added)
 	if effect == "deny" {
-		l.judgeDenials++
-		l.judgeChanged = true
 		return l.step.blocked("error: "+lang.Say("도구 호출 막힘: 셸 — %s", p.why), nil)
 	}
 	if plan.root != "" {
@@ -169,9 +166,6 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 	}
 	if out, err := l.confirmShell(ctx, p, plan, d, effect, judged); out != "" || err != nil {
 		return l.step.blocked(out, err)
-	}
-	if judged && l.judgeDenials > 0 {
-		l.judgeDenials, l.judgeChanged = 0, true
 	}
 	l.exec.plan = plan
 	return "", nil
@@ -203,12 +197,10 @@ func (l *live) shellEffect(ctx context.Context, p *Pending, plan shellPlan, d pe
 	}
 	judged := *p
 	judged.Scope = added
-	r := l.review(p.Request, func() judge.Ruling { return l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"}) })
+	r := l.judgeAction(ctx, judged, permission.Decision{Effect: "judge"})
+	l.recordRuling(*p, r)
 	p.why = r.Reason
 	p.still = r.Still
-	if r.Effect == "deny" {
-		l.step.Scope = p.Scope
-	}
 	return r.Effect, true
 }
 

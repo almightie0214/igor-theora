@@ -3,26 +3,24 @@ import { button, conversation, element, open, reply, select, setWidth, write } f
 import type { VoiceEngine } from './voiceEngine'
 
 function engine(overrides: Partial<VoiceEngine> = {}): VoiceEngine {
-  return {supported:true,has_cuda:false,gpu_name:'',vram_mb:0,effective_language:'ko',recommended_model:'large-v3-turbo-q5_0',models:[{id:'small.en',size_mb:488,english_only:true,downloaded:false},{id:'large-v3-turbo-q5_0',size_mb:574,english_only:false,downloaded:false}],installed:false,accelerator:'cpu',model:'',disk_bytes:0,language_mismatch:false,running:false,starting:false,port:0,last_error:'',installing:false,stage:'',downloaded_bytes:0,total_bytes:0,error:'',mode:'none',...overrides}
+  return {supported:true,effective_language:'ko',installed:false,previous:false,size_bytes:153e6,disk_bytes:0,language_mismatch:false,running:false,starting:false,last_error:'',installing:false,stage:'',downloaded_bytes:0,total_bytes:0,error:'',mode:'none',...overrides}
 }
-it('자동 설치는 추천 모델과 진행 상황을 보여 주고 외부 서버와 전환한다',async()=>{
+it('자동 설치는 TinyASR 네 언어의 진행 상황을 보여 주고 외부 서버와 전환한다',async()=>{
   let status=engine(), saved: Record<string,unknown>={}
   const settings=await(await fetch('/api/settings/console',{})).json()
   reply('/api/settings/console',(r:RequestInit)=>{if(r.method==='PUT'){saved=JSON.parse(String(r.body)).voice;settings.voice=saved;status={...status,mode:saved.source==='custom'?'custom':'managed'}}return Response.json(settings)})
   reply('/api/voice/engine',()=>Response.json(status))
   const installs:unknown[]=[]
-  reply('/api/voice/engine/install',(r:RequestInit)=>{installs.push(JSON.parse(String(r.body)));status={...status,installing:true,stage:'model',downloaded_bytes:300e6,total_bytes:574e6};return Response.json(status)})
+  reply('/api/voice/engine/install',(r:RequestInit)=>{installs.push(JSON.parse(String(r.body)));status={...status,installing:true,stage:'model',downloaded_bytes:70e6,total_bytes:153e6};return Response.json(status)})
   await open('/settings/alerts')
   ;(await element('[data-page="speech"]','아직 설치하지 않았습니다')).click()
-  const models=await element('[data-setting="speechModel"] select') as HTMLSelectElement
-  expect(models.value).toBe('large-v3-turbo-q5_0')
-  expect(models.selectedOptions[0].textContent).toContain('추천')
-  expect(models.options[0].textContent).toContain('영어 전용')
+  await element('[data-setting="speechModel"]','TinyASR · 약 153 MB')
+  expect(document.querySelector('[data-setting="speechModel"] select')).toBeNull()
   ;(await button('자동 설치')).click()
-  await element('[data-setting="engine"]','음성 인식 모델 내려받는 중 · 300 / 574 MB')
-  expect(installs).toEqual([{model:'large-v3-turbo-q5_0'}])
-  expect((document.querySelector('[data-setting="engine"] progress') as HTMLProgressElement).value).toBe(300e6)
-  status={...status,installing:false,installed:true,model:'large-v3-turbo-q5_0',mode:'managed',disk_bytes:580e6}
+  await element('[data-setting="engine"]','음성 인식 모델 내려받는 중 · 70 / 153 MB')
+  expect(installs).toEqual([{}])
+  expect((document.querySelector('[data-setting="engine"] progress') as HTMLProgressElement).value).toBe(70e6)
+  status={...status,installing:false,installed:true,mode:'managed',disk_bytes:180e6}
   await element('[data-setting="engine"]','설치됨 · 음성 시작 시 자동 실행')
   ;(await button('외부 서버')).click()
   const address=await element('[data-setting="speechUrl"] input') as HTMLInputElement
@@ -36,33 +34,33 @@ it('자동 설치는 추천 모델과 진행 상황을 보여 주고 외부 서�
   await vi.waitFor(()=>expect(saved).toMatchObject({source:'managed',url:'https://speech.example.com'}))
 })
 
-it('언어를 저장하면 아직 직접 고르지 않은 추천 모델도 바뀐다',async()=>{
-  let status=engine({effective_language:'en',recommended_model:'small.en'})
+it('옛 설치를 바꾸기 전에는 삭제 안내를 보이고 언어는 설치 없이 고른다',async()=>{
+  let status=engine({previous:true, disk_bytes:1600e6})
   const settings=await(await fetch('/api/settings/console',{})).json()
-  reply('/api/settings/console',(r:RequestInit)=>{if(r.method==='PUT'){settings.voice=JSON.parse(String(r.body)).voice;status={...status,effective_language:'ko',recommended_model:'large-v3-turbo-q5_0'}}return Response.json(settings)})
+  reply('/api/settings/console',(r:RequestInit)=>{if(r.method==='PUT'){settings.voice=JSON.parse(String(r.body)).voice;status={...status,effective_language:settings.voice.language}}return Response.json(settings)})
   reply('/api/voice/engine',()=>Response.json(status))
   await open('/settings/alerts/speech')
-  expect((await element('[data-setting="speechModel"] select') as HTMLSelectElement).value).toBe('small.en')
+  await button('TinyASR로 바꾸기')
+  expect(document.body.textContent).toContain('이전 음성 인식 프로그램과 모델을 삭제합니다')
   ;(await button('뒤로')).click()
-  select(await element('[data-setting="voiceLanguage"] select'),'ko')
-  await vi.waitFor(()=>expect(settings.voice.language).toBe('ko'))
-  ;(await element('[data-page="speech"]')).click()
-  const models=await element('[data-setting="speechModel"] select') as HTMLSelectElement
-  await vi.waitFor(()=>expect(models.value).toBe('large-v3-turbo-q5_0'))
+  const languages=await element('[data-setting="voiceLanguage"] select') as HTMLSelectElement
+  expect([...languages.options].map(o=>o.value)).toEqual(['','auto','ko','en','ja','zh','zh-Hant'])
+  select(languages,'zh-Hant')
+  await vi.waitFor(()=>expect(settings.voice.language).toBe('zh-Hant'))
 })
 
-it('영어 전용 모델과 한국어가 맞지 않으면 다국어 모델로 바꿀 수 있다',async()=>{
-  const status=engine({installed:true,model:'small.en',language_mismatch:true,mode:'managed'})
-  reply('/api/voice/engine',status)
-  let chosen=''
-  reply('/api/voice/engine/install',(r:RequestInit)=>{chosen=JSON.parse(String(r.body)).model;return Response.json(status)})
-  await open('/settings/alerts/speech')
-  await element('[data-setting="speechModel"] [role=alert]','영어 전용 모델은 현재 언어')
-  ;(await button('다국어 모델로 바꾸기')).click()
-  await vi.waitFor(()=>expect(chosen).toBe('large-v3-turbo-q5_0'))
-})
-
-it('받아쓰기는 서버 준비를 기다린 다음 마이크를 열고 WAV를 보낸다',async()=>{
+it('받아쓰기는 말하는 동안 임시 글을 바꿔 보이고 녹음이 끝나면 원래 글에 최종 결과만 한 번 붙인다',async()=>{
+  let socket!: Live
+  class Live {
+    static OPEN=1
+    readyState=1
+    onmessage?: (event:{data:string})=>void
+    sent:Uint8Array[]=[]
+    constructor(public url:string){socket=this}
+    send(data:Uint8Array){this.sent.push(data)}
+    close=vi.fn()
+  }
+  vi.stubGlobal('WebSocket',Live)
   let ready: (value:Response)=>void=()=>{}
   reply('/api/voice/ready',()=>new Promise<Response>(resolve=>{ready=resolve}))
   const stop=vi.fn(), getUserMedia=vi.fn().mockResolvedValue({getTracks:()=>[{stop}],getAudioTracks:()=>[{addEventListener(){}}]})
@@ -72,14 +70,30 @@ it('받아쓰기는 서버 준비를 기다린 다음 마이크를 열고 WAV를
   let upload:File|undefined
   reply('/api/voice/transcribe',(r:RequestInit)=>{upload=(r.body as FormData).get('audio') as File;return Response.json({text:'자동 설치 후 받아쓰기'})})
   await open(conversation())
+  const field=await element('.cbox textarea') as HTMLTextAreaElement
+  write(field,'기존 글')
   ;(await button('받아쓰기')).click()
   await button('음성 엔진 시작 중…')
   expect(getUserMedia).not.toHaveBeenCalled()
-  ready(Response.json({ok:true}))
+  ready(Response.json({ok:true,preview:true}))
   await button('받아쓰기 끝내기')
-  processor.onaudioprocess!({inputBuffer:{getChannelData:()=>new Float32Array(4800).fill(.2)}})
+  const feed=()=>processor.onaudioprocess!({inputBuffer:{getChannelData:()=>new Float32Array(9600).fill(.2)}})
+  feed()
+  expect(socket.url).toMatch(/\/api\/voice\/preview$/)
+  expect(socket.sent[0].byteLength).toBe(6400)
+  socket.onmessage!({data:'자동 설정'})
+  await element('.cbox output','자동 설정')
+  feed()
+  socket.onmessage!({data:'자동 설치 후'})
+  expect((await element('.cbox output','자동 설치 후')).textContent).toBe('자동 설치 후')
+  expect(field.value).toBe('기존 글')
+  expect(upload).toBeUndefined()
+  write(field,'고친 글')
   ;(await button('받아쓰기 끝내기')).click()
-  await vi.waitFor(()=>expect((document.querySelector('.cbox textarea') as HTMLTextAreaElement).value).toContain('자동 설치 후 받아쓰기'))
+  await vi.waitFor(()=>expect(field.value).toBe('고친 글 자동 설치 후 받아쓰기'))
+  expect(socket.close).toHaveBeenCalledOnce()
+  socket.onmessage!({data:'늦은 답'})
+  expect(document.querySelector('.cbox output')).toBeNull()
   expect(upload?.name).toBe('voice.wav')
   const data=new DataView(await upload!.arrayBuffer())
   expect(data.getUint32(24,true)).toBe(16000);expect(data.getUint16(22,true)).toBe(1);expect(data.getUint16(34,true)).toBe(16)
@@ -88,7 +102,7 @@ it('받아쓰기는 서버 준비를 기다린 다음 마이크를 열고 WAV를
 
 for(const width of [1440,390]) it(`음성 모드는 엔진 준비 실패를 마이크를 열기 전에 알려 준다 (${width})`,async()=>{
   setWidth(width)
-  reply('/api/voice/engine',engine({installed:true,mode:'managed',model:'large-v3-turbo-q5_0'}))
+  reply('/api/voice/engine',engine({installed:true,mode:'managed'}))
   const getUserMedia=vi.fn()
   vi.stubGlobal('navigator',new Proxy(navigator,{get:(target,key)=>key==='mediaDevices'?{getUserMedia}:Reflect.get(target,key)}))
   let finish: (value:Response)=>void=()=>{}

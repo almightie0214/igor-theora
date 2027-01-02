@@ -81,7 +81,10 @@ export function taskDetails(fields: Partial<Detail> = {}) {
 let connection: ConsoleEvents | undefined
 // Deliver named SSE events only while the console has an active subscription.
 class ConsoleEvents extends EventTarget {
+  static readonly CLOSED = 2
   ready = false
+  readyState = 1
+  onerror?: () => void
   constructor(readonly url: string) {
     super()
     connection = this
@@ -233,6 +236,14 @@ export function reply(path: string, body: unknown) {
 // Send a provider or Task event to the currently connected console tab.
 export function sendEvent(kind: string, data: unknown) {
   connection?.send(kind, data)
+}
+
+// End the event stream as a proxy does that answers while the console is away: the browser does not try again by itself.
+export function endEvents() {
+  const ended = connection!
+  ended.readyState = ConsoleEvents.CLOSED
+  ended.onerror?.()
+  return () => connection !== undefined && connection !== ended
 }
 
 // Change the emulated browser viewport used by the full console layout.

@@ -3,7 +3,6 @@ package main_test
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
@@ -151,115 +149,6 @@ func (c *sandboxChat) comparedApart() {
 	if _, err := os.Lstat(filepath.Join(rows[1].Folder, "docs", "sixth.md")); !errors.Is(err, os.ErrNotExist) {
 		c.t.Fatal("written without leave", err)
 	}
-}
-
-// A person lets one call the judge blocked pass: the assistant hears of it at once, makes the call again and goes on.
-func TestConversationLetsBlockedCallPass(t *testing.T) {
-	t.Parallel()
-	dest := filepath.Join(testdir.New(t), "existing.txt")
-	testdir.Write(t, dest, "before")
-	denied := testdir.Fixed(writeScores(0.1, 0.1, 0.95))
-	c := actionConsole(t, testdir.Steps(denied, denied, denied, denied))
-	c.mode = "full"
-	c.sandboxOpen()
-	write := func(content string) codex.Response {
-		return testdir.CallReply("write", "path", dest, "content", content)
-	}
-	saved := func(want string) {
-		t.Helper()
-		if data, err := os.ReadFile(dest); err != nil || string(data) != want {
-			t.Fatalf("file = %q, %v; want %q", data, err, want)
-		}
-	}
-	blocked := func() []conversation.Step {
-		return slices.DeleteFunc(toolSteps(c.view(c.path)), func(s conversation.Step) bool { return s.Request == "" })
-	}
-	c.sandboxSend("Replace it", write("after"))
-	c.sandboxResult("Replace it")
-	saved("before")
-	step := blocked()[0]
-	allow := fmt.Sprintf("%s/steps/%d/allow", c.path, step.ID)
-	c.call("POST", allow, nil, 200)
-	c.call("POST", allow, nil, 400)
-
-	// The turn starts without a word of the person's.
-	req := receive(t, c.provider, c.eventsCh, "turn after the call was let through")
-	if last := req.input.Items[len(req.input.Items)-1]; !strings.Contains(last.Text, "한 번 허용함") || !strings.Contains(last.Text, dest) {
-		t.Fatalf("notice: %+v", last)
-	}
-	// Only the call the person saw passes.
-	req.reply <- write("something else")
-	req = receive(t, c.provider, c.eventsCh, "result of a call with other content")
-	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error:") {
-		t.Fatal(out)
-	}
-	saved("before")
-	req.reply <- write("after")
-	req = receive(t, c.provider, c.eventsCh, "result of the call that was let through")
-	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "ok") {
-		t.Fatal(out)
-	}
-	saved("after")
-	// Once means once.
-	req.reply <- write("again")
-	req = receive(t, c.provider, c.eventsCh, "result of the second call")
-	if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error:") {
-		t.Fatal(out)
-	}
-	req.reply <- testdir.Text("Replaced.")
-	c.sandboxWait("end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
-	saved("after")
-	c.allowed("allow_once write " + dest)
-
-	// Leave the assistant does not use ends with its turn.
-	again := fmt.Sprintf("%s/steps/%d/allow", c.path, blocked()[2].ID)
-	c.call("POST", again, nil, 200)
-	receive(t, c.provider, c.eventsCh, "second turn").reply <- testdir.Text("No need any more.")
-	c.sandboxWait("end of the second turn", func(v conversation.View) bool {
-		return v.Status == "idle" && slices.ContainsFunc(v.Items, func(i conversation.Item) bool { return i.Text == "No need any more." })
-	})
-	c.sandboxSend("Replace it again", write("again"))
-	c.sandboxResult("Replace it again")
-	saved("after")
-	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[2].ID), nil, 400)
-	// The person can give it again. It also ends, though the assistant has not heard of it, when the person stops the answer,
-	// the console is killed or the person goes back in the conversation.
-	c.lapsed(1)
-	all := blocked()
-	again = fmt.Sprintf("%s/steps/%d/allow", c.path, all[len(all)-1].ID)
-	for i, end := range []func(){
-		(&chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}).chatInterrupt,
-		func() {
-			c.kill()
-			c.testConsole = startConsole(t, c.home, c.profile, testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{"chat": c.provider.chatServe, "action-judge": denied})))
-			c.eventsCh = c.events(t.Context(), "")
-		},
-		func() { c.goBack(c.path, startedTurn(t, c.view(c.path), "Wait 2"), "talk", 200) },
-	} {
-		word := fmt.Sprint("Wait ", i)
-		c.sendMessage(c.path, word)
-		receive(t, c.provider, c.eventsCh, word)
-		c.call("POST", again, nil, 200)
-		end()
-		c.lapsed(min(2+i, 3)) // Going back takes the leave with it.
-	}
-	c.sandboxSend("Replace it at last", write("again"))
-	c.sandboxResult("Replace it at last")
-	saved("after")
-}
-
-// lapsed waits until the conversation rests or was broken off and says of so many calls that leave for them ended unused.
-func (c *sandboxChat) lapsed(want int) {
-	c.t.Helper()
-	waitConsole(c.t, c.eventsCh, "leave to end", func() bool {
-		var v conversation.View
-		c.get(c.path, &v)
-		n := 0
-		for _, i := range lines(v, "permission") {
-			n += strings.Count(string(i.Data), `"decision":"lapsed"`)
-		}
-		return (v.Status == "idle" || v.Status == "error") && n == want
-	})
 }
 
 // The model asks about each pull request that it merges, whatever the person allowed for the conversation.

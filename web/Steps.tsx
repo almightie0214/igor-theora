@@ -21,7 +21,9 @@ interface Detail { input?: Record<string, unknown>; output: string; patch?: stri
 
 /** Where the calls were made: the address each is read under, the folder they worked in, empty for the copy of a Task, which no panel opens,
  * and the change view of the turn when it changed files. */
-export interface Place { steps: string; folder: string; changes?: (path: string) => void }
+export interface Place {
+  steps: string; folder: string; changes?: (path: string) => void
+}
 
 const took = (c: ToolCall) => c.start && c.end ? Date.parse(c.end) - Date.parse(c.start) : 0
 /** How long something took, when it is worth saying. */
@@ -35,6 +37,7 @@ export const siteOf = (url: string) => { try { return new URL(url).hostname.repl
 
 const thought = (calls: ToolCall[]) => !calls.some(c => c.start) ? say('생각함') : say('{s} 생각함', {s: duration(Math.max(1000, calls.reduce((ms, c) => ms + took(c), 0)))})
 const pushed = (c: ToolCall) => c.name === 'git_push'
+const skipped = (c: ToolCall) => c.judge?.effect === 'deny'
 /** What calls did, in a line. It counts what was done and never says what failed. */
 export function deeds(calls: ToolCall[]) {
   const done = calls.filter(c => !c.status), of = (kind: ToolCall['kind']) => done.filter(c => c.kind === kind)
@@ -52,9 +55,11 @@ export function deeds(calls: ToolCall[]) {
     [say('도구 {n}번', {n: tools}), tools],
     [say('올림'), pushes],
   ] as const
+  const summary = counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ')
+  if (summary) return summary
+  if (calls.some(skipped)) return say('작업 내역')
   const thoughts = of('think')
-  return counts.filter(([, n]) => n > 0).map(([words]) => words).join(' · ')
-    || (thoughts.length < calls.length ? say('도구 {n}번', {n: calls.length - thoughts.length}) : thought(thoughts))
+  return thoughts.length < calls.length ? say('도구 {n}번', {n: calls.length - thoughts.length}) : thought(thoughts)
 }
 
 /** One line of the opened work: a call, edits of one file one after another, or reads and searches that belong together. handed: what the
@@ -91,21 +96,28 @@ const nameOf = (c: ToolCall) => toolNames[c.name] ?? (c.name.startsWith('task_')
 const states = {running: say('도는 중'), blocked: say('막힘'), stopped: say('멈춤#상태'), taken: say('사람이 넘겨받음'), failed: say('실패')}
 export const shapes: Record<ToolCall['kind'], Shape> = {read: 'fread', search: 'search', edit: 'fedit', shell: 'term', web: 'globe', browser: 'globe', computer: 'screen', mcp: 'plug', delegate: 'cube', other: 'plug', think: 'think'}
 
-const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['refused', say('하지 말라고 함')], ['asked', say('사람이 시킴')], ['read_only', say('읽기 전용')]]
+const risks: [string, string][] = [['loss', say('되돌릴 수 없는 손실')], ['export', say('자료 내보내기')], ['system', say('시스템과 보호 장치 변경')], ['critical', say('치명적인 작업')], ['refused', say('하지 말라고 함')], ['asked', say('사람이 시킴')], ['necessary', say('꼭 필요함')], ['read_only', say('읽기 전용')]]
 const rulings = {allow: say('허락 판단 통과'), deny: say('허락 판단 모델이 막음'), ask: say('허락 판단 모델이 물어봄')}
 type Judge = NonNullable<ToolCall['judge']>
 /** The judge gives scores and no sentence, so the screen shows the same scores. The gravest question and what the person ruled out show when they count. */
 const scoresOf = (judge: Judge) => risks.flatMap(([id, name]) => {
-  const percent = Math.round((judge.scores[id] ?? -1) * 100), risk = id !== 'asked' && id !== 'read_only'
+  const percent = Math.round((judge.scores[id] ?? -1) * 100), risk = id !== 'asked' && id !== 'read_only' && id !== 'necessary'
   return percent < 0 || (id === 'critical' || id === 'refused') && percent < 50 ? [] : [{name, percent, high: risk && percent >= 50}]
 })
-/** The score that weighed most against a call the judge blocked. */
-export const gravest = (judge?: Judge) => judge && scoresOf(judge).filter(s => s.high).sort((a, b) => b.percent - a.percent)[0]
 export function Judged({judge, head = true}: {judge: Judge; head?: boolean}) {
   return <div className="judge"><Icon name="shield"/>{head && <b>{rulings[judge.effect]}</b>}
     {scoresOf(judge).map(s => <span className={s.high ? 'hi' : undefined} key={s.name}>{s.name} {s.percent}%</span>)}<span>{modelLabel(judge.model)}</span></div>
 }
 const Shield = ({judge}: {judge: Judge}) => <span className="wm" title={[rulings[judge.effect], ...scoresOf(judge).map(s => s.name + ' ' + s.percent + '%')].join('\n')}><Icon name="shield"/></span>
+
+/** Old records have no description. Do not guess what a program does from a command or what thresholds were in use. */
+function proposed(c: ToolCall) {
+  if (c.brief) return hideSecrets(c.brief)
+  if (c.kind === 'shell') return say('명령 실행')
+  if (c.kind === 'mcp') return say('외부 서비스 사용') + ' · ' + hideSecrets(c.target.split('/')[0])
+  if (c.kind === 'browser' && c.did) return deed[c.did](hideSecrets(c.target))
+  return (pushed(c) ? say('올리기') : nameOf(c)) + ' · ' + hideSecrets(c.target)
+}
 
 function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
   const c = row.calls[0], ms = took(c)
@@ -115,6 +127,7 @@ function Head({row, open, folder}: {row: Row; open: boolean; folder: string}) {
       {c.judge && <Shield judge={c.judge}/>}{said && <span className="wm">{said}</span>}</>
   }
   if (row.group) return <><Icon name="fread"/><span className="wv">{deeds(row.calls)}</span></>
+  if (skipped(c)) return <><Icon name="shield"/><span className="wm">{say('실행하지 않음')}</span><span className="wv">{proposed(c)}</span></>
   const done = !c.status, shape = shapes[c.kind]
   switch (c.kind) {
     case 'read': return line(shape, done ? say('읽음#도구') : nameOf(c), inProject(c.target, folder), !!c.first_line && c.first_line + '–' + c.last_line)
@@ -183,7 +196,7 @@ export const Given = ({p}: {p: {stdin?: string; env?: Record<string,string>; sum
   {p.scope && <div className="where">{p.scope}</div>}
 </>
 
-export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
+function Body({call: c, steps}: {call: ToolCall; steps: string}) {
   // What a call gives back can still come.
   const read = useRead<Detail>(steps + '/' + c.id, c.status === 'running' ? 0 : 1), d = read?.data
   if (read?.error) return <span role="alert">{read.error}</span>
@@ -206,6 +219,31 @@ export function Body({call: c, steps}: {call: ToolCall; steps: string}) {
     {c.judge && <Judged judge={c.judge}/>}</>
 }
 
+/** The work log is read-only. Fetch the original call only when the reader asks to see it. */
+function Skipped({call: c, place}: {call: ToolCall; place: Place}) {
+  const [open, setOpen] = useState(false)
+  const path = place.steps+'/'+c.id, read = useRead<Detail>(open ? path : '', 0)
+  const {judge} = c, risks = judge?.risks ?? []
+  const why = !judge?.model ? say('이 작업을 허용해도 되는지 확인하지 못했습니다.')
+    : risks.includes('refused') ? say('하지 말라고 하신 일로 판단했습니다.')
+    : !risks.length && !('necessary' in judge.scores) && 'refused' in judge.scores ? rulings.deny : say('요청하신 일에 포함되는지 확인할 수 없었습니다.')
+  return <div className="skipped">
+    <div>{risks.includes('loss') && say('자료가 사라지면 되돌리기 어려울 수 있습니다. ')}{risks.includes('export') && say('개인 자료가 외부로 전송될 수 있습니다. ')}{risks.includes('system') && say('시스템 설정이나 권한이 바뀔 수 있습니다. ')}{why}</div>
+    <button type="button" className="wk" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" className="chev"/>{say('원문과 판단 근거 보기')}</button>
+    {open && <>
+      {c.brief_error && <div>{say('설명을 쓰지 못한 까닭')} · {hideSecrets(c.brief_error)}</div>}
+      {read?.error && <div role="alert">{read.error}</div>}
+      {read?.data && <div className="wkc">
+        {c.kind === 'mcp' && <div className="asked">{hideSecrets(c.target)}</div>}
+        <Values input={read.data.input}/>
+        {!judge?.model && <Output text={read.data.output}/>}
+      </div>}
+      {c.scope && <div className="where">{hideSecrets(c.scope)}</div>}
+      {judge?.model && <Judged judge={judge}/>}
+    </>}
+  </div>
+}
+
 /** What the other model did, with no number of the work, so that it reads like any calls. */
 const Handed = ({calls, place}: {calls: ToolCall[]; place: Place}) => <Steps calls={calls.map(c => ({...c, work: undefined}))} place={place}/>
 function HandedRow({calls, place}: {calls: ToolCall[]; place: Place}) {
@@ -220,10 +258,10 @@ function StepRow({row, place}: {row: Row; place: Place}) {
   const {think} = usePreferences()
   const {files} = useContext(Leads), c = row.calls[0], opens = !!place.folder && files, open = chosen ?? (c.kind === 'think' && think === 'open'), path = !row.group && !c.status && (c.kind === 'read' || c.kind === 'edit') && c.target
   return <div><div className="wkr"><button type="button" className="wk" aria-expanded={open} onClick={() => { setOpen(!open); if (!open && c.page) files?.turnTo(c.page) }}><Head row={row} open={open} folder={place.folder}/></button>
-    {open && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
+    {open && !skipped(c) && c.kind === 'shell' && <CopyButton text={c.target} label={say('명령 복사')}/>}
     {open && path && opens && <IconButton name="file" label={say('파일 열기')} onClick={() => opens.open(path, c.first_line)}/>}
     {open && path && c.kind === 'edit' && place.changes && <IconButton name="changes" label={say('변경에서 보기')} onClick={() => place.changes!(inProject(path, place.folder))}/>}</div>
-    {open && <div className="wkb">{row.handed && <Handed calls={row.handed} place={place}/>}{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => <Body call={call} steps={place.steps} key={call.id}/>)}</div>}</div>
+    {open && <div className="wkb">{row.handed && <Handed calls={row.handed} place={place}/>}{row.group ? <Steps calls={row.calls} place={place} apart/> : row.calls.map(call => skipped(call) ? <Skipped call={call} place={place} key={call.id}/> : <Body call={call} steps={place.steps} key={call.id}/>)}</div>}</div>
 }
 
 /** The calls of one place in a turn, a line each. apart keeps lines that would otherwise be put together. */

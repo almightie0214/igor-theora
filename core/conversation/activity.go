@@ -3,6 +3,7 @@ package conversation
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,7 +29,7 @@ type Progress struct {
 	Compacting bool         `json:"compacting,omitzero"`
 }
 
-// Thinking says the model thinks now. Title is the last heading of its summary, from a model that sends one meanwhile.
+// Thinking says the model thinks now. Title is the last heading or complete line of its summary.
 type Thinking struct {
 	Title string `json:"title,omitempty"`
 }
@@ -56,14 +57,21 @@ func (l *live) progressChanged() {
 // working tells what the tools of a turn are at, none for an empty list.
 func (l *live) working(calls []codex.Item) {
 	var now Progress
-	if len(calls) == 1 && calls[0].Name == "shell" {
-		now.Command = &Command{Line: store.Line(stepTarget("shell", calls[0]), 300)}
+	if i := slices.IndexFunc(calls, func(t codex.Item) bool { return stepKind(t.Name) == "shell" }); i >= 0 {
+		now.Command = &Command{Line: store.Line(stepTarget("shell", calls[i]), 300)}
 	} else if len(calls) > 0 {
 		call := calls[0]
 		now.tool, now.calls, now.Kind = call.Name, len(calls), stepKind(call.Name)
-		if len(calls) == 1 {
-			switch call.Name {
-			case "read", "edit", "write", "search", "web_search", "web_read", delegateTool:
+		if strings.HasPrefix(now.tool, "agent_") {
+			now.tool = strings.TrimPrefix(now.tool, "agent_")
+			if now.Kind == "edit" && now.tool != "write" {
+				now.tool = "edit"
+			}
+		}
+		if len(calls) == 1 || !fileQueries(calls) {
+			now.calls = 1
+			switch now.tool {
+			case "read", "edit", "write", "search", "web_search", "web_read", "fetch", "mcp", delegateTool:
 				now.target = stepTarget(now.Kind, call)
 			}
 		}
@@ -77,6 +85,15 @@ func (l *live) working(calls []codex.Item) {
 		l.CommandOutput(l.c.ID, "")
 	}
 	l.progressChanged()
+}
+
+func fileQueries(calls []codex.Item) bool {
+	for _, call := range calls {
+		if kind := stepKind(call.Name); kind != "read" && kind != "search" {
+			return false
+		}
+	}
+	return true
 }
 
 // retrying tells of a wait before a request is sent again, or with none that it was sent.
@@ -135,6 +152,8 @@ func (p Progress) activity() string {
 }
 
 var toolActions = map[string]func() string{
+	"mcp":           func() string { return lang.Say("도구 실행 중") },
+	"fetch":         func() string { return lang.Say("웹 페이지 읽는 중") },
 	"read":          func() string { return lang.Say("파일 읽는 중") },
 	"edit":          func() string { return lang.Say("파일 편집 중") },
 	"write":         func() string { return lang.Say("파일 쓰는 중") },

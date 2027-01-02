@@ -260,6 +260,7 @@ func (d *desktop) addError(text string) {
 }
 
 func (d *desktop) render() {
+	d.shareUpdate() // also while this window is closed
 	if d.window == nil || d.session == nil {
 		return
 	}
@@ -382,7 +383,7 @@ func (d *desktop) argument(msg string) {
 	} else if step, ok := strings.CutPrefix(msg, "zoom "); ok {
 		d.zoom(step)
 	} else if what, ok := strings.CutPrefix(msg, "update "); ok {
-		d.updateAsked(what)
+		d.updateAsked(what, false)
 	} else if raw, ok := strings.CutPrefix(msg, "waiting "); ok {
 		d.showWaiting(raw)
 	} else if raw, ok := strings.CutPrefix(msg, "web "); ok {

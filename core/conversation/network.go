@@ -109,9 +109,25 @@ func (l *live) humanTurn() int {
 	return l.turnSeq
 }
 
+func (l *live) reviewExternal(ctx context.Context, p *Pending, tool string, args json.RawMessage) judge.Ruling {
+	call, err := l.requestedCall(ctx, tool, args)
+	var r judge.Ruling
+	if err != nil {
+		r = judge.Ruling{Effect: "deny", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+	} else {
+		r = l.actionJudge(true).ReviewExternal(ctx, call)
+	}
+	l.recordRuling(*p, r)
+	if r.Effect == "ask" {
+		p.Judge, p.once = l.step.Judge, true
+		p.why = errors.Join(p.why, r.Reason)
+	}
+	return r
+}
+
 // permitAsked decides on a call that acts outside this computer, which may not be undone. No mode lets one through: the
-// person is asked, or the judge whether they asked for it. request names it when the person lets a blocked one pass.
-func (l *live) permitAsked(ctx context.Context, p Pending, request string, args json.RawMessage) (string, error) {
+// person is asked, or the judge whether they asked for it and whether it is indispensable.
+func (l *live) permitAsked(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
 	mode := l.under.mode
 	d, err := l.decision(p, mode)
 	if err != nil {
@@ -129,7 +145,15 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 	if kept, err := l.kept(l.c, p); err != nil || kept != nil {
 		return "", err
 	}
-	if p.fixed || d.Effect == "ask" {
+	ask := p.fixed || d.Effect == "ask"
+	if !ask {
+		r := l.reviewExternal(ctx, &p, tool, args)
+		if r.Effect == "deny" {
+			return blocked(r.Reason.Error()), nil
+		}
+		ask = r.Effect == "ask"
+	}
+	if ask {
 		p.Kind, p.Rule = "permission", d.Rule
 		out, err := l.ask(ctx, &p)
 		if errors.Is(err, errWords) {
@@ -137,17 +161,6 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 		}
 		if err != nil || out != "" {
 			return out, err
-		}
-	} else {
-		r := l.review(request, func() judge.Ruling {
-			call, err := l.requestedCall(ctx, tool, args)
-			if err != nil {
-				return judge.Ruling{Effect: "deny", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
-			}
-			return l.actionJudge(true).Asked(ctx, call)
-		})
-		if r.Effect == "deny" {
-			return blocked(r.Reason.Error()), nil
 		}
 	}
 	d, err = l.decision(p, mode)

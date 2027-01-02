@@ -117,11 +117,8 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			frames, err := a.conversations.Canvas(r.PathValue("id"))
 			return map[string]any{"frames": frames}, err
 		}),
-		"GET /api/conversations/{id}/visuals/{event}": a.look(byEvent(a.conversations.Visual)),
-		"GET /api/conversations/{id}/steps/{event}":   a.look(byEvent(a.conversations.Step)),
-		"POST /api/conversations/{id}/steps/{event}/allow": a.open(byEvent(func(_ context.Context, id string, event int64) (any, error) {
-			return okResult(a.conversations.AllowStep(id, event))
-		})),
+		"GET /api/conversations/{id}/visuals/{event}":     a.look(byEvent(a.conversations.Visual)),
+		"GET /api/conversations/{id}/steps/{event}":       a.look(byEvent(a.conversations.Step)),
 		"POST /api/conversations/{id}/canvas":             a.look(a.putCanvas),
 		"PUT /api/conversations/{id}/canvas":              a.look(a.placeFrames),
 		"POST /api/conversations/{id}/canvas/save":        a.look(a.saveCanvas),

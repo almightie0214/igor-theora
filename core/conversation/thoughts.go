@@ -15,6 +15,7 @@ type thoughts struct {
 	wanted      bool
 	since       time.Time
 	line        string // the summary's last line so far
+	headed      bool
 	done, later []Step
 }
 
@@ -32,16 +33,14 @@ func (l *live) thought(t codex.Thought) {
 			}
 			*list = append(*list, Step{Kind: "think", Name: "think", Start: l.thoughts.since, End: time.Now().UTC(), Text: text})
 		}
-		l.progress.Thinking, l.thoughts.line = nil, ""
+		l.progress.Thinking, l.thoughts.line, l.thoughts.headed = nil, "", false
 	} else {
 		if l.progress.Thinking == nil {
 			l.progress.Thinking, l.thoughts.since = &Thinking{}, time.Now().UTC()
 		}
-		lines := strings.Split(l.thoughts.line+t.Text, "\n")
-		l.thoughts.line = lines[len(lines)-1]
-		for _, line := range lines {
-			if m := thoughtHeading.FindStringSubmatch(line); m != nil && m[1] != l.progress.Thinking.Title {
-				l.progress.Thinking = &Thinking{Title: store.Line(m[1], 120)}
+		if l.thoughts.wanted {
+			if title := l.thoughts.add(t.Text); title != "" && title != l.progress.Thinking.Title {
+				l.progress.Thinking = &Thinking{Title: title}
 				changed = true
 			}
 		}
@@ -50,6 +49,21 @@ func (l *live) thought(t codex.Thought) {
 	if changed {
 		l.progressChanged()
 	}
+}
+
+// A heading takes precedence for the entire summary. Without one, show only complete lines.
+func (t *thoughts) add(text string) string {
+	lines := strings.Split(t.line+text, "\n")
+	t.line = lines[len(lines)-1]
+	var title string
+	for i, line := range lines {
+		if m := thoughtHeading.FindStringSubmatch(line); m != nil {
+			t.headed, title = true, m[1]
+		} else if !t.headed && i < len(lines)-1 && strings.TrimSpace(line) != "" {
+			title = strings.TrimSpace(line)
+		}
+	}
+	return store.Line(title, 120)
 }
 
 // forget drops what an answer that never came was thought from. Callers hold l.mu.

@@ -23,6 +23,38 @@ func wavFile(samples []float32, rate int) []byte {
 	return b
 }
 
+// recordedPCM accepts the browser's PCM format and skips optional RIFF chunks.
+func recordedPCM(wav []byte) []byte {
+	le := binary.LittleEndian
+	if len(wav) < 12 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" || int(le.Uint32(wav[4:])) != len(wav)-8 {
+		return nil
+	}
+	valid := false
+	for rest := wav[12:]; len(rest) >= 8; {
+		n := int(le.Uint32(rest[4:]))
+		if n < 0 || n+n%2 > len(rest)-8 {
+			return nil
+		}
+		data := rest[8 : 8+n]
+		switch string(rest[:4]) {
+		case "fmt ":
+			valid = microphoneFormat(data)
+		case "data":
+			if valid && n%2 == 0 {
+				return data
+			}
+			return nil
+		}
+		rest = rest[8+n+n%2:]
+	}
+	return nil
+}
+
+func microphoneFormat(b []byte) bool {
+	le := binary.LittleEndian
+	return len(b) >= 16 && le.Uint16(b) == 1 && le.Uint16(b[2:]) == 1 && le.Uint32(b[4:]) == 16000 && le.Uint16(b[12:]) == 2 && le.Uint16(b[14:]) == 16
+}
+
 const (
 	spokenEdge  = 20 // parts of a second left before and after the voice
 	spokenPause = 3  // parts of a second between two sentences, as long as the model rests within a text

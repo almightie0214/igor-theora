@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Dialog } from '@astryxdesign/core/Dialog'
 import { act } from './actions'
-import { send } from './Desktop'
 import { Icon, IconButton } from './icons'
 import { arrived } from './page'
 import { sections, type Section } from './route'
 import { findSettings, placeOf, settingPath, settingRows, type SettingId } from './settingRows'
 import { say } from './text'
+import { askUpdate } from './updates'
 import { useViewWidth } from './useColumns'
 
 /** Goes to a line of the section and lights it for a moment. A section may draw it only after it heard from the server. */
@@ -38,7 +38,7 @@ export function SettingsModal({section, inner, line, mend, go, close, children}:
 }) {
   const [typed, setTyped] = useState(''), [marked, setMarked] = useState(0), phone = useViewWidth() < 760
   const pane = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null), head = useRef<HTMLDivElement>(null), was = useRef({section, inner})
-  useEffect(() => send('update check'), [])
+  useEffect(() => askUpdate('check'), [])
   useEffect(() => line && pane.current ? light(pane.current, line) : undefined, [section, inner, line])
   // What was pressed may be gone from the screen: coming back gives its line the focus, and a new screen of a phone its way back.
   useEffect(() => {

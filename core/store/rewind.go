@@ -121,7 +121,7 @@ func (s *Store) Rewind(id string, to Rewinding) (event int64, err error) {
 		if err != nil {
 			return err
 		}
-		if err := errors.Join(endLeave(tx, stamp(), "conversation_id=?", id), endRewinding(tx, id)); err != nil {
+		if err := endRewinding(tx, id); err != nil {
 			return err
 		}
 		r := Rewind{Seq: to.Seq, Again: to.Again, Files: to.Files, Undo: to.Undo, At: to.At}
@@ -300,11 +300,7 @@ func setApart(tx *sql.Tx, id string, from, event int64) error {
  SELECT id,?3,conversation_id,data,sequence,recorded_at,role,kind,summary,EXISTS(SELECT 1 FROM stars WHERE event_id=events.id) FROM events WHERE id<?3 AND `+goneOver, id, from, event); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM events WHERE id IN (SELECT id FROM rewound WHERE conversation_id=? AND rewind=?)", id, event); err != nil {
-		return err
-	}
-	// The assistant is not to hear of the end of leave that it knows nothing of any more.
-	_, err := tx.Exec("UPDATE events SET data=json_remove(data,'$.text') WHERE conversation_id=? AND id>=? AND role='answer'", id, from)
+	_, err := tx.Exec("DELETE FROM events WHERE id IN (SELECT id FROM rewound WHERE conversation_id=? AND rewind=?)", id, event)
 	return err
 }
 

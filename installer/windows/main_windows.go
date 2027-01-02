@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/elevated"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -33,8 +34,8 @@ type plan struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == sandbox.GrantFolderCommand {
-		os.Exit(sandbox.GrantExit(os.Args[2:]))
+	if len(os.Args) > 1 && os.Args[1] == elevated.GrantFolder {
+		os.Exit(elevated.GrantExit(os.Args[2:]))
 	}
 	lang.Set(lang.Language(os.Args[len(os.Args)-1]))
 	if err := dispatch(); err != nil {
@@ -59,7 +60,8 @@ func dispatch() error {
 	}
 	switch os.Args[1] {
 	case "admin":
-		return machine(os.Args[2:])
+		actions := os.Args[2:]
+		return elevated.Machine(programs, payload, actions, func(sys, dir string) error { return installMachine(sys, dir, actions) })
 	case "code":
 		fmt.Println(adminCode)
 		return nil
@@ -108,7 +110,7 @@ func load() (installation, error) {
 	return i, err
 }
 
-func status() (sandbox.Registration, error) {
+func status() (elevated.Registration, error) {
 	return sandbox.ReadRegistration(context.Background(), helper)
 }
 
@@ -225,7 +227,7 @@ func inspect() error {
 }
 
 // registrationFlags tells what is left to do for the sandbox and the administrator copies.
-func registrationFlags(before sandbox.Registration) []string {
+func registrationFlags(before elevated.Registration) []string {
 	var flags []string
 	if !adminCurrent() {
 		flags = append(flags, "admin")
@@ -262,7 +264,7 @@ func apply(grant, attempted bool) error {
 	}
 	errs = append(errs, config.FirstLanguage(home), p.configure(attempted))
 	if grant && err == nil && current.Current() && current.User.Profile.State == "none" {
-		errs = append(errs, run(payload, helper, sandbox.ProfileGrantArgs(home)...))
+		errs = append(errs, elevated.Run(payload, helper, sandbox.ProfileGrantArgs(home)...))
 	}
 	return errors.Join(errs...)
 }
@@ -354,7 +356,7 @@ func (p *plan) installSRT() error {
 	if err != nil {
 		return err
 	}
-	err = run(payload, p.Tools.Node, npm, "install", "-g", "--prefix", dir, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--bin-links", "--cache", filepath.Join(payload, "cache"), filepath.Join(payload, "offline.tgz"))
+	err = elevated.Run(payload, p.Tools.Node, npm, "install", "-g", "--prefix", dir, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--bin-links", "--cache", filepath.Join(payload, "cache"), filepath.Join(payload, "offline.tgz"))
 	if err != nil {
 		return err
 	}

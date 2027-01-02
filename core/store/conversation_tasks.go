@@ -204,10 +204,10 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 const taskNotice = "role='notice' AND kind='turn' AND data->>'task' IS NOT NULL"
 
 // NewsAfter reports whether something that starts a turn by itself came after the last notice the assistant received:
-// a Task notice, the person's leave for a call the judge blocked, or the browser that they give back.
+// a Task notice or the browser that the person gives back.
 func (s *Store) NewsAfter(id string, after int64) (bool, error) {
 	var found bool
-	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR role='notice' AND kind='turn' AND data->>'browser' OR "+leave+"))", id, after).Scan(&found)
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE conversation_id=? AND id>? AND ("+taskNotice+" OR role='notice' AND kind='turn' AND data->>'browser'))", id, after).Scan(&found)
 	return found, err
 }
 
@@ -254,7 +254,7 @@ type Notice struct {
 }
 
 // Notices is what the assistant hears next. It folds pending human to-do edits into one snapshot just before the next model
-// request, and marks the leave it tells of as heard.
+// request.
 func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -281,18 +281,12 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 			return nil, err
 		}
 	}
-	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND id>? AND (role='notice' AND kind='turn' OR role='answer' AND kind='permission' AND data->>'text' IS NOT NULL) ORDER BY id`,
+	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND id>? AND role='notice' AND kind='turn' ORDER BY id`,
 		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
 	if err != nil {
 		return nil, err
 	}
-	res, err := tx.Exec("UPDATE events SET data=json_set(data,'$.heard',json('true')) WHERE conversation_id=? AND id>? AND "+leave, id, after)
-	if err != nil {
-		return nil, err
-	}
-	if heard, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if changed || heard > 0 {
+	if changed {
 		if err := s.commit(tx); err != nil {
 			return nil, err
 		}

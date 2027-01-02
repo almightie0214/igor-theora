@@ -1,6 +1,7 @@
 import { errorText } from './api'
 import { consoleFetch } from './login'
 import { VoicePCM } from './voicePCM'
+import { VoicePreview } from './voicePreview'
 import { say } from './text'
 
 let current: VoiceCapture | undefined
@@ -8,6 +9,8 @@ let current: VoiceCapture | undefined
 /** One microphone owner across dictation and the global voice screen. */
 export class VoiceCapture {
   private pcm?: VoicePCM
+  private live?: VoicePreview
+  private show?: (text: string) => void
   private processor?: ScriptProcessorNode
   private gain?: GainNode
   private stream?: MediaStream
@@ -29,10 +32,16 @@ export class VoiceCapture {
   private peak = 0
   private confirmed = false
   private automatic = false
+  private beforeSpeech: ArrayBuffer[] = []
   constructor(private audio: (blob: Blob) => void, private failed: (error: string) => void, private listening: (recording: boolean) => void) {}
 
-  async open(silence?: number) {
-    current?.close()
+  async open(silence?: number, show?: (text: string) => void) {
+    this.show = show
+    const previous = current
+    if (previous && previous !== this) {
+      previous.close()
+      previous.failed(say('마이크 연결이 끊겼습니다. 다시 시작하세요.'))
+    }
     current = this
     if (!navigator.mediaDevices?.getUserMedia) throw new Error(say('이 브라우저에서는 마이크를 사용할 수 없습니다. HTTPS 또는 이 PC의 주소로 접속하세요.'))
     const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}, video: false})
@@ -67,7 +76,19 @@ export class VoiceCapture {
     try {
       const processor = context.createScriptProcessor(2048, 1, 1), gain = context.createGain()
       this.processor = processor; this.gain = gain; gain.gain.value = 0
-      this.pcm = new VoicePCM(context.sampleRate)
+      const show = this.show
+      this.pcm = new VoicePCM(context.sampleRate, show && (pcm => {
+        // Keep pre-roll local until speech is confirmed, then send it only once.
+        if (this.automatic && !this.confirmed) {
+          this.beforeSpeech.push(pcm)
+          if (this.beforeSpeech.length > 4) this.beforeSpeech.shift()
+          return
+        }
+        this.live ??= new VoicePreview(show)
+        for (const block of this.beforeSpeech) this.live.feed(block)
+        this.beforeSpeech = []
+        this.live.feed(pcm)
+      }))
       processor.onaudioprocess = event => {
         if (this.held || this.closed) return
         const samples = event.inputBuffer.getChannelData(0)
@@ -140,6 +161,7 @@ export class VoiceCapture {
 
   stop(deliver = true) {
     clearTimeout(this.limit)
+    this.live?.close(); this.live = undefined; this.beforeSpeech = []
     this.deliver = deliver
     if (this.pcm?.recording) {
       const blob = this.pcm.finish(deliver && !this.closed)
@@ -170,6 +192,17 @@ export class VoiceCapture {
 }
 
 export async function transcribe(blob: Blob, signal?: AbortSignal) {
+  // MediaRecorder may be the only capture path. Decode in the browser so the local
+  // recognizer needs no system codecs. Keep the original for custom servers if decoding fails.
+  if (!blob.type.includes('wav') && typeof OfflineAudioContext !== 'undefined') {
+    try {
+      const decoded = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer())
+      const pcm = new VoicePCM(decoded.sampleRate)
+      pcm.start()
+      pcm.feed(decoded.getChannelData(0), () => {})
+      blob = pcm.finish(true) ?? blob
+    } catch { /* The server can report an unsupported recording format. */ }
+  }
   const body = new FormData(), extension = blob.type.includes('wav') ? 'wav' : blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'
   body.append('audio', new File([blob], 'voice.' + extension, {type: blob.type}))
   const response = await consoleFetch('/api/voice/transcribe', {method: 'POST', body, signal})

@@ -6,7 +6,7 @@ import { say } from './text'
 import { toast } from './Toast'
 import { transcribe, VoiceCapture } from './voiceAudio'
 
-export function Dictation({insert, disabled}: {insert: (text: string) => void; disabled: boolean}) {
+export function Dictation({insert, disabled, preview}: {insert: (text: string) => void; disabled: boolean; preview: (text: string) => void}) {
   const [state, setState] = useState<'idle' | 'recording' | 'working' | 'preparing'>('idle')
   const covered = useContext(Under)
   const capture = useRef<VoiceCapture>(undefined), operation = useRef<AbortController>(undefined), add = useRef(insert)
@@ -27,7 +27,7 @@ export function Dictation({insert, disabled}: {insert: (text: string) => void; d
       capture.current?.close(); operation.current = undefined; setState('idle'); toast(message)
     }
     try {
-      await request('/api/voice/ready', {}, abort.signal)
+      const ready = await request<{preview?: boolean}>('/api/voice/ready', {}, abort.signal)
       if (abort.signal.aborted) return
       const mic = new VoiceCapture(blob => {
         mic.close(); setState('working')
@@ -36,7 +36,7 @@ export function Dictation({insert, disabled}: {insert: (text: string) => void; d
         })
       }, fail, recording => { if (recording) setState('recording') })
       capture.current = mic
-      await mic.open()
+      await mic.open(undefined, ready.preview ? preview : undefined)
     } catch (e) { fail(errorText(e)) }
   }
   useActions({dictate: !disabled && (() => void toggle())})

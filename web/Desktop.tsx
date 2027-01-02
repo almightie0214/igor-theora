@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { say } from './text'
-import type { Update } from './Update'
+import type { Update } from './updates'
 
 export interface Desktop {
   maximised?: boolean

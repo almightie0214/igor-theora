@@ -1,7 +1,6 @@
 package theora
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
@@ -33,11 +32,7 @@ func (a *consoleAPI) voiceEngineStatus(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) installVoiceEngine(r *http.Request) (any, error) {
-	var b struct {
-		Model       string `json:"model"`
-		Accelerator string `json:"accelerator"`
-	}
-	if err := decodeOptional(r, &b, 64<<10); err != nil {
+	if err := decodeOptional(r, &struct{}{}, 64<<10); err != nil {
 		return nil, err
 	}
 	a.voiceEngineMu.Lock()
@@ -49,7 +44,7 @@ func (a *consoleAPI) installVoiceEngine(r *http.Request) (any, error) {
 		return nil, err
 	}
 	first := !a.voiceEngine.Status(c.Voice, c.Language).Installed
-	if err := a.voiceEngine.Install(b.Model, b.Accelerator, c.Voice, c.Language); err != nil {
+	if err := a.voiceEngine.Install(); err != nil {
 		return nil, &apiError{409, err}
 	}
 	// Who sets voice up hears the answers too. The line of the voice tells why it did not come.
@@ -85,7 +80,7 @@ func (a *consoleAPI) startVoiceEngine(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.voiceEngine.Ready(r.Context(), c.Voice, c.Language); err != nil {
+	if err := a.voiceEngine.Ready(r.Context(), c.Voice, c.Language); err != nil {
 		return nil, &apiError{409, err}
 	}
 	return a.voiceEngineStatus(r)
@@ -123,29 +118,20 @@ func customVoice(c config.VoiceSettings) bool {
 	return c.Source == "custom" || c.Source == "" && c.URL != ""
 }
 
-func (a *consoleAPI) speechConfig(ctx context.Context, cfg config.VoiceSettings, language lang.Language) (config.VoiceSettings, error) {
-	if customVoice(cfg) {
-		return cfg, nil
-	}
-	address, err := a.voiceEngine.Ready(ctx, cfg, language)
-	cfg.URL = address
-	cfg.Model = ""
-	return cfg, err
-}
-
 func (a *consoleAPI) readyVoice(r *http.Request) (any, error) {
 	c, err := config.ReadConsole(a.home)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := a.speechConfig(r.Context(), c.Voice, c.Language)
-	if err == nil && customVoice(c.Voice) {
-		err = speech.Probe(r.Context(), cfg.URL)
+	if customVoice(c.Voice) {
+		err = speech.Probe(r.Context(), c.Voice.URL)
+	} else {
+		err = a.voiceEngine.Ready(r.Context(), c.Voice, c.Language)
 	}
 	if err != nil {
 		return nil, &apiError{409, err}
 	}
-	return map[string]bool{"ok": true}, nil
+	return map[string]bool{"ok": true, "preview": !customVoice(c.Voice)}, nil
 }
 
 func (a *consoleAPI) checkManagedVoice(console config.Console, c *check) error {
@@ -157,8 +143,11 @@ func (a *consoleAPI) checkManagedVoice(console config.Console, c *check) error {
 	if status.Running {
 		c.Value = lang.Say("실행 중")
 	}
+	if status.Previous {
+		return lang.Errorf("음성 인식 설정에서 TinyASR로 바꾸세요.")
+	}
 	if status.LanguageMismatch {
-		return lang.Errorf("현재 언어에는 다국어 음성 모델이 필요합니다")
+		return lang.Errorf("음성 인식 언어를 한국어, 중국어, 일본어, 영어 중에서 고르거나 외부 서버를 연결하세요.")
 	}
 	if status.LastError != "" {
 		c.Problem = status.LastError

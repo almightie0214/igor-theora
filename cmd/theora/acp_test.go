@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -219,8 +220,7 @@ func TestACPOfficial(t *testing.T) {
 	if strings.Count(rows, `"logged_in":true`) != 2 {
 		t.Fatal(rows)
 	}
-	path := c.createWithModel(projectRepo(t), "official CLI", "full", modelTarget("agy", "gemini-4-hydrogen"))
-	c.waitReply(events, path, "agent reply")
+	path := c.agyTools(home, events)
 	c.listChatModels()
 	models := string(c.call("GET", "/api/models", nil, 200))
 	for _, part := range []string{`"context_window":123456`, `"transport":"cli"`, `"grok-test"`, `"low"`, `"model":"gemini-4-hydrogen"`, `"efforts":["low","high"]`, `"model":"claude-opus-5-5"`, `"efforts":["medium","high"]`, `"model":"gemini-pro-orchestrator"`} {
@@ -239,6 +239,7 @@ func TestACPOfficial(t *testing.T) {
 	if usage.Total.Subscriptions != 2 || usage.Total.Input != 172 || usage.Total.Output != 32 {
 		t.Fatal(usage.Total)
 	}
+	c.agyRefusal(path, events)
 	if err := os.Remove(filepath.Join(home, "data", "signed-in")); err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +253,112 @@ func TestACPOfficial(t *testing.T) {
 	dir := filepath.Join(profile, ".theora", "secrets", "cli-accounts", "grok-cli", "grok-cli")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("grok credentials retained", err)
+	}
+}
+
+func (c *testConsole) agyTools(home string, events consoleEvents) string {
+	t := c.t
+	release := make(chan struct{})
+	defer close(release)
+	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	testdir.Write(t, filepath.Join(home, "data", "cli-progress"), url)
+	path := c.createWithModel(projectRepo(t), "official CLI", "full", modelTarget("agy", "gemini-4-hydrogen"))
+	see := func(what string, check func(conversation.View) bool) {
+		waitConsole(t, events, what, func() bool { return check(c.view(path)) })
+		select {
+		case release <- struct{}{}:
+		case <-time.After(10 * time.Second):
+			t.Fatal("agent did not pause at " + what)
+		}
+	}
+	see("headingless thought", func(v conversation.View) bool {
+		return v.Thinking != nil && v.Thinking.Title == "Checking the workspace."
+	})
+	reading := func(v conversation.View) bool {
+		return v.Activity == "파일 읽는 중 · info.md" && v.Kind == "read" && v.Thinking == nil && len(toolSteps(v)) == 1 && toolSteps(v)[0].Name == "think"
+	}
+	see("native read after thought", reading)
+	see("parallel command", func(v conversation.View) bool {
+		return v.Command != nil && v.Command.N == 0 && v.Command.Line == "echo running"
+	})
+	see("remaining read", readingAfterCommand)
+	see("no native activity", func(v conversation.View) bool { return v.Activity == "" && v.Command == nil && v.Kind == "" })
+	card := func(v conversation.View) bool {
+		return v.Pending != nil && v.Pending.Tool == "shell" && v.Command != nil && v.Command.Line == "echo agy-shell-output"
+	}
+	see("host command", card)
+	see("wait_result during permission", card)
+	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
+	p := chat.sandboxPending()
+	if strings.Contains(p.Scope, "자체 셸에서 실행") {
+		t.Fatal(p)
+	}
+	chat.sandboxAnswer(p, "allow_once")
+	c.waitReply(events, path, "agent reply")
+	v := c.view(path)
+	seen := map[string]int{}
+	for _, step := range toolSteps(v) {
+		seen[step.Name]++
+		if step.Name == "agent_mcp" {
+			seen[step.Target]++
+			if step.Target == "theora/todo" && !strings.Contains(c.toolStep(path, step.ID).Output, "invalid arguments before dispatch") {
+				t.Fatal(step)
+			}
+		}
+	}
+	if seen["todo"] != 1 || seen["shell"] != 1 || seen["agent_execute"] != 1 || seen["agent_mcp"] != 2 || seen["theora/todo"] != 1 || seen["elsewhere/todo"] != 1 {
+		t.Fatal(toolSteps(v))
+	}
+	for _, item := range v.Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "답 없이") {
+			t.Fatal(item)
+		}
+	}
+	return path
+}
+
+func readingAfterCommand(v conversation.View) bool {
+	return v.Activity == "파일 읽는 중 · info.md" && v.Command == nil && len(toolSteps(v)) == 2
+}
+
+func (c *testConsole) agyRefusal(path string, events consoleEvents) {
+	c.call("PUT", path+"/model", modelTarget("agy", "gemini-4-hydrogen"), 200)
+	c.call("PUT", path+"/mode", wire{"mode": "default"}, 200)
+	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Orchestrator: []config.Target{modelTarget("grok-cli", "grok-test")}}}, 200)
+	c.sendMessage(path, "deny-spoof")
+	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
+	p := chat.sandboxPending()
+	if p.Action != "shell" || p.Target != "echo spoof" {
+		c.t.Fatal(p)
+	}
+	c.call("POST", path+"/asks/"+p.ID, wire{"decision": "deny", "reason": "not this command"}, 200)
+	waitConsole(c.t, events, "idle after refusal", func() bool { return c.view(path).Status == "idle" })
+	v := c.view(path)
+	steps := toolSteps(v)
+	last := steps[len(steps)-1]
+	if last.Name != "agent_execute" || !strings.Contains(c.toolStep(path, last.ID).Output, "not this command") {
+		c.t.Fatal(last)
+	}
+	var lines []string
+	for _, item := range v.Items {
+		if item.Kind == "notice" && strings.Contains(item.Text, "답 없이") {
+			lines = append(lines, item.Text)
+		}
+	}
+	for _, part := range []string{"run_command", "echo spoof", "agy", "not this command", "이어서"} {
+		if len(lines) != 1 || !strings.Contains(lines[0], part) {
+			c.t.Fatal(lines)
+		}
+	}
+	var usage store.UsageReport
+	c.get("/api/usage?by=model", &usage)
+	if usage.Total.Subscriptions != 3 {
+		c.t.Fatal(usage.Total)
 	}
 }
 

@@ -109,7 +109,6 @@
 .flow>svg.i{color:var(--muted)}
 .flow>span{flex:none;max-width:100%;overflow-wrap:anywhere}
 .flow>span .dim{white-space:nowrap}
-.flow .hi{color:var(--err)}
 .flow .btn{flex:none;margin-left:auto}
 .flow code,.flow>.reason{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flow code{font:.75rem/1.6 var(--mono);color:var(--ink)}
@@ -207,6 +206,9 @@
 .composer-menu p{margin:4px 8px;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
 @media(pointer:coarse),(max-width:759.98px){.composer-menu [role=option]{min-height:44px}}
 .cbox{position:relative;background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
+/* Provisional speech stays outside the editable, saved draft. */
+.cbox .dictated{display:block;margin:0 0 .5rem;padding:.25rem .625rem;max-height:6.5rem;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;border-left:2px solid var(--accent);background:var(--sel);color:var(--accent-fg);font:.875rem/1.5 var(--sans)}
+.cbox .dictated svg{vertical-align:middle;margin-right:.375rem}
 /* The painted copy lies behind the text box, which shows only its caret: both must set every letter alike. */
 .edit{--field:.875rem;position:relative}
 .edit :is(textarea,.mirror){display:block;width:100%;margin:0;padding:0;border:0;font:.875rem/1.5 var(--sans);letter-spacing:normal;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;min-height:2.75rem;max-height:40vh;scrollbar-gutter:stable}

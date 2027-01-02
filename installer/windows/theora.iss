@@ -220,6 +220,10 @@ en.NotUpdated=The update did not go through.
 ko.NotUpdated=업데이트하지 못했습니다.
 ja.NotUpdated=アップデートできませんでした。
 zh.NotUpdated=更新失败。
+en.NeedsApproval=This version needs administrator approval, which only someone at the PC can give. Update from the Theora app on the PC.
+ko.NeedsApproval=이 버전을 설치하려면 PC에서만 할 수 있는 관리자 승인이 필요합니다. PC의 Theora 앱에서 업데이트하세요.
+ja.NeedsApproval=このバージョンのインストールには、PC上でのみ行える管理者の承認が必要です。PCのTheoraアプリからアップデートしてください。
+zh.NeedsApproval=安装此版本需要管理员批准，且只能在电脑上批准。请在电脑上的 Theora 应用中更新。
 
 [Files]
 Source: "{#Payload}\theora-setup.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
@@ -227,6 +231,7 @@ Source: "{#Payload}\srt-win.exe"; DestDir: "{app}\setup"; Flags: ignoreversion
 Source: "{#Payload}\offline.tgz"; Flags: dontcopy nocompression
 Source: "{#Payload}\theora-app.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "{#Payload}\theora-worker.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "{#Payload}\theora-asr.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "NOTICE.en.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: en; Flags: ignoreversion
 Source: "NOTICE.txt"; DestDir: "{app}\licenses"; Languages: ko; Flags: ignoreversion
 Source: "NOTICE.ja.txt"; DestDir: "{app}\licenses"; DestName: "NOTICE.txt"; Languages: ja; Flags: ignoreversion
@@ -304,6 +309,14 @@ function KillTimer(Wnd, Id: Cardinal): Boolean;
 function Updating: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+// Nobody may be at the PC when the update was asked for from elsewhere. Waiting for an approval would then keep the app
+// away, so this finds out before it ends the app or changes anything.
+procedure RequireNoApproval;
+begin
+  if (ExpandConstant('{param:APPROVE|1}') = '0') and (NeedCopies or (AdminArgs <> '')) then
+    RaiseException(CustomMessage('NeedsApproval'));
 end;
 
 // An update runs without a window. This one appears when there is something to wait for or to approve.
@@ -489,6 +502,7 @@ begin
   try
     if CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\Theora')) <> 0 then
       RaiseException(CustomMessage('WrongFolder'));
+    RequireNoApproval;
     if NeedWeb then begin
       Progress(CustomMessage('WebProgress'), False, True);
       Invoke('webview');
@@ -500,6 +514,7 @@ begin
       Unseen := SetTimer(0, 0, 15000, CreateCallback(@ShowSlow));
       RequireFree(ExpandConstant('{app}\bin\theora-app.exe'));
       RequireFree(ExpandConstant('{app}\bin\theora-worker.exe'));
+      RequireFree(ExpandConstant('{app}\bin\theora-asr.exe'));
     end;
     if Has('npm') and not FileExists(ExpandConstant('{tmp}\offline.tgz')) then ExtractTemporaryFile('offline.tgz');
   except

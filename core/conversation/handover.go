@@ -120,8 +120,8 @@ func (h *handover) record(ev session.Event) {
 		if !ev.Memo {
 			h.did.answered(ev.Response.Model)
 		}
-	case ev.Refused != nil:
-		l.recorded(l.notice(l.c.ID, ev.Refused.Line(), nil))
+	case ev.NoReply != nil, ev.Refused != nil:
+		l.refusalNotice(ev)
 	case ev.RunningTools != nil:
 		if len(ev.RunningTools) == 0 {
 			l.working([]codex.Item{h.call})

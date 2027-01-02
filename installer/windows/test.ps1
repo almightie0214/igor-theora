@@ -47,7 +47,7 @@ function Get-SandboxStatus {
     return $state
 }
 function Assert-Installed($Profile, $ExpectedGit = (Get-Command git.exe).Source) {
-    foreach ($path in $app,"$root\bin\theora-worker.exe",$shortcut,$record,"$root\licenses\NOTICE.txt",$machine) {
+    foreach ($path in $app,"$root\bin\theora-worker.exe","$root\bin\theora-asr.exe","$root\licenses\TinyASR.txt",$shortcut,$record,"$root\licenses\NOTICE.txt",$machine) {
         Assert-Path $path
     }
     Assert-Path "$root\bin\theora.exe" $false
@@ -176,6 +176,21 @@ if ($code) { Stop-Update update "Update failed: $code" }
 if ((Get-FileHash "$admin\theora-admin.exe").Hash -ne $same) { throw 'The update replaced an administrator copy that does the same' }
 Copy-Item "$root\setup\theora-setup.exe" "$admin\theora-admin.exe" -Force
 Assert-Installed $true
+# An update asked for from a phone has nobody to approve it. It leaves the app as it runs and changes nothing.
+Copy-Item "$env:SystemRoot\System32\where.exe" "$admin\theora-admin.exe" -Force
+$updates = (New-Item -Type Directory -Force "$root\setup\update").FullName
+Copy-Item $setup "$updates\Theora-update-x64.exe"
+$binary = (Get-FileHash "$root\bin\theora-worker.exe").Hash
+$proc = Start-Process -FilePath "$updates\Theora-update-x64.exe" -PassThru -ArgumentList (
+    "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /APPROVE=0 /PROFILE=0 /LANG=en /LOG=""$env:RUNNER_TEMP\update-away.log""")
+$null = $proc.Handle
+$proc.WaitForExit()
+if ($live.HasExited) { Stop-Update update-away 'An update that needs approval ended the app with nobody at the PC' }
+if (!$proc.ExitCode -or (Get-FileHash "$root\bin\theora-worker.exe").Hash -ne $binary -or
+    (Get-Content "$updates\failure.txt" -Raw) -notmatch 'needs administrator approval') {
+    Stop-Update update-away "The update did not tell that it needs approval: $($proc.ExitCode)"
+}
+Copy-Item "$root\setup\theora-setup.exe" "$admin\theora-admin.exe" -Force
 $busy = [IO.File]::Open("$root\bin\theora-worker.exe",'Open','Read','Read')
 try { $live, $code = Invoke-Update $live update-refused } finally { $busy.Dispose() }
 if (!$code -or !(Select-String -Quiet -SimpleMatch -LiteralPath "$env:RUNNER_TEMP\update-refused.log" -Pattern 'The update did not go through.')) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorText, request } from './api'
 import { ConfirmAction } from './Modal'
 import type { VoiceSettings } from './preferences'
-import { ChoiceSetting, FieldSetting, InnerPage, PickSetting, Setting } from './Setting'
+import { ChoiceSetting, FieldSetting, InnerPage, Setting } from './Setting'
 import { settingRows } from './settingRows'
 import { language, say } from './text'
 import type { EngineControl, VoiceEngine } from './voiceEngine'
@@ -38,23 +38,24 @@ function Server({voice, keep}: {voice: VoiceSettings; keep: (change: VoiceSettin
   </>
 }
 
-function Engine({engine, model, pick, busy, error, run}: EngineControl) {
+function Engine({engine, busy, error, run}: EngineControl) {
   const [remove, setRemove] = useState(false)
   if (!engine) return error ? <p role="alert">{error}</p> : null
-  const locked = busy || engine.installing, failure = error || engine.error || engine.last_error
+  const failure = error || engine.error || engine.last_error
   return <>
     {!engine.supported && <p role="alert">{say('이 운영체제에서는 외부 음성 서버를 연결하세요.')}</p>}
-    <PickSetting of="speechModel" under value={model} disabled={locked} choices={engine.models.map(m => [m.id, modelLine(m, engine)] as const)} choose={pick}
-      note={engine.language_mismatch && <span role="alert">{say('영어 전용 모델은 현재 언어를 인식할 수 없습니다. 다국어 모델로 바꾸세요.')}</span>}/>
+    <Setting of="speechModel" under note={say('한국어·중국어·일본어·영어를 이 PC에서 인식합니다.')}>
+      <span className="s-end">TinyASR · {engine.installed ? languageName(engine.effective_language) : say('약 {size} MB', {size: megabytes(engine.size_bytes)})}</span>
+    </Setting>
+    {engine.previous && <p>{say('설치가 끝나면 이전 음성 인식 프로그램과 모델을 삭제합니다.')}</p>}
+    {engine.language_mismatch && <p role="alert">{say('음성 인식 언어를 한국어, 중국어, 일본어, 영어 중에서 고르거나 외부 서버를 연결하세요.')}</p>}
     <Setting of="engine" under note={failure ? <span role="alert">{failure}</span> : engineState(engine)}>
       <span className="s-end">{engine.installing ? <><progress aria-label={say('음성 엔진 설치 중')} max={engine.total_bytes || undefined} value={engine.total_bytes ? engine.downloaded_bytes : undefined}/>
         <button type="button" className="btn" disabled={busy} onClick={() => void run('cancel')}>{say('취소')}</button></>
-        : engine.language_mismatch ? <button type="button" className="btn primary" disabled={locked} onClick={() => void run('install', {model: engine.recommended_model})}>{say('다국어 모델로 바꾸기')}</button>
-        : !engine.installed ? <button type="button" className="btn primary" disabled={busy || !engine.supported} onClick={() => void run('install', {model})}>{say('자동 설치')}</button>
-        : model !== engine.model ? <button type="button" className="btn primary" disabled={busy} onClick={() => void run('install', {model})}>{say('모델 변경')}</button>
+        : !engine.installed ? <button type="button" className="btn primary" disabled={busy || !engine.supported} onClick={() => void run('install')}>{engine.previous ? say('TinyASR로 바꾸기') : say('자동 설치')}</button>
         : <><button type="button" className="btn" disabled={busy || engine.starting} onClick={() => void run(engine.running ? 'stop' : 'start')}>{engine.running ? say('중지') : say('시작')}</button>
           <button type="button" className="btn" disabled={busy} onClick={() => void run('test')}>{say('연결 시험')}</button></>}
-        {engine.installed && !engine.installing && <button type="button" className="btn danger" disabled={busy} onClick={() => setRemove(true)}>{say('설치 삭제')}</button>}</span></Setting>
+        {(engine.installed || engine.disk_bytes > 0) && !engine.installing && <button type="button" className="btn danger" disabled={busy} onClick={() => setRemove(true)}>{say('설치 삭제')}</button>}</span></Setting>
     {remove && <ConfirmAction title={say('설치 삭제')} description={say('내려받은 음성 엔진과 모델을 이 PC에서 삭제합니다.')} action="delete" label={say('설치 삭제')} close={() => setRemove(false)} confirm={() => void run('delete')}/>}
   </>
 }
@@ -62,18 +63,10 @@ function Engine({engine, model, pick, busy, error, run}: EngineControl) {
 const megabytes = (bytes: number) => Math.round(bytes / 1e6)
 function engineState(engine: VoiceEngine) {
   if (engine.installing) return installStage(engine.stage) + ' · ' + megabytes(engine.downloaded_bytes) + ' / ' + megabytes(engine.total_bytes) + ' MB'
-  const on = engine.has_cuda ? say('NVIDIA 그래픽 카드 사용: {name}', {name: engine.gpu_name}) : say('CPU로 실행')
-  return [engine.installed ? engine.running ? say('실행 중') : say('설치됨 · 음성 시작 시 자동 실행') : say('아직 설치하지 않았습니다'), engine.installed && megabytes(engine.disk_bytes) + ' MB', on].filter(Boolean).join(' · ')
-}
-function modelLine({id, size_mb, english_only}: VoiceEngine['models'][number], {recommended_model}: VoiceEngine) {
-  return [modelName(id), size_mb >= 1000 ? say('약 {size} GB', {size: (size_mb / 1000).toFixed(1)}) : say('약 {size} MB', {size: size_mb}), id === recommended_model && say('추천'), english_only && say('영어 전용')].filter(Boolean).join(' · ')
-}
-function modelName(id: string) {
-  const names: Record<string, string> = {'base.en': say('빠른 영어 인식'), 'small.en': say('정확한 영어 인식'), 'large-v3-turbo-q5_0': say('다국어 인식 · 적은 메모리'), 'large-v3-turbo': say('다국어 인식 · 높은 정확도')}
-  return names[id] || id
+  return [engine.installed ? engine.running ? say('실행 중') : say('설치됨 · 음성 시작 시 자동 실행') : engine.previous ? say('TinyASR로 바꾸기') : say('아직 설치하지 않았습니다'), engine.disk_bytes > 0 && megabytes(engine.disk_bytes) + ' MB', say('CPU로 실행')].filter(Boolean).join(' · ')
 }
 function installStage(stage: string) {
-  const stages: Record<string, string> = {binary: say('엔진 내려받는 중'), engine: say('엔진 내려받는 중'), vad: say('음성 감지 모델 내려받는 중'), model: say('음성 인식 모델 내려받는 중'), extract: say('설치 파일 푸는 중')}
+  const stages: Record<string, string> = {check: say('음성 인식 모델 확인 중'), model: say('음성 인식 모델 내려받는 중')}
   return stages[stage] || say('설치 준비 중')
 }
 
@@ -83,11 +76,12 @@ const heard = ('ko en ja zh af am ar as az ba be bg bn bo br bs ca cs cy da de e
 const unnamed: Record<string, string> = {ba: 'Bashkir', bo: 'Tibetan', jw: 'Javanese', lb: 'Luxembourgish', mg: 'Malagasy', sa: 'Sanskrit', sd: 'Sindhi', su: 'Sundanese', tg: 'Tajik', tk: 'Turkmen', tt: 'Tatar', yue: 'Cantonese'}
 /** Its name in the language of the screen, or in English where the browser does not know that one. */
 function languageName(code: string) {
+  if (code === 'auto') return say('자동 감지')
   try {
     const name = new Intl.DisplayNames([language], {type: 'language', fallback: 'none'}).of(code)
     return name && name !== code ? name : unnamed[code] ?? code
   } catch { return code }
 }
 /** The languages to speak in. One kept before that is none of these stays among them. */
-export const spoken = (kept = ''): [string, string][] => [['', say('화면 언어와 같게')], ['auto', say('자동 감지')],
-  ...[...new Set([...heard, ...kept && kept !== 'auto' ? [kept] : []])].map((code): [string, string] => [code, languageName(code)])]
+export const spoken = (voice: VoiceSettings, kept = voice.language ?? ''): [string, string][] => [['', say('화면 언어와 같게')], ['auto', say('자동 감지')],
+  ...[...new Set([...(ownServer(voice) ? heard : ['ko', 'en', 'ja', 'zh', 'zh-Hant']), ...kept && kept !== 'auto' ? [kept] : []])].map((code): [string, string] => [code, languageName(code)])]

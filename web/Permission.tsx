@@ -32,7 +32,7 @@ function Plainly({p}: {p: Pending}) {
     {row(say('바뀌는 것'), w.changes)}
     {row(say('사라지는 것'), w.loses)}
     {w.undo && row(say('되돌리기'), <><b className={undo[w.undo][1]}>{undo[w.undo][0]}</b> {w.undoing}</>)}
-    {(p.action === 'browser' || p.action === 'computer') && row(say('알아 둘 것'), p.reason)}
+    {(p.action === 'browser' || p.action === 'computer' || p.judge?.effect === 'ask' && p.judge.scores.necessary != null && !p.keep) && row(say('알아 둘 것'), p.reason)}
     {w.failed && row(say('설명을 쓰지 못한 까닭'), w.failed)}
   </dl>
 }

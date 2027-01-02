@@ -49,15 +49,15 @@ type Step struct {
 	Site    string        `json:"site,omitempty"`   // of another computer, where it was a press or words
 	Judge   *judge.Ruling `json:"judge,omitempty"`
 	// Unjudged tells that a command ran where it could write nothing, as no judge told whether it would.
-	Unjudged bool `json:"unjudged,omitzero"`
-	// Request is what the judge blocked, which the person can let pass once, and Scope where a command would have written.
-	Request string   `json:"request,omitempty"`
-	Scope   string   `json:"scope,omitempty"`
-	Served  []string `json:"served,omitempty"` // the roles whose model served the call
-	Denied  *int     `json:"judge_denials,omitempty"`
-	Text    string   `json:"text,omitempty"` // the summary of the thinking, sent when a person opens it
-	Call    int64    `json:"call"`
-	Output  int64    `json:"output"`
+	Unjudged   bool   `json:"unjudged,omitzero"`
+	Brief      string `json:"brief,omitempty"` // a short description of the proposed action, never a grant
+	BriefError string `json:"brief_error,omitempty"`
+	toExplain  *judge.Deed
+	Scope      string   `json:"scope,omitempty"`
+	Served     []string `json:"served,omitempty"` // the roles whose model served the call
+	Text       string   `json:"text,omitempty"`   // the summary of the thinking, sent when a person opens it
+	Call       int64    `json:"call"`
+	Output     int64    `json:"output"`
 	// Kept is what later conversations take in that the call wrote, told when the step is read: user or project for a
 	// memory, skill/ and a name for one of skills/.
 	Kept string `json:"kept,omitempty"`
@@ -196,9 +196,8 @@ func (l *live) recordTool(ev session.Event) error {
 		return nil
 	}
 	step.ended(ev)
-	if l.judgeChanged {
-		step.Denied = new(l.judgeDenials)
-		l.judgeChanged = false
+	if step.toExplain != nil {
+		return l.recordBlocked(step)
 	}
 	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", step.Name, step)
 }

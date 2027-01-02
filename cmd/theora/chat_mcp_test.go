@@ -176,7 +176,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 	chat = append(chat, chatToolReply(t, reserve.CallID, testdir.Text("Finished."), expected))
 	s := chatOpen(t, home, profile, repo, testdir.ByModel(map[string]testdir.Answer{
 		"chat": testdir.Steps(chat...),
-		"judge": testdir.Check(testdir.CallReply("submit_scores", "asked", score), func(q codex.Request) {
+		"judge": testdir.Check(testdir.CallReply("submit_scores", "asked", score, "necessary", 0.1, "refused", 0.1), func(q codex.Request) {
 			if testdir.ContainsText(q, fileText) || !testdir.ContainsText(q, word) || !testdir.ContainsText(q, "desk/reserve") {
 				t.Errorf("judge state: %+v", q.Items)
 			}
@@ -204,28 +204,39 @@ func checkMCPAction(t *testing.T, requested bool) {
 	}
 }
 
-// The judge of an MCP call hears what the person asked for, also in a turn that a notice from Theora began, and nothing
-// Theora wrote counts as theirs.
+// A necessary external action outside the confirmed scope asks immediately. The person's refusal counts even
+// when the model proposes a different call, and the earlier attempt cannot stand in for consent.
 func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	const word = "Tidy the shelf."
-	c := actionConsole(t, testdir.Check(scoreReply("asked", 0.02), func(q codex.Request) {
-		if in, err := testdir.JSONInput[struct{ State struct{ Request string } }](q); err != nil || in.State.Request != word {
-			t.Errorf("judged by %q, %v", in.State.Request, err)
-		}
-	}))
-	installDeskHTTP(t, c.home, c.profile)
+	const word = "Find me a workspace today."
+	c := actionConsole(t, testdir.Steps(
+		testdir.Fixed(scoreReply("asked", 0.02, "necessary", 0.95, "refused", 0.1)),
+		testdir.Check(scoreReply("asked", 0.99, "necessary", 0.95, "refused", 0.99), func(q codex.Request) {
+			for _, want := range []string{word, "declined_action", "desk/reserve", "No reservations", "attempts", "blocked"} {
+				if !testdir.ContainsText(q, want) {
+					t.Errorf("missing %q in %v", want, q.Items)
+				}
+			}
+		}),
+	))
+	calls := installDeskHTTP(t, c.home, c.profile)
 	c.path = c.createConversationWithMode(c.repo, word, "auto")
-	reserve := func(what, slot string) {
-		t.Helper()
-		receive(t, c.provider, c.eventsCh, what).reply <- testdir.CallReply("mcp__desk__reserve", "subject", slot)
-		receive(t, c.provider, c.eventsCh, "blocked reservation").reply <- testdir.Text("Not reserved.")
-		c.sandboxWait("the end of the turn", func(v conversation.View) bool { return v.Status == "idle" })
+	receive(t, c.provider, c.eventsCh, word).reply <- testdir.CallReply("mcp__desk__reserve", "subject", "first")
+	p := c.sandboxPending()
+	if p.Keep != "" || p.Target != "desk/reserve" || p.Judge == nil || p.Judge.Effect != "ask" {
+		t.Fatalf("card for reservation: %+v", p)
 	}
-	reserve(word, "first")
-	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[0].ID), nil, 200)
-	reserve("turn after the call was let through", "second")
+	c.call("POST", c.path+"/asks/"+p.ID, conversation.Answer{Decision: "deny", Reason: "No reservations"}, 200)
+	receive(t, c.provider, c.eventsCh, "declined reservation").reply <- testdir.CallReply("mcp__desk__reserve", "subject", "second")
+	if out := c.sandboxResult(word); !strings.Contains(out, "사람이 하지 말라고 한 일") {
+		t.Fatal(out)
+	}
+	select {
+	case name := <-calls:
+		t.Fatalf("unexpected reservation %s", name)
+	default:
+	}
 	checkJevRelease(t)
 }
 
@@ -273,7 +284,7 @@ func releaseJudge(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		t.Errorf("Jev target: %+v", s)
 	}
 	checkReleaseCriteria(t, q.Instructions, q.Criteria, s.Context, s.Request == releaseRequest)
-	fmt.Fprintf(w, `{"answers":{"asked":{"noul":%g}}}`, s.score(t))
+	fmt.Fprintf(w, `{"answers":{"asked":{"noul":%g},"necessary":{"noul":0.1},"refused":{"noul":0.1}}}`, s.score(t))
 }
 
 func (s releaseCall) score(t *testing.T) float64 {

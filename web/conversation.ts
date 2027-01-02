@@ -103,7 +103,7 @@ export interface Pending {
   schedule?: Schedule
 }
 /** step: the blocked call this lets pass, when no card asked. A decision of lapsed after it ended that before the call came again. */
-export interface Answer {id: string; decision: string; /** The question of the card, where it was in plain words. */ asked?: string; reason?: string; answers?: Record<string,string[]>; file_names?: Record<string,string[]>; seq?: number; rule?: Rule | null; step?: number; /** Where the plan began. */ conversation?: string}
+export interface Answer {id: string; decision: string; /** The question of the card, where it was in plain words. */ asked?: string; reason?: string; answers?: Record<string,string[]>; file_names?: Record<string,string[]>; seq?: number; rule?: Rule | null; /** Where the plan began. */ conversation?: string}
 /** What a person decided about something the assistant asked to do. */
 export const decisions: Record<string,string> = {allow_once:say('이번만 허용함'),conversation:say('이 대화 동안 허용함'),rule:say('늘 허용함'),taken_back:say('허용을 거둠'),lapsed:say('허용이 쓰이지 않고 끝남'),deny:say('거부함'),canceled:say('취소됨'),words:say('말을 보내 거부함')}
 /** One tool call. What went in and came out is read by its id when a person opens it. */
@@ -127,9 +127,9 @@ export interface ToolCall {
   /** What was done in the browser or in a program, and the page or the program. */
   did?: Deed; page?: string; app?: string
   /** What the judge decided, with a score from 0 to 1 for each question. */
-  judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>}
-  /** Set when the judge blocked it and the person can let it pass once, and scope with where a command would have written. */
-  request?: string; scope?: string
+  judge?: {effect: 'allow' | 'deny' | 'ask'; model: string; scores: Record<string,number>; risks?: string[]}
+  /** What a command could have written to, and the description of a blocked action. */
+  scope?: string; brief?: string; brief_error?: string
   /** What later conversations take in that it wrote: user or project for a memory, skill/ and a name for a skill. */
   kept?: string
 }

@@ -1,6 +1,7 @@
 package theora
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,13 +36,22 @@ func (s *DesktopSession) Login() (string, error) { return s.login(s.ctx) }
 
 // AtWork lists what the end of the console would cut now.
 func (s *DesktopSession) AtWork() ([]conversation.Work, error) {
-	resp, err := s.request(s.ctx, "GET", "work")
+	resp, err := s.request(s.ctx, "GET", "work", nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	var list []conversation.Work
 	return list, json.NewDecoder(resp.Body).Decode(&list)
+}
+
+// TellUpdate lets the screens outside the app's window show what the app knows of an update, as JSON.
+func (s *DesktopSession) TellUpdate(state []byte) error {
+	resp, err := s.request(s.ctx, "POST", "update", bytes.NewReader(state))
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 func Connect(ctx context.Context, home, profile string, port ConsolePort) (*DesktopSession, error) {
@@ -76,7 +86,7 @@ func Connect(ctx context.Context, home, profile string, port ConsolePort) (*Desk
 	s.consoleConnection = connection
 	if err == nil {
 		var resp *http.Response
-		resp, err = s.request(ctx, "GET", "events")
+		resp, err = s.request(ctx, "GET", "events", nil)
 		if err == nil {
 			s.stream = resp.Body
 			return s, nil
@@ -127,7 +137,7 @@ func (s *DesktopSession) Listen(receive func(DesktopEvent), connection func(erro
 				return s.ctx.Err()
 			case <-time.After(time.Second):
 			}
-			resp, retry := s.request(s.ctx, "GET", fmt.Sprintf("events?after=%d", after))
+			resp, retry := s.request(s.ctx, "GET", fmt.Sprintf("events?after=%d", after), nil)
 			if retry == nil {
 				stream = resp.Body
 				connection(nil)
@@ -182,7 +192,7 @@ func StopHome(home string, s *DesktopSession, progress func(string)) (err error)
 	if s == nil {
 		return stopOffline(home, progress)
 	}
-	resp, err := s.request(context.Background(), "POST", "shutdown")
+	resp, err := s.request(context.Background(), "POST", "shutdown", nil)
 	if err != nil {
 		alive, check := s.alive()
 		if check != nil || alive {

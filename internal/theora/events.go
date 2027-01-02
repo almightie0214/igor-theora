@@ -48,7 +48,7 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n", after, after); err != nil {
+	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n%s", after, after, a.updateNow()); err != nil {
 		return
 	}
 	for controller.Flush() == nil && waitForChange(r.Context(), changed, updates, ping.C, w, controller) {

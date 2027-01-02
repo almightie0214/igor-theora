@@ -106,8 +106,8 @@ export function AlertSettings({inner, go}: {inner: string; go: (address: string)
       <Setting of="notifyTest"><button type="button" className="btn s-end" disabled={busy} onClick={() => void test()}>{say('보내기')}</button></Setting>
     </section>
     <section className="s-group"><div className="s-head"><h2>{say('음성')}</h2></div>
-      <OpenRow of="speech" page="speech" note={say('이 PC의 엔진이나 외부 서버')} end={ownServer(voice) ? say('외부 서버') : engine && (engine.installing ? say('음성 엔진 설치 중') : engine.installed ? say('이 PC') : say('아직 설치하지 않았습니다'))} bad={!ownServer(voice) && (control.error || engine?.error || engine?.last_error)} open={() => go(innerPath('speech'))}/>
-      <PickSetting of="voiceLanguage" value={voice.language ?? ''} choices={spoken(voice.language)} choose={language => keep({language})}/>
+      <OpenRow of="speech" page="speech" note={say('이 PC의 엔진이나 외부 서버')} end={ownServer(voice) ? say('외부 서버') : engine && (engine.installing ? say('음성 엔진 설치 중') : engine.installed ? 'TinyASR' : engine.previous ? say('TinyASR로 바꾸기') : say('아직 설치하지 않았습니다'))} bad={!ownServer(voice) && (control.error || engine?.error || engine?.last_error)} open={() => go(innerPath('speech'))}/>
+      <PickSetting of="voiceLanguage" value={voice.language ?? ''} choices={spoken(voice)} choose={language => keep({language})}/>
       <FieldSetting of="wake" note={say('여러 개면 쉼표로 나눕니다')} value={voice.wake_word ?? ''} placeholder={say('테오라')} maxLength={80} keep={wake_word => keep({wake_word})}/>
       <FieldSetting of="silence" value={String((voice.silence_ms || usualSilence) / 1000)} number={{min: .5, max: 5, step: .1}} unit={say('초')}
         keep={seconds => keep({silence_ms: Math.round(Math.min(5, Math.max(.5, Number(seconds) || usualSilence / 1000)) * 1000)})}/>

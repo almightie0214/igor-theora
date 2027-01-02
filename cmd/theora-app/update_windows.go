@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -49,6 +50,7 @@ type update struct {
 
 	newest release
 	told   string // the last release that a notice told of
+	away   bool   // asked for on a screen outside this window, so nobody may be here to approve or answer
 	setup  string // the setup that was downloaded and is what the release says
 }
 
@@ -73,6 +75,7 @@ func (d *desktop) watchUpdates() {
 		return
 	}
 	d.update = &update{Own: theora.Version}
+	go d.tellScreens()
 	d.setupFailed()
 	if notice := d.setupMessage("notice.txt"); notice != "" {
 		d.addError(notice)
@@ -90,6 +93,50 @@ func (d *desktop) watchUpdates() {
 			}
 		}
 	}()
+}
+
+// sharedUpdate is what the other screens of a console are to show of an update.
+type sharedUpdate struct {
+	session *theora.DesktopSession
+	state   []byte
+}
+
+// shareUpdate has the screens outside this window show what it knows. Only the latest waits to be told.
+func (d *desktop) shareUpdate() {
+	if d.update == nil || d.session == nil {
+		return
+	}
+	state, _ := json.Marshal(d.update)
+	if bytes.Equal(state, d.shared) {
+		return
+	}
+	d.shared = state
+	select {
+	case <-d.sharing:
+	default:
+	}
+	d.sharing <- sharedUpdate{d.session, state}
+}
+
+// shareAgain follows a new connection: the console forgot what it was told when the last one ended.
+func (d *desktop) shareAgain() {
+	d.shared = nil
+	d.shareUpdate()
+}
+
+func (d *desktop) tellScreens() {
+	for {
+		select {
+		case s := <-d.sharing:
+			if err := s.session.TellUpdate(s.state); err != nil && !d.closing.Load() && !s.session.Closed() {
+				d.post(func() {
+					d.report(lang.Errorf("업데이트 상태를 폰과 브라우저에 알리지 못했습니다 · %w", err))
+				})
+			}
+		case <-d.app.Context().Done():
+			return
+		}
+	}
 }
 
 // clearSetup removes the setup that installed this release. It opened the app and may still be about to end.
@@ -145,8 +192,8 @@ func (d *desktop) noUpdate(err error) {
 	d.endUpdate(lang.Say("업데이트하지 못했습니다 · %w", err))
 }
 
-// updateAsked does what the person chose in the window.
-func (d *desktop) updateAsked(what string) {
+// updateAsked does what the person chose in the window, or away from it on a phone or in a browser.
+func (d *desktop) updateAsked(what string, away bool) {
 	u := d.update
 	if u == nil || d.closing.Load() {
 		return
@@ -155,9 +202,12 @@ func (d *desktop) updateAsked(what string) {
 	case "check":
 		d.lookForUpdate()
 	case "load":
-		d.loadUpdate()
+		d.loadUpdate(away)
 	case "start":
-		d.startSetup()
+		if u.Step == "ask" { // Another screen may have answered first.
+			u.away = away
+			d.startSetup()
+		}
 	case "cancel":
 		if u.Step == "ask" {
 			u.Step, u.Work = "", nil
@@ -244,12 +294,13 @@ func newestRelease(ctx context.Context) (r release, err error) {
 }
 
 // loadUpdate looks for the newest again, since a release may have come after the window told of one.
-func (d *desktop) loadUpdate() {
+func (d *desktop) loadUpdate(away bool) {
 	u := d.update
 	if u.Step != "" && u.Step != "check" {
 		return
 	}
 	again := u.Error != ""
+	u.away = away
 	u.Step, u.Percent, u.Error = "load", 0, ""
 	d.render()
 	go func() {
@@ -368,7 +419,9 @@ func (d *desktop) askToUpdate() {
 				d.startSetup()
 			} else {
 				d.update.Step, d.update.Work = "ask", work
-				d.open()
+				if !d.update.away {
+					d.open()
+				}
 				d.render()
 			}
 		})
@@ -376,7 +429,7 @@ func (d *desktop) askToUpdate() {
 }
 
 // startSetup hands over to the setup, which ends this app as any setup does and opens the new one. It shows a window only
-// when it takes long or needs an approval.
+// when it takes long or needs an approval. With nobody here to approve it, it tells so instead and leaves the app running.
 func (d *desktop) startSetup() {
 	u := d.update
 	if u.setup == "" {
@@ -384,7 +437,11 @@ func (d *desktop) startSetup() {
 	}
 	u.Step, u.Work = "start", nil
 	d.render()
-	if err := theora.StartSetup(u.setup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG="+string(lang.Current())); err != nil {
+	args := "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /PROFILE=0 /LANG=" + string(lang.Current())
+	if u.away {
+		args += " /APPROVE=0"
+	}
+	if err := theora.StartSetup(u.setup, args); err != nil {
 		d.noUpdate(err)
 		return
 	}

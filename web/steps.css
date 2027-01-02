@@ -52,7 +52,10 @@
 .judge b{font-weight:600;color:var(--soft)}
 .judge .hi{color:var(--err)}
 .judge svg.i{margin-right:-4px}
-.wkb>.judge{margin-top:6px}
+.wkb>.judge,.skipped .judge{margin-top:6px}
+.skipped{color:var(--soft);font-size:.8125rem;line-height:1.6;overflow-wrap:anywhere}
+.skipped .wk{color:var(--muted);white-space:normal}
+.skipped .wk[aria-expanded=true] .chev{transform:rotate(90deg)}
 @media(max-width:759.98px){
   .wkb{margin-left:4px}
   .wk,.wkc .hid,.srcrow{min-height:44px}

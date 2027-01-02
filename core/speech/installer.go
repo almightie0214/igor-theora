@@ -169,18 +169,18 @@ func (i *installer) unpack(ctx context.Context, url, needed string) error {
 	return nil
 }
 
-// replaceBin puts the unpacked bin in the place of the old one and returns what takes that back.
-func (i *installer) replaceBin() (func() error, error) {
-	dest := filepath.Join(i.root, "bin")
-	backup := filepath.Join(i.root, "tmp", "old-bin")
+// replace publishes a checked directory together with its installation record.
+func (i *installer) replace(dir, name string, installed any) error {
+	dest := filepath.Join(i.root, name)
+	backup := filepath.Join(i.root, "tmp", "old-"+name)
 	hadOld := false
 	if _, err := os.Lstat(dest); err == nil {
 		if err := os.Rename(dest, backup); err != nil {
-			return nil, err
+			return err
 		}
 		hadOld = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return err
 	}
 	restore := func() error {
 		if err := os.RemoveAll(dest); err != nil {
@@ -191,14 +191,17 @@ func (i *installer) replaceBin() (func() error, error) {
 		}
 		return nil
 	}
-	if err := os.Rename(filepath.Join(i.root, "tmp", "bin"), dest); err != nil {
-		return nil, errors.Join(err, restore())
+	if err := os.Rename(dir, dest); err != nil {
+		return errors.Join(err, restore())
 	}
-	return restore, nil
+	if err := i.record(installed); err != nil {
+		return errors.Join(err, restore())
+	}
+	return nil
 }
 
 func (i *installer) safeDirectories() error {
-	for _, name := range []string{"", "tmp", "bin", "models"} {
+	for _, name := range []string{"", "tmp", "bin", "models", "tinyasr"} {
 		dir := filepath.Join(i.root, name)
 		info, err := os.Lstat(dir)
 		if errors.Is(err, os.ErrNotExist) {

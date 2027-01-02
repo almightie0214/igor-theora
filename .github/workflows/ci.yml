@@ -72,6 +72,9 @@ jobs:
       - run: go vet ${{ needs.changes.outputs.packages }}
       - run: go run ./cmd/structurecheck -root .
       - run: python3 .github/reads_from.py
+      - name: Build TinyASR for Linux
+        if: contains(fromJSON(needs.changes.outputs.checks), 'asr')
+        run: node installer/build-asr.mjs
       - name: Unreachable code
         if: contains(fromJSON(needs.changes.outputs.checks), 'build')
         run: |

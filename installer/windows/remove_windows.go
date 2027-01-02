@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/elevated"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
@@ -35,7 +36,7 @@ func removalPlan() error {
 
 // Inspect both when explaining removal and immediately before requesting it.
 // An inaccessible or unrecognized registration must never be removed.
-func removableRegistration(s sandbox.Registration) (bool, error) {
+func removableRegistration(s elevated.Registration) (bool, error) {
 	if s.User.SID == "" && s.User.User.SID == "" && !s.User.User.Group {
 		return false, nil
 	}
@@ -49,12 +50,12 @@ func removableRegistration(s sandbox.Registration) (bool, error) {
 	if other {
 		return false, lang.Errorf("다른 Windows 사용자의 Theora가 있습니다.")
 	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, machineKey, registry.QUERY_VALUE)
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, elevated.MachineKey, registry.QUERY_VALUE)
 	if err != nil {
 		return false, err
 	}
 	defer key.Close()
-	sid, _, err := key.GetStringValue(desktopAccount)
+	sid, _, err := key.GetStringValue(elevated.DesktopAccount)
 	if err != nil || sid == "" || sid != s.User.SID || sid != s.User.User.SID {
 		return false, lang.Errorf("현재 등록은 이 데스크톱 설치가 만든 것으로 확인되지 않습니다.")
 	}
@@ -87,7 +88,7 @@ func revoke(requested bool) error {
 	if allowed && requested {
 		exe, err := sandbox.MatchingAdminHelper(helper)
 		if err == nil {
-			err = run(filepath.Dir(exe), exe, "uninstall")
+			err = elevated.Run(filepath.Dir(exe), exe, "uninstall")
 		}
 		if err == nil {
 			return nil
@@ -110,13 +111,13 @@ func revoke(requested bool) error {
 	return revokeUser(s)
 }
 
-func revokeUser(s sandbox.Registration) error {
+func revokeUser(s elevated.Registration) error {
 	// Even a no-op forget takes the init lock and creates a session store.
 	// Pending roots on disconnected volumes can have state "none".
 	var writeErr, profileErr error
 	g := s.User.Grants
 	if g.State != "none" || len(g.Roots) != 0 || len(g.Pending) != 0 {
-		writeErr = run(payload, helper, "acl", "forget", "--all", "--unless-held-by-others", strconv.Itoa(os.Getpid()))
+		writeErr = elevated.Run(payload, helper, "acl", "forget", "--all", "--unless-held-by-others", strconv.Itoa(os.Getpid()))
 	}
 	if s.User.Profile.State != "none" {
 		profileErr = forget()
@@ -167,7 +168,7 @@ func removeAdmin() error {
 		return err
 	}
 	// The installer grants DELETE but no writes or child creation.
-	for _, name := range []string{"failure.txt", gitFailure, "download.txt", "theora-admin.exe", "srt-win.exe"} {
+	for _, name := range []string{elevated.Failure, gitFailure, "download.txt", "theora-admin.exe", "srt-win.exe"} {
 		err = errors.Join(err, removeFile(filepath.Join(dir, name)))
 	}
 	return errors.Join(err, removeFile(dir))
