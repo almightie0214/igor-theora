@@ -270,7 +270,7 @@ it('자동 설정이 적은 목록을 고치면 그 목록만 저장하고, 비�
 it('회사마다 세 가지 연결을 순서대로 보이고, 없는 방식은 감추며, 설치 안내와 허락 판단 전용을 안내한다', async () => {
   setWidth(390)
   const pass = {command: 'irm https://chatgpt.com/codex/install.ps1 | iex', docs: 'https://learn.chatgpt.com/docs/codex/cli', windows: true}
-  let museMissing = true, installed = 0, login: unknown
+  let museMissing = true, installed = 0, login: unknown, printed: {provider: string; url: string; code: string} | undefined, callOff = () => {}
   const providers = () => [
     {id: 'codex', name: 'ChatGPT (codex)', group: 'openai', group_name: 'OpenAI', transport: 'direct', subscription: true},
     {id: 'codex-cli', name: 'Codex CLI', group: 'openai', group_name: 'OpenAI', transport: 'cli', subscription: true, install: pass},
@@ -287,9 +287,10 @@ it('회사마다 세 가지 연결을 순서대로 보이고, 없는 방식은 �
     {id: 'custom:local', name: 'custom:local', group: 'custom:local', group_name: 'custom:local', optional_key: true},
   ]
   reply('/api/accounts', (req: RequestInit) => {
-    if (req.method === 'POST') { login = JSON.parse(String(req.body)); return Response.json({ok: true}) }
-    return Response.json({providers: providers(), accounts: []})
+    if (req.method === 'POST') { login = JSON.parse(String(req.body)); return new Promise<Response>(resolve => { callOff = () => resolve(Response.json({error: '로그인이 취소됨'}, {status: 400})) }) }
+    return Response.json({providers: providers(), accounts: [], login: printed})
   })
+  reply('/api/accounts/login', (req: RequestInit) => { expect(req.method).toBe('DELETE'); printed = undefined; callOff(); return Response.json({ok: true}) })
   reply('/api/settings/providers', {custom_providers: []})
   reply('/api/accounts/refresh', {errors: {}})
   reply('/api/accounts/check-install', () => {
@@ -353,9 +354,17 @@ it('회사마다 세 가지 연결을 순서대로 보이고, 없는 방식은 �
   await element('dialog [role=alert]', '아직 찾지 못했습니다. 설치가 끝났으면 Theora를 다시 시작하세요.')
   await press('다시 확인')
   await vi.waitFor(() => expect(document.querySelector('dialog header')?.textContent).toBe('Muse Code 로그인'))
-  await element('dialog', '이 PC에 설치된 Muse Code에서 로그인합니다. 브라우저가 열리면 로그인을 마치세요.')
+  await element('dialog', '이 PC에 설치된 Muse Code에서 로그인합니다. 로그인을 누르면 로그인 페이지와 확인 코드가 나옵니다.')
   await element('dialog', '구독이 있으면 구독 한도를 쓰고, 없으면 쓴 만큼 요금이 나올 수 있습니다. 시험 지원 중인 연결입니다.')
   expect(Array.from(document.querySelectorAll('dialog footer button'), b => b.textContent?.trim())).toEqual(['뒤로', '로그인'])
   await press('로그인')
   await vi.waitFor(() => expect(login).toEqual({provider: 'muse-cli'}))
+  // The program prints its page and its code, and waits until the person approves or calls it off.
+  printed = {provider: 'muse-cli', url: 'https://auth.meta.com/oauth/device/?code=ABCD-2345', code: 'ABCD-2345'}
+  sendEvent('settings', {})
+  expect((await element('dialog a', '로그인 페이지 열기') as HTMLAnchorElement).href).toBe(printed.url)
+  await element('dialog code', 'ABCD-2345')
+  await press('로그인 취소')
+  await vi.waitFor(() => expect(Array.from(document.querySelectorAll('dialog footer button'), b => b.textContent?.trim())).toEqual(['뒤로', '로그인']))
+  expect(document.querySelector('dialog [role=alert]')).toBeNull()
 })

@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,9 +86,9 @@ func museCheckInstalls(t *testing.T, c *testConsole, program string) {
 
 func museSignsInAndModels(t *testing.T, c *testConsole, home, profile string) {
 	t.Helper()
-	// Login checks a session with no log, and so does the model lookup.
-	c.call("POST", "/api/accounts", wire{"provider": "muse-cli"}, 200)
 	dir := filepath.Join(profile, ".theora", "secrets", "cli-accounts", "muse-cli", "muse-cli")
+	// Login checks a session with no log, and so does the model lookup.
+	musePrintedLogin(t, c, home, dir)
 	if _, err := os.Stat(filepath.Join(dir, "fixture-login")); err != nil {
 		t.Fatal("login did not keep the account", err)
 	}
@@ -104,6 +105,52 @@ func museSignsInAndModels(t *testing.T, c *testConsole, home, profile string) {
 		if !strings.Contains(models, part) {
 			t.Fatal(models)
 		}
+	}
+}
+
+// musePrintedLogin sees the page and the code that Muse Code prints, calls the login off once, and then approves it.
+func musePrintedLogin(t *testing.T, c *testConsole, home, dir string) {
+	t.Helper()
+	approve := make(chan struct{})
+	server := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-approve:
+		case <-r.Context().Done():
+		}
+	})
+	held := filepath.Join(home, "data", "muse-login-held")
+	testdir.Write(t, held, server)
+	events := c.events(t.Context(), "")
+	login := func(want int) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.request("POST", "/api/accounts", wire{"provider": "muse-cli"}, want)
+			done <- err
+		}()
+		waitConsole(t, events, "the page and the code of Muse Code", func() bool {
+			rows := string(c.call("GET", "/api/accounts", nil, 200))
+			return strings.Contains(rows, `"url":"https://auth.meta.com/oauth/device/?code=ABCD-2345","code":"ABCD-2345"`)
+		})
+		return done
+	}
+	canceled := login(400)
+	c.call("DELETE", "/api/accounts/login", nil, 200)
+	if err := <-canceled; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("a login that was called off left its folder", err)
+	}
+	approved := login(200)
+	close(approve)
+	if err := <-approved; err != nil {
+		t.Fatal(err)
+	}
+	if rows := string(c.call("GET", "/api/accounts", nil, 200)); strings.Contains(rows, "ABCD-2345") || !strings.Contains(rows, `"account":"muse-cli"`) {
+		t.Fatalf("after the login: %s", rows)
+	}
+	if err := os.Remove(held); err != nil {
+		t.Fatal(err)
 	}
 }
 

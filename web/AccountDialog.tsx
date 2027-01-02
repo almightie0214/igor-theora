@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { errorText, request, subscriptionName, type AccountLogin, type AccountProvider } from './api'
+import { dismissAccountLogin, errorText, request, subscriptionName, type AccountLogin, type AccountProvider } from './api'
 import { CustomProviderFields, customEndpointFromForm, customProvidersPath, ownName, type CustomEndpoint } from './CustomProviders'
 import { Icon, copyWords } from './icons'
 import { Link } from './Link'
@@ -70,6 +70,7 @@ export function AccountDialog({initial,providers,close,registered,login,version,
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const secret = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  const calledOff = useRef(false)
   const customPage = step.page === 'custom-api' || step.page === 'custom-acp'
   const custom = useRead<{custom_providers:CustomEndpoint[]}>(customPage ? customProvidersPath : '', version)
   // The key or JSON field takes focus when its page shows. This runs after the dialog has opened and noted its opener;
@@ -97,7 +98,7 @@ export function AccountDialog({initial,providers,close,registered,login,version,
   async function save() {
     const field = secret.current
     if (p && step.page==='cli') {
-      setBusy(true); setError('')
+      setBusy(true); setError(''); calledOff.current = false
       try {
         if (p.install) {
           const answer = await request<{installed:boolean}>('/api/accounts/check-install',{provider:p.id})
@@ -107,7 +108,7 @@ export function AccountDialog({initial,providers,close,registered,login,version,
           await request('/api/accounts',{provider:p.id})
           registered()
         }
-      } catch (e) {setError(errorText(e))} finally {setBusy(false)}
+      } catch (e) {if (!calledOff.current) setError(errorText(e))} finally {setBusy(false)}
       return
     }
     if (!field || !p) return
@@ -143,7 +144,11 @@ export function AccountDialog({initial,providers,close,registered,login,version,
     } catch (e) {setError(errorText(e)); refresh()}
     finally {setBusy(false)}
   }
-  function dismiss() {if (!busy) close()}
+  // The program waits for the person, who may not come back from its page.
+  const waiting = busy && step.page === 'cli' && !install
+  const printed = waiting && login?.provider === step.provider && login.url ? login : undefined
+  const callOff = () => {calledOff.current = true; void dismissAccountLogin().catch(e => setError(errorText(e)))}
+  function dismiss() {if (waiting) callOff(); else if (!busy) close()}
   if (step.page === 'browser' || step.page === 'device') return <SubscriptionLogin id={step.provider} provider={p}
     device={step.page === 'device'} existing={login} version={version} close={close} refresh={refresh}/>
   const title = step.page === 'providers' ? say('계정 추가')
@@ -158,10 +163,12 @@ export function AccountDialog({initial,providers,close,registered,login,version,
   const secretPage = step.page === 'key' || step.page === 'service'
   const hasBack = history.length > 0
   return <SettingsDialog title={title} close={dismiss} footer={<>
-    {hasBack ? <button className="s-text" disabled={busy} onClick={back}>{say('뒤로')}</button>
+    {waiting ? <button className="s-text" onClick={callOff}>{say('로그인 취소')}</button>
+      : hasBack ? <button className="s-text" disabled={busy} onClick={back}>{say('뒤로')}</button>
       : <button className="s-text" onClick={dismiss} disabled={busy}>{say('취소')}</button>}
     {step.page === 'cli' && p && (install
       ? <button className="s-text primary" onClick={save} disabled={busy}>{say('다시 확인')}</button>
+      : printed ? <Link className="s-text primary" to={{kind:'web',address:printed.url!}}>{say('로그인 페이지 열기')}</Link>
       : <button className="s-text primary" onClick={save} disabled={busy}>{busy ? say('로그인 중…') : say('로그인')}</button>)}
     {secretPage && <button className="s-text primary" onClick={save} disabled={busy}>{say('저장')}</button>}
     {customPage && <button className="s-text primary" type="submit" form="custom-provider" disabled={busy || !custom?.data}>{busy ? say('연결하는 중…') : say('연결')}</button>}
@@ -237,9 +244,13 @@ export function AccountDialog({initial,providers,close,registered,login,version,
         <li>{say('끝나면 ‘다시 확인’을 누릅니다')}</li>
       </ol>
       <p className="s-note"><Link className="install-docs" to={{kind:'web',address:install.docs}}>{say('공식 설치 안내')}</Link></p>
+    </> : printed ? <>
+      <p className="s-note">{say('로그인 페이지를 열고, 거기 보이는 코드가 아래와 같으면 승인하세요.')}</p>
+      <div className="account-state"><i className="dot warn"/>{say('로그인을 기다리는 중')}{' '}<code>{printed.code}</code></div>
     </> : <>
-      <p className="s-note">{say('이 PC에 설치된 {name}에서 로그인합니다. 브라우저가 열리면 로그인을 마치세요.', {name: p.name})}</p>
-      <p className="s-note">{say('브라우저가 열리지 않으면 터미널에서 theora login {id} 명령을 실행하세요.', {id: p.id})}{' '}{p.multi_account ? say('로그인마다 별도 계정을 추가합니다. 계정 순서대로 시도합니다.') : say('단일 계정만 지원합니다.')}</p>
+      <p className="s-note">{p.id === 'muse-cli' ? say('이 PC에 설치된 {name}에서 로그인합니다. 로그인을 누르면 로그인 페이지와 확인 코드가 나옵니다.', {name: p.name})
+        : say('이 PC에 설치된 {name}에서 로그인합니다. 브라우저가 열리면 로그인을 마치세요.', {name: p.name})}</p>
+      <p className="s-note">{p.id !== 'muse-cli' && say('브라우저가 열리지 않으면 터미널에서 theora login {id} 명령을 실행하세요.', {id: p.id}) + ' '}{p.multi_account ? say('로그인마다 별도 계정을 추가합니다. 계정 순서대로 시도합니다.') : say('단일 계정만 지원합니다.')}</p>
       {p.id === 'muse-cli' && <p className="s-note">{say('구독이 있으면 구독 한도를 쓰고, 없으면 쓴 만큼 요금이 나올 수 있습니다. 시험 지원 중인 연결입니다.')}</p>}
     </>)}
     {step.page === 'custom-acp' && <p className="s-note">{say('다른 앱에서 불러 쓰는 기능(ACP)이 있는 프로그램만 됩니다.')}</p>}

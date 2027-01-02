@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"regexp"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -54,8 +57,8 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		if body.Key != "" || body.Service != nil {
 			return nil, &apiError{400, lang.Errorf("인증 정보는 공식 프로그램에서만 입력하세요")}
 		}
-		if err = provider.Join(a.home, dir, func() error { return provider.Login(r.Context(), dir, p, nil, nil) }); err != nil {
-			return nil, &apiError{400, lang.Errorf("%w · 터미널에서 theora login %s 실행", err, p.ID)}
+		if err = a.loginProgram(r.Context(), dir, p); err != nil {
+			return nil, err
 		}
 	} else {
 		err = provider.Join(a.home, dir, func() error { return provider.RegisterKey(r.Context(), dir, p, body.Key, body.Service) })
@@ -70,6 +73,65 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 		err = a.accountsChanged()
 	}
 	return map[string]bool{"ok": true}, err
+}
+
+// loginProgram runs the login of an official program. Until it ends, a screen can call it off.
+func (a *consoleAPI) loginProgram(parent context.Context, dir string, p codex.Provider) error {
+	ctx, login, err := a.beginLogin(parent, p.ID)
+	if err != nil {
+		return err
+	}
+	var out io.Writer
+	if p.ID == "muse-cli" {
+		// The others open a browser, which would hold on to their output after they end.
+		out = &printedLogin{api: a, login: login}
+	}
+	err = provider.Join(a.home, dir, func() error { return provider.Login(ctx, dir, p, nil, out) })
+	if err != nil {
+		if ctx.Err() != nil {
+			err = &apiError{400, lang.Errorf("로그인이 취소됨")}
+		} else {
+			err = &apiError{400, lang.Errorf("%w · 터미널에서 theora login %s 실행", err, p.ID)}
+		}
+	}
+	login.cancel()
+	a.loginMu.Lock()
+	a.login = nil
+	close(login.done)
+	a.loginMu.Unlock()
+	a.settingsChanged()
+	return err
+}
+
+// printedLogin reads the page and the code that a program prints for the person to approve, and shows them on the screens.
+type printedLogin struct {
+	api   *consoleAPI
+	login *accountLogin
+	mu    sync.Mutex // Standard output and error are read apart.
+	text  []byte
+}
+
+var (
+	printedPage = regexp.MustCompile(`https://\S+`)
+	printedCode = regexp.MustCompile(`(?m)^\s*([A-Z0-9]+-[A-Z0-9]+)\s*$`)
+)
+
+func (p *printedLogin) Write(data []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.text = append(p.text, data...)
+	page, code := printedPage.Find(p.text), printedCode.FindSubmatch(p.text)
+	if page == nil || code == nil {
+		return len(data), nil
+	}
+	p.api.loginMu.Lock()
+	shown := p.login.view.URL != ""
+	p.login.view.URL, p.login.view.Code = string(page), string(code[1])
+	p.api.loginMu.Unlock()
+	if !shown {
+		p.api.settingsChanged()
+	}
+	return len(data), nil
 }
 
 // accountsChanged settles and binds the roles again, and tells every screen.
@@ -149,6 +211,21 @@ type accountLogin struct {
 	done   chan struct{}
 }
 
+// beginLogin makes a login the one that the screens show and can call off. Only one runs at a time.
+func (a *consoleAPI) beginLogin(parent context.Context, id string) (context.Context, *accountLogin, error) {
+	a.loginMu.Lock()
+	defer a.loginMu.Unlock()
+	if err := a.ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if a.login != nil && a.login.view.Error == "" {
+		return nil, nil, &apiError{409, lang.Errorf("진행 중인 로그인이 있습니다")}
+	}
+	ctx, cancel := context.WithCancel(parent)
+	a.login = &accountLogin{view: loginView{Provider: id}, cancel: cancel, done: make(chan struct{})}
+	return ctx, a.login, nil
+}
+
 func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 	var body struct {
 		Provider string
@@ -167,19 +244,10 @@ func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.loginMu.Lock()
-	if err := a.ctx.Err(); err != nil {
-		a.loginMu.Unlock()
+	ctx, login, err := a.beginLogin(a.ctx, body.Provider)
+	if err != nil {
 		return nil, err
 	}
-	if a.login != nil && a.login.view.Error == "" {
-		a.loginMu.Unlock()
-		return nil, &apiError{409, lang.Errorf("진행 중인 로그인이 있습니다")}
-	}
-	ctx, cancel := context.WithCancel(a.ctx)
-	login := &accountLogin{view: loginView{Provider: body.Provider}, cancel: cancel, done: make(chan struct{})}
-	a.login = login
-	a.loginMu.Unlock()
 	ready := make(chan loginView, 1)
 	go a.runLogin(ctx, dir, body.Device, login, ready)
 	select {
@@ -190,7 +258,7 @@ func (a *consoleAPI) startLogin(r *http.Request) (any, error) {
 		defer a.loginMu.Unlock()
 		return login.view, nil
 	case <-r.Context().Done():
-		cancel()
+		login.cancel()
 		return nil, r.Context().Err()
 	}
 }

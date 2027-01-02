@@ -211,6 +211,13 @@ func (a *fixtureAgent) startMuse(args string) bool {
 	}
 	switch args {
 	case "login":
+		// The real command opens no browser: it prints this and waits for the person to approve.
+		if held, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "muse-login-held")); err == nil {
+			fmt.Print("Open this page to sign in:\n  https://auth.meta.com/oauth/device/?code=ABCD-2345\nconfirm this code matches:\n  ABCD-2345\n\nWaiting for approval…\n")
+			resp, err := http.Get(string(held))
+			mustFixture(err)
+			resp.Body.Close()
+		}
 		mustFixture(os.WriteFile(marker, nil, 0600))
 		return false
 	case "logout":
