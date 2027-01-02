@@ -17,6 +17,8 @@ type ManagedExit struct{ Err, Cleanup error }
 
 // StartManaged runs a host program, not an srt worker. Use the same atomic
 // process-group/job membership for every child, including stdio bridges.
+// The program stalls when it reads and writes nothing for that long, unless it is busy: a large one that comes from a slow
+// disk does not, however long that takes.
 // When ctx ends or the program stalls, everything is interrupted where that is possible and has the time of tidy to end
 // by itself. What is left then is ended by force.
 // The returned channel closes only after the entire tree has been stopped.
@@ -32,7 +34,7 @@ func StartManaged(ctx context.Context, cmd *exec.Cmd, stall time.Duration, busy 
 	go func() {
 		defer close(done)
 		exit := j.exit()
-		a := activity{since: time.Now(), limit: stall}
+		a := activity{bytes: true, since: time.Now(), limit: stall}
 		tick := time.NewTicker(a.interval())
 		defer tick.Stop()
 		var cause, cleanup error

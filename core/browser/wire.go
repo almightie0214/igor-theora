@@ -16,21 +16,28 @@ import (
 // ErrOff is that the browser ended.
 var ErrOff = lang.Errorf("브라우저가 꺼졌습니다")
 
-// stall is how long one step may take without an answer from the browser.
+// stall is how long one step may take without an answer from the browser. One that is not loaded yet has as long as it takes, but may
+// not do nothing at all for this long.
 const stall = 30 * time.Second
 
-var errSilent = lang.Errorf("브라우저가 30초 동안 답하지 않았습니다")
+var (
+	errSilent = lang.Errorf("브라우저가 30초 동안 답하지 않았습니다")
+	errStill  = lang.Errorf("브라우저가 30초 동안 아무것도 읽거나 쓰지 않아 껐습니다")
+)
 
 // wire leads the browser over two pipes that nobody else holds. Each message ends with a zero byte.
 type wire struct {
 	out io.Writer
 	// told gets every event in its order. The next one waits for it, so it calls nothing and only sends.
 	told func(session, method string, params json.RawMessage)
+	// loaded is closed once the browser has a page. Before its first answer and that page it reads hundreds of megabytes of itself,
+	// for minutes from a slow disk. Until then sandbox.StartManaged tells a slow one from one that is stuck.
+	loaded chan struct{}
 
-	mu     sync.Mutex
-	last   int
-	waits  map[int]chan answer
-	closed bool
+	mu    sync.Mutex
+	last  int
+	waits map[int]chan answer
+	over  error // why nothing is answered any more
 }
 
 type answer struct {
@@ -45,7 +52,7 @@ type failure struct {
 
 func (f *failure) Error() string { return f.Message }
 
-// read takes what the browser says until it ends.
+// read takes what the browser says until it ends. Those who wait for an answer then wait for end.
 func (w *wire) read(in io.Reader) {
 	from := bufio.NewReaderSize(in, 64<<10)
 	for {
@@ -77,7 +84,14 @@ func (w *wire) read(in io.Reader) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.closed = true
+	w.over = ErrOff
+}
+
+// end tells all who wait for an answer, and whoever asks for one later, why there is none.
+func (w *wire) end(why error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.over = why
 	for _, wait := range w.waits {
 		close(wait)
 	}
@@ -95,8 +109,8 @@ func (w *wire) write(session, method string, params any, wait chan answer) (int,
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed {
-		return 0, ErrOff
+	if w.over != nil {
+		return 0, w.over
 	}
 	w.last++
 	line, err := json.Marshal(struct {
@@ -123,29 +137,35 @@ func (w *wire) call(ctx context.Context, session, method string, params, result 
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	ctx, cancel := context.WithTimeoutCause(ctx, stall, lang.List{errSilent, errors.New(method)})
-	defer cancel()
 	wait := make(chan answer, 1)
 	id, err := w.write(session, method, params, wait)
 	if err != nil {
 		return err
 	}
-	select {
-	case a, ok := <-wait:
-		if !ok {
-			return ErrOff
+	var late <-chan time.Time
+	for loaded := w.loaded; err == nil; {
+		select {
+		case a, ok := <-wait:
+			if !ok {
+				return w.over
+			}
+			if a.Error != nil {
+				return a.Error
+			}
+			if result == nil {
+				return nil
+			}
+			return json.Unmarshal(a.Result, result)
+		case <-loaded:
+			loaded, late = nil, time.After(stall)
+		case <-late:
+			err = lang.List{errSilent, errors.New(method)}
+		case <-ctx.Done():
+			err = context.Cause(ctx)
 		}
-		if a.Error != nil {
-			return a.Error
-		}
-		if result == nil {
-			return nil
-		}
-		return json.Unmarshal(a.Result, result)
-	case <-ctx.Done():
-		w.mu.Lock()
-		delete(w.waits, id)
-		w.mu.Unlock()
-		return context.Cause(ctx)
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.waits, id)
+	return err
 }

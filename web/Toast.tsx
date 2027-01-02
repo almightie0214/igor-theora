@@ -3,7 +3,7 @@ import { errorText } from './api'
 import { copyWords } from './icons'
 import { say } from './text'
 
-interface Notice { text: string; /** What can be done about it. */ way?: {name: string; run: () => unknown}; gone?: () => void; failed?: true }
+interface Notice { text: string; /** What can be done about it. */ way?: {name: string; run: () => unknown}; gone?: () => void; failed?: true; /** What it tells of ends it. */ stays?: true }
 let shown: Notice | undefined
 const listeners = new Set<() => void>()
 function show(next?: Notice) {
@@ -20,6 +20,13 @@ export const toast = (text: string, undo?: () => unknown, gone?: () => void) => 
 /** Says what was just done, with what the person may want to do next. */
 export const toastNext = (text: string, name: string, run: () => unknown) => show({text, way: {name, run}})
 
+/** Says what something asked for waits for. It stays until what this gives is called. */
+export function toastMeanwhile(text: string) {
+  const notice: Notice = {text, stays: true}
+  show(notice)
+  return () => { if (shown === notice) show() }
+}
+
 /** Says why something asked for was not done. */
 export const toastFailure = (e: unknown) => show({text: errorText(e), failed: true})
 
@@ -34,7 +41,7 @@ export function Toast() {
   const notice = useSyncExternalStore(subscribe, () => shown)
   const [held, setHeld] = useState(false)
   useEffect(() => {
-    if (!notice || held) return
+    if (!notice || held || notice.stays) return
     const timer = setTimeout(() => show(), notice.way || notice.failed ? 6000 : 2600)
     return () => clearTimeout(timer)
   }, [notice, held])

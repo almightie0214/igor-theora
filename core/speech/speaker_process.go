@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -13,14 +14,16 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 // SpeakerCommand runs this executable as the process that holds the speech model.
 const SpeakerCommand = "voice-speaker"
 
 const (
-	speakerRest  = 15 * time.Minute // without a sentence, until the memory is given back
-	speakerStall = time.Minute      // without an answer, until the process is taken for stuck
+	speakerRest = 15 * time.Minute // without a sentence, until the memory is given back
+	// speakerStall is how long the process may take for a sentence, and how long it may do nothing while it reads its model.
+	speakerStall = time.Minute
 )
 
 // A sentence goes to the process as JSON. What comes back is an answer on a line, then the sound it tells the size of.
@@ -36,12 +39,10 @@ type answer struct {
 }
 
 type speakerProcess struct {
-	cmd     *exec.Cmd
-	in      io.WriteCloser
-	out     *bufio.Reader
-	done    chan struct{}
-	stalled atomic.Bool
-	tail    outputTail
+	*child
+	in, sound *os.File
+	out       *bufio.Reader // of sound
+	stalled   atomic.Bool
 }
 
 // runningLocked leaves the process ready for a sentence, under op.
@@ -50,35 +51,39 @@ func (s *Speaker) runningLocked() error {
 	if s.process != nil {
 		select {
 		case <-s.process.done: // it ended by itself, and another takes its place
+			if err := s.stopLocked(); err != nil {
+				return err
+			}
 		default:
 			return nil
 		}
 	}
-	p := &speakerProcess{cmd: exec.CommandContext(s.ctx, s.program, SpeakerCommand, s.root), done: make(chan struct{})}
-	hideProcess(p.cmd)
-	p.cmd.Dir = filepath.Join(s.root, "bin")
-	p.cmd.Stderr = &p.tail
-	var err error
-	if p.in, err = p.cmd.StdinPipe(); err != nil {
-		return err
-	}
-	out, err := p.cmd.StdoutPipe()
+	input, in, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	p.out = bufio.NewReader(out)
-	if err := p.cmd.Start(); err != nil {
-		return err
+	sound, output, err := os.Pipe()
+	if err != nil {
+		return errors.Join(err, input.Close(), in.Close())
 	}
-	s.process = p
-	go func() { _ = p.cmd.Wait(); close(p.done) }()
-	if _, err := p.answer(); err != nil {
+	cmd := exec.Command(s.program, SpeakerCommand, s.root)
+	cmd.Dir, cmd.Stdin, cmd.Stdout = filepath.Join(s.root, "bin"), input, output
+	c, err := startChild(s.ctx, cmd, speakerStall)
+	// Its end shows as the end of what it says, for which nobody else may hold it.
+	if err := errors.Join(err, input.Close(), output.Close()); err != nil {
+		return errors.Join(err, in.Close(), sound.Close())
+	}
+	s.process = &speakerProcess{child: c, in: in, sound: sound, out: bufio.NewReader(sound)}
+	if _, err := s.process.answer(); err != nil {
 		return errors.Join(err, s.stopLocked())
 	}
+	c.ready.Store(true)
 	return nil
 }
 
 func (p *speakerProcess) ask(q sentence) ([]byte, error) {
+	timer := time.AfterFunc(speakerStall, func() { p.stalled.Store(true); p.stop() })
+	defer timer.Stop()
 	if err := json.NewEncoder(p.in).Encode(q); err != nil {
 		return nil, p.explain(err)
 	}
@@ -86,8 +91,6 @@ func (p *speakerProcess) ask(q sentence) ([]byte, error) {
 }
 
 func (p *speakerProcess) answer() ([]byte, error) {
-	timer := time.AfterFunc(speakerStall, func() { p.stalled.Store(true); _ = p.cmd.Process.Kill() })
-	defer timer.Stop()
 	line, err := p.out.ReadBytes('\n')
 	if err != nil {
 		return nil, p.explain(err)
@@ -108,15 +111,27 @@ func (p *speakerProcess) answer() ([]byte, error) {
 
 // explain says why the process stopped answering, in its own words if it left any.
 func (p *speakerProcess) explain(err error) error {
-	_ = p.cmd.Process.Kill()
-	<-p.done
+	p.end()
 	if p.stalled.Load() {
 		return lang.Errorf("%d초 동안 응답이 없어 멈췄습니다", int(speakerStall.Seconds()))
+	}
+	if errors.Is(p.err, sandbox.ErrStalled) {
+		return p.err
 	}
 	if words := strings.TrimSpace(p.tail.String()); words != "" {
 		return errors.New(words)
 	}
-	return fmt.Errorf("%w (%s)", err, p.cmd.ProcessState)
+	return fmt.Errorf("%w (%w)", err, p.err)
+}
+
+// end waits a little for the process to end by itself, which tells more of why it does.
+func (p *speakerProcess) end() {
+	select {
+	case <-p.done:
+	case <-time.After(3 * time.Second):
+		p.stop()
+		<-p.done
+	}
 }
 
 // Stop ends the process, which gives its memory back.
@@ -129,12 +144,7 @@ func (s *Speaker) stopLocked() error {
 	}
 	s.process = nil
 	_ = p.in.Close() // the end of its input is the end of the process
-	select {
-	case <-p.done:
-		return nil
-	case <-time.After(3 * time.Second):
-		err := p.cmd.Process.Kill()
-		<-p.done
-		return err
-	}
+	p.end()
+	_ = p.sound.Close()
+	return p.cleanup
 }

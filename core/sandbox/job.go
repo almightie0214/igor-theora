@@ -32,15 +32,15 @@ func (j *runningJob) waitSuccess() error {
 	return err
 }
 
-// Commands must transfer bytes. Worker startup and permission cleanup can
+// Programs must transfer bytes. Worker startup and permission cleanup can
 // also make progress through Windows security descriptor operations.
 type progress struct{ io, output, otherOps, otherBytes uint64 }
 
 type activity struct {
-	command bool
-	last    progress
-	since   time.Time
-	limit   time.Duration
+	bytes bool // only these count
+	last  progress
+	since time.Time
+	limit time.Duration
 }
 
 func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
@@ -48,8 +48,9 @@ func (a *activity) stalled(job processGroup, output uint64) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("job accounting: %w", err)
 	}
-	if a.command {
-		// A path lookup loop can increase OtherOperationCount indefinitely.
+	if a.bytes {
+		// A path lookup loop can increase OtherOperationCount indefinitely, and so
+		// do the timers of a program that hangs.
 		now.otherOps = 0
 	}
 	if now != a.last {

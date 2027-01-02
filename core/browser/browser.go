@@ -46,8 +46,9 @@ type Options struct {
 // Browser is on while a page is open.
 type Browser struct {
 	Options
-	starting sync.Mutex     // held while it starts
-	closed   bool           // under starting; the console ends
+	life     context.Context // until the console ends
+	end      context.CancelFunc
+	starting chan struct{}  // has one in it while the browser starts
 	live     sync.WaitGroup // until nothing is left of those that were on
 
 	mu      sync.Mutex
@@ -80,6 +81,7 @@ type run struct {
 	*wire
 	id    string
 	relay *relay
+	load  func() // notes that it is loaded
 	stop  context.CancelFunc
 	ended chan struct{} // closed when its programs ended and its profile is gone
 
@@ -89,7 +91,10 @@ type run struct {
 	used    time.Time        // when somebody last looked or did something
 }
 
-func New(o Options) *Browser { return &Browser{Options: o, rooms: map[string]*room{}} }
+func New(o Options) *Browser {
+	life, end := context.WithCancel(context.Background())
+	return &Browser{Options: o, life: life, end: end, starting: make(chan struct{}, 1), rooms: map[string]*room{}}
+}
 
 // NoWindowsLogin keeps a browser from giving servers of this computer the login of Windows, which goes to them
 // unasked. There is no such name.
@@ -111,17 +116,24 @@ var flags = []string{
 	"--disable-features=Translate,msImplicitSignin,msSmartScreenProtection,MediaRouter,OptimizationHints",
 }
 
-// on gives the browser, which starts if it is off.
+// on gives the browser, which starts if it is off. As that can take minutes, whoever waits for it may stop, and the console may end.
 func (b *Browser) on(ctx context.Context) (*run, error) {
-	b.starting.Lock()
-	defer b.starting.Unlock()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(b.life, func() { cancel(ErrOff) })()
+	select {
+	case b.starting <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+	defer func() { <-b.starting }()
 	b.mu.Lock()
 	r := b.run
 	b.mu.Unlock()
 	if r != nil {
 		return r, nil
 	}
-	if b.closed {
+	if b.life.Err() != nil {
 		return nil, ErrOff
 	}
 	r, err := b.start(ctx)
@@ -181,8 +193,7 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 	}
 	life, stop := context.WithCancel(context.Background())
 	undo = append(undo, stop)
-	var busy atomic.Bool // A page that nothing happens on is not stuck.
-	busy.Store(true)
+	var busy atomic.Bool // once it is loaded, for a page that nothing happens on is not stuck
 	exit, err := sandbox.StartManaged(life, cmd, stall, &busy, 0)
 	free()
 	// The end of the browser shows as the end of what it says, for which nobody else may hold it.
@@ -192,11 +203,17 @@ func (b *Browser) start(ctx context.Context) (_ *run, err error) {
 		return nil, err
 	}
 	r := &run{id: rand.Text(), relay: relay, stop: stop, ended: make(chan struct{}), used: time.Now(), pages: map[string]*Page{}, arrived: make(chan struct{})}
-	r.wire = &wire{out: tell, waits: map[int]chan answer{}, told: func(session, method string, params json.RawMessage) { b.told(r, session, method, params) }}
+	r.wire = &wire{out: tell, loaded: make(chan struct{}), waits: map[int]chan answer{}, told: func(session, method string, params json.RawMessage) { b.told(r, session, method, params) }}
+	r.load = sync.OnceFunc(func() { busy.Store(true); close(r.loaded) })
 	go func() {
 		r.read(hear)
 		stop() // It cannot be led any more.
 		end := <-exit
+		why := ErrOff
+		if errors.Is(end.Err, sandbox.ErrStalled) {
+			why = errStill
+		}
+		r.end(why)
 		tell.Close()
 		hear.Close()
 		relay.server.Close()
@@ -324,11 +341,11 @@ func (b *Browser) Forget(conversation string) {
 	}
 }
 
-// Close turns the browser off for good and waits until nothing is left of it, nor of one before it.
+// Close turns the browser off for good and waits until nothing is left of it, nor of one before it. It ends one that starts.
 func (b *Browser) Close() {
-	b.starting.Lock()
-	defer b.starting.Unlock()
-	b.closed = true
+	b.end()
+	b.starting <- struct{}{}
+	defer func() { <-b.starting }()
 	b.mu.Lock()
 	r := b.run
 	b.mu.Unlock()

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import type { Item, Pending, Todo, ToolCall } from './conversation'
 import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, openRole, reply, select, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
@@ -1090,6 +1090,27 @@ it('모델이 캔버스에 넣은 화면과 사람에게 넘긴 페이지는 패
   await close()
   sendEvent('page', {conversation: 'spring'})
   await stays()
+})
+
+it('브라우저가 늦게 켜지면 페이지가 열릴 때까지 켜는 중이라고 알린다', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true})
+  onTestFinished(() => { vi.useRealTimers() })
+  const told = () => document.querySelector('.toast')?.textContent
+  let opened = (_: Response) => {}
+  const page = {id: 'p1', local: true, address: 'http://localhost:5173/', title: 'Orchard shop'}
+  reply('/api/conversations/spring/pages', (options: RequestInit) => options.method === 'POST' ? new Promise<Response>(resolve => { opened = resolve }) : Response.json({run: '', pages: [], none: false}))
+  await open(conversation({status: 'idle', items: [{id: 1, kind: 'assistant', text: 'It runs at http://localhost:5173/', recorded_at: stamp}]}))
+  ;(await element('.chat a', 'localhost:5173')).click()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(told()).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(1500)
+  await element('.toast', '브라우저를 켜는 중입니다')
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(told()).toContain('브라우저를 켜는 중입니다')
+  reply('/api/conversations/spring/pages', {run: 'b1', pages: [page], none: false})
+  opened(Response.json(page))
+  await visible('aside .otab.on', 'Orchard shop')
+  await vi.waitFor(() => expect(told()).toBeUndefined())
 })
 
 const seedCommand = 'sort seeds.txt'

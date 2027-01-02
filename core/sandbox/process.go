@@ -124,7 +124,7 @@ func (p *process) wait() {
 		exit, err := p.job.wait()
 		exited <- shellExit{exit, err}
 	}()
-	a := activity{command: true, since: time.Now(), limit: p.stall}
+	a := activity{bytes: true, since: time.Now(), limit: p.stall}
 	var tick <-chan time.Time
 	if !p.inBackground() {
 		tick = time.Tick(a.interval())

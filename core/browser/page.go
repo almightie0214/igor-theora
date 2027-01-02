@@ -187,12 +187,13 @@ func (b *Browser) blank(ctx context.Context, conversation string, local bool) (*
 				p.Close()
 				return nil, err
 			}
+			r.load()
 			return p, nil
 		}
 		select {
 		case <-next:
 		case <-r.ended:
-			return nil, ErrOff
+			return nil, r.over
 		case <-ctx.Done():
 			r.send("", "Target.closeTarget", map[string]any{"targetId": made.Target})
 			return nil, ctx.Err()
