@@ -64,6 +64,7 @@ func TestChatPlayground(t *testing.T) {
 	if data, err := os.ReadFile(cover); err != nil || string(data) != "green cover" {
 		t.Fatalf("cover = %q: %v", data, err)
 	}
+	s.waitCleanup()
 	s.call("POST", s.path+"/archive", nil, 200)
 	if _, err := os.Stat(view.Folder); err != nil {
 		t.Fatal("archiving removed the playground", err)

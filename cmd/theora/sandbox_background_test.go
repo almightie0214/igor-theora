@@ -177,6 +177,7 @@ func TestStopBackground(t *testing.T) {
 				t.Fatalf("work with a preview: %+v", list)
 			}
 			if via == "archive" {
+				c.waitCleanup()
 				c.call("POST", c.path+"/archive", nil, 200)
 				waitProcessEnd(t, pid)
 				return

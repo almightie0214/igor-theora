@@ -222,6 +222,7 @@ const timer = setInterval(() => {
 	s.chatFinish("Once more.")
 
 	// The archive has what the other model did.
+	s.waitCleanup()
 	s.call("POST", s.path+"/archive", nil, 200)
 	s.waitPack(filepath.Base(s.path))
 	steps := toolSteps(s.view(s.path))
