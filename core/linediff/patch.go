@@ -10,13 +10,6 @@ const PatchLimit = 256 << 10
 
 const noNewline = "\\ No newline at end of file\n"
 
-// Parse counts a unified patch that something else wrote.
-func Parse(patch string) Change {
-	c := Count(Read(patch))
-	c.Patch = patch
-	return c
-}
-
 // Read gives the lines of the hunks of a patch.
 func Read(patch string) []Line {
 	var lines []Line

@@ -35,7 +35,7 @@ Already installed? [Check for updates](#windows-setup-and-removal). On **Linux**
 1. **Connect an account.** In **New chat**, click **Add account** to open Accounts, then click **Add account** there. [Connect a model](#connect-models) with a subscription login, an installed command-line tool, or an API key.
 2. **Check the model** shown under **You are all set** and click **Start your first chat**. If Git or the sandbox reports a problem, open **Check results** for details.
 3. **Open a project.** Click **Playground** or the current folder name in the message box, then **Open another folder…** and choose the project folder. Leaving **Playground** selected starts an empty Git repository just for this chat.
-4. **Start with a question.** New projects start in **Ask**. For read-only access, choose [Plan](#permissions), available with direct connections and Claude Code.
+4. **Start with a question.** New projects start in **Ask**. For read-only access, choose [Plan](#permissions), available with direct connections, Claude Code, and Codex CLI.
 
 > Without changing files or running commands, find out how to run this project and its tests. Show me the files and lines that document the commands.
 
@@ -49,7 +49,7 @@ Click the model or permission mode in the message box to change it. `Shift+Tab` 
 
 | Mode | Files and commands |
 |---|---|
-| **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections and Claude Code. |
+| **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections, Claude Code, and Codex CLI. |
 | **Ask** | Before writing files or running commands not classified as read-only, say in plain words what is about to happen and ask. Commands run in the sandbox. Without a permission check model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
 | **Auto** | Do what can be undone without asking. Files are backed up before they change, and commands run in the sandbox. A permission check model evaluates requests such as changes outside the working folder. |
 | **Full access** | After the permission check model checks a shell command, it runs **as your user, without file or network isolation**. |
@@ -159,7 +159,7 @@ To keep the work with your chat model, put it first under **Settings → Models 
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity CLI, Grok CLI and Muse Code each support a single account.
 
-Direct connections and Claude Code use Theora’s tools. In chats, Theora instructs Antigravity (`agy`) to run commands in Theora’s shell. You can follow the output in the chat. `agy` uses its own tools to read, search, and edit files. Native tools in CLIs and custom agents rely on the agent’s own isolation. Theora cannot intercept every action they take.
+Direct connections, Claude Code, and Codex CLI use only Theora’s tools. Update Codex CLI if it cannot restrict tools to those supplied by Theora. Theora also provides its file and shell tools to Antigravity CLI, Grok CLI, Muse Code, and custom agents and instructs them to use these tools. Their built-in tools rely on the agent’s own isolation. Theora cannot intercept every action they take.
 
 ## Tasks
 

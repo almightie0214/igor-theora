@@ -1699,7 +1699,7 @@ it('토큰 분석에서 기준마다 묶어 보고, 캐시 적중·쓰기를 보
   await element('.usage-name b','대화')
   expect((await element('[role="alert"]', '일부만 집계')).textContent).toContain('T-1.tar.gz: 읽기 실패')
   expect(Array.from(document.querySelectorAll<HTMLElement>('.usage-name'), cell => cell.title)).toEqual(['구독 · 공식 프로그램 · 에이전트 자체 격리 · 확인 불가 1건',
-    '구독 · 공식 프로그램 · 격리 모드에서 theora-srt · 보고됨', '구독 · 공식 프로그램, API · 직접 연결 · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 보고됨'])
+    '구독 · 공식 프로그램 · Theora 도구만 사용 · 격리 모드에서 theora-srt · 보고됨', '구독 · 공식 프로그램, API · 직접 연결 · 격리 모드에서 theora-srt + 에이전트 자체 격리 · 보고됨'])
   expect([...new Set(asked.map(q => q.get('by')))].sort()).toEqual(['account', 'date', 'model', 'role'])
   expect(asked.every(q => q.get('since'))).toBe(true)
 })

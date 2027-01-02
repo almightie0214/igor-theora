@@ -12,10 +12,12 @@ def git(*args):
 
 
 def opened(*schemas):
-    # The store runs its schema on every start, which creates what is missing and changes nothing that is there.
+    # Run the same schema and additive upgrade as store.Open before comparing both databases.
     db = sqlite3.connect(":memory:")
     for schema in schemas:
         db.executescript(schema)
+    if not db.execute("SELECT 1 FROM pragma_table_info('usage') WHERE name='host_cli'").fetchone():
+        db.executescript(Path('core/store/usage_source.sql').read_text(encoding='utf-8'))
     return set(db.execute("SELECT type, name, sql FROM sqlite_master"))
 
 

@@ -196,7 +196,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	s.collectPending()
 	result.Destination = s.lastReply
 	result.Usage = s.usage.Usage
-	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
+	if err = errors.Join(err, s.codexSession.Close(), s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
 	return result, err

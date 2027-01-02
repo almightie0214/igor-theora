@@ -11,8 +11,8 @@ import (
 type archivedCalls []map[string]any
 
 func (calls *archivedCalls) add(row archiveRow) {
-	call := make(map[string]any, 9)
-	for _, key := range []string{"provider", "model", "account", "role", "recorded_at", "input", "cached_input", "cache_write", "output"} {
+	call := make(map[string]any, 10)
+	for _, key := range []string{"provider", "model", "account", "role", "recorded_at", "input", "cached_input", "cache_write", "output", "host_cli"} {
 		call[key] = row.Values[key]
 	}
 	*calls = append(*calls, call)
@@ -23,7 +23,7 @@ func (calls *archivedCalls) add(row archiveRow) {
 const archivedUsage = `SELECT a.item, j.value->>'provider' provider, j.value->>'model' model,
  j.value->>'account' account, j.value->>'role' role, j.value->>'recorded_at' recorded_at,
  j.value->>'input' input, j.value->>'cached_input' cached_input, j.value->>'cache_write' cache_write,
- j.value->>'output' output FROM archived_usage a, json_each(a.calls) j`
+ j.value->>'output' output, j.value->>'host_cli' host_cli FROM archived_usage a, json_each(a.calls) j`
 
 const withoutUsage = `i.archived_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM archived_usage WHERE item=i.id)`
 const archiveScope = `(?1='' OR i.repo=?1) AND i.archived_at>=?2 AND i.created_at<?3`

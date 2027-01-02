@@ -164,18 +164,7 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		return err
 	}
 	if p.MultiAccount() {
-		order, err := readOrderForUpdate(dir)
-		if err != nil {
-			return err
-		}
-		unlock, ok, err := fileio.TryLockFile(home + ".used")
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return lang.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
-		}
-		return errors.Join(forgetAccount(dir, order, p.Group(), key, func() error { return fileio.RemoveAll(home) }), unlock())
+		return removeMultiCLI(dir, p.Group(), key, home)
 	}
 	cmd := agentcli.Command{Provider: p, Home: home}
 	if _, err := exec.LookPath(p.Command); errors.Is(err, exec.ErrNotFound) {
@@ -189,6 +178,24 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		return err
 	}
 	return fileio.RemoveAll(home)
+}
+
+func removeMultiCLI(dir, group, key, home string) error {
+	order, err := readOrderForUpdate(dir)
+	if err != nil {
+		return err
+	}
+	if err := agentcli.CloseIdleCodex(home); err != nil {
+		return err
+	}
+	unlock, ok, err := fileio.TryLockFile(home + ".used")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return lang.Errorf("계정을 사용 중입니다. 실행이 끝나면 다시 제거하세요: %s", home)
+	}
+	return errors.Join(forgetAccount(dir, order, group, key, func() error { return fileio.RemoveAll(home) }), unlock())
 }
 
 // A shared lease prevents a concurrent logout from deleting a running CLI's
@@ -279,6 +286,8 @@ func (a *account) exchangeCLI(ctx context.Context, cmd agentcli.Command, req *co
 	receipt := &res
 	if err != nil && res.Usage == (codex.Usage{}) {
 		receipt = nil
+	} else {
+		res.Usage.HostCLI = cmd.Provider.Held()
 	}
 	if e := finish(receipt); e != nil {
 		return res, errors.Join(err, e), false

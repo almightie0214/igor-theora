@@ -388,7 +388,7 @@ CREATE TABLE IF NOT EXISTS usage (
     cached_input INTEGER,
     output INTEGER,
     recorded_at TEXT NOT NULL,
-    cache_write INTEGER,
+    cache_write INTEGER, host_cli INTEGER,
     CHECK ((task_id IS NULL) != (conversation_id IS NULL))
 );
 

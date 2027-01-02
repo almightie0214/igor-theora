@@ -104,6 +104,7 @@ func (l *live) answering(run provider.RunCLI) provider.RunCLI {
 		l.mu.Lock()
 		l.running = config.Target{Provider: cmd.Provider.ID, Model: req.Model, Effort: req.Effort}
 		req.ReadOnly = l.readsLocked() != nil
+		req.PermissionMode = string(l.mode)
 		if !cmd.Provider.Held() && !req.ReadOnly {
 			l.loose = cmd.Provider.Name
 		}

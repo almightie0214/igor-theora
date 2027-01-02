@@ -33,7 +33,7 @@ func TestCodexCLIAccountsAndFallback(t *testing.T) {
 	home, profile := configuredHome(t)
 	server := testdir.ModelServer(t, testdir.Check(testdir.Text("direct reply"), func(q codex.Request) {
 		text := fixtureJSON(q.Items)
-		for _, word := range []string{"first-message", "answer from codex-cli-2", "from Codex", "native evidence", "agent_execute", "switch-account", "before quota", "할 일 목록을 저장함", "recovered", "switch-api", "before API"} {
+		for _, word := range []string{"first-message", "answer from codex-cli-2", "from Codex", "switch-account", "before quota", "할 일 목록을 저장함", "recovered", "switch-api", "before API"} {
 			if !strings.Contains(text, word) {
 				t.Error("missing direct handoff", word)
 			}
@@ -75,7 +75,7 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 	c.call("PUT", "/api/accounts/order", wire{"group": "openai", "accounts": append(slices.Clone(keys), "openai")}, 200)
 	c.call("POST", "/api/accounts/refresh", nil, 200)
 	rows := string(c.call("GET", "/api/accounts", nil, 200))
-	for _, part := range []string{`"multi_account":true,"isolation":"agent","id":"codex-cli"`, `"email":"codex-cli-2@example.org"`, `"remaining_percent":75`, `"label":"5시간"`, `"label":"7일"`} {
+	for _, part := range []string{`"multi_account":true,"isolation":"theora-srt","id":"codex-cli"`, `"email":"codex-cli-2@example.org"`, `"remaining_percent":75`, `"label":"5시간"`, `"label":"7일"`} {
 		if !strings.Contains(rows, part) {
 			t.Fatal(rows)
 		}
@@ -87,7 +87,7 @@ func addCodexAccounts(t *testing.T, c *testConsole, profile string) []string {
 	c.listChatModels()
 	for _, endpoint := range []string{"/api/models", "/api/models/used"} {
 		models := string(c.call("GET", endpoint, nil, 200))
-		for _, part := range []string{`"transport":"cli"`, `"isolation":"agent"`, `"model":"astra"`, `"model":"second"`, `"efforts":["low","high"]`, `"service_tiers":["priority"]`} {
+		for _, part := range []string{`"transport":"cli"`, `"isolation":"theora-srt"`, `"model":"astra"`, `"model":"second"`, `"efforts":["low","high"]`, `"service_tiers":["priority"]`} {
 			if !strings.Contains(models, part) {
 				t.Fatal(models)
 			}
@@ -111,7 +111,7 @@ func codexFirstMessage(t *testing.T, c *testConsole) string {
 	}
 	var report store.UsageReport
 	c.get("/api/usage?by=account", &report)
-	if u := report.Total; u.CLI != 1 || u.HostCLI != 0 || u.Unknown != 0 || u.Subscriptions != 1 || u.Input != 92 || u.Output != 7 || u.CachedInput != 30 || u.CacheWrite != 2 {
+	if u := report.Total; u.CLI != 1 || u.HostCLI != 1 || u.Unknown != 0 || u.Subscriptions != 1 || u.Input != 92 || u.Output != 7 || u.CachedInput != 30 || u.CacheWrite != 2 {
 		t.Fatal(u)
 	}
 	return path
@@ -153,42 +153,30 @@ func logoutCodexAccounts(t *testing.T, c *testConsole, profile string, keys []st
 	c.call("DELETE", "/api/accounts/"+third, nil, 200)
 }
 
-// A command allowed in the shell of an agent CLI is not one allowed in Theora's, which has a sandbox, and the agent's is
-// judged even where Theora's sandbox would do.
-func TestCodexCLIShellIsItsOwn(t *testing.T) {
+// A server that ignores the tools policy must never receive a turn, even with full permissions.
+func TestCodexCLIRequiresToolControl(t *testing.T) {
 	t.Parallel()
-	home, profile := configuredHome(t)
-	server := testdir.ModelServer(t, testdir.Steps(testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.CallReply("shell", "command", "echo same")), testdir.Fixed(scoreReply("read_only", 0)), testdir.Fixed(testdir.Text("asked again"))))
-	c := codexConsole(t, home, profile, server)
+	home, profile := testdir.Home(t)
+	c := codexConsole(t, home, profile, "")
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
+	dir := codexHome(profile, codexID)
+	testdir.Write(t, filepath.Join(dir, "unsupported"), "old server")
 	events := c.events(t.Context(), "")
-	c.listChatModels()
-	path := c.createWithModel(projectRepo(t), "own-shell", "default", asCodex("astra"))
-	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
-	const own = "자체 셸에서 실행"
-	card := chat.sandboxPending()
-	if card.Target != "echo same" || !strings.Contains(card.Scope, own) {
-		t.Fatalf("card of the agent's shell: %+v", card)
+	path := c.createWithModel(projectRepo(t), "first-message", "full", asCodex("astra"))
+	waitConsole(t, events, "unsupported CLI", func() bool {
+		var v conversation.View
+		c.get(path, &v)
+		if v.Status == "idle" && len(v.Sent) == 0 {
+			t.Fatal("unrestricted CLI answered")
+		}
+		if v.Status == "error" && !strings.Contains(v.Error, "Codex CLI를 업데이트") {
+			t.Fatal(v.Error)
+		}
+		return v.Status == "error"
+	})
+	if _, err := os.Stat(filepath.Join(dir, "unexpected-input")); !os.IsNotExist(err) {
+		t.Fatal("turn submitted", err)
 	}
-	chat.sandboxAnswer(card, "conversation")
-	c.waitReply(events, path, "ran twice")
-
-	c.call("PUT", path+"/model", modelTarget("openai", "chat"), 200)
-	c.sendMessage(path, "In your shell")
-	if card = chat.sandboxPending(); card.Target != "echo same" || strings.Contains(card.Scope, own) {
-		t.Fatalf("card of Theora's shell: %+v", card)
-	}
-	chat.sandboxAnswer(card, "deny")
-	c.waitReply(events, path, "asked again")
-
-	c.call("PUT", path+"/mode", map[string]string{"mode": "auto"}, 200)
-	c.call("PUT", path+"/model", asCodex("astra"), 200)
-	c.sendMessage(path, "judged-shell")
-	if card = chat.sandboxPending(); card.Target != "echo judged" || !strings.Contains(card.Reason, "허락 판단") {
-		t.Fatalf("card in auto mode: %+v", card)
-	}
-	chat.sandboxAnswer(card, "deny")
-	c.waitReply(events, path, "judged")
 }
 
 // Codex as the reader answers of a page and of MCP output. It takes no PDF, so the assistant hears that it was not read, and the
@@ -208,7 +196,7 @@ func TestCodexCLIReader(t *testing.T) {
 	search := testdir.Call("web_search", "query", "edition", "question", "Edition?")
 	server := testdir.ModelServer(t, testdir.Steps(
 		testdir.Fixed(testdir.Reply(read)), chatToolReply(t, read.CallID, testdir.Text("At noon."), "Doors open at noon.", page),
-		testdir.Fixed(testdir.Reply(search)), chatToolReply(t, search.CallID, testdir.Text("Second edition."), "Codex evidence"),
+		testdir.Fixed(testdir.Reply(search)), chatToolReply(t, search.CallID, testdir.Text("Cannot search."), "웹 검색이 없는 provider: codex-cli"),
 		testdir.Fixed(testdir.Reply(plan)), chatToolReply(t, plan.CallID, testdir.Text("The plan is unread."), "Codex reads no PDF")))
 	c := codexConsole(t, home, profile, server)
 	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
@@ -218,13 +206,35 @@ func TestCodexCLIReader(t *testing.T) {
 	path := c.createConversationWithMode(projectRepo(t), "Opening time? "+page, "full")
 	c.waitReply(events, path, "At noon.")
 	c.sendMessage(path, "Edition?")
-	c.waitReply(events, path, "Second edition.")
+	c.waitReply(events, path, "Cannot search.")
 	c.sendMessage(path, "Gates?")
 	c.waitReply(events, path, "The plan is unread.")
 	if !slices.ContainsFunc(c.view(path).Items, func(i conversation.Item) bool {
 		return i.Kind == "notice" && strings.Contains(i.Text, "기록에서 뺌: PDF plan.pdf") && strings.Contains(i.Text, "Codex PDF 입력 미지원")
 	}) {
 		t.Fatal("no notice of the PDF that Codex does not take")
+	}
+}
+
+// Codex reserves the mcp__ prefix, but the permission and actual call must still name the original server.
+func TestSRTCodexCLIMCP(t *testing.T) {
+	t.Parallel()
+	testdir.SRT(t)
+	home, profile := configuredHome(t)
+	calls := installDeskHTTP(t, home, profile)
+	c := codexConsole(t, home, profile, "")
+	c.call("POST", "/api/accounts", wire{"provider": codexID}, 200)
+	events := c.events(t.Context(), "")
+	path := c.createWithModel(projectRepo(t), "desk-probe", "default", asCodex("astra"))
+	chat := sandboxChat{testConsole: c, path: path, eventsCh: events}
+	card := chat.sandboxPending()
+	if card.Target != "desk/reserve" {
+		t.Fatal(card)
+	}
+	chat.sandboxAnswer(card, "allow_once")
+	c.waitReply(events, path, "reserved")
+	if len(calls) != 1 || <-calls != "reserve" {
+		t.Fatal("expected one MCP request")
 	}
 }
 
@@ -250,11 +260,29 @@ func TestCodexCLIResumeAndStatus(t *testing.T) {
 	c.waitReply(events, path, "changed")
 	var report store.UsageReport
 	c.get("/api/usage?by=model", &report)
-	if u := report.Total; u.CLI != 3 || u.Unknown != 1 || u.Subscriptions != 3 || u.Input != 152 || u.Output != 13 {
+	if u := report.Total; u.CLI != 3 || u.HostCLI != 3 || u.Unknown != 1 || u.Subscriptions != 3 || u.Input != 152 || u.Output != 13 {
 		t.Fatal(u)
 	}
+	c.quit()
+	// Reopen pre-upgrade rows that were made with the agent's own tools.
+	db := policyDB(t, home)
+	if _, err := db.Exec("ALTER TABLE usage DROP COLUMN host_cli"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c = codexConsole(t, home, profile, "")
+	events = c.events(t.Context(), "")
 	c.sendMessage(path, "recover-thread")
 	c.waitReply(events, path, "restored once")
+	c.get("/api/usage?by=model", &report)
+	if u := report.Total; u.CLI != 4 || u.HostCLI != 1 {
+		t.Fatal("old calls changed execution mode", u)
+	}
+	c.quit()
+	c = codexConsole(t, home, profile, "")
+	events = c.events(t.Context(), "")
 	c.sendMessage(path, "recover-thread-again")
 	c.waitReply(events, path, "restored twice")
 	// Codex takes no PDF. The turn goes on without one, and what it did with its tools stays in the record, also after a restart.
@@ -323,23 +351,17 @@ func TestCodexCLIApprovalAndInterrupt(t *testing.T) {
 	}
 	chat.sandboxAnswer(card, "deny")
 	c.waitReply(events, path, "approved")
+	if _, err := os.Stat(filepath.Join(repo, "blocked.txt")); !os.IsNotExist(err) {
+		t.Fatal("denied shell ran", err)
+	}
 	if data, err := os.ReadFile(filepath.Join(repo, "note.txt")); err != nil || string(data) != "approved" {
 		t.Fatal(string(data), err)
 	}
-	// A word to be heard now waits for a command that Codex runs by itself, which would be cut, and for no more.
-	c.sendMessage(path, "mid-command")
-	waitConsole(t, events, "command of Codex", func() bool { return slices.Contains(said(c.view(path)), "running it") })
-	c.sendMessage(path, "answer-now")
-	if v := c.view(path); v.Status != "working" || len(v.Waiting) != 1 {
-		t.Fatalf("while the command runs: %s, %+v", v.Status, v.Waiting)
-	}
-	testdir.Write(t, filepath.Join(repo, "native-finish"), "")
-	c.waitReply(events, path, "got answer-now")
 	c.sendMessage(path, "interrupt-now")
 	var endpoints []string
 	waitConsole(t, events, "child ready", func() bool {
 		endpoints = strings.Fields(c.streamText(path))
-		return len(endpoints) == 2 && strings.HasPrefix(endpoints[0], "127.0.0.1:")
+		return len(endpoints) == 1 && strings.HasPrefix(endpoints[0], "127.0.0.1:")
 	})
 	if data := c.call("DELETE", "/api/accounts/"+codexID, nil, 500); !bytes.Contains(data, []byte("사용 중")) || !bytes.Contains(data, []byte("cli-accounts")) {
 		t.Fatal(string(data))

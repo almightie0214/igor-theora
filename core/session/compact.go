@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/agentcli"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/linediff"
@@ -19,6 +20,7 @@ type conversation struct {
 	Session
 	languageChanged            func() bool
 	endChecked                 bool // BeforeTurnEnd already ran in this assistant turn
+	codexSession               agentcli.CodexSession
 	external, externalRevision string
 	externalTail               int
 	cliEnd                     Result

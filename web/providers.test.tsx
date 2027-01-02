@@ -2,8 +2,8 @@ import {expect,it,vi} from 'vitest'
 import {button,element,open,reply,sendEvent,setWidth} from './console_fixture'
 
 it.each([
-  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 · 공식 프로그램','anthropic','Anthropic'],
-  ['codex-cli','Codex CLI','agent','Codex CLI · 구독 · 공식 프로그램 · 에이전트 자체 격리','openai','OpenAI'],
+  ['claude-cli','Claude Code','theora-srt','Claude Code · 구독 · 공식 프로그램 · Theora 도구만 사용','anthropic','Anthropic'],
+  ['codex-cli','Codex CLI','theora-srt','Codex CLI · 구독 · 공식 프로그램 · Theora 도구만 사용','openai','OpenAI'],
 ])('%s 구독을 추가하고 격리·한도·계정별 순서와 제거를 표시한다', async (id,name,isolation,label,group,group_name) => {
   const accounts=[id]
   reply('/api/accounts',(req:RequestInit)=>{

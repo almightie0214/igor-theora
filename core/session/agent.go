@@ -24,29 +24,13 @@ func (e Event) CLICleanupError() error {
 	return nil
 }
 
-func (s *conversation) hostTools(agent codex.Provider) []codex.ToolSpec {
-	hostOnly := agent.Held()
-	var tools []codex.ToolSpec
-	available := s.head.Tools
-	if !hostOnly && s.Role == "reviewer" {
-		available = s.toolSpecs()
+// Provider-native features (e.g. web search) have no callable Theora function.
+func (s *conversation) hostTools() []codex.ToolSpec {
+	tools := s.head.Tools
+	if s.Role == "reviewer" {
+		tools = s.toolSpecs()
 	}
-	for _, t := range available {
-		switch t.Name {
-		case "":
-			continue
-		case "shell", "shell_output", "shell_stop":
-			if !hostOnly && s.Role != "implementer" && s.Role != "reviewer" && !(s.Role == "assistant" && agent.ID == "agy") {
-				continue
-			}
-		case "read", "search", "edit", "write":
-			if !hostOnly {
-				continue
-			}
-		}
-		tools = append(tools, t)
-	}
-	return tools
+	return slices.DeleteFunc(slices.Clone(tools), func(t codex.ToolSpec) bool { return t.Name == "" })
 }
 
 type agentTurn struct {
@@ -73,16 +57,20 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	if req.ReadOnly && !hostOnly {
 		return resp, errors.Join(lang.Errorf("%s의 도구는 읽기만 하게 막을 수 없습니다", cmd.Provider.Name), finish())
 	}
-	if !hostOnly && s.Role == "reviewer" {
+	if s.Role == "reviewer" {
 		before := s.builtins
 		defer func() { s.builtins = before }()
 		s.builtins = reviewerTools(true)
 	}
-	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(cmd.Provider), hostOnly: hostOnly, native: map[string]string{}}
+	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(), hostOnly: hostOnly, native: map[string]string{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
 	defer a.heed(&turn)()
-	resp, err = cmd.Run(ctx, turn)
+	resp, err = cmd.Run(ctx, turn, &s.codexSession)
+	// Only a stable workspace can outlive a turn. Release temporary directories before checking or deleting them.
+	if dir != s.WorkDir {
+		err = errors.Join(err, s.codexSession.Close())
+	}
 	finished := finish()
 	if failure, ok := errors.AsType[*agentcli.CleanupError](err); ok {
 		return resp, errors.Join(failure, finished, a.err)
@@ -142,14 +130,13 @@ func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn 
 	}
 	a.external = ""
 	turn.Request.Instructions += "\n" + lang.Say("Theora 역할: %s", a.Role)
-	if a.hostOnly {
+	if a.agent.ID == "claude-cli" {
 		turn.Request.Instructions += lang.Say(". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요.")
-	} else if a.Role == "assistant" && a.agent.ID == "agy" {
-		turn.Request.Instructions += lang.Say(". 명령은 내장 run_command 대신 theora MCP의 shell로 실행하세요. 출력이 사람 화면에 실시간으로 보입니다. 백그라운드 작업의 출력 확인과 중지는 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다.")
-	} else if a.Role == "implementer" || a.Role == "reviewer" {
-		turn.Request.Instructions += lang.Say(". Theora의 격리 정책으로 내장 셸 명령은 제한됩니다. 명령 실행·테스트·검증은 반드시 theora MCP의 shell을 사용하세요. 백그라운드 작업의 출력 확인과 중지도 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요.")
-	} else {
-		turn.Request.Instructions += lang.Say(". 고유 도구는 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다.")
+	} else if !a.hostOnly {
+		turn.Request.Instructions += lang.Say(". 내장 도구 대신 theora MCP에서 이 역할에 제공한 도구만 사용하세요. 거부된 요청을 다른 도구로 다시 시도하지 마세요.")
+		if slices.ContainsFunc(a.tools, func(t codex.ToolSpec) bool { return t.Name == "shell_output" }) {
+			turn.Request.Instructions += lang.Say(" 명령은 shell, 백그라운드 작업 확인과 중지는 shell_output, shell_stop을 쓰세요.")
+		}
 	}
 	return turn
 }

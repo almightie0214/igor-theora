@@ -12,7 +12,7 @@ import (
 )
 
 func (a *fixtureAgent) taskShell() {
-	insist(strings.Contains(a.instructions, "shell"), "missing shell instruction")
+	insist(a.cli == "codex" || strings.Contains(a.instructions, "shell"), "missing shell instruction")
 	call := a.codexHost
 	if a.cli != "codex" {
 		call = func(tool string, args wire) string {

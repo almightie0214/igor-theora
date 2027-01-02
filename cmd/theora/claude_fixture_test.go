@@ -128,6 +128,7 @@ func (a *fixtureAgent) claudeInput(home string) string {
 	mcp := claudeOption("--mcp-config")
 	// Theora's instructions replace Claude Code's default system prompt instead of following it.
 	system := claudeOption("--system-prompt-file")
+	insist(claudeOption("--system-prompt-snapshot") == "off", "stale role on resume")
 	insist(!slices.ContainsFunc(os.Args, func(arg string) bool { return strings.HasPrefix(arg, "--append-system-prompt") }), "default prompt kept")
 	insist(filepath.Dir(mcp) == filepath.Dir(system) && filepath.Dir(filepath.Dir(mcp)) == home, "unprotected prompt")
 	a.instructions = string(claudeFile(system))

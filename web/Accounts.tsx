@@ -54,7 +54,7 @@ function AccountIdentity({account:a, provider, endpoint, organization, refresh}:
   const kind = a.kind === 'subscription' ? say('{name} · 직접 연결', {name: subscriptionName(a.provider)}) : a.kind === 'cli' ? (endpoint ? '' : connectionOf(provider)) : a.kind === 'no_key' ? say('키 없음') : a.kind === 'service_account' ? say('서비스 계정') : say('API 키')
   // A company shows its providers' accounts together, so each row names how it connects.
   const via = !endpoint && a.kind !== 'subscription' && (provider.name !== provider.group_name || provider.transport === 'cli') ? provider.name : ''
-  const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !endpoint ? say('에이전트 자체 격리') : ''
+  const isolation = provider.transport !== 'cli' ? '' : provider.isolation === 'theora-srt' ? say('Theora 도구만 사용') : say('에이전트 자체 격리')
   const info = [via,kind,isolation,provider.judge_only && say('허락 판단 전용'),endpoint && endpointKind(endpoint)].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)

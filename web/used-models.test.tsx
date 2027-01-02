@@ -114,7 +114,7 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   const rows = await options('대화 모델')
   expect(names(rows)).toEqual(['gemini 4 hydrogen','gemini 4 hydrogen','claude sonnet 5.5'])
   expect(rows[1].title).toContain('구독 · 공식 프로그램 · 에이전트 자체 격리')
-  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · 공식 프로그램')
+  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · 공식 프로그램 · Theora 도구만 사용')
   rows[2].click()
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   // Every account of a company tries a model any of its providers lists, so the list shows it once under the company.

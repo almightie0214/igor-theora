@@ -87,14 +87,13 @@ func (p Provider) SupportsServiceTier() bool {
 }
 
 func (p Provider) Isolation() string {
-	if p.Command != "" && p.ID != "claude-cli" {
+	if p.Command != "" && p.ID != "claude-cli" && p.ID != "codex-cli" {
 		return "agent"
 	}
 	return "theora-srt"
 }
 
-// Held tells whether every tool the provider's model uses goes through Theora, which can then refuse it. The other agents
-// run commands of their own.
+// Held requires every tool call to go through Theora. A CLI must refuse to start a turn if it cannot enforce this.
 func (p Provider) Held() bool { return p.Isolation() == "theora-srt" }
 
 // IsHeld is Held by the ID of a provider.
@@ -130,8 +129,8 @@ func (p Provider) CatalogKey() string {
 var Providers = []Provider{
 	{ID: "codex-cli", Name: "Codex CLI", Company: "openai", Command: "codex", Args: []string{"app-server", "--stdio"}},
 	{ID: "claude-cli", Name: "Claude Code", Company: "anthropic", CompanyModels: true, Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
-	{ID: "agy", Name: "Antigravity CLI", Company: "google", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
-	{ID: "grok-cli", Name: "Grok CLI", Company: "xai", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
+	{ID: "agy", Name: "Antigravity CLI", Company: "google", Command: "agy", Args: []string{"acp", "--disable-telemetry", "--include-default-customizations=false"}},
+	{ID: "grok-cli", Name: "Grok CLI", Company: "xai", Command: "grok", Args: []string{"--disallowed-tools", "shell,read,edit,grep,glob,ls,task", "agent", "--no-leader", "stdio"}},
 	{ID: "muse-cli", Name: "Muse Code", Company: "meta", Command: "muse", Args: []string{"acp"}},
 	{ID: "codex", Name: "ChatGPT (codex)", Company: "openai"},
 	{ID: "openai", Name: "OpenAI", Company: "openai", Key: true, KeyOnly: true, Windows: map[string]int{"gpt-astra": 922_000, "gpt-sol": 922_000, "gpt-terra": 922_000, "gpt-luna": 922_000}},

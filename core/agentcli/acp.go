@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +35,10 @@ type Turn struct {
 type initialization struct {
 	ProtocolVersion   int
 	AgentCapabilities struct {
-		LoadSession        bool
+		LoadSession         bool
+		SessionCapabilities struct {
+			SystemPrompt *struct{ Mode struct{ Override *struct{} } }
+		}
 		MCPCapabilities    struct{ HTTP bool }
 		PromptCapabilities struct{ Image, EmbeddedContext bool }
 	}
@@ -126,12 +130,18 @@ func (c *client) openSession(params object, resume string) (sessionInfo, bool, e
 	return info, false, err
 }
 
-func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err error) {
+func (cmd Command) Run(ctx context.Context, t Turn, session *CodexSession) (resp codex.Response, err error) {
+	if cmd.Provider.ID == "codex-cli" {
+		return session.run(ctx, cmd, t)
+	}
+	if err := session.Close(); err != nil {
+		return resp, err
+	}
 	switch cmd.Provider.ID {
 	case "claude-cli":
 		return cmd.runClaude(ctx, t)
-	case "codex-cli":
-		return cmd.runCodex(ctx, t)
+	case "muse-cli":
+		cmd.Provider.Args = append(slices.Clone(cmd.Provider.Args), "--disable-request-user-input")
 	}
 	err = cmd.connect(ctx, t.Dir, t.Stall, func(c *client) (err error) {
 		c.turn = &t
@@ -160,10 +170,7 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 			defer func() { err = errors.Join(err, h.stop()) }()
 			servers = append(servers, h.descriptor(t.Worker, init.AgentCapabilities.MCPCapabilities.HTTP))
 		}
-		params := object{"cwd": t.Dir, "mcpServers": servers}
-		if cmd.Provider.ID == "agy" {
-			params["_meta"] = object{"antigravity": object{"systemPrompt": object{"append": t.Request.Instructions}}}
-		}
+		params := t.sessionParams(init, servers)
 		if !init.AgentCapabilities.LoadSession {
 			t.Resume = ""
 		}
@@ -188,6 +195,20 @@ func (cmd Command) Run(ctx context.Context, t Turn) (resp codex.Response, err er
 	return resp, err
 }
 
+func (t Turn) sessionParams(init initialization, servers []object) object {
+	params := object{"cwd": t.Dir, "mcpServers": servers}
+	if prompt := init.AgentCapabilities.SessionCapabilities.SystemPrompt; prompt != nil {
+		mode := "append"
+		if prompt.Mode.Override != nil {
+			mode = "override"
+		}
+		params["systemPrompt"] = object{"mode": mode, "content": []object{{"type": "text", "text": t.Request.Instructions}}}
+	} else if t.Request.Destination.Provider == "agy" {
+		params["_meta"] = object{"antigravity": object{"systemPrompt": object{"append": t.Request.Instructions}}}
+	}
+	return params
+}
+
 func (t Turn) input(resumed bool) []codex.Item {
 	items := t.Request.Items
 	if resumed && t.NewItems > 0 && t.NewItems <= len(items) {
@@ -204,7 +225,7 @@ func (t Turn) prompt(init initialization, resumed bool) ([]object, error) {
 		}
 	}
 	items := t.input(resumed)
-	if t.Request.Destination.Provider != "agy" {
+	if !resumed && init.AgentCapabilities.SessionCapabilities.SystemPrompt == nil && t.Request.Destination.Provider != "agy" {
 		text(t.Request.Instructions)
 	}
 	for _, item := range items {

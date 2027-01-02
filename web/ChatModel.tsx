@@ -73,7 +73,7 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   const target = (m: UsedModel) => ({...asTarget(m, value?.effort), delegate: value?.delegate})
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
     id: place + key(m), name: modelLabel(m.model), detail: place && serverName(m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
-    title: [key(m), waysTo(same).join(', '), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
+    title: [key(m), waysTo(same).join(', '), m.transport === 'cli' && (isHeld(m) ? say('Theora 도구만 사용') : say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가'))].filter(Boolean).join(' · '),
     off: reads && !isHeld(m) ? whyLoose(m) : undefined,
     run: () => save(target(m)),
   })

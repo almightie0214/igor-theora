@@ -45,6 +45,7 @@ type fixtureAgent struct {
 	scenario, model, effort, cli, instructions string
 	inspectOnly, signedIn                      bool
 	resumed                                    bool
+	dynamic                                    []string
 	host                                       struct {
 		URL, Command string
 		Args         []string
@@ -178,7 +179,7 @@ func (a *fixtureAgent) startAgy(args string) bool {
 		}
 		// The weekly window comes first, as agy writes it.
 		fmt.Println(`{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":0.56},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":0.78,"reset_time":"2039-01-01T12:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","name":"Weekly Limit Remaining","remaining_fraction":1},{"window":"5h","name":"Five Hour Limit Remaining","remaining_fraction":1}]}]}}}`)
-	case "acp --disable-telemetry":
+	case "acp --disable-telemetry --include-default-customizations=false":
 		return true
 	default:
 		panic(args)
@@ -195,7 +196,7 @@ func (a *fixtureAgent) startGrok(args string) bool {
 		mustFixture(os.WriteFile(marker, nil, 0600))
 		return false
 	}
-	insist(args == "agent --no-leader stdio", args)
+	insist(args == "--disallowed-tools shell,read,edit,grep,glob,ls,task agent --no-leader stdio", args)
 	_, err := os.Stat(marker)
 	mustFixture(err)
 	return true
@@ -223,7 +224,7 @@ func (a *fixtureAgent) startMuse(args string) bool {
 	case "logout":
 		mustFixture(os.Remove(marker))
 		return false
-	case "acp", "acp --no-session-log":
+	case "acp --disable-request-user-input", "acp --no-session-log":
 		a.inspectOnly = args == "acp --no-session-log"
 		if a.inspectOnly {
 			f, err := os.OpenFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "muse-inspect"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
@@ -246,6 +247,9 @@ func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
 	insist(init.ProtocolVersion == 1, init)
 	caps := wire{"loadSession": true, "mcpCapabilities": wire{"http": a.scenario != "bridge"}, "promptCapabilities": wire{"image": true}}
 	result := wire{"protocolVersion": 1, "agentCapabilities": caps}
+	if a.scenario == "bridge" {
+		caps["sessionCapabilities"] = wire{"systemPrompt": wire{"mode": wire{"override": wire{}}}}
+	}
 	if a.cli == "grok" {
 		insist(bytes.Contains(raw, []byte("pre_tool_use")), string(raw))
 		result["_meta"] = wire{"projectTrusted": false, "modelState": wire{"availableModels": []wire{{"modelId": "grok-test", "totalContextTokens": 123456, "reasoningEfforts": []string{"low"}}}}}
@@ -259,8 +263,12 @@ func (a *fixtureAgent) initialize(raw json.RawMessage) wire {
 func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 	var p struct {
 		CWD, SessionID string
-		MCPServers     []json.RawMessage
-		Meta           struct {
+		SystemPrompt   struct {
+			Mode    string
+			Content []struct{ Text string }
+		}
+		MCPServers []json.RawMessage
+		Meta       struct {
 			Antigravity struct{ SystemPrompt struct{ Append string } }
 		} `json:"_meta"`
 	}
@@ -269,6 +277,10 @@ func (a *fixtureAgent) session(method string, raw json.RawMessage) wire {
 	mustFixture(err)
 	insist(filepath.Clean(p.CWD) == cwd, p.CWD)
 	a.instructions = p.Meta.Antigravity.SystemPrompt.Append
+	if a.scenario == "bridge" && len(p.MCPServers) > 0 {
+		insist(p.SystemPrompt.Mode == "override" && len(p.SystemPrompt.Content) == 1, "missing system prompt override")
+		a.instructions = p.SystemPrompt.Content[0].Text
+	}
 	if len(p.MCPServers) > 0 {
 		mustFixture(json.Unmarshal(p.MCPServers[0], &a.host))
 	}
@@ -425,6 +437,9 @@ func agentRole(tools []string) string {
 }
 
 func (a *fixtureAgent) listedTools() []string {
+	if a.cli == "codex" {
+		return a.dynamic
+	}
 	a.mcp("initialize", wire{"protocolVersion": "2025-06-18"})
 	tools := a.mcp("tools/list", wire{})["tools"].([]any)
 	var got []string
@@ -439,12 +454,15 @@ func (a *fixtureAgent) tools(names ...string) {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}
 	insist(slices.Contains(got, "wait_result") == (a.cli == "agy"), got)
-	taskShell := a.role == "implementer" || a.role == "reviewer" || a.role == "assistant" && a.cli == "agy"
+	taskShell := a.role == "implementer" || a.role == "reviewer" || a.role == "assistant"
 	for _, name := range []string{"shell", "shell_output", "shell_stop"} {
 		insist(slices.Contains(got, name) == taskShell, got)
 	}
-	for _, name := range []string{"read", "search", "write", "edit"} {
-		insist(!slices.Contains(got, name), got)
+	for _, name := range []string{"read", "search"} {
+		insist(slices.Contains(got, name) == taskShell, got)
+	}
+	for _, name := range []string{"write", "edit"} {
+		insist(slices.Contains(got, name) == (a.role == "assistant" || a.role == "implementer"), got)
 	}
 }
 func (a *fixtureAgent) invoke(name string, args wire) string {
@@ -454,7 +472,7 @@ func (a *fixtureAgent) invoke(name string, args wire) string {
 }
 func (a *fixtureAgent) prompt(prompt string) wire {
 	a.role = agentRole(a.listedTools())
-	if a.cli == "agy" {
+	if a.cli == "agy" || a.scenario == "bridge" {
 		insist(a.instructions != "" && !strings.Contains(prompt, a.instructions), "missing append")
 	}
 	a.instructions += "\n" + prompt
@@ -549,7 +567,7 @@ func (a *fixtureAgent) agyPermission(server, tool string, args wire, expected st
 }
 
 func (a *fixtureAgent) agyProgress() {
-	insist(strings.Contains(a.instructions, "run_command") && strings.Contains(a.instructions, "shell_output"), a.instructions)
+	insist(strings.Contains(a.instructions, "theora MCP") && strings.Contains(a.instructions, "shell_output"), a.instructions)
 	url, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "cli-progress"))
 	mustFixture(err)
 	pause := func() {

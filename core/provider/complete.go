@@ -231,7 +231,7 @@ func (r *Role) Exchange(ctx context.Context, req codex.Request, run RunCLI) (res
 	blocked.loose = loose
 	// A model that cannot search the web leaves the search to the next one that can. Without one it is the reason.
 	unable := func(t config.Target) error {
-		if codex.IsCLI(t.Provider) {
+		if codex.IsCLI(t.Provider) && !codex.IsHeld(t.Provider) {
 			return nil
 		}
 		return req.CheckBuiltin(t.Provider)
