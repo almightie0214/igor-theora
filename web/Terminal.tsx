@@ -38,9 +38,12 @@ const followed = say('설정을 따름')
 type AddWords = (quote: string, text?: string, ask?: string) => void
 
 const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim()
-// The terminal draws its own scrollbar: the letters' colour in the strengths the page's bars have, as two hex digits after it.
+// xterm reads a see-through colour only as #rrggbbaa or rgba(). For a color-mix it takes its own colour without a word, and the white it has
+// for a selection does not show on a light screen. So each is a colour of the page with two more hex digits for its strength: the accent as
+// strong as behind words selected in the message box and, for the scrollbar, which xterm draws too, the letters' colour as strong as in the
+// page's bars. A colour that the build can shorten, as #ffffff to #fff, would have to be written out first.
 const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
-  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel'),
+  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--accent-fg') + '47',
   scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
 /** The letters the view's CSS asks for. xterm's line height multiplies the font's own height; the CSS sets the row in pixels. */

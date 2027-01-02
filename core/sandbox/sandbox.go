@@ -410,6 +410,7 @@ func Secrets(profile string) (paths []string) {
 }
 
 // BeginClose includes the final background output transfer in shutdown monitoring.
+// It comes before the input closes, so a request that fails for that finds the worker closing.
 func (w *Worker) BeginClose() { w.closingOnce.Do(func() { close(w.closing) }) }
 
 func (w *Worker) Close() error { return errors.Join(w.CloseAndRelease()) }
