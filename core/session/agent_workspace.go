@@ -63,7 +63,7 @@ func localPath(root, path string) bool {
 
 func (s *conversation) agentDir(ctx context.Context) (string, func() error, error) {
 	if !filepath.IsAbs(s.WorkDir) {
-		return "", nil, lang.Errorf("CLI 작업 폴더가 필요합니다")
+		return "", nil, lang.Errorf("작업 폴더가 필요합니다")
 	}
 	switch s.Role {
 	case "orchestrator", "reader":

@@ -116,17 +116,16 @@ Windows 앱에서는 옆 막대의 대화와 위쪽의 대화 탭, 패널 탭을
 
 <!-- guide -->
 
-**설정 → 계정 → 계정 추가**에서 연결한다. 명령줄 도구(CLI)를 쓰려면 해당 프로그램이 이 PC에 설치돼 있어야 한다.
+**설정 → 계정 → 계정 추가**에서 연결한다. 회사를 고르면 그 회사가 지원하는 연결 방식이 **구독 · 직접 연결**, **구독 · 공식 프로그램**, **API 키** 순서로 보인다. 공식 프로그램(Codex CLI·Claude Code·Antigravity CLI·Grok CLI·Muse Code)이 이 PC에 없으면 목록에 **설치 필요**가 붙고, 고른 화면에 설치 명령과 **다시 확인** 단추가 나온다.
 
 | 연결 방식 | 선택할 항목과 준비물 |
 |---|---|
-| API 키 | `openai`, `anthropic`, `xai`, `gemini`(AI Studio), `meta` |
-| 서비스 계정 | `vertex`에 서비스 계정 JSON 등록 |
-| 구독 직접 연결 | ChatGPT(`codex`)는 브라우저 또는 기기 코드, Claude(`claude`)는 같은 PC의 브라우저로 로그인 |
-| 공식 CLI | Codex CLI(`codex-cli`), Claude Code(`claude-cli`), Antigravity(`agy`), Grok(`grok-cli`) |
+| **구독 · 직접 연결** | ChatGPT(`codex`)는 브라우저 또는 기기 코드, Claude(`claude`)는 같은 PC의 브라우저로 로그인. 설치할 것은 없다 |
+| **구독 · 공식 프로그램** | Codex CLI(`codex-cli`), Claude Code(`claude-cli`), Antigravity CLI(`agy`), Grok CLI(`grok-cli`), Muse Code(`muse-cli`, 시험 지원). 이 PC에 설치된 프로그램으로 로그인한다 |
+| **API 키** | `openai`, `anthropic`, `xai`, `gemini`(AI Studio), `meta`. Google은 **Gemini**와 **Vertex AI**(서비스 계정 JSON) 중에서 고른다 |
 | **사용자 지정 → API 주소** | 이름, 버전 경로까지 포함한 주소, 규격(OpenAI Responses, Chat Completions, Anthropic Messages, Gemini), 키를 한 번에 적는다. 인증 없는 로컬 서버는 키를 비워 둔다. 서버의 모델 목록이 컨텍스트 크기(한 번에 읽을 수 있는 토큰 수)를 알려 주지 않으면 크기도 적는다. |
-| **사용자 지정 → 에이전트 명령** | 신뢰하는 로컬 에이전트의 실행 명령과 인자를 나눠 등록한다. 로그인은 그 에이전트에서 한다. |
-| **허락 판단 전용** | `typesafe` 또는 `google`의 API 키. 회사 목록에서 Google을 고르면 **허락 판단 전용 API 키**를 선택한다. |
+| **사용자 지정 → 다른 프로그램** | 다른 앱에서 불러 쓰는 기능(ACP)이 있는 신뢰하는 프로그램의 명령과 인자를 나눠 등록한다. 로그인은 그 프로그램에서 한다. |
+| **허락 판단 전용** | `typesafe`(Jev) 또는 `google`(Gemini decision)의 API 키. 명령이나 도구를 써도 되는지 판단할 때만 쓰고 대화에는 쓰지 않는다. |
 
 다음 서비스는 **사용자 지정 → API 주소**로 연결한다. Theora가 주소를 보고 서비스를 알아보므로 잔액을 보이고 한도가 끝난 것을 알아챈다. 전에 이름으로 연결해 둔 계정은 그대로 쓴다.
 
@@ -136,7 +135,7 @@ Windows 앱에서는 옆 막대의 대화와 위쪽의 대화 탭, 패널 탭을
 | Hive | `https://api-cdn.thehive.ai/api/v3` | Chat Completions |
 | Token Harbor | `https://tokenharbor.ai/v1` | OpenAI Responses |
 
-**`codex`와 `claude`는 공식 CLI를 거치지 않는 비공식 구독 연결이다.** Theora가 OAuth 토큰을 저장하고 갱신하며 공식 CLI의 버전과 식별자를 요청에 쓴다. 서비스 변경에 따라 작동하지 않을 수 있다. 공식 CLI가 로그인을 관리하게 하려면 `codex-cli`나 `claude-cli`를 선택한다.
+**`codex`와 `claude`는 공식 프로그램을 거치지 않는 비공식 구독 연결이다.** Theora가 OAuth 토큰을 저장하고 갱신하며 각 공식 프로그램의 버전과 식별자를 요청에 쓴다. 서비스 변경에 따라 작동하지 않을 수 있다. 공식 프로그램으로 로그인하게 하려면 `codex-cli`나 `claude-cli`를 고른다.
 
 ### 이 PC와 같은 네트워크의 모델 고르기
 
@@ -164,7 +163,7 @@ Windows 앱에서는 옆 막대의 대화와 위쪽의 대화 탭, 패널 탭을
 - **허락 판단 모델**은 직접 API 모델과 Jev 같은 허락 판단 전용 모델에서 고른다. 명령줄 도구로만 연결했다면 허락을 판단할 모델이 없다. 이때 **자동**은 MCP 호출과 허용 목록 밖 접속을 거부하고 **전체 권한**은 셸 명령마다 묻는다. 직접 API 계정이나 허락 판단 전용 계정을 추가한다.
 - **토큰 분석**에서 프로젝트와 기간별 사용량을 확인하고 CSV로 받는다. 모델이 보고하지 않은 사용량은 0이 아니다. 구독 한도와 토큰 사용량은 별개다.
 
-계정 인증 정보는 사용자 프로필의 `~/.theora/secrets/`에 둔다. Codex CLI와 Claude Code는 계정별로 별도 폴더를 쓴다. 계정을 지우면 해당 폴더의 외부 세션 기록도 삭제된다. Antigravity와 Grok CLI는 각각 한 계정만 쓴다.
+계정 인증 정보는 사용자 프로필의 `~/.theora/secrets/`에 둔다. Codex CLI와 Claude Code는 계정별로 별도 폴더를 쓴다. 계정을 지우면 해당 폴더의 외부 세션 기록도 삭제된다. Antigravity CLI, Grok CLI, Muse Code는 각각 한 계정만 쓴다.
 
 직접 연결한 모델과 Claude Code는 Theora의 도구를 쓴다. Antigravity(`agy`)와 대화할 때는 명령을 Theora 셸에서 실행하도록 안내한다. 실행 중인 명령의 출력은 대화에서 보고, 파일 읽기·검색·수정은 `agy` 자체 도구로 한다. CLI와 사용자 지정 에이전트의 자체 도구는 해당 프로그램이 격리한다. Theora가 모든 동작을 차단할 수는 없다.
 

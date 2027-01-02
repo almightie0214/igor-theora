@@ -116,17 +116,16 @@ Theora 在本机操作文件、执行命令，并将对话和工作所需的代�
 
 <!-- guide -->
 
-打开“**设置 → 账号 → 添加账号**”来连接模型。要使用命令行工具（CLI），请先在这台电脑上安装相应的程序。
+打开“**设置 → 账号 → 添加账号**”来连接模型。选择公司后，按顺序显示该公司支持的方式：“**订阅 · 直连**”“**订阅 · 官方程序**”“**API 密钥**”。如果这台电脑上没有安装官方程序（Codex CLI、Claude Code、Antigravity CLI、Grok CLI、Muse Code），列表中会标出“**需要安装**”，选中的界面会显示安装命令和“**重新检查**”按钮。
 
 | 连接方式 | 可选项和准备工作 |
 |---|---|
-| **API 密钥** | `openai`、`anthropic`、`xai`、`gemini`（AI Studio）、`meta` |
-| **服务账号** | 为 `vertex` 填写“**服务账号 JSON**” |
-| **订阅登录 · 非官方直连** | ChatGPT（`codex`）可选“**通过浏览器登录**”或“**使用设备代码登录**”。登录 Claude（`claude`）时，请选择“**通过浏览器登录**”，并在运行 Theora 控制台的电脑上用浏览器完成登录。 |
-| **CLI 登录** | 使用官方工具 Codex CLI（`codex-cli`）、Claude Code（`claude-cli`）、Antigravity（`agy`）或 Grok（`grok-cli`） |
+| **订阅 · 直连** | ChatGPT（`codex`）可选浏览器或设备代码登录；Claude（`claude`）在同一台电脑上用浏览器登录。无需安装。 |
+| **订阅 · 官方程序** | Codex CLI（`codex-cli`）、Claude Code（`claude-cli`）、Antigravity CLI（`agy`）、Grok CLI（`grok-cli`）、Muse Code（`muse-cli`，试验支持）。使用此电脑上安装的程序登录。 |
+| **API 密钥** | `openai`、`anthropic`、`xai`、`gemini`（AI Studio）、`meta`。Google 可选“**Gemini**”或“**Vertex AI**”（服务账号 JSON）。 |
 | **自定义 → API 地址** | 一次填写名称、包含版本路径的地址、API 规范（OpenAI Responses、Chat Completions、Anthropic Messages 或 Gemini）和密钥。如果本地服务器无需身份验证，密钥留空即可。如果服务器的模型列表不提供上下文大小（一次能读取的 Token 数），也请填写大小。 |
-| **自定义 → 智能体命令** | 只添加可信的本地智能体，分开填写“**启动命令**”和“**参数（每行一个）**”。请在智能体中登录。 |
-| **仅用于许可判断** | `typesafe` 或 `google` 的 API 密钥。在公司列表中选择 Google 后，再选择“**仅用于许可判断的 API 密钥**”。 |
+| **自定义 → 其他程序** | 只添加支持其他应用调用（ACP）的可信程序，分开填写“**启动命令**”和“**命令后附加的参数（每行一个）**”。登录在该程序中进行。 |
+| **仅用于许可判断** | `typesafe`（Jev）或 `google`（Gemini decision）的 API 密钥。仅用于判断是否允许使用命令或工具，不用于对话。 |
 
 以下服务通过“**自定义 → API 地址**”连接。Theora 根据地址识别服务，因此仍会显示余额，也能发现额度已用尽。以前按名称连接的账号可以继续使用。
 
@@ -136,7 +135,7 @@ Theora 在本机操作文件、执行命令，并将对话和工作所需的代�
 | Hive | `https://api-cdn.thehive.ai/api/v3` | Chat Completions |
 | Token Harbor | `https://tokenharbor.ai/v1` | OpenAI Responses |
 
-**`codex` 和 `claude` 通过非官方方式直连订阅服务，不经过官方 CLI。** Theora 会保存并刷新 OAuth 令牌，在请求中使用官方 CLI 的版本号和标识符。服务发生变化时，这些连接可能会失效。要让官方 CLI 管理登录，请选择 `codex-cli` 或 `claude-cli`。
+**`codex` 和 `claude` 通过非官方方式直连订阅服务，不经过官方程序。** Theora 会保存并刷新 OAuth 令牌，在请求中使用各官方程序的版本号和标识符。服务发生变化时，这些连接可能会失效。要让官方程序管理登录，请选择 `codex-cli` 或 `claude-cli`。
 
 ### 账号与额度
 
@@ -158,7 +157,7 @@ Theora 在本机操作文件、执行命令，并将对话和工作所需的代�
 - “**许可判断模型**”只能使用 API 直连模型和 Jev 等许可判断专用模型。如果只连接了命令行工具，就没有模型可以判断许可。这时，“**自动**”模式会拒绝 MCP 调用，也会拒绝连接不在允许列表中的地址。“**完全访问**”模式则会在执行每条 Shell 命令前询问。请添加 API 直连账号或许可判断专用账号。
 - 在“**Token 分析**”中可以按项目和日期范围查看用量，点击“**下载 CSV**”即可导出。模型未报告用量并不代表用量为 0。订阅额度与 Token 用量分开计算。
 
-账号凭据保存在当前用户配置文件夹下的 `~/.theora/secrets/` 中。Codex CLI 和 Claude Code 为每个账号使用单独的文件夹。删除账号时，整个账号文件夹及其中的外部会话记录都会被删除。Antigravity 和 Grok CLI 各自只能使用一个账号。
+账号凭据保存在当前用户配置文件夹下的 `~/.theora/secrets/` 中。Codex CLI 和 Claude Code 为每个账号使用单独的文件夹。删除账号时，整个账号文件夹及其中的外部会话记录都会被删除。Antigravity CLI、Grok CLI 和 Muse Code 各自只能使用一个账号。
 
 直连模型和 Claude Code 使用 Theora 提供的工具。与 Antigravity（`agy`）对话时，Theora 会指示它在 Theora 的 Shell 中执行命令。可以在对话中查看运行中的命令输出。读取、搜索和编辑文件使用的是 `agy` 自带的工具。CLI 和自定义智能体使用自带工具时，隔离由智能体自身负责。Theora 无法拦截它们的所有操作。
 

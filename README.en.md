@@ -116,17 +116,16 @@ The card names the project, the chat, and the action. If the target changes befo
 
 <!-- guide -->
 
-Open **Settings → Accounts → Add account**. For a command-line interface (CLI), install the corresponding program on this computer first.
+Open **Settings → Accounts → Add account**. After you pick a company, it shows the ways it supports in this order: **Subscription · direct**, **Subscription · official program**, and **API key**. An official program (Codex CLI, Claude Code, Antigravity CLI, Grok CLI, Muse Code) that is not on this PC is marked **Needs install**, and its screen shows the install command and a **Check again** button.
 
 | Connection | Options and requirements |
 |---|---|
-| API key | `openai`, `anthropic`, `xai`, `gemini` (AI Studio), `meta` |
-| Service account | `vertex` with service account JSON |
-| Direct subscription | ChatGPT (`codex`) via browser or device code; Claude (`claude`) via a browser on the same computer |
-| Official CLI | Codex CLI (`codex-cli`), Claude Code (`claude-cli`), Antigravity (`agy`), Grok (`grok-cli`) |
+| **Subscription · direct** | ChatGPT (`codex`) via browser or device code; Claude (`claude`) via a browser on the same computer. Nothing to install |
+| **Subscription · official program** | Codex CLI (`codex-cli`), Claude Code (`claude-cli`), Antigravity CLI (`agy`), Grok CLI (`grok-cli`), Muse Code (`muse-cli`, in testing). Logs in with the program installed on this PC |
+| **API key** | `openai`, `anthropic`, `xai`, `gemini` (AI Studio), `meta`. For Google, choose **Gemini** or **Vertex AI** (service account JSON) |
 | **Custom → API address** | Enter a name, a versioned base URL, a format (OpenAI Responses, Chat Completions, Anthropic Messages, or Gemini), and the key in one form. Leave the key blank for a local server without authentication. If the server’s model list does not report a context size, the number of tokens a model can read at once, enter that too. |
-| **Custom → Agent command** | Register a trusted local agent command and its arguments separately. Authenticate through the agent. |
-| **Permission checks only** | API key for `typesafe` or `google`. For `google`, select Google from the company list, then choose **API key for permission checks only**. |
+| **Custom → Other program** | Register a trusted program that supports ACP (the feature other apps call) with its command and arguments separately. Authenticate in that program. |
+| **Permission checks only** | API key for `typesafe` (Jev) or `google` (Gemini decision). Used only to decide whether a command or tool may run, never in chats. |
 
 Connect the following services through **Custom → API address**. Theora recognizes a service by its address, so it still shows the balance and notices when the credit runs out. Accounts you connected by name earlier keep working.
 
@@ -136,7 +135,7 @@ Connect the following services through **Custom → API address**. Theora recogn
 | Hive | `https://api-cdn.thehive.ai/api/v3` | Chat Completions |
 | Token Harbor | `https://tokenharbor.ai/v1` | OpenAI Responses |
 
-**`codex` and `claude` are unofficial direct subscription connections.** Theora stores and refreshes OAuth tokens and sends official CLI versions and identifiers. These connections may stop working if the services change. Choose `codex-cli` or `claude-cli` to let the official CLI manage login instead.
+**`codex` and `claude` are unofficial direct subscription connections that go around the official programs.** Theora stores and refreshes OAuth tokens and sends the version and identifiers of each official program. These connections may stop working if the services change. Choose `codex-cli` or `claude-cli` to let the official program manage login instead.
 
 ### Accounts and limits
 
@@ -158,7 +157,7 @@ To keep the work with your chat model, put it first under **Settings → Models 
 - A **Permission check model** has to be a direct API model or one that only checks permission, such as Jev. If you connected only command-line tools, nothing can check permission: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account or an account for permission checks only.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
-Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.
+Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity CLI, Grok CLI and Muse Code each support a single account.
 
 Direct connections and Claude Code use Theora’s tools. In chats, Theora instructs Antigravity (`agy`) to run commands in Theora’s shell. You can follow the output in the chat. `agy` uses its own tools to read, search, and edit files. Native tools in CLIs and custom agents rely on the agent’s own isolation. Theora cannot intercept every action they take.
 

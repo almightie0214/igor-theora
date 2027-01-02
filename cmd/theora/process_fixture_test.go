@@ -30,7 +30,7 @@ var fixtureDir string
 
 // programs are what else the copied binary is, by its name.
 var programs = map[string]func(){
-	"agy": runAgentFixture, "grok": runAgentFixture, "fixture-acp": runAgentFixture, "claude": runAgentFixture, "codex": runAgentFixture,
+	"agy": runAgentFixture, "grok": runAgentFixture, "muse": runAgentFixture, "fixture-acp": runAgentFixture, "claude": runAgentFixture, "codex": runAgentFixture,
 	"explorer": runFileManager, "xdg-open": runFileManager, "srt-win": runPermissionHelper, "model-theora": runModelCLI,
 	"microsoft-edge": runLoadingBrowser, "msedge": runLoadingBrowser,
 }

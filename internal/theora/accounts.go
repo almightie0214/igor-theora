@@ -38,10 +38,12 @@ func connectionOf(p codex.Provider) connection { return connection{p.Transport()
 
 type accountProvider struct {
 	connection
-	MultiAccount bool   `json:"multi_account"`
-	Isolation    string `json:"isolation"`
-	ID           string `json:"id"`
-	Name         string `json:"name"`
+	// Install tells how to install a program that this PC does not have.
+	Install      *provider.Install `json:"install,omitempty"`
+	MultiAccount bool              `json:"multi_account"`
+	Isolation    string            `json:"isolation"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
 	// Group is the account order the provider shares; GroupName names it on screen.
 	Group          string `json:"group"`
 	GroupName      string `json:"group_name"`
@@ -96,8 +98,13 @@ func consoleAccounts(ctx context.Context, home, profile string, db *store.Store)
 		list.ConsoleError = err.Error()
 	}
 	for _, p := range registry {
-		list.Providers = append(list.Providers, accountProvider{connection: connectionOf(p), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
-			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly, ByAddress: p.ByAddress})
+		install, missing := provider.InstallInfo(p)
+		row := accountProvider{connection: connectionOf(p), Isolation: p.Isolation(), MultiAccount: p.MultiAccount(), ID: p.ID, Name: p.Name,
+			Group: p.Group(), GroupName: cmp.Or(codex.Companies[p.Company], p.Name), OptionalKey: p.Key && !p.KeyOnly, Key: p.Key && !p.ServiceAccount, ServiceAccount: p.ServiceAccount, JudgeOnly: p.JudgeOnly, ByAddress: p.ByAddress}
+		if missing {
+			row.Install = &install
+		}
+		list.Providers = append(list.Providers, row)
 	}
 	return list, nil
 }
@@ -234,6 +241,30 @@ func (a *consoleAPI) logout(r *http.Request) (any, error) {
 		err = a.accountsChanged()
 	}
 	return map[string]string{"provider": id}, err
+}
+
+// recheckInstalls rereads the system PATH so a program that the person installed since Theora started is found.
+// Only this request rereads it; reading accounts keeps looking at the PATH the process has.
+func (a *consoleAPI) recheckInstalls(r *http.Request) (any, error) {
+	var body struct {
+		Provider string
+	}
+	if err := decode(r, &body, 4096); err != nil {
+		return nil, err
+	}
+	if err := config.RefreshPath(); err != nil {
+		return nil, err
+	}
+	registry, err := provider.Providers(a.home)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := registry.Find(body.Provider)
+	if !ok {
+		return nil, &apiError{400, lang.Errorf("알 수 없는 제공자입니다")}
+	}
+	_, missing := provider.InstallInfo(p)
+	return map[string]any{"provider": p.ID, "installed": !missing}, nil
 }
 
 func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {

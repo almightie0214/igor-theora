@@ -46,7 +46,7 @@ func cliAccounts(dir string, p codex.Provider, order orderDoc) ([]accountFile, i
 		}
 		f := accountFile{key: key, name: order.names[key], number: n, revision: p.CatalogKey(), path: cliHome(dir, p.ID, key)}
 		if !entry.IsDir() {
-			return nil, 0, lang.Errorf("CLI 계정 폴더가 아님: %s", f.path)
+			return nil, 0, lang.Errorf("프로그램 계정 폴더가 아님: %s", f.path)
 		}
 		generation, err := os.ReadFile(f.path + ".used")
 		if errors.Is(err, os.ErrNotExist) || err == nil && len(generation) == 0 {
@@ -66,7 +66,7 @@ func (f accountFile) command(p codex.Provider) agentcli.Command {
 func (f accountFile) cliInfo(p codex.Provider) AccountInfo {
 	info := AccountInfo{Provider: p.ID, Key: f.key, Name: f.name, Kind: "cli", Revision: f.revision}
 	if _, err := exec.LookPath(p.Command); err != nil {
-		info.AuthError = err
+		info.AuthError = lang.Errorf("이 PC에 %s가 없습니다 · %w", p.Name, err)
 	}
 	return info
 }
@@ -116,7 +116,7 @@ func cliRegistration(dir string, p codex.Provider) (string, orderDoc, error) {
 
 func loginCLI(ctx context.Context, dir string, p codex.Provider, out io.Writer) (err error) {
 	if strings.HasPrefix(p.ID, "acp:") {
-		return lang.Errorf("사용자 지정 ACP는 해당 에이전트에서 로그인하세요")
+		return lang.Errorf("다른 프로그램은 그 프로그램에서 로그인하세요")
 	}
 	if err = fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
@@ -178,7 +178,11 @@ func removeCLI(ctx context.Context, dir string, p codex.Provider, key string) er
 		return errors.Join(forgetAccount(dir, order, p.Group(), key, func() error { return fileio.RemoveAll(home) }), unlock())
 	}
 	cmd := agentcli.Command{Provider: p, Home: home}
-	if err := cmd.Logout(ctx); err != nil {
+	if _, err := exec.LookPath(p.Command); errors.Is(err, exec.ErrNotFound) {
+		// A program that the person removed cannot sign out; the account still goes.
+	} else if err != nil {
+		return err
+	} else if err := cmd.Logout(ctx); err != nil {
 		return err
 	}
 	if err := fileio.WriteFile(home+".used", nil, 0600); err != nil {

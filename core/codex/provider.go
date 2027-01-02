@@ -39,7 +39,7 @@ func (p Provider) Group() string {
 }
 
 // Companies are the display names of the provider companies.
-var Companies = map[string]string{"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "xai": "xAI"}
+var Companies = map[string]string{"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "xai": "xAI", "meta": "Meta"}
 
 // GroupOf is the account order of a provider ID; an ID that is not built in orders alone.
 func GroupOf(id string) string {
@@ -128,17 +128,18 @@ func (p Provider) CatalogKey() string {
 // Providers are those that Theora knows by name. The lists of OpenAI, Meta and Vertex AI tell no context size and have models
 // of pictures and sound too, so the families that write have theirs here, as the documents of each company give it.
 var Providers = []Provider{
-	{ID: "codex-cli", Name: "Codex", Company: "openai", Command: "codex", Args: []string{"app-server", "--stdio"}},
+	{ID: "codex-cli", Name: "Codex CLI", Company: "openai", Command: "codex", Args: []string{"app-server", "--stdio"}},
 	{ID: "claude-cli", Name: "Claude Code", Company: "anthropic", CompanyModels: true, Command: "claude", Models: []string{"sonnet", "opus", "haiku"}},
-	{ID: "agy", Name: "Antigravity", Company: "google", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
+	{ID: "agy", Name: "Antigravity CLI", Company: "google", Command: "agy", Args: []string{"acp", "--disable-telemetry"}},
 	{ID: "grok-cli", Name: "Grok CLI", Company: "xai", Command: "grok", Args: []string{"agent", "--no-leader", "stdio"}},
+	{ID: "muse-cli", Name: "Muse Code", Company: "meta", Command: "muse", Args: []string{"acp"}},
 	{ID: "codex", Name: "ChatGPT (codex)", Company: "openai"},
 	{ID: "openai", Name: "OpenAI", Company: "openai", Key: true, KeyOnly: true, Windows: map[string]int{"gpt-astra": 922_000, "gpt-sol": 922_000, "gpt-terra": 922_000, "gpt-luna": 922_000}},
 	{ID: "claude", Name: "Claude", Company: "anthropic"},
 	{ID: "anthropic", Name: "Anthropic", Company: "anthropic", Key: true, KeyOnly: true, KeyHeader: "x-api-key"},
 	{ID: "xai", Name: "xAI", Company: "xai", Key: true, KeyOnly: true},
 	{ID: "gemini", Name: "Gemini", Company: "google", Key: true, KeyOnly: true, KeyHeader: "x-goog-api-key"},
-	{ID: "meta", Name: "Meta", Key: true, KeyOnly: true, Windows: map[string]int{"muse-wonder": 1 << 20, "muse-spark": 1 << 20, "muse-ember": 1 << 20}},
+	{ID: "meta", Name: "Meta", Company: "meta", Key: true, KeyOnly: true, Windows: map[string]int{"muse-wonder": 1 << 20, "muse-spark": 1 << 20, "muse-ember": 1 << 20}},
 	{ID: "coral", Name: "Coral", Key: true, KeyOnly: true, ByAddress: true},
 	{ID: "hive", Name: "Hive", Key: true, KeyOnly: true, ByAddress: true},
 	{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true, ByAddress: true},

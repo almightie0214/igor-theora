@@ -11,7 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 // hideWindow starts Git without a console. CREATE_NO_WINDOW would start a conhost.exe beside every Git, which takes longer
@@ -19,32 +18,6 @@ import (
 // a console that the desktop does not see.
 func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
-}
-
-func installedGitPaths() []string {
-	var paths []string
-	for _, source := range []struct {
-		root registry.Key
-		path string
-	}{
-		{registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`},
-		{registry.CURRENT_USER, `Environment`},
-	} {
-		key, err := registry.OpenKey(source.root, source.path, registry.QUERY_VALUE)
-		if err != nil {
-			continue
-		}
-		value, _, err := key.GetStringValue("Path")
-		key.Close()
-		if err != nil {
-			continue
-		}
-		value, err = registry.ExpandString(value)
-		if err == nil {
-			paths = append(paths, value)
-		}
-	}
-	return paths
 }
 
 func executablePath() (string, error) {
@@ -56,7 +29,7 @@ func executablePath() (string, error) {
 	}
 	path, err := exec.LookPath("git")
 	if errors.Is(err, exec.ErrNotFound) {
-		if refreshErr := refreshPath(installedGitPaths()); refreshErr != nil {
+		if refreshErr := config.RefreshPath(); refreshErr != nil {
 			return "", errors.Join(err, refreshErr)
 		}
 		path, err = exec.LookPath("git")
@@ -65,36 +38,6 @@ func executablePath() (string, error) {
 		return "", lang.Errorf("Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.\nfind git executable: %w", err)
 	}
 	return directGitPath(path), nil
-}
-
-func refreshPath(values []string) error {
-	current := os.Getenv("PATH")
-	dirs := filepath.SplitList(current)
-	for _, value := range values {
-		for _, dir := range filepath.SplitList(value) {
-			if dir == "" || pathListed(dirs, dir) {
-				continue
-			}
-			dirs = append(dirs, dir)
-			if current != "" {
-				current += string(os.PathListSeparator)
-			}
-			current += dir
-		}
-	}
-	if current == os.Getenv("PATH") {
-		return nil
-	}
-	return os.Setenv("PATH", current)
-}
-
-func pathListed(dirs []string, dir string) bool {
-	for _, existing := range dirs {
-		if strings.EqualFold(filepath.Clean(existing), filepath.Clean(dir)) {
-			return true
-		}
-	}
-	return false
 }
 
 func directGitPath(path string) string {

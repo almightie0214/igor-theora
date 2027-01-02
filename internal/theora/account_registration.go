@@ -52,7 +52,7 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 	}
 	if p.Transport() == "cli" {
 		if body.Key != "" || body.Service != nil {
-			return nil, &apiError{400, lang.Errorf("CLI 인증 정보는 공식 명령에서만 입력하세요")}
+			return nil, &apiError{400, lang.Errorf("인증 정보는 공식 프로그램에서만 입력하세요")}
 		}
 		if err = provider.Join(a.home, dir, func() error { return provider.Login(r.Context(), dir, p, nil, nil) }); err != nil {
 			return nil, &apiError{400, lang.Errorf("%w · 터미널에서 theora login %s 실행", err, p.ID)}
@@ -280,6 +280,7 @@ func (a *consoleAPI) accountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/accounts/login", a.jsonHandler(a.cancelLogin))
 	mux.HandleFunc("PUT /api/accounts/order", a.jsonHandler(a.orderAccounts))
 	mux.HandleFunc("POST /api/accounts/refresh", a.jsonHandler(a.refreshAccounts))
+	mux.HandleFunc("POST /api/accounts/check-install", a.jsonHandler(a.recheckInstalls))
 	mux.HandleFunc("DELETE /api/accounts/{account}", a.jsonHandler(a.logout))
 	mux.HandleFunc("POST /api/accounts/console", a.jsonHandler(a.addConsole))
 	mux.HandleFunc("DELETE /api/accounts/console/{login}", a.jsonHandler(a.removeConsole))

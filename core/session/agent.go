@@ -88,7 +88,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		return resp, errors.Join(failure, finished, a.err)
 	}
 	if finished != nil {
-		return resp, lang.Errorf("CLI 작업 폴더 검증·정리 실패: %s: %w", dir, finished)
+		return resp, lang.Errorf("작업 폴더 검증·정리 실패: %s: %w", dir, finished)
 	}
 	if a.err != nil {
 		return resp, a.err

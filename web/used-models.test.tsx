@@ -113,8 +113,8 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await button('대화 모델: gemini 4 hydrogen')
   const rows = await options('대화 모델')
   expect(names(rows)).toEqual(['gemini 4 hydrogen','gemini 4 hydrogen','claude sonnet 5.5'])
-  expect(rows[1].title).toContain('구독 · CLI · 에이전트 자체 격리')
-  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · CLI')
+  expect(rows[1].title).toContain('구독 · 공식 프로그램 · 에이전트 자체 격리')
+  expect(rows[2].title).toBe('claude-cli/claude-sonnet-5-5 · 구독 · 공식 프로그램')
   rows[2].click()
   await vi.waitFor(() => expect(saves).toEqual([claude]))
   // Every account of a company tries a model any of its providers lists, so the list shows it once under the company.
@@ -124,7 +124,7 @@ it('크기를 보고하지 않은 CLI도 고르고 에이전트 자체 격리와
   await open(conversation({model:{provider:'openai',model:'astra',effort:'low'}}))
   const merged = await options('대화 모델')
   expect(names(merged)).toEqual(['astra','astra','chat'])
-  expect(merged[1].title).toBe('openai/astra · 구독 · CLI, API · 직접 연결')
+  expect(merged[1].title).toBe('openai/astra · 구독 · 공식 프로그램, API · 직접 연결')
 })
 
 it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async () => {
@@ -132,7 +132,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   const model = {...target,transport:'cli',subscription:true,isolation:'agent',used:true,efforts:['low','high'],service_tiers:['priority']}
   reply('/api/models/used',list([model]))
   reply('/api/models',[model])
-  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex',transport:'cli',subscription:true,isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
+  reply('/api/accounts',{providers:[{id:target.provider,name:'Codex CLI',transport:'cli',subscription:true,isolation:'agent',group:'openai',group_name:'OpenAI'}],accounts:[]})
   const saves:unknown[] = []
   reply('/api/conversations/spring/model',(options:RequestInit) => {saves.push(JSON.parse(String(options.body)));return Response.json({})})
   await open(conversation({model:target}))
@@ -148,7 +148,7 @@ it('Codex 대화와 역할에서 CLI 모델의 우선 처리를 켠다', async (
   await openRole('작업 모델')
   ;(await button('작업 모델 추가')).click()
   ;(await element('.pick-pop [role="option"]','astra')).click()
-  await element('.model-pick','OpenAI · 구독 · CLI')
+  await element('.model-pick','OpenAI · 구독 · 공식 프로그램')
   ;(await button('작업 모델 1번째 우선 처리')).click()
   await vi.waitFor(()=>expect(roles.implementer).toEqual([fast]))
 })
@@ -189,7 +189,7 @@ it('사용 모델 드롭다운은 회사의 같은 모델을 한 줄로 보이�
   const pick = await element('button.um-pick','1 / 2') as HTMLButtonElement
   pick.click()
   const rows = () => Array.from(document.querySelectorAll('.um-item'),row => row.querySelector('span')!.textContent)
-  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5구독 · CLIAPI · 직접 연결','claude fable 5구독 · CLIAPI · 직접 연결']))
+  await vi.waitFor(() => expect(rows()).toEqual(['claude opus 5.5구독 · 공식 프로그램API · 직접 연결','claude fable 5구독 · 공식 프로그램API · 직접 연결']))
   expect(document.querySelector('.um-item .num')?.textContent).toBe('1M')
   document.querySelector<HTMLInputElement>('.um-item input')!.click()
   await vi.waitFor(() => expect(saves).toEqual([{models:[{provider:'anthropic',model:'claude-opus-5-5'},{provider:'claude-cli',model:'claude-opus-5-5'}],used:false}]))
@@ -323,8 +323,8 @@ it('답한 모델을 연결과 상관없이 같은 이름으로 보이고, 구�
     'Not answered':'claude opus 5.6',
     'By subscription':'claude opus 5.6 구독 · 직접 연결',
     'Went on with a key':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
-    'Two models':'claude opus 5.6 구독 · CLI, gpt 6.3 astra 구독 · 직접 연결',
-    'An agent':'gpt 6.3 astra CLI',
+    'Two models':'claude opus 5.6 구독 · 공식 프로그램, gpt 6.3 astra 구독 · 직접 연결',
+    'An agent':'gpt 6.3 astra 다른 프로그램',
     'T-12 Harvest report':'gpt 6.3 astra API · 직접 연결',
     'Spring planting':'claude opus 5.6 구독 · 직접 연결, API · 직접 연결',
   })

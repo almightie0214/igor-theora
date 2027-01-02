@@ -65,6 +65,18 @@ func (c Command) command(dir string, args ...string) *exec.Cmd {
 	if c.Provider.ID == "grok-cli" {
 		cmd.Env = append(cmd.Environ(), "GROK_HOME="+c.Home)
 	}
+	if c.Provider.ID == "muse-cli" {
+		// An API key would take precedence over the subscription and be charged by the token.
+		env := []string{}
+		for _, entry := range cmd.Environ() {
+			key, _, _ := strings.Cut(entry, "=")
+			if strings.ToUpper(key) == "META_API_KEY" {
+				continue
+			}
+			env = append(env, entry)
+		}
+		cmd.Env = env
+	}
 	return cmd
 }
 
@@ -80,7 +92,7 @@ type failure struct {
 	Data    json.RawMessage
 }
 
-func (e failure) Error() string { return lang.Say("CLI 오류 %d: %s", e.Code, e.Message) }
+func (e failure) Error() string { return lang.Say("프로그램 오류 %d: %s", e.Code, e.Message) }
 
 // Only accept a numeric status in an HTTP diagnostic or a status field.
 // Session IDs, request IDs and token counts are not status codes.
@@ -110,14 +122,14 @@ func (e *failure) classify() error {
 	}
 	switch {
 	case status == 403:
-		return &codex.ErrProviderRejected{Status: 403, Body: lang.Say("CLI 계정 접근이 거부되었습니다")}
+		return &codex.ErrProviderRejected{Status: 403, Body: lang.Say("프로그램 계정 접근이 거부되었습니다")}
 	case status == 401:
-		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("CLI 로그인이 필요합니다")}
+		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("프로그램에 로그인이 필요합니다")}
 	case status == 429 || includes("quota", "rate limit", "rate_limit", "resource_exhausted", "usage limit", "usage_limit", "usagelimitexceeded", "ratelimitexceeded", "spendlimitexceeded", "too many requests"):
 		q, _ := parseQuota(e.Data)
-		return &codex.ErrQuotaReached{Body: lang.Say("CLI 구독 한도 소진"), Quota: q}
-	case e.Code == -32000 || includes("authentication required", "unauthenticated", "unauthorized", "login required", "not logged in", "invalid token", "token expired"):
-		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("CLI 로그인이 필요합니다")}
+		return &codex.ErrQuotaReached{Body: lang.Say("구독 한도 소진"), Quota: q}
+	case e.Code == -32000 || includes("authentication required", "unauthenticated", "unauthorized", "login required", "not logged in", "log in to muse", "invalid token", "token expired"):
+		return &codex.ErrProviderRejected{Status: 401, Body: lang.Say("프로그램에 로그인이 필요합니다")}
 	case includes("model not found", "unsupported model", "unknown model", "modelnotfound"):
 		return &codex.ErrModelUnsupported{Body: e.Message}
 	}
@@ -278,7 +290,7 @@ func (c *client) next() (packet, error) {
 	}
 	// Codex app-server omits the version field on its JSON-RPC packets.
 	if json.Unmarshal(c.reader.Bytes(), &msg) != nil || msg.JSONRPC != "2.0" && (c.codex == nil || msg.JSONRPC != "") {
-		return msg, lang.Errorf("잘못된 CLI 응답")
+		return msg, lang.Errorf("잘못된 프로그램 응답")
 	}
 	if msg.Method == "" {
 		return msg, nil

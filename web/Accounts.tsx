@@ -30,7 +30,7 @@ function rejectionReason(raw:string) {
 }
 
 function AccountUsage({a,now,add,balance,connected,busy}: {a:Account; now:number; add:()=>void; balance:()=>void; connected:boolean; busy:boolean}) {
-  if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || say('명령 연결 · 인증과 한도는 에이전트에서 확인')}</div>
+  if (a.provider.startsWith('acp:')) return <div className="account-state">{a.auth_error || a.rejection?.reason || say('다른 프로그램 · 인증과 한도는 그 프로그램에서 확인')}</div>
   if (a.auth_error) return <div className="account-state auth-error"><i className="dot err"/><span>{a.auth_error}</span></div>
   if (a.rejection) return <div className="account-state"><i className="dot err"/>
     {[say('거부됨'),a.rejection.status,rejectionReason(a.rejection.reason)].filter(Boolean).join(' ')}<button className="s-text" onClick={add}>{say('다시 로그인')}</button></div>
@@ -208,7 +208,7 @@ export function Accounts({data,error,refresh,version,go,first,start}: {data?:Acc
     {wrong && <div className="banner err" role="alert">{wrong}</div>}
     {data?.console_error && <p className="banner err" role="alert">{data.console_error}</p>}
     <section className="s-group" aria-label={say('계정 추가와 조회')}><div className="s-head"><h2>{say('계정 추가와 조회')}</h2></div>
-      <Setting of="addAccount" note={data && !accounts.length ? say('쓰고 있는 서비스를 하나만 연결해도 바로 시작할 수 있습니다') : say('구독 로그인, API 키, 직접 정한 서버')}>
+      <Setting of="addAccount" note={data && !accounts.length ? say('쓰고 있는 서비스를 하나만 연결해도 바로 시작할 수 있습니다') : say('구독, API 키, 직접 정한 서버나 프로그램')}>
         <button type="button" className={data && !accounts.length ? 'btn primary s-end' : 'btn s-end'} disabled={!data} onClick={() => setStep({page:'providers'})}><Icon name="plus"/>{say('계정 추가')}</button></Setting>
       {accounts.length > 0 && <Setting of="limits"><span className="s-end">{cleanup && <button type="button" className="btn" onClick={() => setBalance('')}>{say('잔액 연결 관리')}</button>}
         <button type="button" className="btn" aria-label={say('한도·잔액 다시 조회')} disabled={busy} onClick={() => void quotas()}><Icon name="refresh" className={busy ? 'spin' : ''}/>{say('다시 조회')}</button></span></Setting>}
@@ -226,7 +226,7 @@ export function Accounts({data,error,refresh,version,go,first,start}: {data?:Acc
     {remove && <SettingsDialog title={say('{name} 계정을 제거할까요?', {name: ownName(accountName(remove))})} close={() => {if (!busy) setRemove(undefined)}} footer={<>
       <button className="s-text" onClick={() => setRemove(undefined)} disabled={busy}>{say('취소')}</button>
       <button className="s-text danger" onClick={logout} disabled={busy}>{say('제거')}</button></>}>
-      <p className="s-note">{remove.provider.startsWith('acp:') ? say('적어 둔 명령을 지웁니다. 에이전트의 로그인은 그대로입니다.') : remove.provider.startsWith('custom:') ? say('이 계정의 키와 저장된 한도·잔액을 지웁니다. 마지막 계정이면 적어 둔 주소도 지웁니다.')
-        : remove.kind === 'cli' && provider(remove.provider).multi_account ? say('이 계정의 CLI 폴더 전체(로그인·설정·외부 세션 포함)와 저장된 한도·잔액을 지웁니다.') : say('이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.')}</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
+      <p className="s-note">{remove.provider.startsWith('acp:') ? say('적어 둔 명령을 지웁니다. 그 프로그램의 로그인은 그대로입니다.') : remove.provider.startsWith('custom:') ? say('이 계정의 키와 저장된 한도·잔액을 지웁니다. 마지막 계정이면 적어 둔 주소도 지웁니다.')
+        : remove.kind === 'cli' && provider(remove.provider).multi_account ? say('이 계정의 프로그램 폴더 전체(로그인·설정·외부 세션 포함)와 저장된 한도·잔액을 지웁니다.') : say('이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다.')}</p>{failure && <p role="alert">{failure}</p>}</SettingsDialog>}
   </section>
 }

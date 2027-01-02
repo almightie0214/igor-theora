@@ -24,7 +24,7 @@ export const asTarget = (m: UsedModel, effort = 'medium'): Target => ({provider:
 export const offered = (m: UsedModel) => m.used && !m.judge_only && (m.transport === 'cli' || !!m.context_window)
 
 export const isHeld = (m: UsedModel) => m.transport !== 'cli' || m.isolation === 'theora-srt'
-export const whyLoose = (m: UsedModel) => say('{model}의 CLI 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model)})
+export const whyLoose = (m: UsedModel) => say('{model}의 프로그램 연결은 Theora를 거치지 않고 명령을 실행할 수 있어 읽기만 하게 막을 수 없습니다', {model: modelLabel(m.model)})
 /** Why a model cannot answer while a conversation only reads. */
 export const looseModel = (models: UsedModel[], target?: Target) => {
   const model = target && models.find(m => key(m) === key(target))
