@@ -24,9 +24,9 @@ type MCPHost struct {
 }
 
 // open connects to a server for as long as life goes on, and gives what ends the connection too.
-func (h MCPHost) open(life context.Context, name string, server config.MCPServer, then func(*mcpServer) error) (*mcpServer, func() error, error) {
+func (h MCPHost) open(life context.Context, name string, server config.MCPServer, toolsets string, then func(*mcpServer) error) (*mcpServer, func() error, error) {
 	life, cancel := context.WithCancelCause(life)
-	c := &mcpServer{name: name, opened: server, external: server.External == nil || *server.External, ctx: life, watch: mcpWatch{stall: h.Stall, cancel: cancel}}
+	c := &mcpServer{name: name, opened: server, toolsets: toolsets, external: server.External == nil || *server.External, ctx: life, watch: mcpWatch{stall: h.Stall, cancel: cancel}}
 	end := func() error { cancel(nil); return nil }
 	var worker Executor
 	if server.URL == "" {
@@ -43,7 +43,7 @@ func (h MCPHost) open(life context.Context, name string, server config.MCPServer
 
 // Probe connects the way a conversation does, lists every tool the server offers and disconnects.
 func (h MCPHost) Probe(ctx context.Context, name string, server config.MCPServer) (MCPProbe, error) {
-	c, end, err := h.open(ctx, name, server, func(c *mcpServer) error {
+	c, end, err := h.open(ctx, name, server, "", func(c *mcpServer) error {
 		return c.listTools(nil, nil)
 	})
 	if err == nil {
@@ -58,8 +58,8 @@ type MCPCalls struct {
 	end func() error
 }
 
-func (h MCPHost) Open(life context.Context, name string, server config.MCPServer) (*MCPCalls, error) {
-	c, end, err := h.open(life, name, server, func(c *mcpServer) error { return context.Cause(c.ctx) })
+func (h MCPHost) Open(life context.Context, name string, server config.MCPServer, toolsets string) (*MCPCalls, error) {
+	c, end, err := h.open(life, name, server, toolsets, func(c *mcpServer) error { return context.Cause(c.ctx) })
 	if err != nil {
 		return nil, errors.Join(err, end())
 	}

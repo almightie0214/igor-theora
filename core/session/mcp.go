@@ -72,6 +72,7 @@ func (s MCPStatus) Detail() string {
 type mcpServer struct {
 	name     string
 	opened   config.MCPServer
+	toolsets string // for the console's own GitHub connection only
 	external bool
 	ctx      context.Context
 	watch    mcpWatch

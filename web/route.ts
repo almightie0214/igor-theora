@@ -7,7 +7,7 @@ export const sections = {screen:say('화면과 대화'), alerts:say('알림과 �
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */
-export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal' | 'plan' | 'side' | 'time' | 'pr' | 'web'
+export type PanelView = 'agents' | 'changes' | 'todos' | 'file' | 'canvas' | 'visual' | 'terminal' | 'plan' | 'side' | 'time' | 'pr' | 'github' | 'web'
 
 /** What lies over the screen, by the address of the page. */
 export function readOver(path = location.pathname) {
@@ -21,7 +21,7 @@ export function readOver(path = location.pathname) {
  * `side` is the address without what the panel shows, empty for none of these, and `path` the whole without the place in the conversation. */
 export function readScreen(address: string) {
   const {pathname: path, search, hash} = new URL(address, location.origin)
-  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal|plan|side|time|pr|web))?\/?$/.exec(path)
+  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?|\/panel\/(agents|changes|todos|file|canvas|visual|terminal|plan|side|time|pr|github|web))?\/?$/.exec(path)
   const decode = (s?: string) => decodeURIComponent(s || '')
   let conversation = '', id = '', piece = ''
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }
@@ -35,7 +35,7 @@ export function readScreen(address: string) {
 }
 export type Screen = ReturnType<typeof readScreen>
 
-const shared = ['agents', 'changes', 'todos', 'canvas', 'time', 'pr']
+const shared = ['agents', 'changes', 'todos', 'canvas', 'time', 'pr', 'github']
 /** Whether something in the panel is a view of the whole conversation, which shows the same of another one, and not one thing of it. */
 export const isShared = (item: string) => shared.includes(item.split('?')[0])
 /** The side that such a view stands beside alone, if it does not go from one to another: the canvas as the assistant put something there, for

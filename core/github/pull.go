@@ -36,6 +36,8 @@ type Pull struct {
 	URL    string `json:"url"`
 	State  string `json:"state"` // open, draft, merged or closed
 	By     string `json:"by"`
+	// Branch is the one it comes from.
+	Branch string `json:"branch,omitempty"`
 	Base   string `json:"base"` // the branch that it goes into
 	// Commit is the last one of its branch at GitHub.
 	Commit  string `json:"commit"`
@@ -122,7 +124,7 @@ type side struct {
 var angles = strings.NewReplacer("&lt;", "<", "&gt;", ">")
 
 func (a answer) pull() *Pull {
-	p := &Pull{Number: a.Number, Title: angles.Replace(a.Title), URL: a.URL, State: a.State, By: a.User.Login, Base: a.Base.Ref, Commit: a.Head.SHA,
+	p := &Pull{Number: a.Number, Title: angles.Replace(a.Title), URL: a.URL, State: a.State, By: a.User.Login, Branch: a.Head.Ref, Base: a.Base.Ref, Commit: a.Head.SHA,
 		Commits: a.Commits, Added: a.Additions, Removed: a.Deletions, Body: a.Body, Merging: a.Merging}
 	if a.Merged || !a.MergedAt.IsZero() {
 		p.State = "merged"
@@ -165,6 +167,32 @@ type List []answer
 // List reads as many as GitHub gives at once.
 func (r Repository) List(ctx context.Context) (List, error) {
 	return r.latest(ctx, map[string]any{"perPage": perPage})
+}
+
+// Open reads every open pull request of a repository, the newest first. It has no head filter and pages through all of
+// them.
+func (r Repository) Open(ctx context.Context) (List, error) {
+	list := List{}
+	err := pages(func(page map[string]any) (int, error) {
+		got, err := r.latest(ctx, map[string]any{"state": "open", "page": page["page"], "perPage": page["perPage"]})
+		if err != nil {
+			return 0, err
+		}
+		list = append(list, got...)
+		return len(got), nil
+	})
+	return list, err
+}
+
+// Brief gives each pull request as far as a list tells of it, with none of its checks or reviews.
+func (l List) Brief() []Pull {
+	out := make([]Pull, 0, len(l))
+	for _, a := range l {
+		p := a.pull()
+		p.Checks, p.Reviews, p.Threads = []Check{}, []Review{}, []Thread{}
+		out = append(out, *p)
+	}
+	return out
 }
 
 func (r Repository) latest(ctx context.Context, which map[string]any) (list List, err error) {

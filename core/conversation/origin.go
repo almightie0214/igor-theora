@@ -52,19 +52,30 @@ func (o Origin) Named(branch string) string {
 // Of gives the last commit of a branch at origin, empty where it has no such branch.
 func (o Origin) Of(branch string) string { return o.known[branch] }
 
-func AtOrigin(ctx context.Context, folder string) (Origin, error) {
+// OriginPlace reads the destination without enumerating branches.
+func OriginPlace(ctx context.Context, folder string) (string, error) {
+	_, place, err := originOf(ctx, folder)
+	return place, err
+}
+
+func originOf(ctx context.Context, folder string) (projectIndex, string, error) {
 	index, err := indexOf(folder)
 	if errors.Is(err, errNoRepository) {
-		return Origin{}, nil
+		return index, "", nil
 	}
 	if err != nil {
-		return Origin{}, err
+		return index, "", err
 	}
 	place, err := index.place(ctx)
 	if _, none := errors.AsType[*exec.ExitError](err); none {
-		return Origin{}, ctx.Err()
+		return index, "", ctx.Err()
 	}
-	if err != nil {
+	return index, place, err
+}
+
+func AtOrigin(ctx context.Context, folder string) (Origin, error) {
+	index, place, err := originOf(ctx, folder)
+	if err != nil || place == "" {
 		return Origin{}, err
 	}
 	o := Origin{Place: place, known: map[string]string{}}

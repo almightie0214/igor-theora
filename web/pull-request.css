@@ -55,6 +55,13 @@
 .pr-do > .btn:not(.primary) { background: var(--sel); color: var(--ink) }
 .pr-do .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: .75rem var(--mono) }
 
+/* The GitHub screen of a repository: open pull requests and running Actions. */
+.gh .facts h3 { flex: 1; min-width: 0; color: var(--ink) }
+.gh h4 .dim { margin-left: auto; font-weight: 400 }
+.gh .ck .ell { flex: 1; padding: 6px 0 }
+.gh .ell small { display: block; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono) }
+.gh .ck b { flex: none; font-weight: 600 }
+
 @media (max-width: 759.98px) {
   .prv.make :is(select, input[type=text]) { height: 44px }
   .prv.make label.as-draft { min-height: 44px }

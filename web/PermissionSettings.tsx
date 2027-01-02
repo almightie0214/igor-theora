@@ -42,7 +42,7 @@ function DeskLink({desk, changed}: {desk: Desk; changed: (desk: Desk) => void}) 
 }
 
 /** What a rule about MCP does not reach. */
-const onlyModels = () => <p className="s-note">{say('MCP 규칙은 모델이 부르는 도구에만 듣습니다. 화면에 보이는 PR도 끄려면 MCP에서 GitHub 서버를 끄세요.')}</p>
+const onlyModels = () => <p className="s-note">{say('MCP 규칙은 모델이 부르는 도구에만 듣습니다. 화면에서 PR과 Actions 조회도 끄려면 MCP에서 GitHub 서버를 끄세요.')}</p>
 
 function AddRule({projects, apps, close, saved}: {projects: Project[]; /** Programs can be worked here. */ apps: boolean; close: () => void; saved: () => void}) {
   const [draft, setDraft] = useState({action:'read', target:'', effect:'ask', project:''})

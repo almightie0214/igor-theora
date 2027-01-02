@@ -90,6 +90,7 @@ const table = {
   time: {name: say('걸린 시간'), group: 'panel', icon: 'record', view: true},
   browser: {name: say('브라우저'), group: 'panel', key: 'Alt+7', icon: 'globe', view: true, terminal: true},
   pr: {name: 'PR', group: 'panel', icon: 'pr', view: true},
+  github: {name: 'GitHub', group: 'panel', icon: 'pr', view: true},
   question: {name: say('곁질문'), group: 'panel', key: 'Alt+Q', icon: 'ask', terminal: true},
   findText: {name: say('전체 글 찾기'), group: 'panel', key: 'Ctrl+Shift+F', icon: 'search'},
   findChange: {name: say('변경에서 찾기'), group: 'panel', key: 'Ctrl+F', icon: 'search', only: '[data-view=changes]'},

@@ -5,7 +5,7 @@ import { say } from './text'
 
 /** A pull request as GitHub had it when the console last read it. */
 export interface PullRequest {
-  number: number; title: string; url: string; state: 'open' | 'draft' | 'merged' | 'closed'; by: string; /** The branch that it goes into. */ base: string
+  number: number; title: string; url: string; state: 'open' | 'draft' | 'merged' | 'closed'; by: string; /** The branch that it comes from. */ branch?: string; /** The branch that it goes into. */ base: string
   commit: string; commits: number; added: number; removed: number; body?: string
   /** How GitHub stands to merging it, in its own words. */ merging?: string
   checks: {name: string; state: 'ok' | 'failed' | 'running'; url?: string; seconds?: number}[]
@@ -14,7 +14,17 @@ export interface PullRequest {
   threads: {path: string; /** Unset for a line that is gone. */ line?: number; url?: string; said: {by: string; text: string}[]}[]
   /** What GitHub does not show, or not all of, with the token there is. */ unseen?: ('checks' | 'reviews')[]
 }
-export interface Failed {why: 'token' | 'access' | 'limit' | 'offline' | 'moved' | 'refused'; until?: string; said?: string; server?: string}
+export interface Failed {why: 'token' | 'access' | 'limit' | 'offline' | 'moved' | 'refused' | 'unavailable'; until?: string; said?: string; server?: string}
+/** A GitHub Actions run that has not ended. */
+export interface WorkflowRun {id: number; name: string; number?: number; /** in_progress, queued, waiting or requested. */ status: string; branch?: string; url?: string}
+/** What the GitHub screen of a repository shows, read by GitHub apart for its open pull requests and its Actions runs. */
+export interface GitHubState {
+  /** Where it is, such as almond-lab/demo-kit, unset for one that is at no GitHub. */ repository?: string; /** With the GitHub before it. */ place?: string
+  /** That GitHub, such as github.com, while no server for it is on. */ off?: string
+  pulls?: PullRequest[]; pulls_at?: string; pulls_failed?: Failed
+  runs?: WorkflowRun[]; runs_at?: string; runs_failed?: Failed
+  /** In how many seconds something new is to be expected there. */ again?: number
+}
 export interface PullState {
   /** Where it is, such as almond-lab/demo-kit, unset for one that is at no GitHub. */ repository?: string; /** With the GitHub before it. */ place?: string
   /** That GitHub, such as github.com, while no server for it is on. */ off?: string
@@ -77,11 +87,45 @@ const folderOf = (repo: string) => {
   return folders.get(repo)!
 }
 /** Reads again what is on the screen: something changed that may let the console read it, or not any more. */
-export const rereadPulls = () => { folders.forEach(folder => { if (folder.watched()) void folder.read(recent) }); void marks.read() }
+export const rereadPulls = () => {
+  folders.forEach(folder => { if (folder.watched()) void folder.read(recent) })
+  for (const read of overviews) void read(recent)
+  void marks.read()
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) { folders.forEach(folder => folder.rest()); marks.rest() } else rereadPulls() })
 
 // Seconds that what was read counts as new, and minutes until it shows as old.
 const recent = 60, lasts = 5
+
+/** Only mounted GitHub panels need a new reading when the settings change. The console shares readings by origin. */
+const overviews = new Set<(age: number) => Promise<boolean>>()
+export function useGitHub(repo: string) {
+  const [state, set] = useState<GitHubState>()
+  const read = useCallback(async (age: number) => {
+    try {
+      const got = await request<GitHubState>('/api/projects/github?' + new URLSearchParams({repo, age: String(age)}))
+      set(got)
+      return !got.pulls_failed && !got.runs_failed
+    } catch (e) {
+      const failed: Failed = {why: 'offline', said: errorText(e)}
+      set(before => ({...before, off: undefined, pulls_failed: failed, runs_failed: failed, again: undefined}))
+      return false
+    }
+  }, [repo])
+  useEffect(() => {
+    if (!repo) return
+    overviews.add(read)
+    void read(recent)
+    return () => { overviews.delete(read) }
+  }, [read, repo])
+  useEffect(() => {
+    const again = state?.again
+    if (!again) return
+    const timer = setTimeout(() => { if (!document.hidden) void read(again - 1) }, again * 1000)
+    return () => clearTimeout(timer)
+  }, [read, state])
+  return {state, refresh: () => read(0)}
+}
 
 /** The pull requests of the conversations that have a branch of their own, for the list of them. */
 class Marks {
