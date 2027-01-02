@@ -438,8 +438,8 @@ it('쉬운 설명은 쓰는 대로 카드에 채워지고, 그만 묻기를 누�
   ;(await element('.ask-card button', '파일과 명령은 이 대화에서 그만 묻기')).click()
   await vi.waitFor(() => expect(sent).toEqual(['PUT {"mode":"auto"}', 'answer {"decision":"allow_once"}']))
   // Without the words the command itself stands open, with why.
-  await open(conversation({status: 'asking', pending: {...asked, plain: {ask: '이 명령을 실행해도 될까요?', undo: 'all' as const, failed: '판정할 모델 없음'}}}))
-  const bare = await element('.ask-card', '판정할 모델 없음')
+  await open(conversation({status: 'asking', pending: {...asked, plain: {ask: '이 명령을 실행해도 될까요?', undo: 'all' as const, failed: '허락 판단 모델이 비어 있음'}}}))
+  const bare = await element('.ask-card', '허락 판단 모델이 비어 있음')
   expect((bare.querySelector('.card-call') as HTMLDetailsElement).open).toBe(true)
 })
 

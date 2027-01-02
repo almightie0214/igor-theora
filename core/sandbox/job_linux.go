@@ -85,6 +85,7 @@ func (g processGroup) sample(output uint64) (progress, error) {
 func (p *progress) addProcess(dir string) error {
 	// io needs ptrace read access, which a process loses for a moment while it
 	// execs or drops privileges. rchar and wchar count bytes, not failed calls.
+	// What the kernel reads of a program's own file as it runs is in read_bytes only.
 	data, err := os.ReadFile(filepath.Join(dir, "io"))
 	if errors.Is(err, fs.ErrPermission) {
 		return nil
@@ -94,7 +95,7 @@ func (p *progress) addProcess(dir string) error {
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		key, val, _ := strings.Cut(line, ": ")
-		if key == "rchar" || key == "wchar" {
+		if key == "rchar" || key == "wchar" || key == "read_bytes" {
 			n, err := strconv.ParseUint(val, 10, 64)
 			if err != nil {
 				return err

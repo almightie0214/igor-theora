@@ -184,7 +184,7 @@ func (p Part) way(tx *sql.Tx, id string, answer int64, cut bool) (way, error) {
 	}
 	w := way{unsaved: []int{}}
 	for _, e := range all {
-		if e.Kind == "status" || e.Kind == "todo" || e.Kind == "turn" && forked[e.Role] != nil {
+		if e.taken() {
 			there, err := p.move(tx, id, &e)
 			if err != nil {
 				return w, err
@@ -246,6 +246,27 @@ func (w *way) read(e Event) error {
 		w.unsaved = append(w.unsaved, cmp.Or(w.turn, w.word))
 	}
 	return nil
+}
+
+// taken tells whether a fork has the row too. What another model did with work that was handed to it stays with its record in
+// the other conversation. The call that handed it over tells what came of it.
+func (e Event) taken() bool {
+	if e.Kind != "turn" {
+		return e.Kind == "status" || e.Kind == "todo"
+	}
+	var step struct {
+		Kind string
+		Work int
+	}
+	handed := e.Role == "tool" && json.Unmarshal(e.Data, &step) == nil && step.Work != 0 && step.Kind != "delegate"
+	return forked[e.Role] != nil && !handed
+}
+
+// LastWork is the highest number of work that the rows of a conversation tell of, 0 for none.
+func (s *Store) LastWork(id string) (n int, err error) {
+	err = s.db.QueryRow(`SELECT coalesce(max(data->>'work'),0) FROM (SELECT data FROM events WHERE conversation_id=?1 AND role='tool'
+ UNION ALL SELECT data FROM rewound WHERE conversation_id=?1 AND role='tool')`, id).Scan(&n)
+	return n, err
 }
 
 // forked are the rows of a turn that a fork shows too, and what in them says where the transcript has something.

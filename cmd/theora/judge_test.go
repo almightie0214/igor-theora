@@ -256,10 +256,10 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 	j.scriptJev(http.StatusInternalServerError, http.StatusOK)
 	j.check("Lookup retry", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-latest")
 	j.scriptJev(http.StatusInternalServerError, http.StatusInternalServerError)
-	j.check("Lookup all unavailable", "unavailable", []string{"판정 실패: typesafe HTTP 500 · openai HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
+	j.check("Lookup all unavailable", "unavailable", []string{"허락 판단 실패: typesafe HTTP 500 · openai HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
 	j.setTargets(modelTarget("openai", "classifier"))
-	j.check("Lookup with text only", "text", []string{"판정 도구 호출 없음"}, "classifier")
-	j.check("Lookup with bad score", "bad score", []string{"판정 응답 형식 오류"}, "classifier")
+	j.check("Lookup with text only", "text", []string{"허락 판단 도구 호출 없음"}, "classifier")
+	j.check("Lookup with bad score", "bad score", []string{"허락 판단 응답 형식 오류"}, "classifier")
 }
 
 func TestSRTGoogleDecision(t *testing.T) {
@@ -303,22 +303,34 @@ func TestSRTGoogleDecision(t *testing.T) {
 	}
 }
 
-// Behavior F6: the model a person talks with judges until they sign in to a judge-only provider or name a model that has an
-// account. Changing the judge order applies to the next call in this conversation and both providers report usage.
+// Behavior F6: Theora writes the quick model of a company into the list of those that judge, behind a provider that only judges.
+// No model outside the list does. Changing the order applies to the next call in this conversation and both providers report
+// usage.
 func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	t.Parallel()
 	j := newJudgeConsole(t)
-	var unset struct{ Roles config.Roles }
-	j.get("/api/settings/roles", &unset)
-	if got := unset.Roles.Judge; len(got) != 0 {
-		t.Fatalf("judges nobody set = %+v", got)
+	written := func(want ...string) {
+		t.Helper()
+		var settings struct{ Roles config.Roles }
+		j.get("/api/settings/roles", &settings)
+		var got []string
+		for _, target := range settings.Roles.Judge {
+			got = append(got, strings.TrimSpace(target.Model+" "+target.Effort))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("judges that Theora wrote = %q, want %q", got, want)
+		}
 	}
-	j.check("Lookup with nothing set", "", []string{"0.12, chat"}, "chat")
+	written("chat low")
+	j.check("Lookup with what Theora wrote", "", []string{"0.12, chat"}, "chat")
 	j.setTargets(config.Target{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "low"})
-	j.check("Lookup with a judge without an account", "", []string{"0.12, chat"}, "chat")
+	j.check("Lookup with a judge without an account", "", []string{"anthropic 계정 인증 필요"})
 	j.setTargets([]config.Target{}...)
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
+	j.check("Lookup with none to judge", "", []string{"허락 판단 모델이 비어 있음"})
+	j.call("PUT", "/api/settings/roles", wire{"roles": wire{"judge": nil}}, 200)
+	written("jev-preview", "chat low")
 	j.scriptJev(http.StatusUnauthorized, http.StatusOK)
 	j.check("Lookup with a Jev key", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
 	j.setTargets(modelTarget("openai", "classifier"), jevTarget)

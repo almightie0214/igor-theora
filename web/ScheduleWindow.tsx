@@ -59,7 +59,7 @@ export function ScheduleWindow({of, repo, projects, close, saved}: {of?: Schedul
   }
   const clock = <input type="time" value={every.clock} required aria-label={say('시각')} onChange={e => { if (e.target.value) set({clock: e.target.value}) }}/>
   const off = busy || !task && (!folder || !model) || !!wrong
-  return <Dialog isOpen width={520} className="mdlg schedule-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="32.5rem" className="mdlg schedule-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb">{task ? <><p>{say('Task 예약입니다. 명세를 바꾸려면 대화에서 새로 만들어 달라고 하고 이것은 지우세요.')}</p><Specified spec={of!.spec!}/></> : <><label className="s-field">{say('보낼 말')}<textarea ref={box} data-autofocus value={body} placeholder={say('차례마다 새 대화에 보낼 말')} onChange={e => setBody(e.target.value)}/></label>
       {!of && <div className="ideas">{ideas.map(idea => <button type="button" key={idea} onClick={() => setBody(idea)}>{idea}</button>)}</div>}

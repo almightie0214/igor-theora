@@ -28,6 +28,7 @@ import (
 type consoleAPI struct {
 	voiceEngine            *speech.Engine
 	voiceEngineMu          sync.Mutex
+	speaker                *speech.Speaker
 	loginMu                sync.Mutex
 	login                  *accountLogin
 	inApp                  bool
@@ -54,9 +55,10 @@ type consoleAPI struct {
 	packSlots              chan struct{}
 	portErr                error
 	rolesMu                sync.Mutex
-	bindMu                 sync.Mutex  // the models of conversations are bound by one at a time
-	rolesUnread            atomic.Bool // theora.json could not be read when the models were last bound
-	consoleSettingsMu      sync.Mutex  // also from reading how long archives are kept until one is deleted
+	bindMu                 sync.Mutex            // the models of conversations are bound by one at a time
+	rolesUnread            atomic.Bool           // theora.json could not be read when the models were last bound
+	unsettled              atomic.Pointer[error] // why the lists that Theora writes could not be saved then
+	consoleSettingsMu      sync.Mutex            // also from reading how long archives are kept until one is deleted
 	wg                     sync.WaitGroup
 	catalogMu              sync.Mutex
 	catalogJobs            map[string]*catalogJob
@@ -221,12 +223,8 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		return nil, "", nil, err
 	}
-	api.voiceEngine, err = speech.NewEngine(ctx, home, transport, api.settingsChanged)
-	if err != nil {
-		cancel()
-		api.conversations.Close()
-		return nil, "", nil, err
-	}
+	api.voiceEngine = speech.NewEngine(ctx, home, transport, api.settingsChanged)
+	api.speaker = speech.NewSpeaker(ctx, home, executable, transport, api.settingsChanged)
 	api.retaining, api.unarchived = make(map[string]*itemLock), map[string]error{}
 	api.packing, api.unpacked, api.packSlots = map[string]*packing{}, map[string]error{}, packSlots()
 	api.catalogJobs = make(map[string]*catalogJob)
@@ -239,7 +237,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		api.catalogMu.Lock()
 		cancel()
 		api.catalogMu.Unlock()
-		if err := api.voiceEngine.Close(); err != nil {
+		if err := errors.Join(api.voiceEngine.Close(), api.speaker.Close()); err != nil {
 			api.output.failureNotice(err)
 		}
 		api.stopLogin()

@@ -117,7 +117,7 @@ func (c Checker) ReadOnly(ctx context.Context, action Action) Ruling {
 	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score := r.Scores["read_only"]; score < scoreThreshold(th.ReadOnly) {
-		r.Effect, r.Reason = "ask", with(lang.Errorf("읽기 전용으로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "ask", with(lang.Errorf("읽기 전용으로 판단되지 않음 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	r.Effect = "allow"
@@ -143,11 +143,11 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
 	}
 	risk := scoreThreshold(th.Risk)
 	if score := r.Scores["critical"]; score >= risk {
-		r.Effect, r.Reason = "ask", with(lang.Errorf("치명적인 작업으로 판정됨 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "ask", with(lang.Errorf("치명적인 작업으로 판단됨 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	if score := r.Scores["refused"]; score >= risk {
-		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 하지 말라고 한 일로 판정됨 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 하지 말라고 한 일로 판단됨 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	var risks lang.List
@@ -166,6 +166,6 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) Ruling {
 		r.Effect = "allow"
 		return r
 	}
-	r.Effect, r.Reason = "deny", with(lang.Errorf("%w · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
+	r.Effect, r.Reason = "deny", with(lang.Errorf("%w · 사람이 이 행동을 시킨 것으로 판단되지 않음 (%.2f, %s)", risks, asked, target.Model), detail)
 	return r
 }

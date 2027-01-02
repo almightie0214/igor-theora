@@ -76,7 +76,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		reporting.optional = []string{"dispositions"}
 		builtins = append(workspaceTools(), reporting)
 		builtins[0].optional = append(builtins[0].optional, "verify")
-		builtins[0].description += lang.Say(" Set verify=true for reproducible checks to share command, directory and exit with later pieces and the reviewer. Omit for secrets.")
+		builtins[0].description += lang.Say(" Set verify=true for reproducible checks to share command, directory and exit with later pieces and the review model. Omit for secrets.")
 	case "reviewer":
 		builtins = reviewerTools(false)
 	case "reader":
@@ -168,7 +168,7 @@ func (s *conversation) permitTools(ctx context.Context, calls []codex.Item) ([]T
 		return refused, ctx.Err()
 	}
 	if s.Permit == nil {
-		return []ToolResult{{Failed: true, Text: "error: " + lang.Say("대화 권한 판정이 설정되지 않음")}}, nil
+		return []ToolResult{{Failed: true, Text: "error: " + lang.Say("허락 판단이 설정되지 않음")}}, nil
 	}
 	// MCP checks the arguments delivered to the server after extracting the reader question.
 	if strings.HasPrefix(calls[0].Name, "mcp__") {

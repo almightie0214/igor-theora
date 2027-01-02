@@ -63,7 +63,7 @@ func (l *live) working(calls []codex.Item) {
 		now.tool, now.calls, now.Kind = call.Name, len(calls), stepKind(call.Name)
 		if len(calls) == 1 {
 			switch call.Name {
-			case "read", "edit", "write", "search", "web_search", "web_read":
+			case "read", "edit", "write", "search", "web_search", "web_read", delegateTool:
 				now.target = stepTarget(now.Kind, call)
 			}
 		}
@@ -145,6 +145,7 @@ var toolActions = map[string]func() string{
 	computerTool:    func() string { return lang.Say("PC의 앱 쓰는 중") },
 	"web_search":    func() string { return lang.Say("웹 검색 중") },
 	"web_read":      func() string { return lang.Say("웹 페이지 읽는 중") },
+	delegateTool:    func() string { return lang.Say("작업 모델이 일하는 중") },
 	"recall":        func() string { return lang.Say("대화 기록 찾는 중") },
 	"past":          func() string { return lang.Say("지난 대화 찾는 중") },
 	"task_add":      func() string { return lang.Say("Task 등록 중") },

@@ -1,5 +1,5 @@
 /* handle · order · priority · name and provider · effort · context size · delete, the same columns in every row */
-.model-row { display:grid; grid-template-columns:20px 14px 28px minmax(0,1fr) 72px 48px 28px; gap:4px }
+.set-pane .model-row { display:grid; grid-template-columns:20px .875rem 28px minmax(0,1fr) 4.5rem 3rem 28px; gap:4px }
 .model-order { text-align:right }
 .model-pick {
   display:inline-flex; flex-wrap:wrap; align-items:center; gap:0 6px; min-width:0; min-height:28px; padding:0 6px; text-align:left;
@@ -28,15 +28,15 @@
 }
 .um-pick:hover, .um-pick[aria-expanded=true] { background:var(--hover) }
 .um-count { flex:none; font-variant-numeric:tabular-nums }
-.um-pop { width:min(620px, calc(100vw - 32px)); display:flex; flex-direction:column; max-height:min(400px, calc(100dvh - 180px)) }
-.role-models { width:min(460px, calc(100vw - 32px)) }
+.um-pop { width:min(38.75rem, calc(100vw - 32px)); display:flex; flex-direction:column; max-height:min(25rem, calc(100dvh - 180px)) }
+.role-models { width:min(28.75rem, calc(100vw - 32px)) }
 /* Where a name and how it is reached do not fit beside each other, the latter stands below. */
 .role-models .pick-row { flex-wrap:wrap }
-.role-models .pick-list { max-height:min(360px, calc(100dvh - 180px)) }
+.role-models .pick-list { max-height:min(22.5rem, calc(100dvh - 180px)) }
 .um-search { display:flex; align-items:center; gap:6px; padding:6px 10px; border-bottom:1px solid var(--line) }
 .um-search input { flex:1; min-width:0; height:28px; border:0; background:none; outline:none }
 .um-failure { padding:4px 12px 0 }
-.um-list { display:grid; grid-template-columns:20px minmax(0,1fr) 56px minmax(84px,max-content); column-gap:8px; overflow:auto; padding:4px 12px }
+.um-list { display:grid; grid-template-columns:20px minmax(0,1fr) 3.5rem minmax(5.25rem,max-content); column-gap:8px; overflow:auto; padding:4px 12px }
 .um-list h5 { grid-column:1/-1; margin:2px -8px 0 0; display:flex; align-items:center }
 .um-group {
   display:flex; align-items:center; gap:6px; width:100%; padding:0 8px; border:0; border-radius:6px; background:none;
@@ -49,7 +49,7 @@
 .um-empty { grid-column:1/-1; padding:12px 4px }
 .um-older {
   grid-column:1/-1; display:flex; align-items:center; gap:6px; min-height:28px; margin:0 -8px; padding:0 8px; border:0; border-radius:6px;
-  background:none; color:var(--muted); font-size:12px; text-align:left; cursor:pointer
+  background:none; color:var(--muted); font-size:.75rem; text-align:left; cursor:pointer
 }
 .um-older:hover { background:var(--hover) }
 .um-older svg { transition:transform 120ms }
@@ -70,12 +70,27 @@
 input.s-quiet.model-effort { border:0; background:none; height:28px; padding:0 6px; border-radius:6px; width:auto }
 input.s-quiet.model-effort:hover, input.s-quiet.model-effort:focus { background:var(--hover); outline:none }
 @container settings-pane (width < 480px) {
-  .um-list { grid-template-columns:20px minmax(0,1fr) 44px minmax(82px,max-content); column-gap:6px }
+  .um-list { grid-template-columns:20px minmax(0,1fr) 2.75rem minmax(5.125rem,max-content); column-gap:6px }
 }
 @container settings-pane (width < 640px) {
-  .model-row { grid-template-columns:20px 0 28px minmax(0,1fr) 60px 40px 28px; gap:2px }
+  .set-pane .model-row { grid-template-columns:20px 0 28px minmax(0,1fr) 3.75rem 2.5rem 28px; gap:2px }
   .model-row :is(.s-quiet, input.s-quiet.model-effort), .model-window { padding:0 2px }
   .model-pick { padding:0 2px }
   .model-pick span { display:none }
-  .model-order { visibility:hidden }
+  .model-row .model-order { visibility:hidden }
+}
+/* Under a finger the handle and the trash can stand at the ends of the line, as those of the accounts do, and the names at
+   the same place where no model of the list can go first. The buttons of a role have a line of their own, which needs no
+   room for the one that closes the window. */
+@media (pointer:coarse), (max-width:759.98px) {
+  .model-row > .s-grip { margin-left:-19px }
+  .model-row > .ib[aria-pressed] { margin-left:-8px }
+  @container settings-pane (width < 640px) {
+    .set-pane .model-group > div:not(:has([aria-pressed])) > .model-row { grid-template-columns:14px 0 0 minmax(0,1fr) 3.75rem 2.5rem 28px }
+  }
+}
+@media (max-width:759.98px) {
+  /* What the role does takes the lines under its name, from where the rest of the page begins. */
+  .model-settings .s-inner > .s-head > small { flex-basis:100%; margin-right:-36px; padding-left:12px }
+  .model-settings .s-inner > .s-head > .s-end { flex-basis:100%; justify-content:flex-end; margin-right:-36px }
 }

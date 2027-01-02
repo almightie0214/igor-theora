@@ -4,7 +4,7 @@ import { Icon, IconButton } from './icons'
 import { say } from './text'
 
 /** A choice that would push the page if it opened in place floats over it instead. The head stays while the rest scrolls. */
-export function Modal({title, width = 520, close, children}: {title: string; width?: number; close: () => void; children: ReactNode}) {
+export function Modal({title, width = '32.5rem', close, children}: {title: string; width?: string; close: () => void; children: ReactNode}) {
   return <Dialog isOpen width={width} aria-label={title} onOpenChange={open => {if (!open) close()}}>
     <div className="modal-head"><h3>{title}</h3><IconButton name="close" label={say('닫기')} onClick={close}/></div>
     <div className="modal-body">{children}</div>
@@ -27,7 +27,7 @@ export function SureButton({label, name, sure, className = 'btn', run}: {label: 
 export function ConfirmAction({title,description,action,label = action === 'stop' ? say('멈춤') : say('지우기'),close,confirm}: {
   title:string; description:ReactNode; action:'stop'|'delete'|'pr'; label?:string; close:()=>void; confirm:()=>void
 }) {
-  return <Dialog isOpen className="s-dialog stop-dialog" width={420} role="alertdialog" aria-label={title}
+  return <Dialog isOpen className="s-dialog stop-dialog" width="26.25rem" role="alertdialog" aria-label={title}
     onOpenChange={open => {if (!open) close()}}
     onKeyDownCapture={event => {
       if (event.key === 'Enter') {event.preventDefault(); event.stopPropagation(); close()}

@@ -41,7 +41,7 @@ func Check(root string, paths []string) Result {
 	result := Result{
 		Files:          metrics.Files,
 		MetricFindings: metrics.Findings,
-		Failures:       slices.Concat(failures, formatFailures(parsed), textFailures(parsed, texts)),
+		Failures:       slices.Concat(failures, formatFailures(parsed), textFailures(parsed, texts), styleFailures(texts)),
 	}
 	if discoveryErr != nil {
 		result.OperationalFailures = append(result.OperationalFailures, discoveryFailure(discoveryErr))

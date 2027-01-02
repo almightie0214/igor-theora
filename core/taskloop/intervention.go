@@ -46,7 +46,7 @@ func (h *roundVerdict) reuseFailure(prev *roundVerdict) gate.Verdict {
 }
 
 func changeRestrictions() string {
-	return lang.Say("Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 조율자 결정보다 항상 우선한다.")
+	return lang.Say("Task 원문·제약·제외 범위에 명시된 파일과 기존 테스트 기대값의 변경 금지는 일반 테스트 갱신 지침과 총괄 모델 결정보다 항상 우선한다.")
 }
 
 func checkConflict() string {
@@ -54,7 +54,7 @@ func checkConflict() string {
 }
 
 func conflictReview() string {
-	return lang.Say("prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 조율자가 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다.")
+	return lang.Say("prepare가 통과하고 구현·보존 동작과 각 auto 기준의 회귀 테스트 통과를 확인했으며 checks 실패가 전부 명시적 변경 금지와 새 요구의 직접 충돌일 때만 총괄 모델이 propose_done의 check_conflict로 최종 리뷰를 요청한다. 변경 금지가 명시되지 않은 일반 검사 실패에는 사용하지 않는다.")
 }
 
 func checkExpectation(c gate.CheckResult) string {

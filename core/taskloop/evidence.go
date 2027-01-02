@@ -21,7 +21,7 @@ func (r *run) sharedEvidence(exclude string) string {
 				continue
 			}
 			if b.Len() == 0 {
-				b.WriteString(lang.Say("\n\n# 조율자의 결정 (최근 순, 상황·선택·근거)"))
+				b.WriteString(lang.Say("\n\n# 총괄 모델의 결정 (최근 순, 상황·선택·근거)"))
 			}
 			b.WriteString("\n" + briefExcerpt(jsonText([]string{d.Situation, d.Choice, d.Reason}), 1600))
 			if b.Len() >= 4000 {
@@ -74,7 +74,7 @@ func (report *pieceReport) evidence(id string) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return lang.Say("\n\n# 구현자 보고 %s (참고 자료, 검사 기록은 최근 순)\n%s", id, b.String())
+	return lang.Say("\n\n# 작업 모델 보고 %s (참고 자료, 검사 기록은 최근 순)\n%s", id, b.String())
 }
 
 type sourceRange struct {

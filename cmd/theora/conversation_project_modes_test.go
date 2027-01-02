@@ -31,6 +31,7 @@ func TestConversationModeStaysInItsProject(t *testing.T) {
 		return testdir.Text("Ready."), nil
 	})
 	c := startConsole(t, home, profile, model)
+	c.alone()
 	events := c.events(t.Context(), "")
 	defaults := func(project, want string, target *config.Target) {
 		t.Helper()
@@ -85,7 +86,7 @@ func TestConversationModeStaysInItsProject(t *testing.T) {
 		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: other.Provider, Model: other.Model}}, "used": used}, 200)
 	}
 	toggle(false)
-	defaults(otherRepo, "auto", &config.Target{Provider: "openai", Model: "chat", Effort: "medium"}) // that of the first company
+	defaults(otherRepo, "auto", &config.Target{Provider: "openai", Model: "chat", Effort: "medium"}) // the first that leads
 	checkUnavailableChat(t, c, last, otherRepo, other)
 	toggle(true)
 	defaults(otherRepo, "auto", &other)

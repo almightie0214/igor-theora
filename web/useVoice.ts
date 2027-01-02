@@ -9,8 +9,9 @@ import type { Attention } from './attention'
 import type { View } from './conversation'
 import { spokenSummary } from './voiceSpeech'
 import { voiceAnswer } from './voiceAnswer'
+import { deviceVoice, type Speaker } from './speaker'
 
-export interface VoiceSettings {configured: boolean; wake_word: string; silence_ms: number; speak_reply: boolean; announce_alert: boolean}
+export interface VoiceSettings {configured: boolean; wake_word: string; silence_ms: number; speak_reply: boolean; announce_alert: boolean; /** This PC reads and not the device. */ own: boolean}
 export interface VoiceContext {conversation: string; project: string; model?: Target | null; mode?: string; planning?: boolean; version: number; settingsVersion: number; refresh: () => void; navigate: (path: string) => void; attention: Record<string, Attention>}
 type Phase = 'starting' | 'standby' | 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'confirm'
 export const voicePhases: Record<Phase, string> = {starting: say('음성 엔진 시작 중…'), standby: say('호출어 대기'), idle: say('대기'), listening: say('듣는 중'), transcribing: say('변환 중'), thinking: say('생각 중'), speaking: say('말하는 중'), confirm: say('확인 대기')}
@@ -74,11 +75,10 @@ export function useVoice(context: VoiceContext) {
   function stopSpeech() { speech.current.cancel(); rest() }
   async function speak(text: string) {
     if (state.current.data?.speak_reply === false) {rest(); return}
-    if (!window.speechSynthesis) {setError(say('이 브라우저는 소리 내어 읽기를 지원하지 않습니다.')); rest(); return}
     move('speaking')
-    const failed = await speech.current.speak(text, language)
+    const failed = await speech.current.speak(text, language, {own: state.current.data?.own, instead: error => setError(say('기기 음성으로 읽습니다. {error}', {error}))})
     if (!alive.current) return
-    if (failed) setError(failed === 'not-allowed' ? say('브라우저가 소리를 막아 읽지 못했습니다. 화면을 한 번 누르면 다음부터 읽습니다.') : say('소리 내어 읽지 못했습니다: {error}', {error: failed}))
+    if (failed) setError(failed)
     if (state.current.phase === 'speaking') rest()
   }
   function pause() {
@@ -89,7 +89,7 @@ export function useVoice(context: VoiceContext) {
     operation.current?.abort(); operation.current = undefined
     captureRead.current?.abort(); captured.current = undefined
     mic.current?.close(); mic.current = undefined
-    speech.current.cancel()
+    speech.current.close()
     void waking.current?.release().catch(() => {}); waking.current = undefined
     rest()
     void refresh()
@@ -107,6 +107,8 @@ export function useVoice(context: VoiceContext) {
     mic.current = capture
     const ready = new AbortController(); operation.current = ready
     move('starting')
+    // Its model takes a moment to read. What keeps it from that shows once there is something to say.
+    if (state.current.data.own && state.current.data.speak_reply) void request('/api/voice/speaker/start', {}).catch(() => {})
     try {
       await request('/api/voice/ready', {}, ready.signal)
       if (ready.signal.aborted || !state.current.active || !alive.current) return
@@ -252,7 +254,7 @@ export function useVoice(context: VoiceContext) {
     return () => {
       alive.current = false; state.current.active = false
       document.removeEventListener('visibilitychange', visibility)
-      operation.current?.abort(); captureRead.current?.abort(); mic.current?.close(); speech.current.cancel(); clearTimeout(callLimit.current)
+      operation.current?.abort(); captureRead.current?.abort(); mic.current?.close(); speech.current.close(); clearTimeout(callLimit.current)
       void waking.current?.release().catch(() => {})
     }
   }, [])
@@ -289,8 +291,8 @@ export function useVoice(context: VoiceContext) {
 }
 
 async function readSettings(): Promise<VoiceSettings> {
-  const [{voice = {}}, engine] = await Promise.all([request<{voice?: import('./preferences').VoiceSettings}>('/api/settings/console'), request<{mode: string}>('/api/voice/engine')])
-  return {configured:engine.mode === 'managed' || engine.mode === 'custom' && !!voice.url?.trim(),wake_word:voice.wake_word || say('테오라'),silence_ms:voice.silence_ms || 1400,speak_reply:voice.speak_reply !== false,announce_alert:voice.announce_alert === true}
+  const [{voice = {}}, engine, speaker] = await Promise.all([request<{voice?: import('./preferences').VoiceSettings}>('/api/settings/console'), request<{mode: string}>('/api/voice/engine'), request<Speaker>('/api/voice/speaker')])
+  return {own:speaker.installed && speaker.voice !== deviceVoice,configured:engine.mode === 'managed' || engine.mode === 'custom' && !!voice.url?.trim(),wake_word:voice.wake_word || say('테오라'),silence_ms:voice.silence_ms || 1400,speak_reply:voice.speak_reply !== false,announce_alert:voice.announce_alert === true}
 }
 function latestReply(view: View) {return Math.max(0,...view.items.filter(it => it.kind === 'assistant').map(it => it.id))}
 

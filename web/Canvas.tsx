@@ -9,6 +9,7 @@ import { Pin, usePinning } from './Pin'
 import { itemOf } from './route'
 import { SaveToProject } from './SaveCanvas'
 import { toastFailure } from './Toast'
+import { boundsIn, type Bounds } from './useBeside'
 import { useBoard, type Hold } from './useBoard'
 import { useRead } from './useRead'
 import { Loading } from './Loading'
@@ -46,7 +47,7 @@ export function Canvas({conversation, version, frame, put, add}: {
   const laid = useMemo(() => arrange(kept.map(f => ({name: f.name, x: f.x, y: f.y, ...sizeOf(f, sizes[f.name])}))), [kept, sizes])
   // look is the frame to show; n counts how often it was asked for.
   const [selected, setSelected] = useState(frame), [look, setLook] = useState({name: frame, n: 0})
-  const [comment, setComment] = useState<{name: string; top: number; left: number}>()
+  const [comment, setComment] = useState<{name: string; at: Bounds}>()
   const [saving, setSaving] = useState(false), [pinning, setPinning] = usePinning()
   useEffect(() => { setSelected(frame); setLook(({n}) => ({name: frame, n: n + 1})) }, [frame, put])
   const keptOf = (name: string) => kept.find(f => f.name === name)!
@@ -66,13 +67,9 @@ export function Canvas({conversation, version, frame, put, add}: {
     setMoved(places)
     request(path, {places}, undefined, 'PUT').catch(e => { setMoved({}); toastFailure(e) })
   }
-  function openComment(name: string, button: HTMLElement) {
-    const b = box.current!.getBoundingClientRect(), r = button.closest('.cframe')!.getBoundingClientRect()
-    setComment({name, left: Math.max(8, Math.min(r.right - b.left - 280, b.width - 288)), top: Math.max(8, Math.min(r.top - b.top + 8, b.height - 120))})
-  }
   const about = (name: string, text: string) => ({canvas: name, path: '', line: 0, range: '', quote: '', text})
   const actions = (f: Frame) => <>
-    {f.name === selected && <button className="ib cplus" title={say('이 화면에 댓글')} aria-label={say('{name}에 댓글', {name: f.name})} onClick={e => openComment(f.name, e.currentTarget)}><Icon name="comment"/></button>}
+    {f.name === selected && <button className="ib cplus" title={say('이 화면에 댓글')} aria-label={say('{name}에 댓글', {name: f.name})} onClick={e => setComment({name: f.name, at: boundsIn(box.current!, e.currentTarget.getBoundingClientRect())})}><Icon name="comment"/></button>}
     {!f.error && !!(f.w || f.h) && <IconButton name="fit" label={say('내용 크기에 맞추기')} onClick={() => { place(laid, f.name, () => ({})); setLook(({n}) => ({name: f.name, n: n + 1})) }}/>}</>
   return <>
     <div className="fbar">{!!kept.length && <IconButton name="point" label={pinning ? say('짚기 끄기') : say('짚어서 댓글')} aria-pressed={pinning} onClick={() => { setComment(undefined); setPinning(!pinning) }}/>}
@@ -91,7 +88,7 @@ export function Canvas({conversation, version, frame, put, add}: {
         <div className="zoombar"><IconButton name="minus" label={say('축소')} onClick={() => board.zoom(.8)}/>
           <button className="qbtn" title={say('100%로')} aria-label={say('100%로')} onClick={() => board.zoom()}>{Math.round(k * 100)}%</button>
           <IconButton name="plus" label={say('확대')} onClick={() => board.zoom(1.25)}/><IconButton name="fit" label={say('전체 보기')} onClick={board.all}/></div>
-        {comment && <CommentBubble key={comment.name} style={{top: comment.top, left: comment.left}} label={say('캔버스 {name} 댓글', {name: comment.name})} where={say('캔버스 {name}', {name: comment.name})}
+        {comment && <CommentBubble key={comment.name} at={comment.at} label={say('캔버스 {name} 댓글', {name: comment.name})} where={say('캔버스 {name}', {name: comment.name})}
           save={text => { add(about(comment.name, text)); setComment(undefined) }} close={() => setComment(undefined)}/>}
       </div>}
     </div>

@@ -90,7 +90,7 @@ export function UsedModels({list, providers, refresh}: {list?: {data?: UsedModel
     try {await request(path + '/refresh', {})} catch (e) {setRefreshError(errorText(e))} finally {setRefreshing(false); refresh()}
   }
   return <section className="s-group"><div className="s-head"><h2>{say('고를 수 있는 모델')}</h2></div>
-    <Setting of="used" note={say('대화와 역할이 고를 수 있는 모델. 새 버전이 나오면 이전 버전은 저절로 꺼집니다')}><span className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
+    <Setting of="used" note={say('대화와 역할이 고를 수 있는 모델. 새 버전이 나오면, 역할이 쓰지 않는 이전 버전은 꺼집니다')}><span className="s-end">{data && <Picker data={data} name={name} refresh={refresh}/>}<IconButton name="refresh" label={say('모델 목록 다시 조회')} disabled={refreshing}
       onClick={() => void lookUp()}/></span></Setting>
     {list?.error && <p className="model-error" role="alert">{list.error}</p>}
     {refreshError && <p className="model-error" role="alert">{refreshError}</p>}
@@ -168,7 +168,7 @@ function Picker({data, name, refresh}: {data: UsedModelList; name: (id: string) 
   function row(e: CompanyModel, mixed: boolean) {
     const users = roles(e), m = e.model
     return <label key={entryKey(e)} className={'um-item' + (fixed(e) ? ' fixed' : '')}
-      title={users ? say('{users}가 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
+      title={users ? say('{users}이 씀 · 역할에서 빼야 끌 수 있음', {users}) : undefined}>
       <input type="checkbox" checked={used(e)} disabled={fixed(e) || saving(e)} onChange={ev => void save(e.same, ev.target.checked)}/>
       <span title={m.model}><Marked text={modelLabel(m.model)} query={needle}/>
         {mixed && waysTo(e.same).map(way => <span className="tag" key={way}>{way}</span>)}{users && <span className="tag used">{users}</span>}</span>

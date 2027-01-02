@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -81,6 +80,7 @@ type Engine struct {
 	// Set only by SetProviders, under mu.
 	chatModels              func(config.ChatTarget) (session.Provider, error) // binds a conversation's chosen model
 	readerModel, judgeModel session.Provider
+	delegate                Delegate
 	checker                 judge.Checker
 	providerErr             error
 	ctx                     context.Context
@@ -191,12 +191,14 @@ type live struct {
 	mcp  mcpServers
 	// leftOut is what the person kept out of the conversation, set before the session opens its servers.
 	leftOut store.LeftOut
+	// handovers are the works given to the other model that have a session, by number. Only the assistant's own calls touch it.
+	handovers map[int]*handover
 }
 
-func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, checker judge.Checker, err error) {
+func (e *Engine) SetProviders(chat func(config.ChatTarget) (session.Provider, error), reader, design session.Provider, delegate Delegate, checker judge.Checker, err error) {
 	e.mu.Lock()
 	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
-	e.checker = checker
+	e.delegate, e.checker = delegate, checker
 	e.mu.Unlock()
 	if err := e.reschedule(); err != nil { // Until now nothing could go by itself.
 		e.Report(lang.Errorf("예약을 읽지 못함"), err)
@@ -209,17 +211,6 @@ func (e *Engine) judge() session.Provider {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.judgeModel
-}
-
-func (l *live) assistantContract() string {
-	advice := sandbox.ShellAdvice()
-	if l.currentMode() == "full" {
-		advice = lang.Say("전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다.")
-	}
-	if config.IsPlayground(l.Profile, l.c.Project) {
-		advice += "\n" + playgroundAdvice()
-	}
-	return strings.NewReplacer("{{planMark}}", planMark(), "{{other}}", otherOption(lang.Current()), "{{writeOwn}}", writeOwn(lang.Current()), "{{recommended}}", recommended()).Replace(contract.Text()) + "\n" + advice
 }
 
 func (l *live) beginTurn(s *session.Session) error {
@@ -539,7 +530,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	}
 	l.c.Folder, l.c.Worktree = c.Folder, c.Worktree // It may be in another place than before.
 	spec := session.Session{Role: "assistant", WorkDir: l.c.Folder, Worker: l.Worker, Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
-		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, Hurry: l.hurry, WordsWait: l.wordsHurry, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinishedTodos, CompactAsked: l.compactAsked}
+		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, Hurry: l.hurry, WordsWait: l.wordsHurry, BeginAssistantTurn: l.beginTurn, BeforeTurnEnd: l.unfinished, CompactAsked: l.compactAsked}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
 	}

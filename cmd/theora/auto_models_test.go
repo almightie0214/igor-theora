@@ -7,7 +7,9 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -48,8 +50,8 @@ func serveModelList(w http.ResponseWriter, r *http.Request, added ...string) boo
 
 const newerSol = `{"id":"gpt-6.4-sol","object":"model","created":1801000000,"owned_by":"openai"}`
 
-// autoModels is what Theora has settled by itself: the companies in their order, each with its main model, and the models
-// of the roles that nobody chose any for.
+// autoModels is what Theora settles by itself: the companies in their order, each with its main model, and the lists of the
+// roles. One that Theora does not write has a star.
 func (c *testConsole) autoModels() (companies string, roles map[string]string) {
 	c.t.Helper()
 	var auto struct {
@@ -66,21 +68,28 @@ func (c *testConsole) autoModels() (companies string, roles map[string]string) {
 		}
 		companies += company.Group + ":" + main + " "
 	}
-	var settings struct{ Auto map[string][]config.Target }
+	var settings struct {
+		Roles map[string][]config.Target
+		Auto  []string
+	}
 	c.get("/api/settings/roles", &settings)
 	roles = map[string]string{}
-	for role, targets := range settings.Auto {
+	for role, targets := range settings.Roles {
 		var names []string
 		for _, t := range targets {
 			names = append(names, strings.TrimSuffix(t.Model+" "+t.Effort, " "))
 		}
 		roles[role] = strings.Join(names, ", ")
+		if !slices.Contains(settings.Auto, role) {
+			roles[role] += "*"
+		}
 	}
 	return strings.TrimSpace(companies), roles
 }
 
-// A person connects one service after another and chooses nothing. The roles, the first conversation and what takes over from
-// it have the best model of each, follow the order and the models that the person settles later, and go on to new versions.
+// A person connects one service after another and chooses nothing. Theora writes the best model of each into the lists of the
+// roles, in the order that the person settles later. A new version waits until the person takes it, and a list that they change
+// is theirs.
 func TestModelsChosenForAccounts(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -106,70 +115,147 @@ func TestModelsChosenForAccounts(t *testing.T) {
 		gotCompanies, gotRoles := c.autoModels()
 		var defaults struct{ Model config.Target }
 		c.get("/api/conversations/defaults", &defaults)
-		if gotFirst := defaults.Model.Model + " " + defaults.Model.Effort; gotCompanies != companies || !maps.Equal(gotRoles, roles) || gotFirst != first {
+		if gotFirst := strings.TrimSpace(defaults.Model.Model + " " + defaults.Model.Effort); gotCompanies != companies || !maps.Equal(gotRoles, roles) || gotFirst != first {
 			t.Fatalf("companies %q, want %q\nroles %v, want %v\nfirst conversation %q, want %q", gotCompanies, companies, gotRoles, roles, gotFirst, first)
 		}
 	}
-	all := func(mains, quicks string) map[string]string {
-		return map[string]string{"orchestrator": mains, "implementer": mains, "reviewer": mains, "assistant": mains, "reader": quicks}
+	all := func(mains, quicks, judges string) map[string]string {
+		return map[string]string{"orchestrator": mains, "implementer": mains, "reviewer": mains, "reader": quicks, "judge": judges}
 	}
-	auto := func(change wire, status int) { t.Helper(); c.call("PUT", "/api/settings/auto", change, status) }
+	order := func(status int, companies ...string) {
+		t.Helper()
+		c.call("PUT", "/api/settings/auto", wire{"order": companies}, status)
+	}
+	choose := func(roles wire) { c.call("PUT", "/api/settings/roles", wire{"roles": roles}, 200) }
 
 	add("openai")
-	check("openai:gpt-6.3-astra", all("gpt-6.3-astra high", "gpt-6-luna high"), "gpt-6.3-astra medium")
+	check("openai:gpt-6.3-astra", all("gpt-6.3-astra high", "gpt-6-luna high", "gpt-6-luna low"), "gpt-6.3-astra medium")
 	for _, provider := range []string{"meta", "xai", "anthropic"} {
 		add(provider)
 	}
-	check("openai:gpt-6.3-astra meta:muse-spark-1.3 xai:grok-4.7 anthropic:claude-opus-5-5",
-		all("gpt-6.3-astra high, muse-spark-1.3 high, grok-4.7 high, claude-opus-5-5 high", "gpt-6-luna high, muse-ember-1.1 high, grok-4.7 high, claude-haiku-5-5"), "gpt-6.3-astra medium")
+	check("openai:gpt-6.3-astra meta:muse-spark-1.3 xai:grok-4.7 anthropic:claude-opus-5-5", all("gpt-6.3-astra high, muse-spark-1.3 high, grok-4.7 high, claude-opus-5-5 high",
+		"gpt-6-luna high, muse-ember-1.1 high, grok-4.7 high, claude-haiku-5-5", "gpt-6-luna low, muse-ember-1.1 low, grok-4.7 low, claude-haiku-5-5"), "gpt-6.3-astra medium")
 	checkListedModels(t, c)
 
-	auto(wire{"order": []string{"anthropic", "openai", "xai"}}, 400)
-	auto(wire{"order": []string{"anthropic", "openai", "xai", "xai"}}, 400)
-	auto(wire{"order": []string{"anthropic", "openai", "xai", "meta"}}, 200)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "openai", Model: "gpt-6.2-astra"}}, 400)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "anthropic", Model: "claude-opus-5-5"}}, 400)
-	auto(wire{"group": "openai", "main": config.ModelName{Provider: "openai", Model: "gpt-6.2-sol"}}, 200)
-	mains := "claude-opus-5-5 high, gpt-6.2-sol high, grok-4.7 high, muse-spark-1.3 high"
-	quicks := "claude-haiku-5-5, gpt-6-luna high, grok-4.7 high, muse-ember-1.1 high"
-	check("anthropic:claude-opus-5-5 openai:gpt-6.2-sol xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks), "claude-opus-5-5 medium")
+	order(400, "anthropic", "openai", "xai")
+	order(400, "anthropic", "openai", "xai", "xai")
+	order(200, "anthropic", "openai", "xai", "meta")
+	mains := "claude-opus-5-5 high, gpt-6.3-astra high, grok-4.7 high, muse-spark-1.3 high"
+	quicks, judges := "claude-haiku-5-5, gpt-6-luna high, grok-4.7 high, muse-ember-1.1 high", "claude-haiku-5-5, gpt-6-luna low, grok-4.7 low, muse-ember-1.1 low"
+	check("anthropic:claude-opus-5-5 openai:gpt-6.3-astra xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks, judges), "claude-opus-5-5 medium")
+
+	// v0.7.0 left the lists that nobody chose empty and picked models for them at each use, and let a person choose the family of
+	// the main model of a company. This version writes them once, and v0.7.0 would still find what it wrote.
+	c.stop()
+	settings := filepath.Join(home, "config", "theora.json")
+	earlier := wire{"assistant": []wire{}, "orchestrator": []wire{}, "implementer": []wire{}, "reviewer": []wire{}, "reader": []wire{}, "judge": []wire{}}
+	testdir.WriteJSON(t, settings, wire{"roles": earlier, "auto": wire{"order": []string{"anthropic", "openai", "xai", "meta"}, "main": map[string]string{"openai": "gpt-sol"}}})
+	c = startWithHeldSettings(t, home, profile, server, settings)
+	mains = strings.Replace(mains, "gpt-6.3-astra", "gpt-6.2-sol", 1)
+	check("anthropic:claude-opus-5-5 openai:gpt-6.2-sol xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks, judges), "claude-opus-5-5 medium")
+	var kept struct{ Roles map[string][]config.Target }
+	data, err := os.ReadFile(settings)
+	if err == nil {
+		err = json.Unmarshal(data, &kept)
+	}
+	if err != nil || fixtureJSON(kept.Roles) != fixtureJSON(earlier) {
+		t.Fatalf("what v0.7.0 wrote: %v, %v", kept.Roles, err)
+	}
+
 	newer.Store(true)
 	c.listChatModels()
-	check("anthropic:claude-opus-5-5 openai:gpt-6.4-sol xai:grok-4.7 meta:muse-spark-1.3", all(strings.Replace(mains, "6.2-sol", "6.4-sol", 1), quicks), "claude-opus-5-5 medium")
+	check("anthropic:claude-opus-5-5 openai:gpt-6.4-sol xai:grok-4.7 meta:muse-spark-1.3", all(mains, quicks, judges), "claude-opus-5-5 medium")
+	// A list that the person wrote stays theirs, also once Theora would write the same.
+	choose(wire{"reviewer": []config.Target{{Provider: "anthropic", Model: "claude-opus-5-5", Effort: "high"}, {Provider: "openai", Model: "gpt-6.4-sol", Effort: "high"},
+		{Provider: "xai", Model: "grok-4.7", Effort: "high"}, {Provider: "meta", Model: "muse-spark-1.3", Effort: "high"}}})
+	var offered struct{ Newer []any }
+	c.get("/api/settings/roles", &offered)
+	if got, want := fixtureJSON(offered.Newer), `[{"model":"gpt-6.2-sol","provider":"openai","roles":["orchestrator","implementer"],"to":"gpt-6.4-sol"}]`; got != want {
+		t.Fatalf("new versions: %s, want %s", got, want)
+	}
+	c.call("POST", "/api/settings/roles/newer", config.ModelName{Provider: "openai", Model: "gpt-6.2-sol"}, 200)
+	renewed := all(strings.Replace(mains, "6.2-sol", "6.4-sol", 1), quicks, judges)
+	renewed["reviewer"] += "*"
+	check("anthropic:claude-opus-5-5 openai:gpt-6.4-sol xai:grok-4.7 meta:muse-spark-1.3", renewed, "claude-opus-5-5 medium")
 
-	// What the person chooses for a role stays theirs, and no conversation goes on with another model once they took out all
-	// of them. A company that has no account for a while comes back to its place.
-	c.call("PUT", "/api/settings/roles", wire{"roles": config.Roles{Alone: true, Reviewer: []config.Target{{Provider: "meta", Model: "muse-spark-1.3", Effort: "high"}}}}, 200)
+	// What the person chooses for a role stays theirs, also none at all. A company without an account leaves the other lists.
+	choose(wire{"orchestrator": []wire{}, "reviewer": []config.Target{{Provider: "meta", Model: "muse-spark-1.3", Effort: "high"}}})
 	c.call("DELETE", "/api/accounts/openai", nil, 200)
 	c.call("DELETE", "/api/accounts/xai", nil, 200)
 	c.stop()
 	c = startConsole(t, home, profile, server)
-	own := all("claude-opus-5-5 high, muse-spark-1.3 high", "claude-haiku-5-5, muse-ember-1.1 high")
-	delete(own, "assistant")
-	delete(own, "reviewer")
+	own := all("claude-opus-5-5 high, muse-spark-1.3 high", "claude-haiku-5-5, muse-ember-1.1 high", "claude-haiku-5-5, muse-ember-1.1 low")
+	own["orchestrator"], own["reviewer"] = "*", "muse-spark-1.3 high*"
+	check("anthropic:claude-opus-5-5 meta:muse-spark-1.3", own, "")
+	choose(wire{"orchestrator": nil}) // leaves it to Theora again
+	own["orchestrator"] = own["implementer"]
 	check("anthropic:claude-opus-5-5 meta:muse-spark-1.3", own, "claude-opus-5-5 medium")
+	// One that comes back has its place, and its models once its list was read.
 	c.call("POST", "/api/accounts", map[string]string{"provider": "openai", "key": "again"}, 200)
-	const settled = "anthropic:claude-opus-5-5 openai: meta:muse-spark-1.3"
-	if companies, _ := c.autoModels(); companies != settled {
-		t.Fatalf("a company that came back before its list was read: %s", companies)
-	}
-	// Another computer with the same accounts takes what was settled from a file, and gives it back.
+	check("anthropic:claude-opus-5-5 openai: meta:muse-spark-1.3", own, "claude-opus-5-5 medium")
+
 	file := string(c.call("GET", "/api/settings/moved", nil, 200))
-	there, _ := testdir.Home(t)
-	c = startConsole(t, there, profile, server)
-	c.waitCleanup()
-	before, _ := c.autoModels()
-	var brought struct{ Import string }
-	if err := json.Unmarshal(c.call("POST", "/api/settings/moved", wire{"text": file, "take": []string{"roles"}}, 200), &brought); err != nil {
+	for role, list := range own {
+		own[role] = strings.TrimSuffix(list, "*") + "*"
+	}
+	checkMovedModels(t, profile, server, file, own)
+}
+
+// startWithHeldSettings starts the console on the settings of v0.7.0 while another program holds their file. The person reads why
+// the models were not taken over, and the next look at the settings takes them over once the file is free.
+func startWithHeldSettings(t *testing.T, home, profile, server, settings string) *testConsole {
+	t.Helper()
+	if runtime.GOOS != "windows" { // Elsewhere an open file can be replaced.
+		return startConsole(t, home, profile, server)
+	}
+	held, err := os.Open(settings) // without FILE_SHARE_DELETE
+	if err != nil {
 		t.Fatal(err)
 	}
-	if now, _ := c.autoModels(); before == now || now != "anthropic: openai: meta:" {
-		t.Fatalf("settings of another computer: %s before, %s after", before, now)
+	defer held.Close()
+	c := startConsole(t, home, profile, server)
+	unread := func() string { return string(c.call("GET", "/api/problems", nil, 200)) }
+	if got := unread(); !strings.Contains(got, `"name":"theora.json"`) || !strings.Contains(got, "이 버전의 설정으로 옮기지 못했습니다") {
+		t.Fatalf("settings that could not be taken over: %s", got)
 	}
-	c.call("POST", "/api/settings/moved/return", wire{"import": brought.Import}, 200)
-	if now, _ := c.autoModels(); now != before {
-		t.Fatalf("after taking them back: %s, want %s", now, before)
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
 	}
+	if got := unread(); strings.Contains(got, "theora.json") {
+		t.Fatalf("settings once their file is free: %s", got)
+	}
+	return c
+}
+
+// checkMovedModels has another computer with the same accounts take the models from files, and give them back.
+func checkMovedModels(t *testing.T, profile, server, file string, own map[string]string) {
+	t.Helper()
+	there, _ := testdir.Home(t)
+	c := startConsole(t, there, profile, server)
+	c.waitCleanup()
+	bring := func(text string, want map[string]string) (companies string) {
+		t.Helper()
+		before, was := c.autoModels()
+		var brought struct{ Import string }
+		if err := json.Unmarshal(c.call("POST", "/api/settings/moved", wire{"text": text, "take": []string{"roles"}}, 200), &brought); err != nil {
+			t.Fatal(err)
+		}
+		companies, now := c.autoModels()
+		if !maps.Equal(now, want) {
+			t.Fatalf("models of another computer: %v, want %v", now, want)
+		}
+		c.call("POST", "/api/settings/moved/return", wire{"import": brought.Import}, 200)
+		if after, now := c.autoModels(); after != before || !maps.Equal(now, was) {
+			t.Fatalf("after taking them back: %s %v, want %s %v", after, now, before, was)
+		}
+		return companies
+	}
+	if got := bring(file, own); got != "anthropic: openai: meta:" {
+		t.Fatalf("companies of another computer: %s", got)
+	}
+	// v0.7.0 had the models that take a conversation over apart.
+	bring(`{"theora_settings":1,"unused_models":[],"roles":{"assistant":[{"provider":"meta","model":"muse-spark-1.3","effort":"low"}],"orchestrator":[],"implementer":null,"reviewer":[{"provider":"meta","model":"muse-spark-1.3","effort":"high"}],"reader":[],"judge":[]}}`,
+		map[string]string{"orchestrator": "muse-spark-1.3 low*", "implementer": "*", "reviewer": "muse-spark-1.3 high*", "reader": "*", "judge": "*"})
 }
 
 // checkListedModels looks at what the lists leave to know: the sizes that only the documents tell, the efforts, and which
@@ -212,8 +298,8 @@ func checkListedModels(t *testing.T, c *testConsole) {
 
 const newerOpus = `{"type":"model","id":"claude-opus-5-6","line":"opus","created_at":"2026-12-20T00:00:00Z","max_input_tokens":1000000,"capabilities":{"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true}}}}`
 
-// A new version takes the place of the one before it wherever the person picks a model. What has the earlier one goes on with
-// it, and a person who wants it turns it on.
+// A new version is offered beside the one before it, and takes its place once the person says so. What has the earlier one goes
+// on with it, and a person who wants it turns it on.
 func TestEarlierVersions(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
@@ -265,12 +351,14 @@ func TestEarlierVersions(t *testing.T) {
 			t.Fatalf("offered %v, want %q; a new conversation begins with %q, want %q", opus, on, got, first)
 		}
 	}
-	turn := func(model string, on bool) {
-		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: "anthropic", Model: model}}, "used": on}, 200)
+	turn := func(model string, on bool, status int) {
+		c.call("PUT", usedModelsPath, map[string]any{"models": []config.ModelName{{Provider: "anthropic", Model: model}}, "used": on}, status)
 	}
 	check("claude-opus-5-5", "claude-opus-5-5 low")
 	newer.Store(true)
 	c.listChatModels()
+	check("claude-opus-5-5 claude-opus-5-6", "claude-opus-5-5 low")
+	c.call("POST", "/api/settings/roles/newer", config.ModelName{Provider: "anthropic", Model: "claude-opus-5-5"}, 200)
 	check("claude-opus-5-6", "claude-opus-5-6 low")
 
 	was.Effort = "high"
@@ -287,17 +375,20 @@ func TestEarlierVersions(t *testing.T) {
 	schedule["every"] = wire{"unit": "day", "clock": "10:00"}
 	c.call("PUT", fmt.Sprintf("/api/schedules/%d", saved.ID), schedule, 200)
 
-	turn("claude-opus-5-5", true)
+	turn("claude-opus-5-5", true, 200)
 	c.call("PUT", "/api/conversations/"+rows[started].ID+"/model", was, 200)
 	c.stop()
 	c = startConsole(t, home, profile, server)
 	check("claude-opus-5-5 claude-opus-5-6", "claude-opus-5-5 high")
-	// One that the person turned off is for nothing any more, and Theora picks none of its family in its place.
-	turn("claude-opus-5-5", false)
-	turn("claude-opus-5-6", false)
+	// One that the person turned off is for nothing any more. That takes that no role has it.
+	turn("claude-opus-5-6", false, 400)
+	quick := []config.Target{{Provider: "anthropic", Model: "claude-haiku-5-5"}}
+	c.call("PUT", "/api/settings/roles", wire{"roles": wire{"orchestrator": quick, "implementer": quick, "reviewer": quick}}, 200)
+	turn("claude-opus-5-5", false, 200)
+	turn("claude-opus-5-6", false, 200)
 	c.call("PUT", path+"/model", config.Target{Provider: "anthropic", Model: "claude-opus-5-6", Effort: "low"}, 400)
 	check("", "claude-haiku-5-5")
-	turn("claude-opus-5-5", true)
+	turn("claude-opus-5-5", true, 200)
 	if companies, _ := c.autoModels(); companies != "anthropic:claude-opus-5-5" {
 		t.Fatalf("the earlier version that the person wants: %s", companies)
 	}
@@ -323,14 +414,14 @@ func writeMessages(w http.ResponseWriter, item codex.Item) {
 	event("message_stop", wire{})
 }
 
-// A conversation with the main model of a company has its quick one for the small work, leaves a web search to the next
-// company where its own models cannot search, and goes on with the next company when the limits are used up, unless the
-// person took the models of the others out of the fallback.
+// A conversation with the main model of a company has the quick one that Theora wrote for the small work, leaves a web search to
+// the next of the list where the first cannot search, and goes on with the next of those that lead when the limits are used up,
+// and with no other.
 func TestConversationGoesOnWithNextCompany(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	// An earlier Theora left the list of a person who never chose anything empty like this.
-	writeSettings(t, home, config.Roles{Assistant: []config.Target{}})
+	// v0.7.0 left the lists of a person who never chose anything empty like this.
+	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), wire{"roles": wire{"assistant": []wire{}, "orchestrator": []wire{}}})
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "anthropic-auth.json"), map[string]string{"provider": "anthropic", "api_key": "first"})
 	search := testdir.Call("web_search", "query", "print run", "question", "How many?")
 	hit := codex.Item{Kind: "web_search_call", Raw: json.RawMessage(`{"type":"web_search_call","status":"completed","action":{"type":"search","sources":[{"url":"https://example.org/"}]}}`)}
@@ -395,9 +486,11 @@ func TestConversationGoesOnWithNextCompany(t *testing.T) {
 	full.Store(true)
 	c.sendMessage(path, "And this year?")
 	c.waitReply(events, path, "From the next company")
-	fallback := func(roles config.Roles) { c.call("PUT", "/api/settings/roles", wire{"roles": roles}, 200) }
-	for name, roles := range map[string]config.Roles{"none": {Alone: true}, "own company": {Assistant: []config.Target{{Provider: "anthropic", Model: "claude-haiku-5-5"}}}} {
-		fallback(roles)
+	lead := func(targets any) {
+		c.call("PUT", "/api/settings/roles", wire{"roles": wire{"orchestrator": targets}}, 200)
+	}
+	for name, targets := range map[string][]config.Target{"none": {}, "own company": {{Provider: "anthropic", Model: "claude-haiku-5-5"}}} {
+		lead(targets)
 		kept := c.createListedConversation(repo, "And next year?", "full", config.Target{Provider: "anthropic", Model: "claude-opus-5-5", Effort: "low"})
 		waitConsole(t, events, "used up limits with "+name, func() bool {
 			var view struct{ Status string }
@@ -405,12 +498,17 @@ func TestConversationGoesOnWithNextCompany(t *testing.T) {
 			return view.Status == "error"
 		})
 	}
-	fallback(config.Roles{})
+	lead(nil)
 
-	// What was said stays with the company as long as another model of it can answer, whatever comes first in the order.
+	// The list tells who is next, of whichever company that is.
 	full.Store(false)
 	gone.Store(true)
-	c.call("PUT", "/api/settings/auto", wire{"order": []string{"openai", "anthropic"}}, 200)
-	path = c.createListedConversation(repo, "Hello", "full", config.Target{Provider: "anthropic", Model: "claude-haiku-5-5"})
-	c.waitReply(events, path, "From the same company")
+	for _, next := range []struct {
+		order []string
+		says  string
+	}{{[]string{"anthropic", "openai"}, "From the same company"}, {[]string{"openai", "anthropic"}, "From the next company"}} {
+		c.call("PUT", "/api/settings/auto", wire{"order": next.order}, 200)
+		path = c.createListedConversation(repo, "Hello", "full", config.Target{Provider: "anthropic", Model: "claude-haiku-5-5"})
+		c.waitReply(events, path, next.says)
+	}
 }

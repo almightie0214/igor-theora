@@ -14,7 +14,7 @@ type Stretch = Span & {from: number; to: number; label: string}
 
 const kinds: [Kind, string][] = [['model', say('모델#하나')], ['command', say('명령')], ['check', say('검사')], ['wait', say('사람을 기다림')]]
 const acts: Record<string, string> = {
-  work: say('생각과 답'), answer: say('답'), compact: say('컨텍스트 압축'),
+  work: say('생각과 답'), answer: say('답'), compact: say('컨텍스트 압축'), delegate: say('작업 모델'),
   permission: say('허락 기다림'), question: say('답 기다림'), plan: say('계획 검토 기다림'), word: say('다음 말까지'), start: say('멈춘 뒤 다시 시작까지'),
 }
 const doing: Record<string, (name: string) => string> = {read: name => say('{name} 읽기', {name}), edit: name => say('{name} 고치기', {name}), search: name => say('{name} 찾기', {name})}

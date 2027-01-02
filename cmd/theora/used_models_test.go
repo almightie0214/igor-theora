@@ -167,7 +167,8 @@ func checkDiscoveryAfterChat(t *testing.T) {
 func TestUsedModelsSelection(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	roles := config.Roles{Orchestrator: []config.Target{modelTarget("openai", "planner")}}
+	none := []config.Target{}
+	roles := config.Roles{Orchestrator: []config.Target{modelTarget("openai", "planner")}, Implementer: none, Reviewer: none, Reader: none, Judge: none}
 	writeSettings(t, home, roles)
 	writeOpenAIKey(t, profile, "fixture")
 	var added atomic.Bool
@@ -336,7 +337,7 @@ func checkHandWrittenEfforts(t *testing.T, c *testConsole, home, profile, server
 	writeSettings(t, home, roles)
 	reason := `effort "low"를 지원하지 않습니다(지원: 없음)`
 	out, err := childCLI(t, home, profile, server, "models", "openai").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "openai/plain 100000 → 실패: roles.reader: openai/plain: "+reason) || !strings.Contains(string(out), "openai/chat 100000 → 100000") {
+	if err == nil || !strings.Contains(string(out), "openai/plain 100000 → 실패: 웹 읽기 모델: openai/plain: "+reason) || !strings.Contains(string(out), "openai/chat 100000 → 100000") {
 		t.Fatalf("reading a reader effort the model does not take: %v: %s", err, out)
 	}
 	skipped := func() map[string]map[string]string {

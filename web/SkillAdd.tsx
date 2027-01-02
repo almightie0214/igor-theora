@@ -54,7 +54,7 @@ export function SkillAdd({ready, have, added, close, done}: {ready: string[]; /*
   })
   const install = () => run(async () => done(await request<Installed>('/api/skills', {look: look!.id})))
   const label = say('스킬·플러그인 추가')
-  return <Dialog isOpen width={520} className="mdlg" aria-label={label} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="32.5rem" className="mdlg" aria-label={label} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{label}</h2></header>
     <div className="mb">
       <label className="s-field">{say('폴더 경로 또는 Git 주소')}<input className="mono-in" value={source} spellCheck={false} autoComplete="off"

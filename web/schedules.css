@@ -1,40 +1,40 @@
 /* What runs by itself at set times. Its place, not the window, says which columns have room. */
 .schedules { flex: 1; min-width: 0; padding: 4px 12px 40px; overflow: auto; container-type: inline-size }
 .schedules .top { display: flex; align-items: center; gap: 10px; min-height: 40px }
-.schedules .top .dim { font-size: 12px }
-.schedules .none { margin: 0; padding: 28px 0; color: var(--muted); font-size: 13px }
-.schedules table { width: 100%; table-layout: auto; border-collapse: collapse; font-size: 13px }
-.schedules th { height: 28px; padding: 0 10px 0 0; border: 0; background: none; color: var(--muted); font: 500 12px var(--sans); text-align: left; white-space: nowrap }
+.schedules .top .dim { font-size: .75rem }
+.schedules .none { margin: 0; padding: 28px 0; color: var(--muted); font-size: .8125rem }
+.schedules table { width: 100%; table-layout: auto; border-collapse: collapse; font-size: .8125rem }
+.schedules th { height: 28px; padding: 0 10px 0 0; border: 0; background: none; color: var(--muted); font: 500 .75rem var(--sans); text-align: left; white-space: nowrap }
 .schedules .plan { cursor: pointer }
 .schedules .plan:hover { background: var(--hover) }
 .schedules .plan > td { height: 40px; padding: 0 10px 0 0; border: 0; border-top: 1px solid var(--line); color: var(--soft); white-space: nowrap }
 .schedules .plan .sw { display: block }
 .schedules .plan.off > td:not(:last-child) { opacity: .55 }
-.schedules .plan > .nm { min-width: 140px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--ink) }
-.schedules .nm button { max-width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: 13px var(--sans); text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: pointer }
+.schedules .plan > .nm { min-width: 8.75rem; max-width: 16.25rem; overflow: hidden; text-overflow: ellipsis; color: var(--ink) }
+.schedules .nm button { max-width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: .8125rem var(--sans); text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: pointer }
 .schedules .plan > .last { width: 36%; max-width: 0; overflow: hidden; text-overflow: ellipsis }
 .schedules .plan > .last.bad, .schedules .went.bad { color: var(--err) }
 .schedules .unfolded > td { height: auto; padding: 4px 12px 14px; border: 0; border-radius: 0 0 8px 8px; background: var(--recess); white-space: normal }
-.schedules .narrow { display: none; padding: 6px 0 0; font-size: 12px }
+.schedules .narrow { display: none; padding: 6px 0 0; font-size: .75rem }
 .schedules .says { margin: 6px 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--raised); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere }
 .schedules .runs { display: grid; contain: inline-size }
 .schedules .runs > div { display: flex; align-items: center; gap: 10px; min-height: 32px; border-top: 1px solid var(--line) }
 .schedules .runs > div:first-child { border-top: 0 }
-.schedules .runs time { flex: none; width: 104px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
-.schedules .runs .dim { font-size: 12px; white-space: nowrap }
-.schedules .went { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: 13px var(--sans); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.schedules .runs time { flex: none; width: 6.5rem; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums }
+.schedules .runs .dim { font-size: .75rem; white-space: nowrap }
+.schedules .went { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: .8125rem var(--sans); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .schedules button.went { cursor: pointer }
 .schedules button.went:hover { text-decoration: underline; text-underline-offset: 3px }
 .schedules .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
 .schedules .acts .btn:disabled { opacity: .45; cursor: default }
-@container (max-width: 680px) {
+@container (max-width: 42.5rem) {
   .schedules .c { display: none }
   .schedules .narrow { display: block }
   .schedules .plan > .nm { min-width: 0; max-width: 0; width: 45% }
   .schedules .plan > .last { width: 25% }
 }
 
-.schedule-win .s-field textarea { height: 84px; font: 13px/1.5 var(--sans); resize: vertical }
+.schedule-win .s-field textarea { height: 5.25rem; font: .8125rem/1.5 var(--sans); resize: vertical }
 .schedule-win .ideas { margin: 0 0 10px }
 .schedule-win .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px }
 .schedule-win .s-field select:not(.s-quiet) { width: 100% }
@@ -43,7 +43,7 @@
 .schedule-win .at { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px }
 .schedule-win .s-field .at > select:not(.s-quiet) { width: auto }
 .schedule-win .days { display: flex; gap: 4px }
-.schedule-win .days button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--hover); color: var(--soft); font: 13px var(--sans); cursor: pointer }
+.schedule-win .days button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--hover); color: var(--soft); font: .8125rem var(--sans); cursor: pointer }
 .schedule-win .days button[aria-pressed=true] { background: var(--accent); color: var(--on-accent) }
 .schedule-win p { margin: 6px 0 0 }
 .schedule-win .when { color: var(--ink) }

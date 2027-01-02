@@ -72,10 +72,10 @@ func (a *consoleAPI) registerAccount(r *http.Request) (any, error) {
 	return map[string]bool{"ok": true}, err
 }
 
-// accountsChanged binds the roles again, which use what the accounts offer, and tells every screen.
+// accountsChanged settles and binds the roles again, and tells every screen.
 func (a *consoleAPI) accountsChanged() error {
 	defer a.settingsChanged()
-	return a.loadConversationRoles()
+	return a.bindRoles()
 }
 
 func (a *consoleAPI) renameAccount(r *http.Request) (any, error) {
@@ -207,7 +207,7 @@ func (a *consoleAPI) runLogin(ctx context.Context, dir string, device bool, logi
 		})
 	})
 	if err == nil {
-		err = a.loadConversationRoles()
+		err = a.bindRoles()
 	}
 	a.loginMu.Lock()
 	if err != nil && ctx.Err() == nil {

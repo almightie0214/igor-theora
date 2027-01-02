@@ -1,6 +1,6 @@
 * { box-sizing: border-box }
 html, body, #root { margin: 0; height: 100%; overflow: hidden }
-body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
+body { background: var(--bg); color: var(--ink); font: .875rem/1.5 var(--sans) }
 /* iOS 26+ draws a frosted scroll-edge blur over the top of the page unless a fixed or sticky
    element at the top edge spans the viewport with an opaque background whose color it can extend
    into the status bar. Each top-level screen is that element. */
@@ -31,13 +31,14 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .frame.covered > :is(.mid, .panel) { visibility: hidden }
 .closed .panel { visibility: hidden; transition: visibility 0s var(--t-slow) }
 .overlay-side .side-wrap {
-  position: absolute; inset: 0 auto 0 0; width: min(288px, 90vw); z-index: 8;
+  position: absolute; inset: 0 auto 0 0; width: min(18rem, 90vw); z-index: 8;
   transition: transform var(--t-slow) ease-out;
 }
+.overlay-side .side { width: 100% }
 .overlay-side.side-hidden .side-wrap { transform: translateX(-100%) }
 .drawer-shade { position: absolute; inset: 0; z-index: 7; background: color-mix(in oklab, var(--recess) 60%, transparent) }
 .task-scroll { overflow: auto; min-height: 0; flex: 1 }
-.shead.section { padding-top: 14px; font-size: 13px; font-weight: 600; color: var(--soft) }
+.shead.section { padding-top: 14px; font-size: .8125rem; font-weight: 600; color: var(--soft) }
 /* sidebar list: every row starts where the rows above it put their text, leaving the icon column to the fold button a conversation with Tasks carries; its Tasks sit one step in */
 .task-scroll .srow { padding-left: 32px }
 .task-scroll .srow.sub { padding-left: 44px }
@@ -52,7 +53,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   .task-scroll .srow {height:auto;padding-block:6px}
   .task-scroll .srow .t {white-space:normal;overflow:visible;overflow-wrap:anywhere}
 }
-.cleaning { display: inline-flex; flex: none; gap: 6px; align-items: center; white-space: nowrap; color: var(--muted); font-size: 12px }
+.cleaning { display: inline-flex; flex: none; gap: 6px; align-items: center; white-space: nowrap; color: var(--muted); font-size: .75rem }
 .head:has(.cleaning) .crumb { flex-shrink: 1 }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
 .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
@@ -93,7 +94,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
 }
 .login-required { display: grid; place-items: center; padding: 16px }
-dialog.login-required { margin:auto; border:0; border-radius:12px; color:var(--ink); width:min(440px, 94vw); gap:10px }
+dialog.login-required { margin:auto; border:0; border-radius:12px; color:var(--ink); width:min(27.5rem, 94vw); gap:10px }
 dialog.login-required::backdrop { background:var(--bg, Canvas) }
 
 /* ---------- a part that could not be drawn ---------- */
@@ -105,12 +106,14 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 
 /* ---------- the line that finds words in what lies under it ---------- */
 .tfind { position: absolute; top: 2px; right: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0/.16) }
-.tfind input { width: 150px; margin-left: 6px; border: 0; outline: 0; background: none; color: var(--ink); font: 13px var(--sans) }
-.tfind span { min-width: 34px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+.tfind input { width: 9.375rem; margin-left: 6px; border: 0; outline: 0; background: none; color: var(--ink); font: .8125rem var(--sans) }
+.tfind span { min-width: 34px; text-align: right; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums }
 .cfind { top: 6px; right: 18px }
 .cfind span { text-align: center }
 ::highlight(found) { background: color-mix(in oklab, var(--warn) 34%, transparent) }
 ::highlight(here) { background: var(--warn); color: var(--bg) }
+/* words that stay picked without being selected, in the colour of a selection in the message box */
+::highlight(picked) { background: color-mix(in oklab, var(--accent-fg) 28%, transparent) }
 @media (max-width: 759.98px) {
   .cfind { left: 6px; right: 6px; top: 4px; height: 44px }
   .cfind input { flex: 1; min-width: 0 }
@@ -118,7 +121,7 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 
 /* ---------- windows with a search box: finding, and what picks from a list ---------- */
 .keys { display: inline-flex; gap: 3px; margin-left: auto; flex: none }
-.keys kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: 11px var(--sans); color: var(--soft); background: var(--raised) }
+.keys kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: .6875rem var(--sans); color: var(--soft); background: var(--raised) }
 @media (pointer: coarse) { .keys { display: none } }
 /* while the screen is shared: painted over and not blurred, so that a picture of the screen tells nothing */
 [data-hide] :is(.priv, .priv *) { color: transparent !important; border-color: transparent !important; text-shadow: none; user-select: none }
@@ -131,16 +134,16 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 [data-hide] select.priv option { color: var(--ink) !important; background: var(--raised) !important }
 
 .find-win.astryx-dialog, .help-win.astryx-dialog { --astryx-dialog-padding-inline: 0px; --astryx-dialog-padding-block-start: 0px; --astryx-dialog-padding-block-end: 0px;
-  padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); box-shadow: 0 16px 48px rgb(0 0 0/.24); font: 13px/1.5 var(--sans); overflow: hidden }
+  padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); box-shadow: 0 16px 48px rgb(0 0 0/.24); font: .8125rem/1.5 var(--sans); overflow: hidden }
 :is(.find-win, .help-win) > div { display: flex; flex-direction: column; min-height: 0; max-height: inherit }
 :is(.find-win, .help-win)::backdrop { background: rgb(0 0 0/.28) }
-.find-win.astryx-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(560px, 76dvh); margin: min(14vh, 120px) auto auto }
-.help-win.astryx-dialog { width: min(860px, calc(100vw - 24px)); height: min(640px, 86dvh) }
+.find-win.astryx-dialog { width: min(37.5rem, calc(100vw - 24px)); max-height: min(35rem, 76dvh); margin: min(14vh, 120px) auto auto }
+.help-win.astryx-dialog { width: min(53.75rem, calc(100vw - 24px)); height: min(40rem, 86dvh) }
 .search-line { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); flex: none; color: var(--muted) }
-.search-line input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 14px var(--sans) }
+.search-line input { --field: .875rem; flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: .875rem var(--sans) }
 .find-kinds { display: flex; gap: 2px; padding: 6px 8px 2px; flex: none; overflow-x: auto; scrollbar-width: none }
 .find-kinds .gap { flex: 1 }
-.find-kinds button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; font-size: 12px; color: var(--soft); cursor: pointer; white-space: nowrap }
+.find-kinds button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; font-size: .75rem; color: var(--soft); cursor: pointer; white-space: nowrap }
 .find-kinds button:hover { background: var(--hover) }
 .find-kinds button[aria-pressed=true] { background: var(--sel); color: var(--ink) }
 .pick-list { overflow: auto; padding: 4px; overscroll-behavior: contain }
@@ -148,8 +151,8 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 .pick-row:is(:hover, [aria-selected=true]) { background: var(--hover) }
 .pick-row svg.i { color: var(--muted) }
 .pick-row .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-.pick-row small { color: var(--muted); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-.pick-row .sub { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.pick-row small { color: var(--muted); font: .71875rem var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.pick-row .sub { margin-left: auto; flex: none; color: var(--muted); font-size: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums }
 .pick-row[aria-disabled=true] { cursor: default }
 .pick-row[aria-disabled=true] :is(svg, .ell) { opacity: .5 }
 .pick-row.on { background: var(--sel) }
@@ -157,22 +160,22 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 .pick-list:focus { outline: 0 }
 .pick-foot { padding: 4px; border-top: 1px solid var(--line) }
 .pick-foot .pick-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left }
-.pick-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; color: var(--soft) }
+.pick-group { padding: 10px 8px 3px; font-size: .75rem; font-weight: 600; color: var(--soft) }
 .pick-group:first-child { padding-top: 6px }
 .pick-none { margin: 0; padding: 18px; text-align: center; color: var(--muted) }
-.find-note { margin: 0; padding: 10px 14px 0; font-size: 13px; color: var(--muted) }
+.find-note { margin: 0; padding: 10px 14px 0; font-size: .8125rem; color: var(--muted) }
 .help-win header { display: flex; align-items: center; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); flex: none }
 .help-win header .find-kinds { flex: 1; padding: 0 }
 .key-list { flex: 1; min-height: 0; overflow: auto }
-.key-groups { columns: 2 300px; column-gap: 32px; padding: 6px 20px 20px }
+.key-groups { columns: 2 18.75rem; column-gap: 32px; padding: 6px 20px 20px }
 .key-line .keys { display: inline-flex }
 .key-groups section { break-inside: avoid; padding-top: 12px }
-.key-groups h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700 }
+.key-groups h3 { margin: 0 0 4px; font-size: .8125rem; font-weight: 700 }
 .key-line { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--line) }
 .key-line > span:first-child { flex: 1; min-width: 0 }
 .key-line.fixed .keys { padding: 0 6px; opacity: .5 }
 .key-line small[role=alert] { color: var(--err); text-align: right }
-.key-pick { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 44px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 12px var(--sans); cursor: pointer; flex: none }
+.key-pick { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 44px; height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: .75rem var(--sans); cursor: pointer; flex: none }
 .key-pick:hover { background: var(--hover) }
 .key-pick[aria-pressed=true] { background: var(--sel); color: var(--accent-fg) }
 .key-pick small { color: var(--muted) }
@@ -181,34 +184,34 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 @media (max-width: 759.98px) { .help-win header { flex-wrap: wrap } .help-win .set-find { order: 1; flex: 0 0 100%; height: 44px; margin: 8px 0 0 } .help-win .set-find input { height: 44px } }
 .guide { padding: 8px 20px 20px; overflow: auto; display: grid; gap: 4px }
 .guide form { display: flex; gap: 6px; margin: 2px 10px 8px }
-.guide input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font: 13px var(--sans) }
-.guide-row { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer }
+.guide input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font: .8125rem var(--sans) }
+.guide-row { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: .8125rem; text-align: left; cursor: pointer }
 .guide-row:hover { background: var(--hover) }
-.guide-row small { display: block; color: var(--muted); font-size: 12px }
+.guide-row small { display: block; color: var(--muted); font-size: .75rem }
 /* What a row leads to stands beside the list where there is room. */
 .find-body { display: flex; min-height: 0 }
 .find-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0 }
-.find-win.astryx-dialog:has(.find-peek) { width: min(960px, calc(100vw - 24px)) }
-.find-body:has(.find-peek) .find-main { flex: 0 0 560px }
-.find-peek { flex: 1; min-width: 0; padding: 14px 16px; border-left: 1px solid var(--line); overflow: auto; font-size: 13px; line-height: 1.6; color: var(--soft) }
+.find-win.astryx-dialog:has(.find-peek) { width: min(60rem, calc(100vw - 24px)) }
+.find-body:has(.find-peek) .find-main { flex: 0 0 35rem }
+.find-peek { flex: 1; min-width: 0; padding: 14px 16px; border-left: 1px solid var(--line); overflow: auto; font-size: .8125rem; line-height: 1.6; color: var(--soft) }
 .find-peek b { display: block; margin-bottom: 8px; color: var(--ink) }
 .find-peek > div { margin-bottom: 8px; overflow-wrap: anywhere }
 .find-peek .mine { padding: 6px 10px; border-radius: 8px; background: var(--recess); color: var(--ink) }
-.find-peek .dim { display: flex; align-items: center; gap: 6px; font-size: 12px }
+.find-peek .dim { display: flex; align-items: center; gap: 6px; font-size: .75rem }
 .find-peek .dim svg { width: 13px; height: 13px }
 .find-win mark { background: color-mix(in oklab, var(--warn) 34%, transparent); color: inherit; border-radius: 2px }
-.find-main .names { line-height: 18px }
-.find-main .names small { font: 12px var(--sans) }
+.find-main .names { line-height: 1.125rem }
+.find-main .names small { font: .75rem var(--sans) }
 .find-filters { padding-top: 0 }
 @media (max-width: 759.98px) { .find-main .find-kinds button { height: 36px } }
 .find-win hr { width: auto; margin: 4px 8px; border: 0; border-top: 1px solid var(--line) }
 .find-win > div > .input-error { margin: 0; padding: 8px 14px }
-.pick-row .names { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 6px 0; line-height: 17px }
+.pick-row .names { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 6px 0; line-height: 1.0625rem }
 .pick-row .ib { opacity: 0 }
 .pick-row .ell + .ib, .pick-row .ell + small + .ib { margin-left: auto }
 .pick-row:is(:hover, [aria-selected=true], :focus-within) .ib, .pick-row .ib[aria-pressed=true] { opacity: 1 }
 .pick-row .ib[aria-pressed=true] svg.i { color: var(--accent-fg); fill: currentColor }
-.pick-row .plain { font: 12px var(--sans) }
+.pick-row .plain { font: .75rem var(--sans) }
 @media (max-width: 759px) { .pick-row { min-height: 44px } }
 @media (hover: none) { .pick-row .ib { opacity: 1 } }
 
@@ -220,10 +223,10 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 @keyframes sk { from { background-position: 120% 0 } to { background-position: -60% 0 } }
 .chat .loading { padding-inline: 0 }
 .cbox.waits { height: 88px }
-.toast { position: fixed; inset: auto auto 52px 12px; margin: 0; display: flex; align-items: center; gap: 6px; max-width: min(420px, calc(100vw - 24px)); min-height: 40px; box-sizing: border-box; padding: 6px 6px 6px 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
+.toast { position: fixed; inset: auto auto 52px 12px; margin: 0; display: flex; align-items: center; gap: 6px; max-width: min(26.25rem, calc(100vw - 24px)); min-height: 40px; box-sizing: border-box; padding: 6px 6px 6px 14px; border: 0; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: .8125rem; box-shadow: 0 8px 24px rgb(0 0 0/.22); animation: pop var(--t-base) ease-out }
 .toast:not(:has(button)) { padding-right: 14px }
-.toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; line-height: 18px; overflow-wrap: anywhere }
-.toast button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--bg) 16%, transparent); color: inherit; font: 500 13px var(--sans); cursor: pointer }
+.toast span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; line-height: 1.125rem; overflow-wrap: anywhere }
+.toast button { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--bg) 16%, transparent); color: inherit; font: 500 .8125rem var(--sans); cursor: pointer }
 .toast button:hover { background: color-mix(in oklab, var(--bg) 26%, transparent) }
 @media (max-width: 759.98px) { .toast { top: 58px; bottom: auto } }
 .file-head { padding-right: 8px; color: var(--ink) }
@@ -231,22 +234,22 @@ dialog.login-required::backdrop { background:var(--bg, Canvas) }
 .pdf-win.astryx-dialog { width: min(960px, calc(100vw - 24px)); height: 86dvh; max-height: 86dvh; margin-top: 7dvh }
 .pdf-win > div { height: 100% }
 object.pdf { flex: 1; width: 100%; min-height: 0; border: 0 }
-.file-text { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--mono) }
+.file-text { margin: 0; padding: 12px 16px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: .75rem/1.6 var(--mono) }
 /* choices over the message box */
-.pick-pop { font: 13px/1.5 var(--sans); color: var(--ink) }
-.pick-pop.models { width: min(500px, calc(100vw - 16px)) }
-.pick-pop.models .pick-list { max-height: min(480px, calc(100dvh - 180px)) }
+.pick-pop { font: .8125rem/1.5 var(--sans); color: var(--ink) }
+.pick-pop.models { width: min(31.25rem, calc(100vw - 16px)) }
+.pick-pop.models .pick-list { max-height: min(30rem, calc(100dvh - 180px)) }
 .pick-pop .search-line { height: 40px }
 .pick-pop .pick-row { min-height: 30px }
-.pick-pop:not(.models) .pick-list { min-width: 200px }
-.pick-pop.modes .names { max-width: 320px }
-.pick-pop.modes .names small { font: 12px/1.45 var(--sans); white-space: normal }
-@media (hover: none) { .pick-pop.modes .pick-list { width: min(340px, calc(100vw - 16px)) }
+.pick-pop:not(.models) .pick-list { min-width: 12.5rem }
+.pick-pop.modes .names { max-width: 20rem }
+.pick-pop.modes .names small { font: .75rem/1.45 var(--sans); white-space: normal }
+@media (hover: none) { .pick-pop.modes .pick-list { width: min(21.25rem, calc(100vw - 16px)) }
   .pick-pop.modes .pick-row { flex-wrap: wrap; padding-block: 8px }
-  .pick-pop.modes small { flex-basis: 100%; padding-left: 24px; white-space: normal; font: 12px/1.45 var(--sans) } }
-.limits { display: grid; gap: 2px; padding: 0 8px 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
+  .pick-pop.modes small { flex-basis: 100%; padding-left: 24px; white-space: normal; font: .75rem/1.45 var(--sans) } }
+.limits { display: grid; gap: 2px; padding: 0 8px 4px; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums }
 .limit-account { display: flex; gap: 10px }
-.limit-account .who { color: var(--soft); min-width: 34px }
+.limit-account .who { color: var(--soft); min-width: 2.125rem }
 .limit-windows { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0 }
 .limit-windows > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
 .limit-windows b { font-weight: 500; color: var(--soft) }
@@ -255,12 +258,12 @@ object.pdf { flex: 1; width: 100%; min-height: 0; border: 0 }
 .limit-windows .low .limit-bar i { background: var(--err); opacity: 1 }
 .limit-windows .low b { color: var(--err) }
 /* the page's one tooltip */
-.tip { position: fixed; inset: auto; margin: 0; border: 0; max-width: 300px; padding: 7px 10px; border-radius: 8px; background: var(--ink); color: var(--bg); font: 12px/1.5 var(--sans); pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible }
+.tip { position: fixed; inset: auto; margin: 0; border: 0; max-width: 18.75rem; padding: 7px 10px; border-radius: 8px; background: var(--ink); color: var(--bg); font: .75rem/1.5 var(--sans); pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible }
 .tip:is(.code-tip,.peek) { background: var(--raised); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0/.18) }
 .tip.peek { padding: 10px 12px; color: var(--soft) }
 .peek b { color: var(--ink) }
-.tip.code-tip { font: 11.5px/1.6 var(--mono); max-width: 420px; white-space: pre; overflow: hidden }
-.tip b { display: block; font: 600 12px var(--sans); margin-bottom: 4px }
+.tip.code-tip { font: .71875rem/1.6 var(--mono); max-width: 26.25rem; white-space: pre; overflow: hidden }
+.tip b { display: block; font: 600 .75rem var(--sans); margin-bottom: 4px }
 
 .frame:not(.voice-docked){grid-template-rows:0 minmax(0,1fr)}
 @media(max-width:759.98px){.frame.voice-docked>.panel.sheet{position:relative;inset:auto;padding:0;grid-column:2;grid-row:2;min-height:0;height:100%}}

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { accountName, errorText, request, subscriptionName, type Account, type AccountList, type AccountProvider } from './api'
+import { accountName, errorText, request, roleName, subscriptionName, type Account, type AccountList, type AccountProvider } from './api'
 import { AccountDialog, type AddStep } from './AccountDialog'
 import { Companies, companiesOf, Ready, useAuto } from './Companies'
 import { connectionOf } from './connection'
 import { BalanceDialog, balanceConnection } from './ConsoleLogins'
 import { customProvidersPath, endpointKind, endpointPlace, ownName, type CustomEndpoint } from './CustomProviders'
 import { Icon, IconButton } from './icons'
+import { modelLabel, sameModel } from './models'
 import { OrderHandle, reordered, SettingsDialog } from './SettingsControls'
 import { QuotaBars, useNow } from './Quota'
+import { rolesPath, type RoleSettings, type Targets } from './roles'
 import { Setting } from './Setting'
 import { Loading } from './Loading'
 import { useUsedModels } from './UsedModels'
@@ -53,7 +55,7 @@ function AccountIdentity({account:a, provider, endpoint, organization, refresh}:
   // A company shows its providers' accounts together, so each row names how it connects.
   const via = !endpoint && a.kind !== 'subscription' && (provider.name !== provider.group_name || provider.transport === 'cli') ? provider.name : ''
   const isolation = provider.transport === 'cli' && provider.isolation !== 'theora-srt' && !endpoint ? say('에이전트 자체 격리') : ''
-  const info = [via,kind,isolation,provider.judge_only && say('판정 전용'),endpoint && endpointKind(endpoint)].filter(Boolean).join(' · ')
+  const info = [via,kind,isolation,provider.judge_only && say('허락 판단 전용'),endpoint && endpointKind(endpoint)].filter(Boolean).join(' · ')
   async function save(value:string) {
     setEditing(false)
     const name = value.trim()
@@ -87,6 +89,19 @@ function AccountIdentity({account:a, provider, endpoint, organization, refresh}:
         onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'}/></button></small>}
     {error && <div role="alert">{error}</div>}
   </div>
+}
+
+/** What Theora wrote into the lists of the roles since the page was opened: each model, with the roles that it is for. */
+function Written({version,go}: {version:number; go:(address:string)=>void}) {
+  const now = useRead<RoleSettings>(rolesPath,version)?.data, [first,setFirst] = useState<Targets>()
+  if (now && !first) setFirst(now.roles)
+  if (now?.unsettled) return <p className="banner err" role="alert">{now.unsettled}</p>
+  const added = new Map<string,string[]>()
+  for (const role of first && now?.auto || []) for (const t of now!.roles[role])
+    if (!first![role].some(had => sameModel(had,t))) added.set(t.model,[...added.get(t.model) ?? [],roleName(role)])
+  if (!added.size) return null
+  return <p className="s-note" role="status">{say('역할마다 쓸 모델을 적어 두었습니다: {models}', {models: [...added].map(([model,roles]) => modelLabel(model)+' ('+roles.join(' · ')+')').join(', ')})}{' '}
+    <button type="button" className="s-text" onClick={() => go('/settings/models')}>{say('모델 설정')}</button></p>
 }
 
 function maskEmail(email:string) {
@@ -198,6 +213,7 @@ export function Accounts({data,error,refresh,version,go,first,start}: {data?:Acc
     <section className="s-group" aria-label={say('연결한 계정')}><div className="s-head" data-setting="companies"><h2>{say('연결한 계정')}</h2>{many && <small>{say('위에서부터 차례로 사용')}</small>}</div>
       {(!data || !auto) && !wrong && <Loading label={say('계정을 읽는 중…')}/>}
       {data && auto && (companies.length ? <Companies shown={companies} auto={auto} models={models?.data} save={save} rows={rowsOf}/> : <p className="s-note">{say('아직 없습니다. 연결하면 쓸 모델까지 저절로 정해집니다.')}</p>)}
+      <Written version={version} go={go}/>
       {first && auto && <Ready auto={auto} shown={companies} start={start} go={go}/>}
     </section>
     {balance !== undefined && <BalanceDialog account={balance ? accounts.find(a => a.account === balance) : undefined} logins={consoles}

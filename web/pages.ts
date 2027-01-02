@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef } from 'react'
 import { conversationEndpoint, panelPath, request } from './api'
 import { hideSecrets } from './Secret'
 import { say } from './text'
+import { toastMeanwhile } from './Toast'
 import { useRead } from './useRead'
 
 /** What the model did with the browser, or with the windows of a program. */
@@ -28,8 +29,13 @@ export interface Pages { run: string; pages: PageState[]; none: boolean }
 
 const endpoint = (conversation: string, id = '') => conversationEndpoint(conversation) + '/pages' + (id && '/' + id)
 export const readPages = (conversation: string) => request<Pages>(endpoint(conversation))
-/** Opens an address in a new page. With `again` one that shows it already will do. */
-export const openPage = (conversation: string, address: string, again = false) => request<PageState>(endpoint(conversation), {address, again})
+/** Opens an address in a new page. With `again` one that shows it already will do. The browser may have to start for that, for minutes
+ * where it comes from a slow disk, so whoever waits hears of it. */
+export async function openPage(conversation: string, address: string, again = false) {
+  let told = () => {}
+  const late = setTimeout(() => { told = toastMeanwhile(say('브라우저를 켜는 중입니다. 처음에는 오래 걸릴 수 있습니다')) }, 3000)
+  try { return await request<PageState>(endpoint(conversation), {address, again}) } finally { clearTimeout(late); told() }
+}
 export const closePage = (conversation: string, id: string) => request(endpoint(conversation, id), undefined, undefined, 'DELETE')
 /** Does something with a page. An address of the other kind opens another one, which then is the answer. */
 export const turnPage = (conversation: string, id: string, what: string, how: object = {}) => request<PageState>(endpoint(conversation, id), {do: what, ...how})

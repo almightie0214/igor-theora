@@ -116,16 +116,27 @@ func modelTarget(provider, model string) config.Target {
 
 func writeSettings(t *testing.T, home string, roles config.Roles) {
 	t.Helper()
-	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": roles})
+	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"models": roles})
 }
 
+// alone leaves no model that takes a conversation over from the model chat.
+func (c *testConsole) alone() {
+	c.t.Helper()
+	c.call("PUT", "/api/settings/roles", wire{"roles": wire{"orchestrator": []config.Target{modelTarget("openai", "chat")}}}, 200)
+}
+
+// allRoles has a model of its own for each work of a Task, and target beside them. It judges too, unless it is an agent.
 func allRoles(target config.Target) config.Roles {
 	planner, author, review := target, target, target
 	planner.Model, author.Model, review.Model = "planner", "author", "review"
-	return config.Roles{
+	roles := config.Roles{
 		Orchestrator: []config.Target{planner}, Implementer: []config.Target{author},
 		Reviewer: []config.Target{review, target},
 	}
+	if p, known := codex.ProviderByID(target.Provider); known && p.Transport() != "cli" {
+		roles.Judge = []config.Target{target}
+	}
+	return roles
 }
 
 func configuredHome(t *testing.T) (string, string) {

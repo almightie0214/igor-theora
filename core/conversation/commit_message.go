@@ -51,7 +51,7 @@ func (e *Engine) CommitMessage(ctx context.Context, id string, amend bool) (stri
 func (e *Engine) writer(c store.Conversation) judge.Checker {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	checker := e.judgeFor(c.Model)
+	checker := e.checker
 	checker.Usage = func(response codex.Response) error { return e.Store.ConversationUsage(c.ID, "judge", response) }
 	return checker
 }

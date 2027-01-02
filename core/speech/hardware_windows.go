@@ -6,7 +6,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func detectHardware(ctx context.Context) hardware {
@@ -17,7 +20,7 @@ func detectHardware(ctx context.Context) hardware {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
-	hideProcess(cmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	data, err := cmd.Output()
 	if err != nil {
 		return h

@@ -21,7 +21,7 @@ func (c Checker) score(ctx context.Context, t config.Target, state any, q map[st
 	}
 	raw, err := json.Marshal(map[string]any{"state": state, "questions": q})
 	if err != nil {
-		return nil, lang.Errorf("판정 입력 오류")
+		return nil, lang.Errorf("허락 판단 입력 오류")
 	}
 	properties := make(map[string]any, len(q))
 	for id := range q {
@@ -62,11 +62,11 @@ func submittedScores(items []codex.Item, q map[string]question) (scores, error) 
 			continue
 		}
 		if item.Name != scoreTool || values != nil || json.Unmarshal([]byte(item.Arguments), &values) != nil || !values.valid(q) {
-			return nil, lang.Errorf("판정 응답 형식 오류")
+			return nil, lang.Errorf("허락 판단 응답 형식 오류")
 		}
 	}
 	if values == nil {
-		return nil, lang.Errorf("판정 도구 호출 없음")
+		return nil, lang.Errorf("허락 판단 도구 호출 없음")
 	}
 	return values, nil
 }

@@ -1,3 +1,4 @@
+import { useTextScale } from './look'
 import type { ChartKind } from './Table'
 import { locale, say } from './text'
 import { ownTip } from './Tips'
@@ -7,7 +8,8 @@ interface Point { name: string; value: number; text: string }
 const compact = new Intl.NumberFormat(locale, {notation: 'compact', maximumFractionDigits: 1})
 const short = (n: number) => Math.abs(n) < 1e4 ? n.toLocaleString(locale) : compact.format(n)
 const cut = (text: string, letters: number) => text.length > letters ? text.slice(0, letters - 1) + '…' : text
-const width = 640
+/** How wide a drawing is in its own dots. It is stretched to the place it gets, so the fewer there are, the larger its letters. */
+const useWidth = () => 640 / useTextScale()
 
 /** One measure of a table at a time: one axis and one colour. Only a pie needs a colour for each part. */
 export default function Chart({kind, name, rows}: {kind: ChartKind; name: string; rows: Point[]}) {
@@ -17,10 +19,10 @@ export default function Chart({kind, name, rows}: {kind: ChartKind; name: string
 const tip = (row: Point, name: string, more = '') => ownTip(row.name + '\n' + name + ' ' + row.text + more)
 
 function Bars({name, rows}: {name: string; rows: Point[]}) {
-  const height = 30, left = 130, right = width - 80
+  const width = useWidth(), height = 30, left = 130, right = width - 80
   const low = Math.min(0, ...rows.map(r => r.value)), high = Math.max(0, ...rows.map(r => r.value)), span = high - low || 1
   const x = (value: number) => left + (right - left) * (value - low) / span
-  return <svg viewBox={`0 0 ${width} ${rows.length * height + 6}`} role="img" aria-label={name}>
+  return <svg viewBox={`0 0 ${width} ${rows.length * height + 6}`} fontSize={11} role="img" aria-label={name}>
     <line x1={x(0)} x2={x(0)} y1={0} y2={rows.length * height} stroke="var(--line)"/>
     {rows.map((row, i) => {
       const long = Math.max(4, Math.abs(x(row.value) - x(0))), y = i * height + 6
@@ -33,13 +35,13 @@ function Bars({name, rows}: {name: string; rows: Point[]}) {
 }
 
 function Line({name, rows}: {name: string; rows: Point[]}) {
-  const height = 210, left = 46, bottom = height - 26
+  const width = useWidth(), height = 210, left = 46, bottom = height - 26
   const low = Math.min(0, ...rows.map(r => r.value)), high = Math.max(0, ...rows.map(r => r.value))
   const step = 10 ** Math.floor(Math.log10(Math.max(high, -low) || 1)), top = Math.ceil(high / step) * step, base = Math.floor(low / step) * step, span = top - base || 1
   const x = (i: number) => left + 20 + (width - left - 80) * i / Math.max(1, rows.length - 1)
   const y = (value: number) => bottom - (bottom - 20) * (value - base) / span
-  const every = Math.ceil(rows.length / 8), last = rows.length - 1, wide = (width - left) / rows.length
-  return <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={name}>
+  const every = Math.ceil(rows.length * 80 / width), last = rows.length - 1, wide = (width - left) / rows.length
+  return <svg viewBox={`0 0 ${width} ${height}`} fontSize={11} role="img" aria-label={name}>
     {[0, .5, 1].map(f => <g key={f}><line x1={left} x2={width} y1={y(base + span * f)} y2={y(base + span * f)} stroke="var(--line)"/>
       <text x={left - 8} y={y(base + span * f) + 4} textAnchor="end">{short(base + span * f)}</text></g>)}
     <polyline points={rows.map((row, i) => x(i) + ',' + y(row.value)).join(' ')} fill="none" stroke="var(--c1)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"/>

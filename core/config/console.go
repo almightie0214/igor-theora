@@ -60,6 +60,7 @@ type VoiceSettings struct {
 	Source        string `json:"source,omitempty"`
 	ManagedModel  string `json:"managed_model,omitempty"`
 	SpeakReply    *bool  `json:"speak_reply,omitempty"`
+	Speaker       string `json:"speaker,omitempty"` // whose voice reads: one of SpeakerVoices or DeviceVoice, empty for the first
 	WakeWord      string `json:"wake_word,omitempty"`
 	URL           string `json:"url,omitempty"`
 	Model         string `json:"model,omitempty"`
@@ -67,6 +68,12 @@ type VoiceSettings struct {
 	SilenceMS     int    `json:"silence_ms,omitempty"`
 	AnnounceAlert *bool  `json:"announce_alert,omitempty"`
 }
+
+// SpeakerVoices are the voices of the speech model, in its own order.
+var SpeakerVoices = []string{"F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"}
+
+// DeviceVoice reads with what the browser brings and not with the speech model of this PC.
+const DeviceVoice = "device"
 
 // ValidateVoiceURL checks that a speech server address is either loopback HTTP or HTTPS.
 func ValidateVoiceURL(raw string) (string, error) {
@@ -106,6 +113,9 @@ func (v VoiceSettings) check() error {
 	}
 	if !slices.Contains([]string{"", "base.en", "small.en", "large-v3-turbo-q5_0", "large-v3-turbo"}, v.ManagedModel) {
 		return lang.Errorf("알 수 없는 화면 설정: %q", v.ManagedModel)
+	}
+	if v.Speaker != "" && v.Speaker != DeviceVoice && !slices.Contains(SpeakerVoices, v.Speaker) {
+		return lang.Errorf("알 수 없는 화면 설정: %q", v.Speaker)
 	}
 	if utf8.RuneCountInString(v.WakeWord) > 80 || strings.ContainsFunc(v.WakeWord, unicode.IsControl) {
 		return lang.Errorf("호출어는 제어 문자 없이 80자 이내로 입력하세요")

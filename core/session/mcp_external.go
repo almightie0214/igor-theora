@@ -34,7 +34,7 @@ func (c *mcpServer) harness(s *conversation, e Executor, name string, spec codex
 	}
 	return HarnessTool{ToolSpec: spec, questionSchema: schema, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
-			return ToolResult{Failed: true, Text: "error: " + lang.Say("외부 자료를 읽지 못함: provider: roles.reader 설정 없음")}, nil
+			return ToolResult{Failed: true, Text: "error: " + lang.Say("외부 자료를 읽지 못함: 웹 읽기 모델이 비어 있음 · 설정 → 모델에서 정해야 함")}, nil
 		}
 		var fields map[string]json.RawMessage
 		var question string
@@ -78,7 +78,7 @@ func questionSchema(raw json.RawMessage) (string, func() json.RawMessage, error)
 	required, _ := schema["required"].([]string)
 	schema["required"] = append(required, key)
 	return key, func() json.RawMessage {
-		props[key] = map[string]string{"type": "string", "description": lang.Say("외부 출력에서 읽는 모델이 확인할 질문")}
+		props[key] = map[string]string{"type": "string", "description": lang.Say("외부 출력에서 웹 읽기 모델이 확인할 질문")}
 		data, _ := json.Marshal(schema)
 		return data
 	}, nil

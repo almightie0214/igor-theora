@@ -5,6 +5,7 @@ import { usePreferences, type VoiceSettings } from './preferences'
 import { CheckSetting, ChoiceSetting, FieldSetting, OpenRow, PickSetting, Setting } from './Setting'
 import { innerPath } from './settingRows'
 import { chime, type NoticeKind } from './sound'
+import { SpeakerSetting } from './SpeakerSetting'
 import { ownServer, SpeechSettings, spoken } from './SpeechSettings'
 import { say } from './text'
 import { toast } from './Toast'
@@ -111,6 +112,7 @@ export function AlertSettings({inner, go}: {inner: string; go: (address: string)
       <FieldSetting of="silence" value={String((voice.silence_ms || usualSilence) / 1000)} number={{min: .5, max: 5, step: .1}} unit={say('초')}
         keep={seconds => keep({silence_ms: Math.round(Math.min(5, Math.max(.5, Number(seconds) || usualSilence / 1000)) * 1000)})}/>
       <CheckSetting of="speakReply" on={voice.speak_reply ?? true} change={speak_reply => keep({speak_reply})}/>
+      <SpeakerSetting voice={saved} keep={keep}/>
       <CheckSetting of="announce" on={voice.announce_alert ?? false} change={announce_alert => keep({announce_alert})}/>
     </section>
   </>

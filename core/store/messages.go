@@ -49,7 +49,7 @@ func (s *Store) tell(conversation, task, body string) (string, int64, error) {
 	}
 	// Without a run they wait for the next one.
 	if _, err := s.signalRun("told", task); err != nil {
-		return status, mid, lang.Errorf("말은 적었지만 조율자를 깨우지 못했습니다. 조각이 끝나거나 물을 때 전해집니다: %w", err)
+		return status, mid, lang.Errorf("말은 적었지만 총괄 모델을 깨우지 못했습니다. 조각이 끝나거나 물을 때 전해집니다: %w", err)
 	}
 	return status, mid, nil
 }

@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -20,10 +18,7 @@ import (
 func (e *Engine) Install(model, accelerator string, cfg config.VoiceSettings, language lang.Language) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.state.Installing || e.deleting {
-		return lang.Errorf("음성 엔진 설치가 이미 진행 중입니다")
-	}
-	if err := e.ctx.Err(); err != nil {
+	if err := e.startable(); err != nil {
 		return err
 	}
 	if model == "" {
@@ -48,52 +43,19 @@ func (e *Engine) Install(model, accelerator string, cfg config.VoiceSettings, la
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(e.ctx)
-	e.installCancel = cancel
-	e.installDone = make(chan struct{})
-	e.state.Installing = true
-	e.state.Error = ""
-	e.state.Stage = "engine"
-	e.cleanupError = nil
-	go e.runInstall(ctx, model, accelerator, url)
+	e.start(0, func(ctx context.Context) error { return e.installFiles(ctx, model, accelerator, url) })
 	return nil
 }
 
-func (e *Engine) runInstall(ctx context.Context, model, accelerator, url string) {
-	err := e.installFiles(ctx, model, accelerator, url)
-	e.mu.Lock()
-	cleanup := os.RemoveAll(filepath.Join(e.root, "tmp"))
-	if errors.Is(err, context.Canceled) {
-		err = nil
-	}
-	err = errors.Join(err, cleanup)
-	e.cleanupError = cleanup
-	e.state.Installing = false
-	e.state.Stage = ""
-	e.state.Error = ""
-	if err != nil {
-		e.state.Error = lang.Errorf("음성 엔진 설치 실패: %w", err).Error()
-	}
-	e.installCancel = nil
-	close(e.installDone)
-	e.mu.Unlock()
-	e.notify()
-}
-
 func (e *Engine) installFiles(ctx context.Context, model, accelerator, url string) error {
-	if err := e.safeDirectories(); err != nil {
+	if err := os.MkdirAll(filepath.Join(e.root, "models"), 0700); err != nil {
 		return err
-	}
-	for _, dir := range []string{"tmp", "models"} {
-		if err := os.MkdirAll(filepath.Join(e.root, dir), 0700); err != nil {
-			return err
-		}
 	}
 	e.mu.Lock()
 	reuse := e.installed.Version == engineVersion && e.installed.Accelerator == accelerator && regularFile(filepath.Join(e.root, "bin", serverName()))
 	e.mu.Unlock()
 	if !reuse {
-		if err := e.downloadEngine(ctx, url); err != nil {
+		if err := e.unpack(ctx, url, serverName()); err != nil {
 			return err
 		}
 	}
@@ -104,28 +66,6 @@ func (e *Engine) installFiles(ctx context.Context, model, accelerator, url strin
 		return err
 	}
 	return e.commitInstall(ctx, model, accelerator, !reuse)
-}
-
-func (e *Engine) downloadEngine(ctx context.Context, url string) error {
-	ext := ".tar.gz"
-	if strings.HasSuffix(url, ".zip") {
-		ext = ".zip"
-	}
-	archive := filepath.Join(e.root, "tmp", "engine.part"+ext)
-	if err := e.download(ctx, url, archive, "engine"); err != nil {
-		return err
-	}
-	e.mu.Lock()
-	e.state.Stage = "extract"
-	e.mu.Unlock()
-	dir := filepath.Join(e.root, "tmp", "bin")
-	if err := extractArchive(ctx, archive, dir); err != nil {
-		return err
-	}
-	if !regularFile(filepath.Join(dir, serverName())) {
-		return lang.Errorf("다운로드한 압축 파일에 음성 서버가 없습니다")
-	}
-	return nil
 }
 
 func (e *Engine) commitInstall(ctx context.Context, model, accelerator string, replace bool) error {
@@ -139,65 +79,42 @@ func (e *Engine) commitInstall(ctx context.Context, model, accelerator string, r
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	rollback, err := e.replaceBinary(replace)
-	if err != nil {
-		return err
-	}
 	i := installation{engineVersion, accelerator, model, time.Now().UTC()}
-	data, err := json.Marshal(i)
-	if err == nil {
-		err = fileio.WriteFile(filepath.Join(e.root, "install.json"), data, 0600)
-	}
-	if err != nil {
-		return errors.Join(err, rollback())
+	if err := e.record(i, replace); err != nil {
+		return err
 	}
 	e.installed = i
 	return nil
 }
 
-func (e *Engine) replaceBinary(replace bool) (func() error, error) {
-	noop := func() error { return nil }
-	if !replace {
-		return noop, nil
-	}
-	dest := filepath.Join(e.root, "bin")
-	backup := filepath.Join(e.root, "tmp", "old-bin")
-	hadOld := false
-	if _, err := os.Lstat(dest); err == nil {
-		if err := os.Rename(dest, backup); err != nil {
-			return noop, err
-		}
-		hadOld = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return noop, err
-	}
-	restore := func() error {
-		if err := os.RemoveAll(dest); err != nil {
-			return err
-		}
-		if hadOld {
-			return os.Rename(backup, dest)
-		}
-		return nil
-	}
-	if err := os.Rename(filepath.Join(e.root, "tmp", "bin"), dest); err != nil {
-		return noop, errors.Join(err, restore())
-	}
-	return restore, nil
-}
-
-func (e *Engine) safeDirectories() error {
-	for _, dir := range []string{e.root, filepath.Join(e.root, "tmp"), filepath.Join(e.root, "bin"), filepath.Join(e.root, "models")} {
-		i, err := os.Lstat(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+// record makes an installation the one there is, under the lock: its bin if that is new, and the note of what it is.
+func (i *installer) record(installed any, replace bool) error {
+	rollback := func() error { return nil }
+	if replace {
+		back, err := i.replaceBin()
 		if err != nil {
 			return err
 		}
-		if !i.IsDir() || i.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("unsafe speech directory: %s", dir)
-		}
+		rollback = back
+	}
+	data, err := json.Marshal(installed)
+	if err == nil {
+		err = fileio.WriteFile(filepath.Join(i.root, "install.json"), data, 0600)
+	}
+	if err != nil {
+		return errors.Join(err, rollback())
 	}
 	return nil
+}
+
+// recorded reads the note of what is installed, if anything is.
+func (i *installer) recorded(installed any) error {
+	data, err := os.ReadFile(filepath.Join(i.root, "install.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, installed)
 }

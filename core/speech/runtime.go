@@ -2,41 +2,23 @@ package speech
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-type outputTail struct {
-	mu   sync.Mutex
-	text []byte
-}
-
-func (t *outputTail) Write(b []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.text = append(t.text, b...)
-	if len(t.text) > 8192 {
-		t.text = append([]byte{}, t.text[len(t.text)-8192:]...)
-	}
-	return len(b), nil
-}
-func (t *outputTail) String() string { t.mu.Lock(); defer t.mu.Unlock(); return string(t.text) }
+// engineStall is for how long an engine that starts may do nothing.
+const engineStall = 90 * time.Second
 
 type runningProcess struct {
-	cmd      *exec.Cmd
-	done     chan struct{}
-	tail     outputTail
+	*child
 	model    string
 	language string
 	port     int
@@ -96,28 +78,25 @@ func (e *Engine) startLocked(ctx context.Context, model, language string) (strin
 		return "", err
 	}
 	bin := filepath.Join(e.root, "bin")
-	cmd := exec.CommandContext(e.ctx, filepath.Join(bin, serverName()), "--model", e.modelPath(model), "--vad", "--vad-model", filepath.Join(e.root, "models", vadName), "--vad-speech-pad-ms", "200", "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--inference-path", "/v1/audio/transcriptions", "-l", language)
+	cmd := exec.Command(filepath.Join(bin, serverName()), "--model", e.modelPath(model), "--vad", "--vad-model", filepath.Join(e.root, "models", vadName), "--vad-speech-pad-ms", "200", "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--inference-path", "/v1/audio/transcriptions", "-l", language)
 	cmd.Dir = bin
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+bin)
-	hideProcess(cmd)
-	p := &runningProcess{cmd: cmd, done: make(chan struct{}), model: model, language: language, port: port}
-	cmd.Stderr = &p.tail
-	cmd.Stdout = &p.tail
 	e.mu.Lock()
 	e.state.Starting = true
 	e.state.LastError = ""
 	e.mu.Unlock()
-	if err = cmd.Start(); err == nil {
+	p := &runningProcess{model: model, language: language, port: port}
+	if p.child, err = startChild(e.ctx, cmd, engineStall); err == nil {
 		e.mu.Lock()
 		e.process = p
 		e.state.Port = port
 		e.mu.Unlock()
-		go e.waitProcess(p)
-		err = e.waitReady(ctx, p)
+		go e.ended(p)
+		err = p.waitReady(ctx)
 	}
 	if err != nil {
 		_ = e.stopLocked()
-		err = lang.Errorf("음성 엔진을 시작하지 못했습니다: %s", fmt.Sprint(err)+"\n"+p.tail.String())
+		err = lang.Errorf("음성 엔진을 시작하지 못했습니다: %s", p.said(err))
 	}
 	e.mu.Lock()
 	e.state.Starting = false
@@ -130,9 +109,8 @@ func (e *Engine) startLocked(ctx context.Context, model, language string) (strin
 	return runtimeURL(port), err
 }
 
-func (e *Engine) waitReady(ctx context.Context, p *runningProcess) error {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
+// waitReady waits until the engine answers, for as long as it reads its model.
+func (p *runningProcess) waitReady(ctx context.Context) error {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	client := http.Client{Timeout: time.Second}
@@ -141,7 +119,7 @@ func (e *Engine) waitReady(ctx context.Context, p *runningProcess) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-p.done:
-			return errors.New(p.tail.String())
+			return p.err
 		case <-tick.C:
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, runtimeURL(p.port)+"/health", nil)
 			if err != nil {
@@ -151,6 +129,7 @@ func (e *Engine) waitReady(ctx context.Context, p *runningProcess) error {
 			if err == nil {
 				resp.Body.Close()
 				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					p.ready.Store(true)
 					return nil
 				}
 			}
@@ -158,20 +137,23 @@ func (e *Engine) waitReady(ctx context.Context, p *runningProcess) error {
 	}
 }
 
-func (e *Engine) waitProcess(p *runningProcess) {
-	err := p.cmd.Wait()
+// ended waits for the end of a process and takes note of it, with why unless somebody stopped it.
+func (e *Engine) ended(p *runningProcess) {
+	<-p.done
 	e.mu.Lock()
-	if e.process == p {
+	news := e.process == p
+	if news {
 		e.process = nil
 		e.state.Running = false
 		e.state.Port = 0
-		if !p.stopping && err != nil {
-			e.state.LastError = lang.Errorf("음성 엔진이 종료되었습니다: %s", err.Error()+"\n"+p.tail.String()).Error()
+		if !p.stopping {
+			e.state.LastError = lang.Say("음성 엔진이 종료되었습니다: %s", p.said(p.err))
 		}
 	}
-	close(p.done)
 	e.mu.Unlock()
-	e.notify()
+	if news {
+		e.notify()
+	}
 }
 
 // Stop releases the managed child process and waits for it to exit.
@@ -186,15 +168,7 @@ func (e *Engine) stopLocked() error {
 	if p == nil {
 		return nil
 	}
-	err := stopProcess(p.cmd)
-	select {
-	case <-p.done:
-		return nil
-	case <-time.After(3 * time.Second):
-		if killErr := p.cmd.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-			return errors.Join(err, killErr)
-		}
-		<-p.done
-		return nil
-	}
+	p.stop()
+	e.ended(p)
+	return p.cleanup
 }

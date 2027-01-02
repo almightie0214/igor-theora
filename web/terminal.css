@@ -1,7 +1,7 @@
 /* The panel's terminal: the screen, what lies over it and the phone's key row. */
 .terminal-view .screen { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
-/* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. */
-.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: var(--term-size)/1.55 var(--mono); overflow: hidden; }
+/* xterm reads its font size and row height from here; the fit addon subtracts the padding of .xterm itself. --term-size: what the person chose for terminals alone. */
+.terminal-view .term { flex: 1; min-height: 0; background: var(--recess); font: var(--term-size,.75rem)/1.55 var(--mono); overflow: hidden; }
 .terminal-view .term .xterm { height: 100%; padding: 8px 10px 8px 18px; }
 .terminal-view .term .xterm-viewport { background: var(--recess) !important; }
 /* Over the cells of the output: what can be pressed, and what is looked for. The terminal under it takes the pointer. */
@@ -10,10 +10,14 @@
 .term-marks .link { border-bottom: 1px solid var(--line-strong); }
 .term-marks .hit { background: color-mix(in oklab, var(--warn) 34%, transparent); border-radius: 2px; }
 .term-marks .here { background: color-mix(in oklab, var(--warn) 55%, transparent); outline: 1px solid var(--warn); }
-.tend { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); background: var(--raised); flex: none; }
+.tend { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; border-top: 1px solid var(--line); font-size: .75rem; color: var(--muted); background: var(--raised); flex: none; }
 .tend .btn { margin-left: auto; }
+/* What is told of a command beside its buttons can take a second line. */
+.terminal-view .fbar { height: auto; min-height: 36px; }
+.terminal-view .fbar [role=timer] { flex: none; }
+@media (max-width: 759.98px) { .terminal-view .fbar { min-height: 48px; } }
 .keyrow { display: flex; gap: 4px; padding: 6px; border-top: 1px solid var(--line); background: var(--raised); flex: none; }
-.keyrow button { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 8px; background: var(--press); color: var(--ink); font: 13px var(--sans); cursor: pointer; padding: 0; }
+.keyrow button { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 8px; background: var(--press); color: var(--ink); font: .8125rem var(--sans); cursor: pointer; padding: 0; }
 .keyrow button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 .keyrow button:disabled { color: var(--muted); cursor: default; }
 .sheet .tfind { left: 4px; right: 4px; height: 44px; }
@@ -26,4 +30,4 @@
 .tdot.bad::after { background: var(--err); }
 .tdot:is(:hover, :focus-visible)::after { outline: 3px solid var(--press); }
 .tdot.here::before { content: ""; position: absolute; top: 0; left: 0; width: 100vw; height: 100%; background: var(--hover); pointer-events: none; }
-.twhy { position: absolute; right: 4px; bottom: -2px; height: 22px; min-height: 0; padding: 0 8px; border: 1px solid var(--line-strong); background: var(--raised); font: 12px var(--sans); white-space: nowrap; }
+.twhy { position: absolute; right: 4px; bottom: -2px; height: 22px; min-height: 0; padding: 0 8px; border: 1px solid var(--line-strong); background: var(--raised); font: .75rem var(--sans); white-space: nowrap; }

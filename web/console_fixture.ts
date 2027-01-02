@@ -186,12 +186,12 @@ const browser = (window as unknown as {happyDOM: {setViewport(size: {width: numb
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/voice/engine', {mode:'none',models:[],supported:true}], ['/api/voice/ready', {ok:true}],
+    ['/api/voice/engine', {mode:'none',models:[],supported:true}], ['/api/voice/ready', {ok:true}], ['/api/voice/speaker', {supported:true,installed:false,installing:false,voice:'F1',voices:['F1','F2','M1'],size_bytes:154e6,disk_bytes:0,error:'',last_error:''}],
     ['/api/settings/providers', {custom_providers:[]}], ['/api/settings/console', (options: RequestInit) => {
       if (options.method === 'PUT') settings = {...settings, ...JSON.parse(String(options.body))}
       return Response.json(settings)
     }],
-    ['/api/layouts/wide', null], ['/api/layouts/phone', null], ['/api/tasks', []], ['/api/conversations', []], ['/api/unsent', []], ['/api/find', {found: []}], ['/api/accounts', {accounts: [], providers: []}], ['/api/settings/auto', {companies: []}], ['/api/health', {ok:true}],
+    ['/api/layouts/wide', null], ['/api/layouts/phone', null], ['/api/tasks', []], ['/api/conversations', []], ['/api/unsent', []], ['/api/find', {found: []}], ['/api/accounts', {accounts: [], providers: []}], ['/api/settings/auto', {companies: []}], ['/api/settings/roles', {roles: {orchestrator: [], implementer: [], reviewer: [], reader: [], judge: []}, auto: [], newer: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}], ['/api/projects/changed', {paths: []}],
     ['/api/models/used', {models: [], problems: {}, effort_candidates: []}], ['/api/conversations/defaults', {mode: 'default',model:null}], ['/api/permissions', {rules: []}],
   ])

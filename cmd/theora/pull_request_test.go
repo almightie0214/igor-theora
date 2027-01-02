@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -65,7 +68,8 @@ func (g *fakeGitHub) called() []string {
 }
 
 // A screen that shows a pull request only reads at GitHub. What the person merges is what they saw of it, and a server that
-// they turned off hears nothing more.
+// they turned off hears nothing more. The connection ends without an error and leaves nothing, whether they turn the server
+// off or the console ends over it.
 func TestConsolePullRequest(t *testing.T) {
 	t.Parallel()
 	home, profile := configuredHome(t)
@@ -107,5 +111,16 @@ func TestConsolePullRequest(t *testing.T) {
 	c.get(line, &state)
 	if state.Pull != nil || len(g.called()) != heard {
 		t.Fatalf("with the server off: %+v, calls %v", state.Pull, g.called()[heard:])
+	}
+	c.call("PUT", "/api/mcp/github/on", map[string]bool{"on": true}, 200)
+	if c.get(line, &state); state.Pull == nil {
+		t.Fatal("no pull request with the server on again")
+	}
+	c.quit() // It fails the test when the console ends with an error.
+	if said := c.tail(); strings.Contains(said, "연결을 정리하지 못함") {
+		t.Fatalf("ending the connection: %s", said)
+	}
+	if left, err := os.ReadDir(filepath.Join(home, config.MCPTests)); err != nil || len(left) != 0 {
+		t.Fatalf("left of the connections: %v, %v", left, err)
 	}
 }

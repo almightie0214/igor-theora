@@ -12,6 +12,9 @@ import (
 
 var hurried = lang.Errorf("사람이 말을 보냄")
 
+// Hurried tells whether the context of a tool that Leaves ended for words to be heard now.
+func Hurried(ctx context.Context) bool { return errors.Is(context.Cause(ctx), hurried) }
+
 // hurry tells the work of a turn that the person has words to be heard now. A model's answer ends there, a command goes on
 // in the background, and what did not begin does not: the model hears the words first and decides again.
 type hurry struct {

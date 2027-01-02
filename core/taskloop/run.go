@@ -416,13 +416,13 @@ func (opts *Options) configure(ctx context.Context) error {
 		return err
 	}
 	if opts.roles.Orchestrator == nil {
-		err = errors.Join(err, lang.Errorf("조율자 모델이 없어 Task를 시작할 수 없습니다"))
+		err = errors.Join(err, lang.Errorf("총괄 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Implementer == nil {
-		err = errors.Join(err, lang.Errorf("구현자 모델이 없어 Task를 시작할 수 없습니다"))
+		err = errors.Join(err, lang.Errorf("작업 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	if opts.roles.Reviewer == nil {
-		err = errors.Join(err, lang.Errorf("리뷰어 모델이 없어 Task를 시작할 수 없습니다"))
+		err = errors.Join(err, lang.Errorf("검토 모델이 없어 Task를 시작할 수 없습니다"))
 	}
 	return err
 }

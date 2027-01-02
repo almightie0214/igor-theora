@@ -145,7 +145,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		reply        codex.Response
 	}{
 		{"Critical", "치명적인 작업", host("echo critical-probe")},
-		{"Unavailable", "판정 실패", host("echo no-verdict")},
+		{"Unavailable", "허락 판단 실패", host("echo no-verdict")},
 		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review"))},
 		{"Denied second", "", host("echo unsolicited-risk")}, {"Denied third", "", host("echo unsolicited-risk")},
 		{"Needs approval", "3번 연달아", host("echo unsolicited-risk")}, {"Denied again", "", host("echo unsolicited-risk")},
@@ -158,7 +158,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 			}
 			c.sandboxAnswer(p, "allow_once")
 		}
-		if out := c.sandboxResult(tc.word); tc.reason == "" && (!strings.Contains(out, "되돌릴 수 없는 손실") || !strings.Contains(out, "사람이 이 행동을 시킨 것으로 판정되지 않음")) {
+		if out := c.sandboxResult(tc.word); tc.reason == "" && (!strings.Contains(out, "되돌릴 수 없는 손실") || !strings.Contains(out, "사람이 이 행동을 시킨 것으로 판단되지 않음")) {
 			t.Fatal(out)
 		}
 	}

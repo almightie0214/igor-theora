@@ -34,7 +34,7 @@ export const local = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset(
 export function PickTime({title, at, pick, close}: {title: string; at?: string; pick: (at: string) => void; close: () => void}) {
   const [value, setValue] = useState(() => local(at && Date.parse(at) > Date.now() ? new Date(at) : nine(1))), monday = (8 - new Date().getDay()) % 7 || 7
   const take = (at: string) => { close(); pick(at) }, past = !(Date.parse(value) > Date.now())
-  return <Dialog isOpen width={420} className="mdlg when-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="26.25rem" className="mdlg when-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb"><div className="quick">{[inAnHour(), [say('3시간 뒤'), inHours(3).toISOString()], tomorrow(), [say('월요일 아침 9시'), nine(monday).toISOString()]].map(([name, at], i) =>
       <button type="button" key={name} data-autofocus={!i || undefined} onClick={() => take(at)}>{name}<small>{soon(at)}</small></button>)}</div>

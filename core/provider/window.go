@@ -78,7 +78,7 @@ func (r *Role) lookupModel(ctx context.Context, id, model string, force bool) (c
 	case exists:
 		reason = lang.Errorf("목록에 컨텍스트 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요")
 	}
-	problem := &codex.ErrTargetSetting{Role: r.name, Target: id + "/" + model, Reason: reason}
+	problem := &codex.ErrTargetSetting{Role: roleNames[r.name], Target: id + "/" + model, Reason: reason}
 	if lookupErr != nil {
 		return codex.Model{}, fmt.Errorf("%w: %w", problem, lookupErr)
 	}

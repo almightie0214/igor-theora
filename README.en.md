@@ -19,7 +19,7 @@ Theora lets you read, edit, and test code with AI models in a project on your co
 
 ### Install on Windows
 
-1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.7.0` is `Theora-0.7.0-x64.exe`. It is unsigned, so Windows may display a warning.
+1. On 64-bit Windows, check the tag and installer name on [Releases](https://github.com/almightie0214/igor-theora/releases). The installer for `v0.8.0` is `Theora-0.8.0-x64.exe`. It is unsigned, so Windows may display a warning.
 2. Run the installer as a regular user. Registering the sandbox for model commands requires administrator approval. **On shared PCs, turn off access to development tools and settings in your profile.** Other users’ sandboxes could read credentials in your configuration files.
 3. Open **Theora** from the Start menu. See [Windows setup and removal](#windows-setup-and-removal) for permissions and troubleshooting.
 
@@ -43,9 +43,9 @@ Press `Shift+Tab` in the message box to switch modes. These defaults apply to Th
 | Mode | Files and commands |
 |---|---|
 | **Plan** | Read only. Comment on the plan or approve it to start implementation. Available for direct connections and Claude Code. |
-| **Ask** | Before writing files or running commands not classified as read-only, say in plain words what is about to happen and ask. Commands run in the sandbox. Without a judge model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
-| **Auto** | Do what can be undone without asking. Files are backed up before they change, and commands run in the sandbox. A judge model evaluates requests such as changes outside the working folder. |
-| **Full access** | After the judge checks a shell command, it runs **as your user, without file or network isolation**. |
+| **Ask** | Before writing files or running commands not classified as read-only, say in plain words what is about to happen and ask. Commands run in the sandbox. Without a permission check model, Theora asks right away if the model requests write access or the working directory is missing. It tries other commands first in a sandbox that blocks all file writes. |
+| **Auto** | Do what can be undone without asking. Files are backed up before they change, and commands run in the sandbox. A permission check model evaluates requests such as changes outside the working folder. |
+| **Full access** | After the permission check model checks a shell command, it runs **as your user, without file or network isolation**. |
 
 Use **Settings → Permissions → Test rules** to check a file path, web address, or MCP tool. Even sandboxed commands can reach local servers on this computer. Reverting files cannot undo requests already sent or changes to external services.
 
@@ -76,15 +76,16 @@ Open **Choose model → Compare several models…**, select two to four models, 
 
 ### Talk to Theora
 
-1. In **Settings → Notifications and voice → Speech recognition**, click **Install automatically**. Theora downloads the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech recognizer and a model suited to this computer and your spoken language. Models range from about 150 MB to 1.6 GB. Recognition uses an NVIDIA graphics card on Windows if there is one, and the CPU otherwise.
+1. In **Settings → Notifications and voice → Speech recognition**, click **Install automatically**. Theora downloads the [whisper.cpp](https://github.com/ggml-org/whisper.cpp) speech recognizer and a model suited to this computer and your spoken language. Models range from about 150 MB to 1.6 GB. Recognition uses an NVIDIA graphics card on Windows if there is one, and the CPU otherwise. The voice that reads answers aloud ([Supertonic 3](https://huggingface.co/Supertone/supertonic-3), about 154 MB) comes with it.
 2. Click the microphone at the top of the window to open the voice bar, then click **Start voice mode**. In the Windows app, `Ctrl+Alt+V` turns it on or off directly.
 3. When you stop speaking, the recognized text is sent to the open chat. New answers are read aloud without code or tables. Click **Speaking** in the voice bar to stop the reading.
 
 - **Answer a card:** When a card asks about a permission or a plan, say something short and clear such as “approve” or “cancel”. Pick a choice by its number or name. Anything ambiguous approves nothing, and Theora asks you to choose on screen.
 - **Use a wake word:** With **Waiting for wake word** on, only speech that starts with “Theora” is sent, and it keeps waiting for the wake word after reading you the answer. Say just “Theora” and the next thing you say is taken without the name. If the name is misheard, click **Add to wake words** next to what was heard. You can also say “standby” or “stop voice mode”.
 - **Dictate:** The microphone in the message box only turns speech into text there. Edit it, then send it yourself.
+- **Change the reading voice:** In **Settings → Notifications and voice → Reading voice**, choose one of five female and five male voices and click **Listen** to hear it. If it is not on this computer yet, click **Download** there. Until then, or with **Voice of the device**, answers are read with the voice that comes with Windows or your phone. Chinese sentences always use the voice of the device. The [terms of use](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) of the model list what is not allowed, such as impersonation.
 
-Recordings are not saved to disk. The automatically installed recognizer accepts connections only from this computer. It stops after 15 minutes without use or when the console closes. To use your own OpenAI-compatible speech server, choose **External server** under **Speech recognition** and enter its address. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
+Recordings are not saved to disk. The automatically installed recognizer accepts connections only from this computer. It stops after 15 minutes without use or when the console closes. The reading voice is also made on this computer and is not saved to disk. To use your own OpenAI-compatible speech server, choose **External server** under **Speech recognition** and enter its address. A server on another computer needs an HTTPS address, and your recordings are then sent to it. Listening pauses while the window or tab is hidden.
 
 ### Other chats and Tasks
 
@@ -114,7 +115,7 @@ Open **Settings → Accounts → Add account**. For a command-line interface (CL
 | Official CLI | Codex CLI (`codex-cli`), Claude Code (`claude-cli`), Antigravity (`agy`), Grok (`grok-cli`) |
 | **Custom → API address** | Enter a name, a versioned base URL, a format (OpenAI Responses, Chat Completions, Anthropic Messages, or Gemini), and the key in one form. Leave the key blank for a local server without authentication. If the server’s model list does not report a context size, the number of tokens a model can read at once, enter that too. |
 | **Custom → Agent command** | Register a trusted local agent command and its arguments separately. Authenticate through the agent. |
-| **Judge only** | API key for `typesafe` or `google`. For `google`, select Google from the company list, then choose **Judge-only API key**. |
+| **Permission checks only** | API key for `typesafe` or `google`. For `google`, select Google from the company list, then choose **API key for permission checks only**. |
 
 Connect the following services through **Custom → API address**. Theora recognizes a service by its address, so it still shows the balance and notices when the credit runs out. Accounts you connected by name earlier keep working.
 
@@ -128,9 +129,10 @@ Connect the following services through **Custom → API address**. Theora recogn
 
 ### Accounts and limits
 
-- In the table under **Accounts**, set the order of companies and accounts and the main model of each company, and check the remaining limits. When a limit runs out or authentication fails, Theora uses the next account of the same company. Once all of them are blocked, the main model of the next company takes over the chat, and the content of that chat goes to that company too. If you do not want this, open **Settings → Models → Chat fallback**, select **Choose yourself**, and remove that company’s model.
-- Roles you leave empty under **Settings → Models** are filled with one model from each connected company and follow new versions. To pick models yourself, open a role and select **Choose yourself**. If a fallback model you set belongs to another company, chat and tool history may be sent there as well.
-- Under **Models in use**, only the latest version of each kind is on. To use an earlier one, expand **earlier versions** and turn it on. If a direct API model is missing, check login. If its context size is unknown, add it to a role and set the size in tokens. **Judge** picks, among the models in use, direct API models and judge-only models such as Jev. If you set none, a judge-only account judges. Without one, the quick model of the company you are chatting with does, or the chat model itself. If you connected only command-line tools, no model can judge: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account and assign its model to **Judge**, or add a judge-only account.
+- In the table under **Accounts**, set the order of companies and accounts, and check the remaining limits. When a limit runs out or authentication fails, Theora uses the next account of the same company. Once all of them are blocked, the models under **Settings → Models → Lead model** take over the chat, one after another. If that is a model of another company, the content and tool history of the chat go to that company too. If you do not want this, take that company’s model out of the list. No chat goes on with a company that is not on it.
+- **Settings → Models** has a list of models for each kind of work. The **Lead model** splits work, checks it, and takes over blocked chats. The **Work model** creates and changes files. The **Review model** reviews the result of a Task. The **Web reading model** reads external material. The **Permission check model** decides whether a command or tool may be used, and writes chat titles and commit messages. Only the models in a list are used, in order, and work whose list is empty is not done. When you connect an account, Theora fills in one model for each company. A list you change yourself stays as you left it, and **Fill in automatically** brings the automatic one back. When a new version comes out, Theora tells you and keeps using the current one until you switch.
+- In chats too, the **Work model** does the large work, such as changing and testing several files, while the model picked in the chat directs and checks. If the first work model is the chat’s model itself, that model does everything. A model that costs less than the chat’s model can lower your usage. One that costs about the same or more can raise it. The content and tool history of work handed over go to the company of that model.
+- Under **Models in use**, only the latest version of each kind is on. To use an earlier one, expand **earlier versions** and turn it on. If a direct API model is missing, check login. If its context size is unknown, add it to a role and set the size in tokens. A **Permission check model** has to be a direct API model or one that only checks permission, such as Jev. If you connected only command-line tools, nothing can check permission: **Auto** then refuses MCP calls and connections outside the allowed list, and **Full access** asks about every shell command. Add a direct API account or an account for permission checks only.
 - **Token usage** shows usage by project and date range and supports CSV export. Unreported usage is not zero. Subscription quotas are separate from token counts.
 
 Credentials live under `~/.theora/secrets/` in your user profile. Codex CLI and Claude Code use separate directories for each account. Removing an account deletes its directory, including external sessions. Antigravity and Grok CLI each support a single account.
@@ -141,7 +143,7 @@ Direct APIs and Claude Code with native tools disabled use Theora tools. Other C
 
 <!-- guide -->
 
-1. The models for **Coordinator**, **Implementer**, and **Reviewer** are chosen from your connected accounts. To change one, open its role in **Settings → Models**.
+1. The **Lead model**, **Work model**, and **Review model** are filled in when you connect an account. To change one, open its role in **Settings → Models**.
 2. Describe the goal and acceptance criteria in the project chat. For example: “Create a Task to trim whitespace around search queries. A whitespace-only query should show all results. Preserve the current sort order and test both behaviors.”
 3. Check the project and target branch, then review the registration card for limits and how changes will be applied. To see the check commands, click **View in panel** and expand **Check definition · theora.gate.json**. Registration starts the Task. For a folder without Git, the card also covers repository creation and the initial commit.
 4. Open the Task to see progress, commands, failures, and the final report. Send additional instructions from chat while it runs.
@@ -150,11 +152,11 @@ Direct APIs and Claude Code with native tools disabled use Theora tools. Other C
 
 ### What gets checked
 
-The coordinator organizes the work. The implementer writes code and regression tests in a separate working copy. Theora selects the files to apply and runs setup and checks on a clean copy. The reviewer evaluates the diff from the base and execution evidence against the acceptance criteria.
+The lead model organizes the work. The work model writes code and regression tests in a separate working copy. Theora selects the files to apply and runs setup and checks on a clean copy. The review model evaluates the diff from the base and execution evidence against the acceptance criteria.
 
-- Prepare project instructions (`AGENTS.md` or `CLAUDE.md`) and `theora.gate.json` on the target branch. Theora runs the checks from the base, not a definition edited by the implementer. Changes made only in a chat’s worktree are not part of the Task.
+- Prepare project instructions (`AGENTS.md` or `CLAUDE.md`) and `theora.gate.json` on the target branch. Theora runs the checks from the base, not a definition edited by the work model. Changes made only in a chat’s worktree are not part of the Task.
 - `paths` matches both names of a renamed file but does not track dependencies. Omit it for builds and integration checks that must always run. Each verification gets a fresh directory and cache, but uses this computer’s OS and tools.
-- **Check conflict exceptions** are for new requirements that directly contradict tests the Task explicitly forbids changing. If setup succeeds, no command is interrupted, and only checks fail, the coordinator can explain the conflict and the reviewer can accept it. The models judge the evidence. **The default policy can therefore apply changes with failing checks.** Set **Check conflict exceptions → Apply after review** to inspect just these cases.
+- **Check conflict exceptions** are for new requirements that directly contradict tests the Task explicitly forbids changing. If setup succeeds, no command is interrupted, and only checks fail, the lead model can explain the conflict and the review model can accept it. The models judge the evidence. **The default policy can therefore apply changes with failing checks.** Set **Check conflict exceptions → Apply after review** to inspect just these cases.
 
 ### Limits and recovery
 

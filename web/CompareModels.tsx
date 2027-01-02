@@ -40,7 +40,7 @@ export function CompareModels({models, accounts, conversations, value, chosen, r
     return [...value && first && !first.off ? [value] : [], ...second ? [asTarget(second.m, value?.effort)] : []]
   })
   const at = (same: UsedModel[]) => picked.findIndex(t => same.some(m => key(m) === key(t))), full = picked.length >= most
-  return <Dialog isOpen width={520} className="mdlg compare-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="32.5rem" className="mdlg compare-win" aria-label={title} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{title}</h2><IconButton name="close" label={say('닫기')} onClick={close}/></header>
     <div className="mb"><div className="models">{rows.map(({m, same, off, side}) => {
       const n = at(same), name = modelLabel(m.model), efforts = n < 0 ? [] : [...new Set([...m.efforts ?? [], picked[n].effort])]

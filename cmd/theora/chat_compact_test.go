@@ -35,6 +35,7 @@ func TestChatCompact(t *testing.T) {
 	t.Parallel()
 	provider := make(chatProvider)
 	s := chatControlled(t, projectRepo(t), provider)
+	s.alone()
 	const linen = "Cover it in linen."
 	s.sendMessage(s.path, linen)
 	receive(t, provider, s.events, linen).reply <- using(testdir.Text("Covered."), 40000, 0, 10)

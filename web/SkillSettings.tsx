@@ -79,7 +79,7 @@ function ImportDialog({close, done}: {close: () => void; done: (notes: string[])
     done(notes)
   }
   const harnesses = [...new Set(items?.map(i => i.harness))]
-  return <Dialog isOpen width={640} className="mdlg" aria-label={say('다른 도구에서 가져오기')} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="40rem" className="mdlg" aria-label={say('다른 도구에서 가져오기')} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{say('다른 도구에서 가져오기')}</h2></header>
     <div className="mb import-list">
       {err && <pre className="errt"><span className="e">{err}</span></pre>}

@@ -83,7 +83,7 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		return ReviewResult{}, err
 	}
 	if res.Report == nil {
-		return ReviewResult{Reason: lang.Say("reviewer returned no verdict (%s)", res.Reason)}, nil
+		return ReviewResult{Reason: lang.Say("검토 모델이 판정을 내지 않음 (%s)", res.Reason)}, nil
 	}
 	return ReviewResult{Findings: res.Report.Findings}, nil
 }

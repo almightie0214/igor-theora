@@ -807,6 +807,7 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 		func(*http.Request, codex.Request) (codex.Response, error) {
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "invalid request"}
 		}, provider.chatServe))
+	s.alone()
 	failed := s.createConversation(repo, "Rejected request")
 	waitConsole(t, s.events, "conversation error", func() bool {
 		var v conversation.View

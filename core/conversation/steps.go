@@ -27,17 +27,19 @@ type Step struct {
 	// Status is empty for a call that did its work, blocked for one that was not allowed, stopped for one that never
 	// ended, taken for one that a person ended by taking the browser over, running for one of a Task that has not ended yet and
 	// failed for the rest. A command that ran has its exit code instead.
-	Status  string        `json:"status,omitempty"`
-	Start   time.Time     `json:"start,omitzero"`
-	End     time.Time     `json:"end,omitzero"`
-	Exit    *int          `json:"exit_code,omitempty"`
-	Job     uint64        `json:"job,omitzero"` // the number of a command left running
-	First   int           `json:"first_line,omitzero"`
-	Last    int           `json:"last_line,omitzero"`
-	Found   *int          `json:"found,omitempty"`
-	More    bool          `json:"more,omitzero"` // there were more matches than the output holds
-	Change  *stepChange   `json:"change,omitempty"`
-	Model   string        `json:"model,omitempty"` // the model that read the web
+	Status string      `json:"status,omitempty"`
+	Start  time.Time   `json:"start,omitzero"`
+	End    time.Time   `json:"end,omitzero"`
+	Exit   *int        `json:"exit_code,omitempty"`
+	Job    uint64      `json:"job,omitzero"` // the number of a command left running
+	First  int         `json:"first_line,omitzero"`
+	Last   int         `json:"last_line,omitzero"`
+	Found  *int        `json:"found,omitempty"`
+	More   bool        `json:"more,omitzero"` // there were more matches than the output holds
+	Change *stepChange `json:"change,omitempty"`
+	Model  string      `json:"model,omitempty"` // the model that read the web, or that the work was handed to
+	// Work is the number of the work that the call handed to another model, or that it is a call of.
+	Work    int           `json:"work,omitzero"`
 	Pages   []string      `json:"pages,omitempty"`
 	Visual  string        `json:"visual,omitempty"` // the title of a drawing in the conversation
 	Commits int           `json:"commits,omitzero"` // of a push
@@ -75,7 +77,7 @@ type stepChange struct {
 // stepKinds says what a tool does, by Theora's names and by the kinds agent CLIs give their own tools
 // (agent_ is put before those). MCP tools and web tools go by their prefix; the rest are other.
 var stepKinds = map[string]string{
-	"read": "read", "search": "search", "write": "edit", "edit": "edit", "shell": "shell", "web_read": "web", "web_search": "web", browserTool: "browser", computerTool: "computer",
+	"read": "read", "search": "search", "write": "edit", "edit": "edit", "shell": "shell", "web_read": "web", "web_search": "web", browserTool: "browser", computerTool: "computer", delegateTool: "delegate",
 	"agent_read": "read", "agent_search": "search", "agent_edit": "edit", "agent_write": "edit", "agent_move": "edit", "agent_delete": "edit",
 	"agent_execute": "shell", "agent_shell": "shell", "agent_bash": "shell", "agent_fetch": "web", "agent_mcp": "mcp",
 }
@@ -92,12 +94,13 @@ func stepKind(name string) string {
 var (
 	fileKeys   = []string{"path", "filepath", "targetfile", "absolutepath", "directorypath"}
 	targetKeys = map[string][]string{
-		"shell":  {"command", "commandline", "cmd"},
-		"read":   fileKeys,
-		"edit":   fileKeys,
-		"search": append([]string{"pattern", "query", "regex", "searchpath", "searchdirectory"}, fileKeys...),
-		"web":    {"query", "url"},
-		"other":  slices.Concat([]string{"id", "title", "name", "query"}, fileKeys, []string{"description", "choice", "text", "focus", "piece", "reason"}),
+		"shell":    {"command", "commandline", "cmd"},
+		"read":     fileKeys,
+		"edit":     fileKeys,
+		"search":   append([]string{"pattern", "query", "regex", "searchpath", "searchdirectory"}, fileKeys...),
+		"web":      {"query", "url"},
+		"delegate": {"title"},
+		"other":    slices.Concat([]string{"id", "title", "name", "query"}, fileKeys, []string{"description", "choice", "text", "focus", "piece", "reason"}),
 	}
 )
 
@@ -272,6 +275,9 @@ func (e *Engine) step(id string, event int64) (string, Step, error) {
 	var step Step
 	path, err := e.row(id, event, "tool", &step)
 	step.ID = event
+	if step.Work != 0 && step.Name != delegateTool {
+		path = workPath(filepath.Dir(path), step.Work)
+	}
 	return path, step, err
 }
 

@@ -24,7 +24,7 @@ export function SaveToProject({conversation, frames, selected, close}: {conversa
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   const change = (f: () => void) => { setExisting([]); f() }
-  return <Dialog isOpen width={460} className="s-dialog canvas-save" aria-label={say('프로젝트에 저장')} onOpenChange={open => { if (!open) close() }}>
+  return <Dialog isOpen width="28.75rem" className="s-dialog canvas-save" aria-label={say('프로젝트에 저장')} onOpenChange={open => { if (!open) close() }}>
     <header><h2>{say('프로젝트에 저장')}</h2><div className="s-seg" role="group" aria-label={say('범위')}>
       {([['one', say('고른 화면')], ['all', say('전체')]] as const).map(([k, label]) =>
         <button key={k} aria-pressed={scope === k} disabled={k === 'one' && !selected} onClick={() => change(() => setScope(k))}>{label}</button>)}</div></header>

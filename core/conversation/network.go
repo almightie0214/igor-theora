@@ -10,26 +10,15 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 )
 
-// judgeFor has the model that a conversation talks with judge, and write, when the settings name none that can. The caller
-// holds the engine lock.
-func (e *Engine) judgeFor(model config.ChatTarget) judge.Checker {
-	checker := e.checker
-	if checker.Unread == nil {
-		checker.Work, _ = checker.Roles.Chat(model) // One that is gone judges nothing, and another may.
-	}
-	return checker
-}
-
 // actionJudge serves a tool call when call is set; a connection's ruling belongs to no call.
 func (l *live) actionJudge(call bool) judge.Checker {
 	l.Engine.mu.Lock()
-	checker := l.judgeFor(l.model)
+	checker := l.checker
 	l.Engine.mu.Unlock()
 	checker.Usage = func(response codex.Response) error {
 		if call {
@@ -153,7 +142,7 @@ func (l *live) permitAsked(ctx context.Context, p Pending, request string, args 
 		r := l.review(request, func() judge.Ruling {
 			call, err := l.requestedCall(ctx, tool, args)
 			if err != nil {
-				return judge.Ruling{Effect: "deny", Reason: lang.Errorf("판정 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+				return judge.Ruling{Effect: "deny", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 			}
 			return l.actionJudge(true).Asked(ctx, call)
 		})

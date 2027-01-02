@@ -277,6 +277,7 @@ func TestWorkspaceStaleTaskReview(t *testing.T) {
 	c.get("/api/tasks/"+job.id, &detail)
 	c.sandboxSend("Old task review", testdir.CallReply("task_finish", "id", job.id, "action", "apply"))
 	p := c.sandboxPending()
+	c.waitCleanup()
 	c.call("POST", "/api/tasks/"+job.id+"/discard", map[string]string{"review_id": detail.Review.ID}, 200)
 	c.sandboxAnswer(p, "allow_once")
 	if out := c.sandboxResult("Old task review"); !strings.Contains(out, "error:") {

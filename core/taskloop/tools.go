@@ -99,7 +99,7 @@ func (r *run) tools() []session.HarnessTool {
 			return r.waitAfterStart(ctx, a.wait, r.spawn(ctx, a.values["description"], a.values["reason"]))
 		}),
 		harnessTool("wait", lang.Say("Receive the oldest pending completion or question. It returns early when the person has said something to the Task."), nil, []string{"piece"}, func(ctx context.Context, a toolArgs) toolResult { return r.wait(ctx, a.values["piece"]) }),
-		harnessTool("answer", lang.Say("Answer a waiting implementer. Supply reason to record the question and answer as a decision. With wait=true return the next pending question or completion from any piece."), []string{"piece", "text"}, []string{"reason", "wait"}, r.answer),
+		harnessTool("answer", lang.Say("Answer a waiting work model. Supply reason to record the question and answer as a decision. With wait=true return the next pending question or completion from any piece."), []string{"piece", "text"}, []string{"reason", "wait"}, r.answer),
 		harnessTool("stop", lang.Say("Stop a running piece and receive what it left. The files it changed stay as they are."), []string{"piece", "reason"}, nil, func(ctx context.Context, a toolArgs) toolResult {
 			return r.stopPiece(ctx, a.values["piece"], a.values["reason"])
 		}),

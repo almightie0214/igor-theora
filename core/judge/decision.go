@@ -39,10 +39,10 @@ func (c Checker) decision(ctx context.Context, target config.Target, state any, 
 		case "typesafe":
 			body, err = json.Marshal(map[string]any{"state": state, "model": target.Model, "questions": q})
 		default:
-			return nil, lang.Errorf("지원하지 않는 판정 형식: %s", target.Provider)
+			return nil, lang.Errorf("지원하지 않는 허락 판단 형식: %s", target.Provider)
 		}
 		if err != nil {
-			return nil, lang.Errorf("판정 입력 오류")
+			return nil, lang.Errorf("허락 판단 입력 오류")
 		}
 		data, account, err := c.Roles.Decision(ctx, target, body, func(data []byte) codex.Usage { _, u, _ := decisionScores(target.Provider, data, q, ids); return u })
 		if err == nil {
@@ -78,7 +78,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 	}
 	var usage codex.Usage
 	if json.Unmarshal(data, &result) != nil {
-		return nil, usage, lang.Errorf("판정 응답 형식 오류")
+		return nil, usage, lang.Errorf("허락 판단 응답 형식 오류")
 	}
 	values := scores{}
 	switch id {
@@ -93,7 +93,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 			values[id] = answer.Noul
 		}
 	default:
-		return nil, usage, lang.Errorf("지원하지 않는 판정 형식: %s", id)
+		return nil, usage, lang.Errorf("지원하지 않는 허락 판단 형식: %s", id)
 	}
 	if v := result.Usage.Input; v != nil {
 		usage.Input, usage.Known.Input = *v, true
@@ -102,7 +102,7 @@ func decisionScores(id string, data []byte, q map[string]question, ids []string)
 		usage.Output, usage.Known.Output = *v, true
 	}
 	if !values.valid(q) {
-		return nil, usage, lang.Errorf("판정 응답 형식 오류")
+		return nil, usage, lang.Errorf("허락 판단 응답 형식 오류")
 	}
 	return values, usage, nil
 }

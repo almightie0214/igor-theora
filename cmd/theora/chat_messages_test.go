@@ -270,6 +270,7 @@ func TestSRTChatFileQuestion(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	s.events = s.testConsole.events(ctx, "")
+	s.alone()
 	const again = "And how many rows?"
 	s.sendMessage(s.path, again)
 	req = receive(t, provider, s.events, "question after the restart")

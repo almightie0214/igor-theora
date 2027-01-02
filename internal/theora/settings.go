@@ -13,6 +13,9 @@ import (
 )
 
 func configuredRoles(home string) (config.Roles, error) {
+	if err := config.Upgrade(home); err != nil {
+		return config.Roles{}, err
+	}
 	roles, err := config.ReadRoles(home)
 	if errors.Is(err, os.ErrNotExist) {
 		err = nil
@@ -25,12 +28,9 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists := map[string]any{"alone": roles.Alone}
-	for name, list := range roles.All() {
-		if list == nil {
-			list = []config.Target{}
-		}
-		lists[name] = list
+	auto, err := config.ReadAuto(a.home)
+	if err != nil {
+		return nil, err
 	}
 	accounts, err := consoleAccounts(r.Context(), a.home, a.profile, a.db)
 	if err != nil {
@@ -40,8 +40,39 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 	for _, p := range accounts.Providers {
 		providers = append(providers, p.ID)
 	}
+	targetProblems, err := a.skippedTargets(r.Context(), roles)
+	if err != nil {
+		return nil, err
+	}
+	registry, dir, err := a.keyring()
+	if err != nil {
+		return nil, err
+	}
+	newer, err := registry.Newer(r.Context(), a.home, dir, a.db, roles)
+	if err != nil {
+		return nil, err
+	}
+	lists, written := map[string][]config.Target{}, []string{}
+	for name, list := range roles.All() {
+		if auto.Wrote(name, list) {
+			written = append(written, name)
+		}
+		if list == nil {
+			list = []config.Target{}
+		}
+		lists[name] = list
+	}
+	answer := map[string]any{"roles": lists, "auto": written, "newer": newer, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, judgeAccounts(accounts.Accounts)), "target_problems": targetProblems}
+	if why := a.whyUnsettled(); why != nil {
+		answer["unsettled"] = why.Error()
+	}
+	return answer, nil
+}
+
+// judgeAccounts tells of each provider that only judges why none of its accounts can, and is empty for one that has one.
+func judgeAccounts(accounts []consoleAccount) map[string]string {
 	problems := map[string]string{}
-	for _, account := range accounts.Accounts {
+	for _, account := range accounts {
 		p, _ := codex.ProviderByID(account.Provider)
 		if !p.JudgeOnly {
 			continue
@@ -60,33 +91,7 @@ func (a *consoleAPI) roleSettings(r *http.Request) (any, error) {
 			problems[p.ID] = ""
 		}
 	}
-	targetProblems, err := a.skippedTargets(r.Context(), roles)
-	if err != nil {
-		return nil, err
-	}
-	filled, err := a.openRoles(r.Context(), roles)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"roles": lists, "auto": filled, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems), "target_problems": targetProblems}, nil
-}
-
-// openRoles has what the roles that the person left open use now. Who judges depends on the model at work, so it is not here.
-func (a *consoleAPI) openRoles(ctx context.Context, roles config.Roles) (map[string][]config.Target, error) {
-	auto, err := a.auto(ctx)
-	if err != nil {
-		return nil, err
-	}
-	open, filled := map[string]bool{}, map[string][]config.Target{}
-	for name, list := range roles.All() {
-		open[name] = len(list) == 0
-	}
-	for name, list := range auto.Fill(roles).All() {
-		if open[name] && len(list) > 0 {
-			filled[name] = list
-		}
-	}
-	return filled, nil
+	return problems
 }
 
 // skippedTargets names, per role and provider/model, the targets a settings file gives an
@@ -110,47 +115,63 @@ func (a *consoleAPI) skippedTargets(ctx context.Context, roles config.Roles) (ma
 	return skipped, nil
 }
 
+// saveRoles takes the lists that the person changed. One that is null is left to Theora, which writes it anew.
 func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	var body struct {
-		Roles config.Roles `json:"roles"`
+		Roles map[string][]config.Target `json:"roles"`
 	}
 	if err := decode(r, &body, 1<<20); err != nil {
 		return nil, err
 	}
-	return body, a.changeRoles(r.Context(), func(roles *config.Roles) error {
-		*roles = body.Roles
+	return okResult(a.changeRoles(r.Context(), func(roles *config.Roles) error {
+		for name, targets := range body.Roles {
+			list := roles.List(name)
+			if list == nil {
+				return &apiError{400, lang.Errorf("없는 역할: %s", name)}
+			}
+			*list = targets
+		}
 		return nil
-	})
+	}))
 }
 
 func (a *consoleAPI) changeRoles(ctx context.Context, change func(*config.Roles) error) error {
 	a.rolesMu.Lock()
 	defer a.rolesMu.Unlock()
-	saved, err := configuredRoles(a.home)
-	if err != nil {
-		return err
-	}
-	roles := saved
-	if err := change(&roles); err != nil {
-		return err
-	}
-	roles.Alone = roles.Alone && len(roles.Assistant) == 0
 	registry, err := provider.Providers(a.home)
 	if err != nil {
 		return err
 	}
-	if err := registry.CheckRoles(roles); err != nil {
+	if err := config.ChangeModels(a.home, func(roles *config.Roles, _ *config.Auto) error {
+		saved := *roles
+		if err := change(roles); err != nil {
+			return err
+		}
+		if err := registry.CheckRoles(*roles); err != nil {
+			return err
+		}
+		return registry.CheckNewSettings(ctx, *roles, saved, a.db)
+	}); err != nil {
 		return err
 	}
-	if err := registry.CheckNewSettings(ctx, roles, saved, a.db); err != nil {
-		return err
-	}
-	if err := config.SaveRoles(a.home, roles); err != nil {
-		return err
-	}
-	defer a.settingsChanged()
-	if err := a.loadConversationRoles(); err != nil {
+	if err := a.accountsChanged(); err != nil {
 		return lang.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
 	}
 	return nil
+}
+
+// renewModel puts the later version of a model in every list that has it.
+func (a *consoleAPI) renewModel(r *http.Request) (any, error) {
+	var model config.ModelName
+	if err := decode(r, &model, 1024); err != nil {
+		return nil, err
+	}
+	registry, dir, err := a.keyring()
+	if err != nil {
+		return nil, err
+	}
+	if err := registry.Renew(r.Context(), a.home, dir, a.db, model); err != nil {
+		return nil, err
+	}
+	return okResult(a.accountsChanged())
 }

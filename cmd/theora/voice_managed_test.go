@@ -104,11 +104,7 @@ func TestVoiceManagedEngine(t *testing.T) {
 	c.get("/api/voice/engine", &status)
 	port = int(status["port"].(float64))
 	mu.Lock()
-	for path, n := range downloads {
-		if (strings.Contains(path, "whisper-bin") || strings.Contains(path, "silero")) && n != 1 {
-			t.Errorf("re-downloaded %s %d times", path, n)
-		}
-	}
+	checkVoiceDownloads(t, downloads)
 	mu.Unlock()
 	c.call("DELETE", "/api/voice/engine", nil, 200)
 	voicePortStopped(t, port)
@@ -121,6 +117,21 @@ func TestVoiceManagedEngine(t *testing.T) {
 	}
 }
 
+func checkVoiceDownloads(t *testing.T, downloads map[string]int) {
+	t.Helper()
+	speaker := 0
+	for path, n := range downloads {
+		if (strings.Contains(path, "whisper-bin") || strings.Contains(path, "silero")) && n != 1 {
+			t.Errorf("re-downloaded %s %d times", path, n)
+		}
+		if strings.Contains(path, "sherpa-onnx") {
+			speaker += n
+		}
+	}
+	if speaker != 1 {
+		t.Errorf("the first installation brings the voice that reads, once: %v", downloads)
+	}
+}
 func voiceConsole(t *testing.T, home, profile, server string, memoryMiB int, recommended string) *testConsole {
 	t.Helper()
 	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {

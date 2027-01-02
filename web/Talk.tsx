@@ -122,13 +122,13 @@ export function TellTask({task}: {task: Task}) {
     try {
       await request(taskEndpoint(task.id) + '/messages', {text})
       setText(''); setOpen(false)
-      toast(isRunning(task) ? say('조율자에게 전했습니다') : say('다음에 시작할 때 조율자에게 전합니다'))
+      toast(isRunning(task) ? say('총괄 모델에게 전했습니다') : say('다음에 시작할 때 총괄 모델에게 전합니다'))
     } catch (err) { setError(errorText(err)) }
     finally { setBusy(false) }
   }
   return <div className="tell-task">{open ? <form onSubmit={e => { e.preventDefault(); void send() }} onKeyDown={e => { if (e.key === 'Escape' && !text) { e.stopPropagation(); setOpen(false) } }}>
-    <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder={say('조율자에게 말하기')} aria-label={say('조율자에게 말하기')}/>
+    <input autoFocus value={text} onChange={e => setText(e.target.value)} placeholder={say('총괄 모델에게 말하기')} aria-label={say('총괄 모델에게 말하기')}/>
     <IconButton name="send" label={say('보내기')} disabled={busy || !text.trim()} onClick={() => void send()}/></form>
-    : <button type="button" onClick={() => setOpen(true)}><Icon name="comment"/>{say('조율자에게 말하기')}</button>}
+    : <button type="button" onClick={() => setOpen(true)}><Icon name="comment"/>{say('총괄 모델에게 말하기')}</button>}
     {error && <div role="alert" className="input-error">{error}</div>}</div>
 }

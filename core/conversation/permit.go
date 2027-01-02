@@ -43,7 +43,8 @@ func (e *Engine) target(call codex.Item, p *Pending) (string, string, error) {
 	case "shell":
 		p.Dir, p.Stdin, p.Env, p.writes = a.Dir, a.Stdin, a.Env, a.Writes
 		return "shell", a.Command, nil
-	case "workspace_status", "conversation_read", "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove":
+	// What the other model does with the work handed to it is decided call by call.
+	case "workspace_status", "conversation_read", "shell_output", "shell_stop", "recall", "ask_human", "plan", "show_visual", "canvas_remove", delegateTool:
 		return "", "", nil
 	case "canvas_put":
 		if a.Path == "" {

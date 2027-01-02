@@ -8,6 +8,7 @@ import { base, cellsOf, fileShape, getFile, inProject, isAbsolute, rawUrl, size,
 import { Icon, IconButton } from './icons'
 import { Viewer } from './ImageViewer'
 import { Loading } from './Loading'
+import { useTextScale } from './look'
 import { useLooking } from './looking'
 import { Markdown } from './Markdown'
 import { Leads, linesForFile, openHere } from './open'
@@ -48,12 +49,12 @@ export function FileView({view, conversation, path, line, to, low, version, comm
   const text = file?.text, whole = text !== undefined && !file!.truncated
   const drawn = file?.drawn !== undefined || whole && (table.test(path) || words.test(path) || page.test(path))
 
-  const box = useRef<HTMLDivElement>(null), tree = useTree(), [wide, setWide] = useState(false)
+  const box = useRef<HTMLDivElement>(null), tree = useTree(), [wide, setWide] = useState(false), scale = useTextScale()
   useLayoutEffect(() => {
-    const sized = new ResizeObserver(([{contentRect}]) => setWide(contentRect.width >= 560))
+    const sized = new ResizeObserver(([{contentRect}]) => setWide(contentRect.width >= 560 * scale))
     sized.observe(box.current!)
     return () => sized.disconnect()
-  }, [])
+  }, [scale])
   const beside = !!view && (!path || (tree.shown ?? wide)), covered = beside && !wide
   const uncover = useEffectEvent(() => { if (covered) setTree({shown: undefined}) })
   // Another file than the one it lay over is to be seen.

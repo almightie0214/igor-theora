@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { button, conversation, element, open, reply, sendEvent, stamp, visible, write } from './console_fixture'
+import { button, conversation, element, open, press, reply, sendEvent, stamp, visible, write } from './console_fixture'
 
 const human = (id: number, seq: number, text: string) => ({id, seq, text, recorded_at:stamp, kind:'human'})
 const answer = (id: number, text: string) => ({id, text, recorded_at:stamp, kind:'assistant'})
@@ -166,6 +166,57 @@ it('위에서 답변을 읽다가 맨 아래로 돌아가면 새 답변도 따�
   expect(next.closest('.msg')!.querySelector('time')!.getAttribute('datetime')).toBe(later)
   expect(chat.scrollTop).toBeGreaterThanOrEqual(height-chat.clientHeight)
   expect(Array.from(document.querySelectorAll('.chat .msg:not(.me) p'),p => p.textContent).slice(-2)).toEqual(['봄에는 씨앗을 심어요.','여름에는 물을 줘요.'])
+})
+
+it('줄의 첫 단어를 골라도 인용과 댓글이 잘리지 않고, 폰의 메뉴를 치운 뒤와 댓글을 쓰는 동안에도 고른 글이 보인다', async () => {
+  // The emulated browser neither lays a page out nor paints a range. The word stands at the left edge of a phone, and what opens for it is wider than the room around it.
+  const marks = new Map<string, Set<StaticRange>>(), painted = () => Array.from(marks.get('picked') ?? [], r => r.startContainer.textContent!.slice(r.startOffset, r.endOffset)).join('')
+  vi.stubGlobal('CSS', Object.assign(Object.create(CSS), {highlights: marks}))
+  vi.stubGlobal('Highlight', Set)
+  vi.stubGlobal('StaticRange', class { constructor(range: StaticRangeInit) { Object.assign(this, range) } })
+  const word = new DOMRect(12, 200, 28, 20), size = {width: 230, height: 52}, room = {width: 390, height: 600}
+  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(word)
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(size.width)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(size.height)
+  await open(conversation({items:[human(1,1,'봄 작물을 알려 줘'),answer(2,'봄에 심을 작물입니다.')]}))
+  const chat = await element('.chat'), page = await element('.chat .msg:not(.me) p','봄에 심을'), text = page.firstChild!
+  for (const box of [chat, chat.parentElement!]) Object.defineProperties(box, {clientWidth:{value:room.width},clientHeight:{value:room.height}})
+  const point = (type: string, pointerType: string) => page.dispatchEvent(new PointerEvent(type,{pointerType,bubbles:true}))
+  const pick = (by: string) => {point('pointerdown',by); getSelection()!.setBaseAndExtent(text,0,text,2); point('pointerup',by)}
+  const pressElsewhere = (by: string) => {point('pointerdown',by); point('pointerup',by); getSelection()!.removeAllRanges()}
+  // Where something stands, once nothing of it is cut off.
+  async function whole(selector: string) {
+    const {style} = await element(selector), left = parseFloat(style.left), top = parseFloat(style.top)
+    expect([left >= 0, left + size.width <= room.width, top >= 0, top + size.height <= room.height]).toEqual([true, true, true, true])
+    return {top, bottom: top + size.height}
+  }
+  pick('touch')
+  // The phone has its own menu and handles right by the word.
+  expect((await whole('.selbar')).top).toBeGreaterThan(word.bottom + 100)
+  expect(painted()).toBe('')
+  pressElsewhere('touch')
+  await vi.waitFor(() => expect(painted()).toBe('봄에'))
+  ;(await button('댓글')).click()
+  const field = await element('.cbubble textarea') as HTMLTextAreaElement
+  expect((await whole('.cbubble')).top).toBeGreaterThanOrEqual(word.bottom)
+  expect([document.activeElement, painted()]).toEqual([field, '봄에'])
+  write(field, '몇 월인가요?')
+  press(field, 'Enter')
+  await element('.cchip', '몇 월인가요?')
+  expect([painted(), document.querySelector('.selbar, .cbubble')]).toEqual(['', null])
+
+  const gone = () => vi.waitFor(() => expect([painted(), document.querySelector('.selbar')]).toEqual(['', null]))
+  pick('touch')
+  await element('.selbar')
+  pressElsewhere('touch')
+  await vi.waitFor(() => expect(painted()).toBe('봄에'))
+  pressElsewhere('touch')
+  await gone()
+  // A mouse has nothing by the word, and a click elsewhere leaves it.
+  pick('mouse')
+  expect((await whole('.selbar')).bottom).toBeLessThanOrEqual(word.top)
+  pressElsewhere('mouse')
+  await gone()
 })
 
 it('새 탭 생성과 대화 드래그 분할에 애니메이션을 적용하고 동작 줄이기 설정을 따른다', async () => {

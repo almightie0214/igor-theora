@@ -185,7 +185,7 @@ func (r *run) implement(ctx context.Context, p *piece) {
 
 func (r *run) workPiece(ctx context.Context, p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
 	contract := implementerContract.Text() + "\n" + changeRestrictions() + " " + checkConflict() + " " + conflictReview()
-	ask := harnessTool("ask", lang.Say("Ask the orchestrator and wait for an answer."), []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
+	ask := harnessTool("ask", lang.Say("Ask the lead model and wait for an answer."), []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := lang.Say("# Piece %s", p.ID) + "\n" + p.Description + r.preparation + r.mcpWarnings + r.projectChecks()
 	if notice.Text != "" {
 		notice.Text += r.sharedEvidence(p.ID)

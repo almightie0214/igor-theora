@@ -65,7 +65,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{say('{id} · {description} · 리뷰 {n}회', {id: pieceName(p.id), description: p.description, n: p.report.reviews.length})}</summary>
       <div className="blkbody"><ReviewHistory reviews={p.report.reviews}/></div></details>)}
-    {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />{say('아직 전해지지 않음')}{' · '}{isRunning(detail.summary) ? say('조율자 다음 요청 때 들어감') : say('다음 실행의 첫 요청 때 들어감')}</div>
+    {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />{say('아직 전해지지 않음')}{' · '}{isRunning(detail.summary) ? say('총괄 모델 다음 요청 때 들어감') : say('다음 실행의 첫 요청 때 들어감')}</div>
     {pending.map(m => <div className="qi source-text" key={m.id}>{withSecrets(m.body)} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
 }
 
@@ -171,7 +171,7 @@ export function Panel({ accounts, detail, route, version, navigate, connectionEr
 
     </div>
     {confirm && <ConfirmAction action="stop" close={() => setConfirm(false)} confirm={() => changeRun('stop')}
-      title={say('{id}를 멈출까요?', {id: task.id})} description={say('도는 조각과 조율자 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 시작하면 이어 갑니다.')}/>}
+      title={say('{id}를 멈출까요?', {id: task.id})} description={say('도는 조각과 총괄 모델 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 시작하면 이어 갑니다.')}/>}
   </VisibleClock>
 }
 

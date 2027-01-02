@@ -10,19 +10,18 @@ import { say } from './text'
 
 /** A company with its accounts. It has no name of its own where the person wrote down an address. */
 export interface Company { group: string; name: string; rows: Account[]; /** It only judges. */ judge: boolean }
-type Main = {provider: string; model: string}
 
-/** What Theora picks by itself, shown as the person leaves it while it is saved, one change after another. */
+/** What Theora picks by itself, in the order that the person leaves while it is saved, one change after another. */
 export function useAuto(version: number, refresh: () => void, fail: (why: string) => void) {
   const read = useRead<Auto>(autoPath, version)
   const [draft, setDraft] = useState<Auto>()
   const queue = useRef(Promise.resolve()), pending = useRef(0)
   useEffect(() => { if (!pending.current) setDraft(undefined) }, [read])
-  function save(change: {order: string[]} | {group: string; main: Main}, next: Auto) {
+  function save(next: Auto) {
     setDraft(next)
     pending.current++
     queue.current = queue.current.then(async () => {
-      try { await request(autoPath, change, undefined, 'PUT'); fail('') }
+      try { await request(autoPath, {order: next.companies.map(c => c.group)}, undefined, 'PUT'); fail('') }
       catch (e) { fail(errorText(e)); setDraft(undefined) }
       finally { if (--pending.current === 0) refresh() }
     })
@@ -40,9 +39,7 @@ export function companiesOf(list: AccountList, auto: Auto, endpoints: CustomEndp
   return shown.toSorted((a, b) => rank(a) - rank(b))
 }
 
-const key = (m: Main) => m.provider + '/' + m.model
-
-/** One list: a company with its main model on the left, its accounts on the right. */
+/** One list: a company on the left, its accounts on the right. */
 export function Companies({shown, auto, models, save, rows}: {shown: Company[]; auto: Auto; models?: UsedModelList; save: ReturnType<typeof useAuto>['save']; rows: (company: Company) => ReactNode}) {
   const tried = auto.companies.length, movable = tried > 1
   /** Why a company that could answer has no model yet. */
@@ -53,22 +50,15 @@ export function Companies({shown, auto, models, save, rows}: {shown: Company[]; 
   function row(company: Company, i: number) {
     const {group, name, judge} = company, own = auto.companies[i]?.group === group ? auto.companies[i] : undefined
     return <div className="company" role="group" aria-label={name} data-order-row={own && movable || undefined} key={group}>
-      {own && movable ? <OrderHandle label={say('{name} 순서 변경', {name})} index={i} count={tried} move={(from, to) => {
-        const companies = reordered(auto.companies, from, to)
-        save({order: companies.map(c => c.group)}, {companies})
-      }}/> : <span className="s-grip-space"/>}
-      <div className="company-who"><b>{name}</b>
-        {judge ? <small>{say('판정 전용')}</small> : own?.main ? <select className="s-quiet" aria-label={say('{name} 주력 모델', {name})} title={say('새 대화와 비어 있는 역할을 이 모델로 채웁니다')} value={key(own.main)} onChange={e => {
-          const main = own.models.find(m => key(m) === e.target.value)!
-          save({group, main}, {companies: auto.companies.map(c => c.group === group ? {...c, main} : c)})
-        }}>{own.models.map(m => <option key={key(m)} value={key(m)}>{modelLabel(m.model)}</option>)}</select> : own && <small>{missing(company)}</small>}</div>
+      {own && movable && <OrderHandle label={say('{name} 순서 변경', {name})} index={i} count={tried} move={(from, to) => save({companies: reordered(auto.companies, from, to)})}/>}
+      <div className="company-who"><b>{name}</b>{judge ? <small>{say('허락 판단 전용')}</small> : own && !own.main && <small>{missing(company)}</small>}</div>
       <div className="company-accounts">{rows(company)}</div>
     </div>
   }
-  return <>
-    <div className="company-head" aria-hidden="true"><span>{say('회사와 주력 모델')}</span><span>{say('계정')}</span><span>{say('남은 한도와 초기화')}</span></div>
+  return <div className="companies">
+    <div className="company-head" aria-hidden="true"><span>{say('회사')}</span><span>{say('계정')}</span><span>{say('남은 한도와 초기화')}</span></div>
     <div>{shown.slice(0, tried).map(row)}</div>
-    <div>{shown.slice(tried).map((company, i) => row(company, tried + i))}</div></>
+    <div>{shown.slice(tried).map((company, i) => row(company, tried + i))}</div></div>
 }
 
 /** Before the first conversation: that all is there, or what should be mended first. */

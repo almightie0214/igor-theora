@@ -19,9 +19,9 @@ export const leaveOf = ({mode, planning}: {mode: Mode; planning?: boolean}): Lea
 export const leaveIcons: Record<Leave,Shape> = {plan: 'plan', default: 'shield', auto: 'fast', full: 'alert'}
 export const leaveHelp: Record<Leave,string> = {
   plan: say('읽기만 하면서 계획을 씁니다. 승인하면 고치기 시작합니다'),
-  default: say('파일을 고치거나 무언가를 바꾸는 명령을 실행하기 전에, 무엇을 하려는지 쉬운 말로 보여 주고 묻습니다. 읽기만 하는 명령은 바로 실행합니다. 판정할 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.'),
-  auto: say('되돌릴 수 있는 일은 묻지 않고 합니다. 파일은 바꾸기 전에 백업하고, 셸은 격리 안에서 실행합니다. 내려받은 라이브러리처럼 Git이 무시하는 폴더는 백업하지 않습니다. 되돌릴 수 없는 일은 시키신 일인지 판정 모델이 확인하고, 치명적인 작업은 묻습니다.'),
-  full: say('격리 없이 사용자 권한으로 실행합니다. 파일은 바꾸기 전에 백업하지만, 명령에 적히지 않은 곳이나 Git이 무시하는 폴더에서 바뀐 것은 되돌리지 못할 수 있습니다. 되돌릴 수 없는 일은 시키신 일인지 판정 모델이 확인하고, 치명적인 작업은 묻습니다.'),
+  default: say('파일을 고치거나 무언가를 바꾸는 명령을 실행하기 전에, 무엇을 하려는지 쉬운 말로 보여 주고 묻습니다. 읽기만 하는 명령은 바로 실행합니다. 허락 판단 모델이 없으면 아무 파일도 쓸 수 없는 격리에서 먼저 실행합니다.'),
+  auto: say('되돌릴 수 있는 일은 묻지 않고 합니다. 파일은 바꾸기 전에 백업하고, 셸은 격리 안에서 실행합니다. 내려받은 라이브러리처럼 Git이 무시하는 폴더는 백업하지 않습니다. 되돌릴 수 없는 일은 시키신 일인지 허락 판단 모델이 확인하고, 치명적인 작업은 묻습니다.'),
+  full: say('격리 없이 사용자 권한으로 실행합니다. 파일은 바꾸기 전에 백업하지만, 명령에 적히지 않은 곳이나 Git이 무시하는 폴더에서 바뀐 것은 되돌리지 못할 수 있습니다. 되돌릴 수 없는 일은 시키신 일인지 허락 판단 모델이 확인하고, 치명적인 작업은 묻습니다.'),
 }
 export type Mode = keyof typeof modes
 export interface Changed { added: number; deleted: number; files: number; /** Of the first two. */ names: string[] }
@@ -109,15 +109,17 @@ export const decisions: Record<string,string> = {allow_once:say('이번만 허�
 /** One tool call. What went in and came out is read by its id when a person opens it. */
 export interface ToolCall {
   /** think: no call but a stretch of the model's thinking, with a summary to open. */
-  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'computer' | 'mcp' | 'other' | 'think'; name: string; target: string
+  id: number; kind: 'read' | 'search' | 'edit' | 'shell' | 'web' | 'browser' | 'computer' | 'mcp' | 'delegate' | 'other' | 'think'; name: string; target: string
   /** None for a call that did its work. blocked: it was not allowed. stopped: it never ended. taken: a person took the browser over. running: one of a Task that still goes on. */
   status?: 'running' | 'blocked' | 'stopped' | 'taken' | 'failed'; start?: string; end?: string
   /** job: the number of a command left running. */
   exit_code?: number; job?: number; first_line?: number; last_line?: number
   /** more: there were more matches than the output holds. */
   found?: number; more?: boolean; change?: {added: number; deleted: number}
-  /** model: the one that read the web, and pages where. */
+  /** model: the one that read the web, and pages where, or the one that work was handed to. */
   model?: string; pages?: string[]
+  /** The number of the work that the call handed over or, for any other call, of the work that the other model made it for. */
+  work?: number
   /** visual: the title of a drawing, which the chat draws below the calls. */
   visual?: string
   /** Of a push. */

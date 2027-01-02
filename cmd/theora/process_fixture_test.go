@@ -32,6 +32,7 @@ var fixtureDir string
 var programs = map[string]func(){
 	"agy": runAgentFixture, "grok": runAgentFixture, "fixture-acp": runAgentFixture, "claude": runAgentFixture, "codex": runAgentFixture,
 	"explorer": runFileManager, "xdg-open": runFileManager, "srt-win": runPermissionHelper, "model-theora": runModelCLI,
+	"microsoft-edge": runLoadingBrowser, "msedge": runLoadingBrowser,
 }
 
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.

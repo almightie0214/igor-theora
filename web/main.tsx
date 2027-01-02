@@ -39,6 +39,8 @@ import { Going } from './GoingBack'
 import { PointMenu } from './PointMenu'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
+import { NewModels } from './NewModels'
+import { rolesPath, type RoleSettings } from './roles'
 import { Accounts } from './Accounts'
 import { UpdateBanner, UpdateQuestion } from './Update'
 import { Usage } from './Usage'
@@ -221,7 +223,7 @@ function App({desktop}: {desktop: boolean}) {
   const convList = conversations?.data || []
   const repos = [...new Set([...allTasks.map(t => t.repo), ...convList.map(c => c.project)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
-  const accounts = useRead<AccountList>('/api/accounts', version)
+  const accounts = useRead<AccountList>('/api/accounts', version), roleSettings = useRead<RoleSettings>(rolesPath, version)
   const health = useRead<{cleaning: boolean; cleanup_error?: string; port_error?: string; notification_error?: string; grants?: GrantRequest[]}>('/api/health', resetVersion+archiveVersion)
   // A file mended by hand tells nobody, so opening its section looks again.
   const problems = useRead<Problems>('/api/problems', JSON.stringify([resetVersion, settingsVersion, settingsPage]))
@@ -514,6 +516,7 @@ function App({desktop}: {desktop: boolean}) {
   const notices = <>
     <DesktopStatus/>
     <UpdateBanner/>
+    <NewModels newer={roleSettings?.data?.newer}/>
     {health?.data?.port_error && <ErrorBand stage={say('콘솔 포트')} text={health.data.port_error}/>}
     {health?.data?.notification_error && <ErrorBand stage={say('상태 갱신')} text={health.data.notification_error}/>}
   </>

@@ -21,6 +21,7 @@ import { followCommands, type Ran } from './terminalCommands'
 import { markOutput } from './terminalMarks'
 import { copyAndSay, toast, toastFailure } from './Toast'
 import { busy, endErrand, errandOf, onTyped, sendErrand, typedFor, type Place } from './typing'
+import { boundsIn, type Bounds } from './useBeside'
 import type { Shells } from './useShells'
 import { VisibleClock } from './VisibleClock'
 import { WorkTime } from './Working'
@@ -30,13 +31,19 @@ import { say } from './text'
 const keys: [string, string, string][] = [['Esc', '\x1b', 'Esc'], ['Tab', '\t', 'Tab'], ['Ctrl', '', 'Ctrl'],
   ['←', '\x1b[D', say('왼쪽')], ['↑', '\x1b[A', say('위')], ['↓', '\x1b[B', say('아래')], ['→', '\x1b[C', say('오른쪽')]]
 
+/** What the size of the letters is called while the settings have it, as those of the whole screen. */
+const followed = say('설정을 따름')
+
 /** Puts words of the screen in the next message: alone, with a comment, or with what the message then asks. */
 type AddWords = (quote: string, text?: string, ask?: string) => void
 
 const css = (el: Element, name: string) => getComputedStyle(el).getPropertyValue(name).trim()
-// The terminal draws its own scrollbar: the letters' colour in the strengths the page's bars have, as two hex digits after it.
+// xterm reads a see-through colour only as #rrggbbaa or rgba(). For a color-mix it takes its own colour without a word, and the white it has
+// for a selection does not show on a light screen. So each is a colour of the page with two more hex digits for its strength: the accent as
+// strong as behind words selected in the message box and, for the scrollbar, which xterm draws too, the letters' colour as strong as in the
+// page's bars. A colour that the build can shorten, as #ffffff to #fff, would have to be written out first.
 const themeOf = (el: Element) => ({background: css(el, '--recess'), foreground: css(el, '--ink'), cursor: css(el, '--ink'),
-  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--sel'),
+  cursorAccent: css(el, '--recess'), selectionBackground: css(el, '--accent-fg') + '47',
   scrollbarSliderBackground: css(el, '--ink') + '2b', scrollbarSliderHoverBackground: css(el, '--ink') + '57', scrollbarSliderActiveBackground: css(el, '--ink') + '57'})
 
 /** The letters the view's CSS asks for. xterm's line height multiplies the font's own height; the CSS sets the row in pixels. */
@@ -61,7 +68,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
   const marks = useRef<ReturnType<typeof markOutput>>(null)
   const leads = useContext(Leads), latest = useRef({leads, onEnd, menu, add})
   latest.current = {leads, onEnd, menu, add}
-  const [picked, setPicked] = useState<{quote: string; left: number; top: number}>()
+  const [picked, setPicked] = useState<{quote: string; at: Bounds}>()
   const [words, setWords] = useState('')
   const [at, setAt] = useState([0, 0])
   const send = useRef<(data: string) => void>(() => {})
@@ -119,15 +126,15 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     })
     const picks = [screen.onSelectionChange(pick), screen.onRender(() => { if (over) pick() })]
     let over = false
-    /** The bar stands over the first of the selected rows, or under the last when there is no room, and goes with them. */
+    /** The bar goes with the selected rows. */
     function pick() {
       const range = screen.getSelectionPosition(), quote = hideSecrets(screen.getSelection()).trim()
       const top = screen.buffer.active.viewportY, first = range && range.start.y - top, last = range && range.end.y - top
       over = !!quote
       if (!quote || first! >= screen.rows || last! < 0) return setPicked(undefined)
-      const cells = host.querySelector('.xterm-screen')!.getBoundingClientRect(), box = host.getBoundingClientRect(), row = cells.height / screen.rows, y = cells.top - box.top
-      const above = y + first! * row - 40, left = Math.max(140, Math.min(box.width - 140, cells.left - box.left + (first === last ? (range!.start.x + range!.end.x) / 2 : screen.cols / 2) * cells.width / screen.cols))
-      const next = {quote, left, top: above > 4 ? above : Math.min(y + (last! + 1) * row + 6, box.height - 44)}
+      const cells = host.querySelector('.xterm-screen')!.getBoundingClientRect(), high = cells.height / screen.rows, wide = cells.width / screen.cols
+      const [from, to] = first === last ? [range!.start.x, range!.end.x] : [0, screen.cols]
+      const next = {quote, at: boundsIn(host, {left: cells.left + from * wide, right: cells.left + to * wide, top: cells.top + first! * high, bottom: cells.top + (last! + 1) * high})}
       setPicked(was => JSON.stringify(was) === JSON.stringify(next) ? was : next)
     }
     let drawnIn = JSON.stringify(lettersOf(host))
@@ -237,7 +244,7 @@ function Screen({url, readOnly, phone, finding, closeFind, onEnd, shell, menu, a
     {finding && <FindBar label={say('터미널에서 찾기')} words={words} change={words => { setWords(words); if (marks.current) setAt(marks.current.find(words)) }}
       status={words && at.join('/')} enter={-1} step={step} close={closeFind}/>}
     <div className="term" ref={box} role="textbox" aria-label={readOnly ? say('명령 출력 · 읽기 전용') : say('터미널')} aria-multiline="true" aria-readonly={readOnly || undefined}/>
-    {picked && <SelectBar key={picked.quote} place={picked} close={() => term.current?.clearSelection()} add={text => { add(picked.quote, text); term.current?.clearSelection() }}>
+    {picked && <SelectBar key={picked.quote} at={picked.at} close={() => term.current?.clearSelection()} add={text => { add(picked.quote, text); term.current?.clearSelection() }}>
       <button type="button" className="btn" onClick={() => { add(picked.quote, '', say('이 오류를 고쳐 줘')); term.current?.clearSelection() }}><Icon name="pencil"/>{say('고쳐 달라고 하기')}</button></SelectBar>}
     {phone && <div className="keyrow" role="toolbar" aria-label={say('터미널 키')}>{keys.map(([label, seq, name]) =>
       <button key={name} title={name} aria-label={name} disabled={readOnly} {...seq ? {} : {'aria-pressed': ctrl}}
@@ -255,8 +262,8 @@ export function TerminalView({conversation, run, shell, job, shells, phone, item
   const leads = useContext(Leads).files
   const menu = async (): Promise<Line[][]> => [[...!job && leads ? [{name: say('이름 바꾸기'), icon: 'pencil', run: () => leads.shells.rename(item)} satisfies Line] : [],
     {name: say('터미널에서 찾기'), icon: 'search', side: keyName('findOutput'), run: () => setFinding(true)},
-    {name: say('글자 크기'), side: lookNow().terminal + ' ›', run: at => openMenu(say('글자 크기'), at, [terminalSizes.map(terminal =>
-      ({name: String(terminal), chosen: terminal === lookNow().terminal, run: () => setLook({terminal})}))])}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
+    {name: say('글자 크기'), side: (lookNow().terminal || followed) + ' ›', run: at => openMenu(say('글자 크기'), at, [[0, ...terminalSizes].map(terminal =>
+      ({name: terminal ? String(terminal) : followed, chosen: terminal === lookNow().terminal, run: () => setLook({terminal})}))])}], job || !leads ? [] : await commandLines(conversation, leads.shells)]
   const [finding, setFinding] = useState(false)
   const [ended, setEnded] = useState('')
   const url = conversationEndpoint(conversation) + (job ? '/background/' + job : '/terminals/' + shell) + '/ws?run=' + encodeURIComponent(run)

@@ -30,7 +30,7 @@ func (e *DiscoveryError) Unwrap() error {
 	return e.Err
 }
 
-// Discover reads the Go sources, and the screens and language tables, in list order. The list excludes descendants of directory symlinks.
+// Discover reads the Go sources, and the screens, their styles and the language tables, in list order. The list excludes descendants of directory symlinks.
 // Reads go through an os.Root so that no folder above root is opened: a
 // sandbox account may not list the drive root, and a source link must not
 // leave root anyway.
@@ -42,7 +42,7 @@ func Discover(root string, paths []string) (sources, texts []Source, err error) 
 	defer dir.Close()
 	for _, path := range paths {
 		isGo := filepath.Ext(path) == ".go"
-		if !isGo && !isScreenSource(path) && !isTextTable(path) {
+		if !isGo && !isScreenSource(path) && !isStyle(path) && !isTextTable(path) {
 			continue
 		}
 		contents, regular, err := readRegularSource(dir, path)

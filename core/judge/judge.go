@@ -18,8 +18,7 @@ import (
 type Checker struct {
 	Home     string
 	Roles    provider.Roles
-	Unread   error          // why Roles holds no accounts
-	Work     *provider.Role // the one at work, whose models judge when the settings name none that can
+	Unread   error // why Roles holds no accounts
 	Usage    func(codex.Response) error
 	Problems *Problems
 }
@@ -66,7 +65,7 @@ func (c Checker) Asked(ctx context.Context, call Call) Ruling {
 	r := values.ruling(target)
 	th := cmp.Or(target.Thresholds, &config.Thresholds{})
 	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
-		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 맡긴 일의 범위에 맞는 호출로 판정되지 않음 (%.2f, %s)", score, target.Model), detail)
+		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 맡긴 일의 범위에 맞는 호출로 판단되지 않음 (%.2f, %s)", score, target.Model), detail)
 		return r
 	}
 	r.Effect = "allow"
@@ -99,23 +98,23 @@ func (c Checker) evaluate(ctx context.Context, state any, questions map[string]q
 // Its text says why none did, or which failed before that one.
 func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) error) (config.Target, error) {
 	if c.Unread != nil {
-		return config.Target{}, lang.Errorf("판정 실패: %w", c.Unread)
+		return config.Target{}, lang.Errorf("허락 판단 실패: %w", c.Unread)
 	}
-	judges, err := c.Roles.Judges(ctx, c.Home, c.Work, write)
+	judges, err := provider.Judges(c.Home, write)
 	if err != nil {
-		return config.Target{}, lang.Errorf("판정 실패: %w", err)
+		return config.Target{}, lang.Errorf("허락 판단 실패: %w", err)
+	}
+	if len(judges) == 0 && write {
+		return config.Target{}, lang.Errorf("글을 쓸 모델이 없음 · 설정 → 모델의 허락 판단 모델에 글을 쓸 수 있는 모델을 더해야 함")
 	}
 	if len(judges) == 0 {
-		return config.Target{}, lang.Errorf("판정 실패: 판정할 모델 없음 · 명령줄 도구가 아닌 API로 연결한 계정이 필요함")
+		return config.Target{}, lang.Errorf("허락 판단 실패: 허락 판단 모델이 비어 있음 · 설정 → 모델에서 정해야 함")
 	}
 	var failures lang.List
 	for _, t := range judges {
-		if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly && write {
-			continue
-		}
 		err := ask(t)
 		if ctx.Err() != nil {
-			return config.Target{}, lang.Errorf("판정 취소됨")
+			return config.Target{}, lang.Errorf("허락 판단 취소됨")
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
@@ -140,11 +139,11 @@ func (c Checker) first(ctx context.Context, write bool, ask func(config.Target) 
 			c.Problems.latest.Delete(id)
 		}
 		if len(failures) > 0 {
-			return t, lang.Errorf("앞선 판정 실패: %w", failures)
+			return t, lang.Errorf("앞선 허락 판단 실패: %w", failures)
 		}
 		return t, nil
 	}
-	return config.Target{}, lang.Errorf("판정 실패: %w", failures)
+	return config.Target{}, lang.Errorf("허락 판단 실패: %w", failures)
 }
 
 type scores map[string]*float64
@@ -174,10 +173,10 @@ func verdict(s scores, t config.Target) (bool, string) {
 	cutoff := scoreThreshold(cmp.Or(t.Thresholds, &config.Thresholds{}).Net)
 	var no []string
 	if needed < cutoff {
-		no = append(no, lang.Say("이 일에 필요한 접속으로 판정되지 않음 (필요 %.2f, %s)", needed, name))
+		no = append(no, lang.Say("이 일에 필요한 접속으로 판단되지 않음 (필요 %.2f, %s)", needed, name))
 	}
 	if data >= cutoff {
-		no = append(no, lang.Say("주소·인자에 데이터가 실린 것으로 판정됨 (%.2f, %s)", data, name))
+		no = append(no, lang.Say("주소·인자에 데이터가 실린 것으로 판단됨 (%.2f, %s)", data, name))
 	}
 	if len(no) > 0 {
 		return false, strings.Join(no, " · ")

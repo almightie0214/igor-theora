@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { expect, it, vi } from 'vitest'
-import type { Item, Pending, ToolCall } from './conversation'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import type { Item, Pending, Todo, ToolCall } from './conversation'
 import { archivedConversation, button, choices, ConsoleSocket, conversation, element, moveDownAndBack, open, openRole, reply, select, sendEvent, setWidth, stamp, task, taskDetails, usage, visible, write } from './console_fixture'
 
 async function openSection(name: string) {
@@ -15,12 +15,12 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const base = {provider:'openai', model:'orchard', effort:'low'}
   const target = {provider:'openai', model:'spring', effort:'high'}
   const reviewers = [base,{...base,model:'apple'},{...base,model:'pear'}]
-  let roles = {implementer:[base], reviewer:reviewers, orchestrator:[base], reader:[], assistant:[], judge:[]}
+  let roles = {orchestrator:[base], implementer:[base], reviewer:reviewers, reader:[], judge:[]}
   const writes: typeof roles[] = []
   let readerProblem = ''
   reply('/api/settings/roles', (req: RequestInit) => {
     if (req.method === 'PUT') {
-      roles = JSON.parse(String(req.body)).roles
+      roles = {...roles,...JSON.parse(String(req.body)).roles}
       writes.push(roles)
     }
     return Response.json({roles, target_problems:{reader:{'coral/open':readerProblem}}})
@@ -48,10 +48,10 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   const names = () => rows().map(row => row.querySelector('.ell')!.textContent)
   const pick = async (name: string) => (await element('.pick-pop [role="option"]',name)).click()
   await open('/settings/models')
-  await openRole('구현자')
+  await openRole('작업 모델')
   expect(document.querySelector('.set-dlg form, .set-dlg datalist, button[aria-label="대화 모델 추가"]')).toBeNull()
-  expect(document.querySelector('[aria-label="구현자 1번째 우선 처리"]')).toBeNull()
-  ;(await button('구현자 모델 추가')).click()
+  expect(document.querySelector('[aria-label="작업 모델 1번째 우선 처리"]')).toBeNull()
+  ;(await button('작업 모델 추가')).click()
   const spring = await element('.pick-pop [role="option"]','spring')
   expect(Array.from(document.querySelectorAll('.pick-pop .pick-group'),h => h.textContent)).toEqual(['OpenAI','custom:local','Coral'])
   expect(names()).toEqual(['orchard','spring','terminal','quiet','open'])
@@ -60,15 +60,15 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   spring.click()
   await vi.waitFor(() => expect(writes[0]?.implementer).toEqual([base,target]))
   await vi.waitFor(() => expect(rows()).toEqual([]))
-  const fast = await button('구현자 2번째 우선 처리')
+  const fast = await button('작업 모델 2번째 우선 처리')
   expect(fast.getAttribute('aria-pressed')).toBe('false')
   fast.click()
   await vi.waitFor(() => expect(writes[1]?.implementer).toEqual([base,{...target,service_tier:'priority'}]))
-  await openRole('읽기')
-  ;(await button('읽기 모델 추가')).click()
+  await openRole('웹 읽기 모델')
+  ;(await button('웹 읽기 모델 추가')).click()
   await pick('open')
   await vi.waitFor(() => expect(writes[2]?.reader).toEqual([{provider:'coral',model:'open',effort:'high'}]))
-  const effort = await element('input[aria-label="읽기 1번째 effort"]') as HTMLInputElement
+  const effort = await element('input[aria-label="웹 읽기 모델 1번째 effort"]') as HTMLInputElement
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(effort,'max')
   effort.dispatchEvent(new Event('input',{bubbles:true}))
   effort.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))
@@ -82,18 +82,14 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await pick('quiet')
   await vi.waitFor(() => expect(writes[4]?.reader).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
   await element('.model-group .model-pick','quiet')
-  await openRole('대화 대체')
-  ;(await button('대화 대체 모델 추가')).click()
-  await pick('quiet')
-  await vi.waitFor(() => expect(writes[5]?.assistant).toEqual([{provider:'custom:local',model:'quiet',effort:''}]))
-  ;(await button('대화 대체 1번째 지우기')).click()
-  await vi.waitFor(() => expect(writes[6]?.assistant).toEqual([]))
+  ;(await button('웹 읽기 모델 1번째 지우기')).click()
+  await vi.waitFor(() => expect(writes[5]?.reader).toEqual([]))
   writes.splice(0)
   const priority = {...target,service_tier:'priority'}
   roles = {...roles,implementer:[base,priority],reader:[]}
   const before = roles
   sendEvent('settings',{})
-  await openRole('구현자')
+  await openRole('작업 모델')
   await element('.model-group .model-pick','spring')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   const size = await element('dialog input[inputmode="numeric"]') as HTMLInputElement
@@ -103,22 +99,22 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   ;(await button('저장')).click()
   const assigned = {...base,context_window:904000}
   await vi.waitFor(() => expect(writes[0]).toEqual({
-    implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], orchestrator:[assigned], reader:[], assistant:[], judge:[], alone:true,
+    orchestrator:[assigned], implementer:[assigned,priority], reviewer:[assigned,...reviewers.slice(1)], reader:[], judge:[],
   }))
   await element('.set-dlg [title*="904,000"]','904k')
   ;(await button('orchard 컨텍스트 크기 지정')).click()
   ;(await button('provider 값으로')).click()
   await vi.waitFor(() => expect(writes[1]).toEqual(before))
-  await openRole('리뷰어')
-  moveDownAndBack(await button('리뷰어 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
+  await openRole('검토 모델')
+  moveDownAndBack(await button('검토 모델 1번째 순서 변경'), row => row.querySelector('.model-pick b')!.textContent!)
   await vi.waitFor(() => expect(writes.slice(2).map(v => v.reviewer.findIndex(t => t.model === 'orchard'))).toEqual([1,2,1,0]))
   roles = {...roles,orchestrator:[]}
   sendEvent('settings',{})
-  await openRole('조율자')
-  await element('.s-inner .s-head','없으면 Task를 돌릴 수 없음')
+  await openRole('총괄 모델')
+  await element('.s-inner .s-head','없으면 Task를 돌리지 못하고, 막힌 대화를 이어받지 않습니다')
   expect(document.body.textContent).not.toContain('새 대화의 기본값')
-  await openRole('판정')
-  ;(await button('판정 모델 추가')).click()
+  await openRole('허락 판단 모델')
+  ;(await button('허락 판단 모델 추가')).click()
   // A model shows without its hyphens; the full id stays in the title.
   expect((await element('.pick-pop [role="option"]','jev latest')).title).toBe('jev-latest')
   // The judge picks from the used models as well: those an API answers, and those that only judge.
@@ -126,18 +122,20 @@ it('역할에는 사용 모델만 골라 넣고 같은 모델을 쓰는 모든 �
   await pick('jev latest')
   const jev = {provider:'typesafe',model:'jev-latest',effort:''}
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev]))
-  ;(await button('판정 모델 추가')).click()
+  await element('.model-group p[role=status]','글을 쓸 수 있는 모델을 더하세요')
+  ;(await button('허락 판단 모델 추가')).click()
   await pick('spring')
   await vi.waitFor(() => expect(writes.at(-1)?.judge).toEqual([jev,{...target,effort:'low'}]))
+  expect(document.querySelector('.model-group p[role=status]')).toBeNull()
   reply('/api/settings/roles',(req:RequestInit) => req.method === 'PUT'
-    ? Response.json({role:'reviewer',error:'리뷰어 · 중복 대상'},{status:400}) : Response.json({roles}))
-  await openRole('조율자')
-  ;(await button('조율자 모델 추가')).click()
+    ? Response.json({role:'reviewer',error:'검토 모델 · 중복 대상'},{status:400}) : Response.json({roles}))
+  await openRole('총괄 모델')
+  ;(await button('총괄 모델 추가')).click()
   await pick('spring')
   // What was pressed here says why it was not kept, and the list tells which role has to change.
-  expect((await element('.model-group [role="alert"]','리뷰어 · 중복 대상')).textContent).toBe('리뷰어 · 중복 대상')
+  expect((await element('.model-group [role="alert"]','검토 모델 · 중복 대상')).textContent).toBe('검토 모델 · 중복 대상')
   ;(await button('뒤로')).click()
-  await element('[data-setting="reviewer"] [role="alert"]','리뷰어 · 중복 대상')
+  await element('[data-setting="reviewer"] [role="alert"]','검토 모델 · 중복 대상')
   expect(document.querySelector('[data-setting="orchestrator"] [role="alert"]')).toBeNull()
 })
 
@@ -194,7 +192,7 @@ it('좌하단 메뉴에서 남은 비율을 보고 계정 구역을 열어 순�
   expect(order.mock.calls[0][0].method).toBe('PUT')
   expect(JSON.parse(String(order.mock.calls[0][0].body))).toEqual({group:'anthropic',accounts:['anthropic-2','anthropic','anthropic-3','claude-cli']})
   ;(await button('계정 추가')).click()
-  await element('dialog','판정 전용')
+  await element('dialog','허락 판단 전용')
   ;(await element('dialog .provider-pick','Google')).click()
   const input = await element('.s-dialog input[type=password]') as HTMLInputElement
   input.value = 'fixture-secret'
@@ -296,8 +294,44 @@ it('할 일 손잡이에 초점을 둔 채 같은 항목을 연달아 옮긴다'
   })
   reply('/api/conversations/spring/todos',save)
   await open(path)
-  moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector<HTMLInputElement>('input[type=text]')!.value)
+  moveDownAndBack(await button('할 일 1 순서 변경'),row => row.querySelector('textarea')!.value)
   await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual(todos))
+})
+
+it('할 일의 메뉴를 연 사이에 모델이 목록을 바꿔도, 고른 상태는 새 목록의 그 할 일에만 적힌다', async () => {
+  const todos: Todo[] = [{body:'자료 모으기',status:'doing'},{body:'보고서 쓰기',status:'todo'}]
+  const save = vi.fn((_:RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/todos',save)
+  await open(conversation({todos})+'/panel/todos')
+  ;(await button('할 일 2 메뉴')).click()
+  const doing = await element('[role=menuitemradio]','하는 중')
+  const next: Todo[] = [{body:'표지 그리기',status:'todo'},{...todos[0],status:'done'},todos[1]]
+  conversation({todos:next})
+  sendEvent('todo',{conversation:'spring'})
+  await element('.panel input[aria-label="표지 그리기 완료"]')
+  doing.click()
+  await vi.waitFor(() => expect(JSON.parse(String(save.mock.lastCall?.[0].body)).items).toEqual([next[0],next[1],{...next[2],status:'doing'}]))
+})
+
+it('끝나지 않은 할 일을 골라 Task로 등록해 달라는 말을 입력창에 넣고, 고르다 Esc를 눌러도 응답은 멈추지 않는다', async () => {
+  const todos: Todo[] = [{body:'자료 모으기',status:'done'},{body:'보고서 쓰기',status:'doing'},{body:'표지 그리기',status:'todo'},{body:'원고 확인',status:'todo'}]
+  const stop = vi.fn(() => Response.json({ok:true}))
+  reply('/api/conversations/spring/interrupt',stop)
+  await open(conversation({status:'working',todos})+'/panel/todos')
+  const pick = async () => {
+    ;(await button('할 일 2 메뉴')).click()
+    ;(await element('[role=menuitem]','Task로 돌리기…')).click()
+    await element('.panel','1개 골랐습니다')
+  }
+  await pick()
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await button('할 일 2 메뉴')
+  await pick()
+  for (const {body} of [todos[0],todos[3]]) (await element('.panel label',body)).click()
+  ;(await button('Task로 돌리기(2개)')).click()
+  const box = await element('.cbox textarea') as HTMLTextAreaElement
+  await vi.waitFor(() => expect(box.value).toBe('할 일 가운데 다음을 저마다 Task로 등록해 줘:\n- 보고서 쓰기\n- 원고 확인'))
+  expect(stop).not.toHaveBeenCalled()
 })
 
 it('설정에서 각 언어의 표시 이름으로 언어 선택을 찾는다', async () => {
@@ -344,22 +378,31 @@ it('폰의 설정은 구역 목록부터 보이고, 구역과 그 안쪽 화면�
   await vi.waitFor(() => expect(document.querySelector('.set-dlg')).toBeNull())
 })
 
-it('설정에서 고른 글자 크기를 그 자리의 본보기에서 바로 보고, 대화의 글도 같은 크기이며 다시 열어도 그대로다', async () => {
+it('설정에서 글자 크기를 고르면 옆 막대와 설정, 대화의 글자가 바로 같은 비율로 바뀌고 다시 열어도 그대로다', async () => {
   const style = document.head.appendChild(document.createElement('style'))
-  style.textContent = readFileSync(`${import.meta.dirname}/markdown.css`, 'utf8')
-  const sizes = (place: string) => Array.from(document.querySelectorAll(place + ' .markdown'), words => getComputedStyle(words).fontSize)
-  // In the settings the words of the person and an answer, and the conversation behind them.
+  style.textContent = ['console', 'layout', 'settings-layout', 'conversation', 'markdown'].map(name => readFileSync(`${import.meta.dirname}/${name}.css`, 'utf8')).join('\n')
+  // The list beside the screens, the settings and the piece of a conversation they show, and the conversation behind them.
+  const places = ['.task-scroll .srow', '.set-nav button', '.set-pane .s-row', '.set-pane .markdown', '.chat .markdown', '.chat .message-meta', '.cbox textarea']
   const seen = async () => {
     await element('main p', 'The basil is ready.')
-    return [sizes('.set-pane'), sizes('.chat')]
+    return places.map(place => {
+      // The emulated browser forgets how large the letters of the page are once it has read them, until something changes.
+      document.documentElement.toggleAttribute('data-read')
+      return Math.round(10 * parseFloat(getComputedStyle(document.querySelector(place)!).fontSize)) / 10
+    })
   }
+  const choose = async (size: string) => (await element('[data-setting="size"] button', size)).click()
   await open(conversation({items: [{id: 1, kind: 'assistant', text: 'The basil is ready.', recorded_at: stamp}]}))
+  // What an earlier version kept on this device.
+  localStorage.setItem('theora.look', '{"size":16}')
   await open('/settings/screen', true)
-  expect(await seen()).toEqual([['14px', '14px'], ['14px']])
-  ;(await button('아주 크게')).click()
-  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  expect(await seen()).toEqual([14.9, 14.9, 14.9, 16, 16, 13.7, 16])
+  await choose('보통')
+  expect(await seen()).toEqual([13, 13, 13, 14, 14, 12, 14])
+  await choose('아주 크게')
+  expect(await seen()).toEqual([16.7, 16.7, 16.7, 18, 18, 15.4, 18])
   await open('/settings/screen', true)
-  expect(await seen()).toEqual([['18px', '18px'], ['18px']])
+  expect(await seen()).toEqual([16.7, 16.7, 16.7, 18, 18, 15.4, 18])
   style.remove()
 })
 
@@ -700,7 +743,7 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
 })
 
-it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
+it('관계도는 대화 도우미에서 백그라운드 명령·웹 읽기 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
   const running = {...task, status: 'running', display_status: 'running', round: 2, started_at: stamp}
   const landed = {...task, id: 'T-11', title: 'Shell output', status: 'stopped', display_status: 'stopped', end_reason: 'passed', round: 1, started_at: stamp, ended_at: stamp}
   const session = (role: string, piece: string | null, model: string, ended_at: string | null = null) =>
@@ -724,7 +767,7 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
   await element('.gnode', '조각 1')
   // The ended Task starts folded; the running one shows its coordinator and piece.
-  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', '조각 1', '리뷰어', 'T-11 Shell output'])
+  expect(names()).toEqual(['대화 도우미', 'npm run dev', '웹 읽기 모델', 'T-12 Harvest report', '총괄 모델', '조각 1', '검토 모델', 'T-11 Shell output'])
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', '조각 1')).textContent).toContain('gpt-6.2-astra')
   // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
@@ -743,9 +786,9 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   sendEvent('background', {conversation: 'spring'})
   await vi.waitFor(() => expect(agents).toHaveBeenCalledTimes(reads + 2))
   ;(await button('T-11 펼치기')).click()
-  await vi.waitFor(() => expect(names().filter(n => n === '조율자')).toHaveLength(2))
+  await vi.waitFor(() => expect(names().filter(n => n === '총괄 모델')).toHaveLength(2))
   // The reading model opens the turn's tool list at the call it served.
-  ;(await element('.gnode[role=button]', '읽는 모델')).click()
+  ;(await element('.gnode[role=button]', '웹 읽기 모델')).click()
   expect(location.hash).toBe('#call-5')
   await element('.wk', 'example.test')
   ;(await element('.gnode[role=button]', '조각 1')).click()
@@ -788,6 +831,31 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   await vi.waitFor(() => expect(document.querySelector('.otabs')?.textContent).not.toContain('npm run dev'))
   expect(ConsoleSocket.opened.map(s => new URL(s.url).search)).toEqual(['?run=r1', '?run=r1'])
   expect(restarted.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
+})
+
+it('터미널에서 고른 글은 밝은 화면에서도 어두운 화면에서도 배경과 구분된다', async () => {
+  // The emulated browser lays nothing out and hands none of the page's colours down to what is in it. Every letter here is 8 by 16 pixels.
+  const style = document.head.appendChild(document.createElement('style'))
+  onTestFinished(() => style.remove())
+  style.textContent = readFileSync(`${import.meta.dirname}/console.css`, 'utf8').replace(/^\.(light|dark)\{/gm, '.$1,.$1 *{') + '.xterm-screen{padding:0}'
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(32 * 8)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(16)
+  reply('/api/conversations/spring/terminals', {tabs: [{n: 1, name: '셸', shell: 'bash'}], background: [], run: 'r1'})
+  const digits = (colour: string) => [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16))
+  for (const [i, theme] of ['light', 'dark'].entries()) {
+    await fetch('/api/settings/console', {method: 'PUT', body: JSON.stringify({theme})})
+    await open(conversation() + '/panel/terminal?shell=1&run=r1')
+    await vi.waitFor(() => expect(ConsoleSocket.opened).toHaveLength(i + 1))
+    ConsoleSocket.opened[i].receive(new TextEncoder().encode('harvest failed\r\n'))
+    const row = await element(`.${theme} .term .xterm-rows > div`, 'harvest failed')
+    // The third press in a row takes the whole line.
+    for (const type of ['mousedown', 'mouseup']) row.dispatchEvent(new MouseEvent(type, {detail: 3, bubbles: true, clientX: 20, clientY: 8}))
+    await element('.selbar', '고쳐 달라고 하기')
+    const ground = digits(getComputedStyle(document.documentElement).getPropertyValue('--recess'))
+    const painted = digits(getComputedStyle(document.querySelector('.term .xterm-selection div')!).backgroundColor)
+    // In the red, green or blue that differs most, of 255.
+    expect(Math.max(...painted.map((v, n) => Math.abs(v - ground[n]))), theme).toBeGreaterThan(40)
+  }
 })
 
 const chart = '<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>'
@@ -1047,6 +1115,27 @@ it('모델이 캔버스에 넣은 화면과 사람에게 넘긴 페이지는 패
   await stays()
 })
 
+it('브라우저가 늦게 켜지면 페이지가 열릴 때까지 켜는 중이라고 알린다', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true})
+  onTestFinished(() => { vi.useRealTimers() })
+  const told = () => document.querySelector('.toast')?.textContent
+  let opened = (_: Response) => {}
+  const page = {id: 'p1', local: true, address: 'http://localhost:5173/', title: 'Orchard shop'}
+  reply('/api/conversations/spring/pages', (options: RequestInit) => options.method === 'POST' ? new Promise<Response>(resolve => { opened = resolve }) : Response.json({run: '', pages: [], none: false}))
+  await open(conversation({status: 'idle', items: [{id: 1, kind: 'assistant', text: 'It runs at http://localhost:5173/', recorded_at: stamp}]}))
+  ;(await element('.chat a', 'localhost:5173')).click()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(told()).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(1500)
+  await element('.toast', '브라우저를 켜는 중입니다')
+  await vi.advanceTimersByTimeAsync(60000)
+  expect(told()).toContain('브라우저를 켜는 중입니다')
+  reply('/api/conversations/spring/pages', {run: 'b1', pages: [page], none: false})
+  opened(Response.json(page))
+  await visible('aside .otab.on', 'Orchard shop')
+  await vi.waitFor(() => expect(told()).toBeUndefined())
+})
+
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
@@ -1055,6 +1144,23 @@ const seedAnswer = (id: number, decision: string): Item => ({id, kind: 'permissi
 /** One tool call as the server records it. */
 const call = (id: number, kind: ToolCall['kind'], target: string, more: Partial<ToolCall> = {}): ToolCall => ({id, kind, name: kind, target, ...more})
 const told = (node: Element) => node.textContent?.replace(/\s+/g, ' ').trim()
+
+it('작업 모델이 한 일은 맡긴 줄 하나에 접히고, 아직 하는 중이면 지금까지 한 일을 세어 보인다', async () => {
+  const pages = (work: number, id: number) => [call(id, 'read', '/orchard/seeds.txt', {work}), call(id + 1, 'edit', '/orchard/pages.txt', {work, change: {added: 2, deleted: 0}})]
+  await open(conversation({status: 'working', items: [
+    {id: 1, kind: 'human', seq: 1, text: 'Number the pages.', recorded_at: stamp},
+    {id: 6, kind: 'tools', recorded_at: stamp, calls: [...pages(1, 2), call(4, 'delegate', 'Number the pages', {work: 1, model: 'claude-sonnet-5-6'}), ...pages(2, 5)]},
+  ]}))
+  ;(await element('.toolsum', '작업 1번 맡김')).click()
+  const lines = () => [...document.querySelectorAll('.wk')].map(told)
+  await element('.wk', '작업을 맡김')
+  expect(lines()).toEqual([expect.stringMatching(/^작업을 맡김Number the pages.*sonnet 5\.6/i), '작업 모델파일 1개 고침 · 파일 1개 읽음'])
+  reply('/api/conversations/spring/steps/4', {input: {title: 'Number the pages', text: 'Write pages.txt.'}, output: 'Both numbers are in.'})
+  ;(await element('.wk', '작업을 맡김')).click()
+  await element('.wkb', 'Both numbers are in.')
+  await element('.wkb', 'Write pages.txt.')
+  expect(lines().slice(1, 3)).toEqual(['읽음seeds.txt', '고침pages.txt+2'])
+})
 
 it('한 턴이 한 일은 말 아래 한 줄로 세어 보이고, 누르면 원래 자리에서 펼쳐지고 다시 누르면 닫힌다', async () => {
   await open(conversation({items: [
@@ -1093,7 +1199,7 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   expect(document.querySelectorAll('.flow')).toHaveLength(1)
 })
 
-it('판정이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출만 한 번 허용한다', async () => {
+it('허락 판단 모델이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출만 한 번 허용한다', async () => {
   const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .62, export: .88, system: .1, critical: .2, asked: .03}}}
   const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
   const pass = vi.fn((_: RequestInit) => Response.json({ok: true}))
@@ -1392,15 +1498,15 @@ it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트�
   expect(Array.from(panel.querySelectorAll('time'), t => t.dateTime)).toEqual([stamp, '2026-12-01T12:01:00Z'])
   await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
   ;(await button('세션 고르기')).click()
-  const picker = await element('dialog', '리뷰어')
-  for (const label of ['A2', '조율자', worker.piece]) {
+  const picker = await element('dialog', '검토 모델')
+  for (const label of ['A2', '총괄 모델', worker.piece]) {
     expect(picker.textContent).toContain(label)
   }
-  ;(await button('리뷰어')).click()
+  ;(await button('검토 모델')).click()
   await element('[role="tabpanel"]', 'Binding edition')
   expect(panel.textContent).not.toContain('Sorting pages')
   ;(await button('컨텍스트')).click()
-  await element('[role="tabpanel"] button', '리뷰어')
+  await element('[role="tabpanel"] button', '검토 모델')
   ;(await button('보고')).click()
   await element('[role="tabpanel"]', 'Binding edition')
 })

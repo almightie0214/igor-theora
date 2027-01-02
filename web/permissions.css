@@ -1,6 +1,6 @@
 /* permissions: groups of rows, effect · action · target · scope · delete; no bordered inputs */
 /* Share the widest effect and action across all groups, even when their rules differ. */
-.rule-groups { display:grid; grid-template-columns:minmax(68px,max-content) minmax(84px,max-content) minmax(0,1fr) 120px max-content }
+.rule-groups { display:grid; grid-template-columns:minmax(68px,max-content) minmax(84px,max-content) minmax(0,1fr) 7.5rem max-content }
 .rule-groups :is(.s-group,table,tbody,tr) { display:grid; grid-column:1/-1; grid-template-columns:subgrid }
 .rule-groups :is(.s-head,.s-note) { grid-column:1/-1 }
 .rules-table tr { align-items:center; border-bottom:1px solid var(--line) }
@@ -20,18 +20,18 @@
 .rule-verdict { min-height:76px; margin:10px 0 4px; padding:10px 12px; border-radius:8px; background:var(--recess) }
 .rule-verdict b { display:flex; align-items:center; gap:8px; font-weight:600 }
 .rule-verdict small { display:block; margin-top:4px; overflow-wrap:anywhere }
-.rule-verdict code { font:12px var(--mono) }
-.s-dialog .rule-note { margin:8px 0 0; font-size:12px; color:var(--muted) }
+.rule-verdict code { font:.75rem var(--mono) }
+.s-dialog .rule-note { margin:8px 0 0; font-size:.75rem; color:var(--muted) }
 .set-pane .s-head h2 > svg { display:inline-block; margin-right:6px; vertical-align:-2px }
 @media (hover:none) {
   .rules-table .s-hide { opacity:1 }
 }
-@container settings-pane (340px <= width < 480px) {
+@container settings-pane (21.25rem <= width < 30rem) {
   .rule-groups {grid-template-columns:minmax(60px,max-content) minmax(68px,max-content) minmax(0,1fr) 16% max-content}
   .rule-target:has(+ .rule-scope:empty) {grid-column:3/5}
   .rule-scope:empty {display:none}
 }
-@container settings-pane (width < 340px) {
+@container settings-pane (width < 21.25rem) {
   .rule-groups {grid-template-columns:max-content minmax(0,1fr) max-content}
   .rules-table tr {padding-block:4px}
   .rule-target {grid-column:1/3; grid-row:2}

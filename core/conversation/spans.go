@@ -3,6 +3,8 @@ package conversation
 import (
 	"cmp"
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -15,8 +17,8 @@ import (
 // Span is a stretch of time that a model, a command, a check or the wait for a person took.
 type Span struct {
 	Kind string `json:"kind"` // model, command, check or wait
-	// Act tells those of one kind apart: work, answer or compact of a model, the kind of step of a command, and
-	// permission, question, plan, word or start of a wait.
+	// Act tells those of one kind apart: work, answer, compact or, of the one that work was handed to, delegate of a model,
+	// the kind of step of a command, and permission, question, plan, word or start of a wait.
 	Act     string    `json:"act,omitempty"`
 	Name    string    `json:"name,omitempty"`
 	Start   time.Time `json:"start"`
@@ -37,7 +39,7 @@ type Spans struct {
 	Fill  []Filled `json:"fill,omitempty"`
 }
 
-// Spans reads where the time of a conversation went.
+// Spans reads where the time of a conversation went, also that of the work it handed over.
 func (e *Engine) Spans(ctx context.Context, id string) (Spans, error) {
 	c, err := e.Store.Conversation(id)
 	if err != nil {
@@ -51,16 +53,49 @@ func (e *Engine) Spans(ctx context.Context, id string) (Spans, error) {
 	for i, w := range waited {
 		waits[i] = Span{Kind: "wait", Act: w.For, Name: w.Name, Start: w.Start, End: w.End}
 	}
-	return ReadSpans(ctx, filepath.Join(c.Dir, "transcript.jsonl"), waits)
+	worked, err := workSpans(ctx, filepath.Join(c.Dir, WorkFolder), waits)
+	if err != nil {
+		return Spans{}, err
+	}
+	known := Spans{Spans: append(worked, waits...)}
+	known.Sort()
+	return ReadSpans(ctx, filepath.Join(c.Dir, "transcript.jsonl"), known.Spans)
 }
 
-// waiting are the calls that only wait: for the person, or for the pieces and the checks of a Task. What they wait for has
-// stretches of its own.
-var waiting = map[string]bool{"ask_human": true, "plan": true, "wait": true, "propose_done": true}
+// workSpans are the stretches of the work that a conversation handed over, without the waits in it.
+func workSpans(ctx context.Context, folder string, waits []Span) (worked []Span, err error) {
+	records, err := os.ReadDir(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	for _, record := range records {
+		if filepath.Ext(record.Name()) != ".jsonl" { // The history of one that was compacted stands beside it.
+			continue
+		}
+		s, err := ReadSpans(ctx, filepath.Join(folder, record.Name()), waits)
+		if err != nil {
+			return nil, err
+		}
+		for _, span := range s.Spans {
+			if span.Kind == "model" && span.Act != "compact" {
+				span.Act = "delegate"
+			}
+			if span.Kind != "wait" {
+				worked = append(worked, span)
+			}
+		}
+	}
+	return worked, err
+}
 
-// ReadSpans tells what one transcript says of the time its models and commands took. A command that asked a person first
-// begins at the answer, and the turn of an agent CLI leaves out the commands it ran.
-func ReadSpans(ctx context.Context, transcript string, waits []Span) (Spans, error) {
+// waiting are the calls that only wait: for the person, for the work of another model, or for the pieces and the checks of a
+// Task. What they wait for has stretches of its own.
+var waiting = map[string]bool{"ask_human": true, "plan": true, delegateTool: true, "wait": true, "propose_done": true}
+
+// ReadSpans tells what one transcript says of the time its models and commands took, along with the stretches known already,
+// in the order they began. A command that asked a person first begins at the answer, and the turn of an agent CLI leaves out
+// the commands it ran.
+func ReadSpans(ctx context.Context, transcript string, known []Span) (Spans, error) {
 	answers, err := session.Measurements(ctx, transcript)
 	if err != nil {
 		return Spans{}, err
@@ -69,11 +104,11 @@ func ReadSpans(ctx context.Context, transcript string, waits []Span) (Spans, err
 	for _, a := range answers {
 		for _, call := range a.Tools {
 			if call.Timing != nil && !waiting[call.Name] {
-				s.Spans = append(s.Spans, carve(commandSpan(call), waits)...)
+				s.Spans = append(s.Spans, carve(commandSpan(call), known)...)
 			}
 		}
 	}
-	s.Spans = append(s.Spans, waits...)
+	s.Spans = append(s.Spans, known...)
 	s.Sort()
 	others := slices.Clone(s.Spans)
 	for _, a := range answers {

@@ -27,7 +27,7 @@ func (c *Client) Decision(ctx context.Context, body []byte) ([]byte, error) {
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, lang.Errorf("판정 연결 실패")
+		return nil, lang.Errorf("허락 판단 연결 실패")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -39,7 +39,7 @@ func (c *Client) Decision(ctx context.Context, body []byte) ([]byte, error) {
 	const limit = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) > limit {
-		return nil, lang.Errorf("판정 응답 읽기 실패")
+		return nil, lang.Errorf("허락 판단 응답 읽기 실패")
 	}
 	return data, nil
 }
