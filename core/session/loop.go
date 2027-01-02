@@ -87,7 +87,7 @@ type Event struct {
 	Interrupted bool
 	ToolFailed  bool
 	Delta       *codex.StreamEvent
-	// RunningTools brackets an assistant tool batch, from authorization through execution.
+	// RunningTools lists active assistant calls, including the agent's own tools.
 	// A non-nil empty slice marks its end, even on interruption.
 	RunningTools []codex.Item
 	// Offset is the transcript position of an assistant message, a function call, its output or a compaction.
@@ -103,6 +103,8 @@ type Event struct {
 	Context *ContextSize
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
+	// NoReply is a normal CLI turn end after an unanswered permission refusal.
+	NoReply *DeniedCall
 	// Rewound follows the row of the session's Rewind, once the transcript holds it.
 	Rewound bool
 	// Received follows the messages BeforeReceive handed over, once the transcript holds them.

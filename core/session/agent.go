@@ -24,7 +24,8 @@ func (e Event) CLICleanupError() error {
 	return nil
 }
 
-func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
+func (s *conversation) hostTools(agent codex.Provider) []codex.ToolSpec {
+	hostOnly := agent.Held()
 	var tools []codex.ToolSpec
 	available := s.head.Tools
 	if !hostOnly && s.Role == "reviewer" {
@@ -35,7 +36,7 @@ func (s *conversation) hostTools(hostOnly bool) []codex.ToolSpec {
 		case "":
 			continue
 		case "shell", "shell_output", "shell_stop":
-			if !hostOnly && s.Role != "implementer" && s.Role != "reviewer" {
+			if !hostOnly && s.Role != "implementer" && s.Role != "reviewer" && !(s.Role == "assistant" && agent.ID == "agy") {
 				continue
 			}
 		case "read", "search", "edit", "write":
@@ -60,6 +61,7 @@ type agentTurn struct {
 	err     error
 	// native gives each of the agent's own calls one id here, from its permission check to its record.
 	native map[string]string
+	denied *DeniedCall
 }
 
 func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *codex.Request) (resp codex.Response, err error) {
@@ -76,7 +78,7 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 		defer func() { s.builtins = before }()
 		s.builtins = reviewerTools(true)
 	}
-	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(hostOnly), hostOnly: hostOnly, native: map[string]string{}}
+	a := agentTurn{conversation: s, ctx: ctx, agent: cmd.Provider, dir: dir, tools: s.hostTools(cmd.Provider), hostOnly: hostOnly, native: map[string]string{}}
 	start := len(s.tail)
 	turn := a.turn(cmd, *req)
 	defer a.heed(&turn)()
@@ -91,11 +93,8 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	if a.err != nil {
 		return resp, a.err
 	}
-	if a.verdict != nil && err == nil {
-		call := *a.verdict
-		a.start(call)
-		completed := s.nextBatch(ctx, []codex.Item{call}, false)
-		s.cliEnd.Report, s.cliEnd.Reason, err = s.finishCall(ctx, call, &completed[0], false)
+	if err == nil {
+		err = a.complete(resp)
 	}
 	if err != nil && s.cliEnd.Reason != "" {
 		return resp, lang.Errorf("종료 보고 후 에이전트 오류: %v", err)
@@ -108,8 +107,35 @@ func (s *conversation) runCLI(ctx context.Context, cmd agentcli.Command, req *co
 	return resp, err
 }
 
+func (a *agentTurn) complete(resp codex.Response) error {
+	if a.verdict == nil {
+		a.unanswered(resp)
+		return nil
+	}
+	call := *a.verdict
+	a.start(call)
+	completed := a.nextBatch(a.ctx, []codex.Item{call}, false)
+	var err error
+	a.cliEnd.Report, a.cliEnd.Reason, err = a.finishCall(a.ctx, call, &completed[0], false)
+	return err
+}
+
+// Do not start another request for unfinished to-dos after a CLI ended its turn on a refusal.
+func (a *agentTurn) unanswered(resp codex.Response) {
+	if a.denied == nil || a.Role != "assistant" || a.ctx.Err() != nil || a.hurry.waiting() {
+		return
+	}
+	for _, item := range resp.Items {
+		if strings.TrimSpace(item.Text) != "" {
+			return
+		}
+	}
+	a.endChecked = true
+	a.record(Event{NoReply: a.denied})
+}
+
 func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn {
-	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative, Said: a.said}
+	turn := agentcli.Turn{Request: req, Dir: a.dir, Worker: a.Worker, Stall: a.Tools.Stall, Tools: a.tools, Invoke: a.invoke, Permit: a.permission, Observe: a.observeNative, Running: a.running, Said: a.said}
 	if req.Destination == a.pin && a.external != "" && cmd.Revision == a.externalRevision && len(a.tail) > a.externalTail {
 		turn.Resume = a.external
 		turn.NewItems = len(a.tail) - a.externalTail
@@ -118,6 +144,8 @@ func (a *agentTurn) turn(cmd agentcli.Command, req codex.Request) agentcli.Turn 
 	turn.Request.Instructions += "\n" + lang.Say("Theora 역할: %s", a.Role)
 	if a.hostOnly {
 		turn.Request.Instructions += lang.Say(". 내장 도구는 꺼져 있습니다. 모든 도구를 theora MCP로 호출하세요.")
+	} else if a.Role == "assistant" && a.agent.ID == "agy" {
+		turn.Request.Instructions += lang.Say(". 명령은 내장 run_command 대신 theora MCP의 shell로 실행하세요. 출력이 사람 화면에 실시간으로 보입니다. 백그라운드 작업의 출력 확인과 중지는 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요. 내장 도구는 에이전트 자체 격리와 권한 승인을 따릅니다.")
 	} else if a.Role == "implementer" || a.Role == "reviewer" {
 		turn.Request.Instructions += lang.Say(". Theora의 격리 정책으로 내장 셸 명령은 제한됩니다. 명령 실행·테스트·검증은 반드시 theora MCP의 shell을 사용하세요. 백그라운드 작업의 출력 확인과 중지도 같은 서버의 shell_output, shell_stop을 사용하세요. 고유 도구도 theora MCP로 호출하세요.")
 	} else {
@@ -153,6 +181,9 @@ func (a *agentTurn) said(text string) error {
 		return a.ctx.Err()
 	}
 	a.written = nil
+	if strings.TrimSpace(text) != "" {
+		a.denied = nil
+	}
 	a.conversation.said(text)
 	return a.log.err
 }
@@ -250,16 +281,39 @@ func (a *agentTurn) arrived(out *agentcli.ToolResult) error {
 	return a.log.err
 }
 
+// DeniedCall is the last refusal a CLI left unanswered.
+type DeniedCall struct {
+	Call              codex.Item
+	CLI, Tool, Reason string
+}
+
+func nativeItem(t agentcli.ToolCall) codex.Item {
+	return codex.Item{Kind: "function_call", Name: "agent_" + cmp.Or(t.Kind, "other"), Arguments: cmp.Or(string(t.RawInput), "{}")}
+}
+
+func (a *agentTurn) running(calls []agentcli.ToolCall) {
+	if a.Role != "assistant" {
+		return
+	}
+	items := make([]codex.Item, len(calls))
+	for i, t := range calls {
+		items[i] = nativeItem(t)
+	}
+	a.record(Event{RunningTools: items})
+}
+
 func (a *agentTurn) observeNative(t agentcli.ToolCall, output string) error {
 	if a.ctx.Err() != nil {
 		return a.ctx.Err()
 	}
-	args := cmp.Or(string(t.RawInput), "{}")
-	name := cmp.Or(t.Kind, "other")
-	call := codex.Item{Kind: "function_call", CallID: a.nativeID(t), Name: "agent_" + name, Arguments: args}
+	call := nativeItem(t)
+	call.CallID = a.nativeID(t)
+	if t.Refusal != "" {
+		a.denied = &DeniedCall{call, a.agent.ID, cmp.Or(t.Name, t.Kind, t.Title, call.Name), t.Refusal}
+	}
 	delete(a.native, t.ToolCallID)
 	a.start(call)
-	if t.Status == "completed" && slices.Contains([]string{"edit", "write", "move", "delete"}, name) {
+	if t.Status == "completed" && slices.Contains([]string{"edit", "write", "move", "delete"}, t.Kind) {
 		// The native item contains the entire patch. A WorkFact represents one path.
 		if paths := toolPaths(t); len(paths) == 1 {
 			a.recordChange(paths[0])
@@ -333,24 +387,40 @@ func toolPaths(t agentcli.ToolCall) []string {
 	return paths
 }
 
-func (a *agentTurn) permission(ctx context.Context, t agentcli.ToolCall) (bool, error) {
+func (a *agentTurn) permission(ctx context.Context, t agentcli.ToolCall) (string, error) {
+	// The driver checked the advertised tools, including its transport-only wait tool.
+	// This path must not touch the transcript: another invocation can still own it.
+	if a.agent.ID == "agy" && t.HostTool != "" {
+		return "", nil
+	}
 	if a.cliEnd.Reason != "" || a.err != nil || a.verdict != nil {
-		return false, nil
+		return lang.Say("종료된 세션"), nil
 	}
 	// Permit dispatch to the authenticated MCP. nextBatch applies the role's
 	// file and shell rules to the actual input exactly once before execution.
-	if t.Kind == "other" || t.Kind == "mcp" {
-		for _, tool := range a.tools {
-			// The reader must never approve an ACP permission based on a display title.
-			if t.HostTool == tool.Name || a.Role != "reader" && (t.Title == "mcp__theora__"+tool.Name || t.Title == "theora/"+tool.Name) {
-				return true, nil
-			}
-		}
+	if a.agent.ID != "agy" && a.hostPermission(t) {
+		return "", nil
+	}
+	if t.Kind == "mcp" {
+		return lang.Say("이 차례에 Theora가 제공한 MCP 도구가 아닙니다"), nil
 	}
 	if a.hostOnly || a.Role == "orchestrator" || a.Role == "reader" {
-		return false, nil
+		return lang.Say("이 역할에서 허용되지 않은 도구입니다"), nil
 	}
 	return a.nativePermission(ctx, t)
+}
+
+func (a *agentTurn) hostPermission(t agentcli.ToolCall) bool {
+	if t.Kind != "other" && t.Kind != "mcp" {
+		return false
+	}
+	for _, tool := range a.tools {
+		// The reader must never approve an ACP permission based on a display title.
+		if t.HostTool == tool.Name || a.Role != "reader" && (t.Title == "mcp__theora__"+tool.Name || t.Title == "theora/"+tool.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // nativeCall is what an agent CLI gave its own tool. args keeps all of it, with the command and the folder under the
@@ -396,7 +466,7 @@ func (c nativeCall) shell() (string, error) {
 	return string(data), err
 }
 
-func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (bool, error) {
+func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (string, error) {
 	call, ok := readNative(string(t.RawInput))
 	name := strings.ToLower(t.Kind)
 	switch name {
@@ -407,14 +477,14 @@ func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (
 	case "execute", "shell", "bash":
 		name = "shell"
 	default:
-		return false, nil
+		return lang.Say("지원하지 않는 요청"), nil
 	}
 	if !ok || call.command != "" && name != "shell" {
-		return false, nil
+		return lang.Say("잘못된 도구 인자"), nil
 	}
 	paths := toolPaths(t)
 	if strings.EqualFold(t.Kind, "move") {
-		return false, nil
+		return lang.Say("여러 경로나 이동은 승인할 수 없습니다"), nil
 	}
 	if name == "shell" {
 		return a.nativeShell(ctx, t, call, len(paths))
@@ -422,49 +492,61 @@ func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (
 	return a.nativeFiles(ctx, t, name, paths)
 }
 
-func (a *agentTurn) nativeShell(ctx context.Context, t agentcli.ToolCall, call nativeCall, count int) (bool, error) {
-	if strings.TrimSpace(call.command) == "" || count > 1 {
-		return false, nil
+func (a *agentTurn) nativeShell(ctx context.Context, t agentcli.ToolCall, call nativeCall, count int) (string, error) {
+	if count > 1 {
+		return lang.Say("여러 경로나 이동은 승인할 수 없습니다"), nil
+	}
+	if strings.TrimSpace(call.command) == "" {
+		return lang.Say("잘못된 도구 인자"), nil
 	}
 	if a.Role != "assistant" {
 		// What anything else the call was given does to the command is not known.
-		return a.Role == "implementer" && len(call.args) == 0 && localPath(a.dir, cmp.Or(call.dir, ".")) && safeCommand(call.command), nil
+		if a.Role == "implementer" && len(call.args) == 0 && localPath(a.dir, cmp.Or(call.dir, ".")) && safeCommand(call.command) {
+			return "", nil
+		}
+		return lang.Say("이 역할에서 허용되지 않은 도구입니다"), nil
 	}
 	args, err := call.shell()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	return a.permitAssistant(ctx, t, "shell", []string{args})
 }
 
-func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name string, paths []string) (bool, error) {
-	if len(paths) == 0 || name == "read" && len(paths) != 1 || paths[0] == "" {
-		return false, nil
+func (a *agentTurn) nativeFiles(ctx context.Context, t agentcli.ToolCall, name string, paths []string) (string, error) {
+	if len(paths) == 0 || paths[0] == "" {
+		return lang.Say("잘못된 도구 인자"), nil
+	}
+	if name == "read" && len(paths) != 1 {
+		return lang.Say("여러 경로나 이동은 승인할 수 없습니다"), nil
 	}
 	if name == "write" || a.Role != "assistant" {
 		for _, path := range paths {
 			if !localPath(a.dir, path) {
-				return false, nil
+				return lang.Say("작업 폴더 안의 안전한 경로가 아닙니다: %s", path), nil
 			}
 		}
 	}
 	if a.Role != "assistant" {
-		return name == "read" || a.Role == "implementer", nil
+		if name == "read" || a.Role == "implementer" {
+			return "", nil
+		}
+		return lang.Say("이 역할에서 허용되지 않은 도구입니다"), nil
 	}
 	files := make([]string, len(paths))
 	for i, path := range paths {
 		args, err := json.Marshal(map[string]string{"path": path})
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		files[i] = string(args)
 	}
 	return a.permitAssistant(ctx, t, name, files)
 }
 
-func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, name string, args []string) (bool, error) {
+func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, name string, args []string) (string, error) {
 	if a.Permit == nil {
-		return false, nil
+		return lang.Say("허락 판단이 설정되지 않음"), nil
 	}
 	asks := make([]Ask, len(args))
 	for i := range args {
@@ -472,5 +554,10 @@ func (a *agentTurn) permitAssistant(ctx context.Context, t agentcli.ToolCall, na
 			Aid{Change: func(context.Context) *linediff.Change { return t.Change }, Agent: a.agent}}
 	}
 	refused, err := a.Permit(ctx, asks)
-	return err == nil && !slices.ContainsFunc(refused, func(out ToolResult) bool { return out.Text != "" }), err
+	for _, out := range refused {
+		if out.Text != "" {
+			return out.Text, err
+		}
+	}
+	return "", err
 }

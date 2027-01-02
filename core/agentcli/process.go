@@ -138,10 +138,16 @@ type client struct {
 	seq       int
 	turn      *Turn
 	active    bool
-	pending   map[string]ToolCall
-	resp      codex.Response
-	text      strings.Builder
-	thinking  codex.Thinking
+	agy       bool
+	agyHost   *host
+	// The agy host owns the transcript during Invoke, not the stdout reader.
+	invoking    bool
+	afterInvoke []func() error
+	deliveryErr error
+	pending     map[string]ToolCall
+	resp        codex.Response
+	text        strings.Builder
+	thinking    codex.Thinking
 	// The agent began another message since the last words; the next words start a new paragraph.
 	split bool
 	// The words last handed over before a tool call.

@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -20,10 +21,8 @@ func (l *live) record(ev session.Event) {
 		l.recordDelta(*ev.Delta)
 	case ev.Response != nil:
 		l.recordResponse(ev)
-	case ev.Refused != nil:
-		l.recorded(l.notice(l.c.ID, ev.Refused.Line(), nil))
 	case ev.RunningTools != nil:
-		l.working(ev.RunningTools)
+		l.runningTools(ev.RunningTools)
 	case ev.Compacting:
 		l.compacting()
 	case ev.Compaction != nil:
@@ -40,7 +39,32 @@ func (l *live) record(ev session.Event) {
 		l.recordRequest(ev.Request.Thoughts)
 	case ev.Item != nil:
 		l.recorded(l.recordItem(ev))
+	default:
+		l.refusalNotice(ev)
 	}
+}
+
+func (l *live) runningTools(calls []codex.Item) {
+	if len(calls) > 0 {
+		l.recorded(l.keepThoughts())
+	}
+	l.working(calls)
+}
+
+func (l *live) refusalNotice(ev session.Event) {
+	switch {
+	case ev.Refused != nil:
+		l.recorded(l.notice(l.c.ID, ev.Refused.Line(), nil))
+	case ev.NoReply != nil:
+		l.recorded(l.notice(l.c.ID, deniedLine(ev.NoReply), nil))
+	}
+}
+
+func deniedLine(d *session.DeniedCall) string {
+	target := stepTarget(stepKind(d.Call.Name), d.Call)
+	what := store.Line(strings.TrimSpace(d.Tool+" "+target), 200)
+	why := store.Line(strings.TrimPrefix(d.Reason, "error: "), 400)
+	return lang.Say("%s 호출이 거부되어 %s가 답 없이 차례를 끝냈습니다. 까닭: %s. 이어서 하라고 말하면 계속할 수 있습니다.", what, d.CLI, why)
 }
 
 // recorded ends the session when what it did was not written down.

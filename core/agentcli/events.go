@@ -18,6 +18,10 @@ import (
 
 type ToolCall struct {
 	ToolCallID, Title, Kind, Status string
+	Name, Refusal                   string `json:"-"`
+	// mcp is the structured agy envelope, never inferred from arguments alone.
+	mcp     *mcpInput
+	reached bool
 	// Only a driver handling a Theora MCP approval can set this, not an ACP title.
 	HostTool string `json:"-"`
 	// Started is when the driver first heard of the call, and Change what its edit does to its files.
@@ -61,7 +65,7 @@ func (t *ToolCall) give(args json.RawMessage) {
 }
 
 // told is the call with what one more ACP message says of it, which may be only a part.
-func (t ToolCall) told(data json.RawMessage) (ToolCall, error) {
+func (c *client) told(t ToolCall, data json.RawMessage) (ToolCall, error) {
 	next := t
 	// Unmarshal writes into the memory of what it finds, which t still names.
 	next.RawInput, next.RawOutput, next.Locations, next.Content = nil, nil, nil, nil
@@ -71,6 +75,11 @@ func (t ToolCall) told(data json.RawMessage) (ToolCall, error) {
 	args := next.RawInput
 	next.RawInput = t.RawInput
 	next.give(args)
+	if c.agy {
+		if err := c.identify(&next, data); err != nil {
+			return t, err
+		}
+	}
 	if next.RawOutput == nil {
 		next.RawOutput = t.RawOutput
 	}
@@ -109,14 +118,9 @@ func (c *client) incoming(msg packet) error {
 	reply := object{"id": msg.ID}
 	switch msg.Method {
 	case "session/request_permission":
-		call, known := c.asking(p.ToolCall)
-		allow, err := c.ask(active && known, call)
-		if err != nil {
-			return err
-		}
-		reply["result"] = p.permissionOutcome(allow)
+		return c.permissionRequest(active, msg.ID, p)
 	case "_x.ai/hooks", "_x.ai/hooks/pre_tool_use":
-		result, err := c.hook(active, msg, p)
+		result, err := c.hook(active && !c.agy, msg, p)
 		if err != nil {
 			return err
 		}
@@ -144,7 +148,7 @@ func (c *client) asking(patch json.RawMessage) (ToolCall, bool) {
 	if json.Unmarshal(patch, &key) != nil {
 		return ToolCall{}, false
 	}
-	call, err := c.pending[key.ToolCallID].told(patch)
+	call, err := c.told(c.pending[key.ToolCallID], patch)
 	call.Change = call.edited(c.ctx)
 	return call, err == nil
 }
@@ -165,13 +169,31 @@ func (c *client) hook(active bool, msg packet, p params) (object, error) {
 	return result, nil
 }
 
+func (c *client) permissionRequest(active bool, id json.RawMessage, p params) error {
+	call, known := c.asking(p.ToolCall)
+	if active && known && c.agyHost != nil && call.HostTool == "" {
+		c.queuePermission(id, p, call)
+		return nil
+	}
+	allow, err := c.ask(active && known, call)
+	if err != nil {
+		return err
+	}
+	return c.send(object{"id": id, "result": p.permissionOutcome(allow)})
+}
+
+func (t ToolCall) replacesPrevious() bool {
+	before := t.asked
+	return before != nil && (t.refused || before.Name != t.Name || before.Kind != t.Kind || !bytes.Equal(before.RawInput, t.RawInput))
+}
+
 // ask asks permission for a call of the CLI's own tool. One that is not let run ends there. So does one let run when the CLI
 // asks for something else under its id: what was judged and what ran are the same in every line of the conversation.
 func (c *client) ask(active bool, t ToolCall) (bool, error) {
 	if !active || t.ToolCallID == "" {
 		return c.permit(active, t)
 	}
-	if before := t.asked; before != nil && (t.refused || before.Kind != t.Kind || !bytes.Equal(before.RawInput, t.RawInput)) {
+	if t.replacesPrevious() {
 		if err := c.lost(c.pending[t.ToolCallID]); err != nil {
 			return false, err
 		}
@@ -179,17 +201,25 @@ func (c *client) ask(active bool, t ToolCall) (bool, error) {
 			t.Started = time.Now().UTC()
 		}
 	}
-	t.asked, t.refused = nil, false
+	t.asked, t.refused, t.reached = nil, false, false
 	asked := t
 	t.asked = &asked
 	c.pending[t.ToolCallID] = t
-	allow, err := c.permit(active, t)
-	if err != nil || allow {
-		return allow, err
+	why, err := c.decision(active, t)
+	if err != nil {
+		return false, err
+	}
+	if why == "" {
+		if t.Kind != "other" && t.Kind != "mcp" || t.mcp != nil {
+			c.announced(t)
+		}
+		return true, nil
 	}
 	t.refused = true
 	c.pending[t.ToolCallID] = t
-	return false, c.turn.Observe(asked, "error: "+lang.Say("허용되지 않아 실행하지 않음"))
+	c.running()
+	asked.Status, asked.Refusal = "failed", why
+	return false, c.observe(asked, "error: "+strings.TrimPrefix(why, "error: "))
 }
 
 // announced keeps a call the CLI told of until it tells its end.
@@ -198,19 +228,21 @@ func (c *client) announced(t ToolCall) {
 		t.Started = time.Now().UTC()
 	}
 	c.pending[t.ToolCallID] = t
+	c.running()
 }
 
 // ended records how a call came out. A refused call is in the conversation already, unless the CLI ran it all the same.
 func (c *client) ended(t ToolCall, out string) error {
 	delete(c.pending, t.ToolCallID)
+	c.running()
 	if t.refused && t.Status != "completed" {
 		return nil
 	}
-	if t.asked != nil {
-		t.Kind, t.RawInput = t.asked.Kind, t.asked.RawInput
-	}
-	if err := c.turn.Observe(t, out); err != nil {
-		return err
+	t = t.judged()
+	if !t.reached && t.HostTool != waitTool && (t.HostTool == "" || t.Status != "completed") {
+		if err := c.observe(t, out); err != nil {
+			return err
+		}
 	}
 	return c.leaveForWords()
 }
@@ -235,7 +267,7 @@ func (c *client) listen() (stop func()) {
 
 // leaveForWords ends the turn when words wait and no tool runs that would be cut. The caller holds the callbacks.
 func (c *client) leaveForWords() error {
-	if !c.active || c.turn.WordsWait == nil || !c.turn.WordsWait() {
+	if !c.active || c.invoking || c.turn.WordsWait == nil || !c.turn.WordsWait() {
 		return nil
 	}
 	for _, call := range c.pending {
@@ -253,27 +285,38 @@ func (c *client) leaveForWords() error {
 // lost records a call whose end the CLI does not tell. Theora's own tools, which a CLI may ask for without announcing them,
 // are recorded where they run.
 func (c *client) lost(t ToolCall) error {
-	if t.Started.IsZero() && (t.Kind == "other" || t.Kind == "mcp") {
+	if t.Started.IsZero() && t.mcp == nil && (t.Kind == "other" || t.Kind == "mcp") {
+		delete(c.pending, t.ToolCallID)
 		return nil
 	}
 	return c.ended(t, lang.Say("결과 확인 불가"))
 }
 
 func (c *client) permit(active bool, t ToolCall) (bool, error) {
+	why, err := c.decision(active, t)
+	return why == "" && err == nil, err
+}
+
+func (c *client) decision(active bool, t ToolCall) (string, error) {
 	if !active || c.turn.Permit == nil {
-		return false, nil
+		return lang.Say("허용되지 않아 실행하지 않음"), nil
 	}
 	// A card asks about a tool call; the words that lead to it come first.
-	if err := c.flush(); err != nil {
-		return false, err
+	if err := c.toolBegins(); err != nil {
+		return "", err
 	}
 	c.busy.Store(true)
-	defer c.busy.Store(false)
-	allow, err := c.turn.Permit(c.alive, t)
-	if c.alive.Err() != nil && c.ctx.Err() == nil {
-		return false, io.EOF
+	defer c.busy.Store(c.invoking)
+	ctx := c.alive
+	if c.agyHost != nil && t.HostTool == "" {
+		ctx = c.agyHost.life
+		defer c.release()()
 	}
-	return allow, err
+	why, err := c.turn.Permit(ctx, t.display())
+	if c.alive.Err() != nil && c.ctx.Err() == nil {
+		return "", io.EOF
+	}
+	return why, err
 }
 func (c *client) update(data json.RawMessage) error {
 	var u struct {
@@ -339,7 +382,7 @@ func (c *client) flush() error {
 	text := c.text.String()
 	c.text.Reset()
 	c.said = text
-	return c.turn.Said(text)
+	return c.publish(func() error { return c.turn.Said(text) })
 }
 
 // closing is the turn's last message: the words after its last tool call. own is the agent's
@@ -366,11 +409,13 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 	if json.Unmarshal(data, &key) != nil || key.ToolCallID == "" {
 		return nil
 	}
-	call, err := c.pending[key.ToolCallID].told(data)
+	call, err := c.told(c.pending[key.ToolCallID], data)
 	if err != nil {
 		return nil
 	}
-	if call.Status != "completed" && call.Status != "failed" {
+	switch call.Status {
+	case "completed", "failed", "cancelled", "canceled":
+	default:
 		c.announced(call)
 		return nil
 	}
@@ -385,7 +430,8 @@ func (c *client) toolUpdate(data json.RawMessage) error {
 		}
 	}
 	out = cmp.Or(out, call.Status)
-	if call.Status == "failed" {
+	if call.Status != "completed" {
+		call.Status = "failed"
 		out = "error: " + out
 	}
 	return c.ended(call, out)

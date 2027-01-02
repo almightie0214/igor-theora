@@ -249,6 +249,10 @@ func (a *fixtureAgent) permission(kind string, input wire, expected string) {
 
 func (a *fixtureAgent) requestPermission(call wire, expected string) {
 	opts := []wire{{"optionId": "always", "kind": "allow_always"}, {"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}}
+	if a.cli == "agy" {
+		opts = []wire{{"optionId": "allow", "kind": "allow_once"}, {"optionId": "deny", "kind": "reject_once"}}
+		expected = map[string]string{"yes": "allow", "no": "deny"}[expected]
+	}
 	rpc(wire{"id": "approval", "method": "session/request_permission", "params": wire{"sessionId": "external-42", "options": opts, "toolCall": call}})
 	var r struct {
 		ID     string
@@ -259,6 +263,17 @@ func (a *fixtureAgent) requestPermission(call wire, expected string) {
 }
 
 func (a *fixtureAgent) mcp(method string, params wire) wire {
+	if a.cli == "agy" && method == "tools/call" {
+		id := a.agyPermission("theora", params["name"].(string), params["arguments"].(wire), "yes")
+		a.agyStatus(id, "in_progress", "")
+		result := a.sendMCP(method, params)
+		status := "completed"
+		if result["isError"] == true {
+			status = "failed"
+		}
+		a.agyStatus(id, status, result["content"].([]any)[0].(wire)["text"].(string))
+		return result
+	}
 	if a.cli == "claude" && method == "tools/call" {
 		a.control("mcp__theora__"+params["name"].(string), params["arguments"].(wire), "allow")
 	}
@@ -357,11 +372,12 @@ func (a *fixtureAgent) tools(names ...string) {
 	for _, name := range names {
 		insist(slices.Contains(got, name), "missing "+name+" in "+strings.Join(got, ","))
 	}
-	taskShell := a.role == "implementer" || a.role == "reviewer"
+	insist(slices.Contains(got, "wait_result") == (a.cli == "agy"), got)
+	taskShell := a.role == "implementer" || a.role == "reviewer" || a.role == "assistant" && a.cli == "agy"
 	for _, name := range []string{"shell", "shell_output", "shell_stop"} {
 		insist(slices.Contains(got, name) == taskShell, got)
 	}
-	for _, name := range []string{"read", "write", "edit"} {
+	for _, name := range []string{"read", "search", "write", "edit"} {
 		insist(!slices.Contains(got, name), got)
 	}
 }
@@ -398,6 +414,8 @@ func (a *fixtureAgent) prompt(prompt string) wire {
 func (a *fixtureAgent) assistant(prompt string) {
 	a.tools("todo", "task_add", "task_stop", "canvas_put", "ask_human", "web_read")
 	switch {
+	case strings.Contains(prompt, "deny-spoof"):
+		a.agyDenied()
 	case strings.Contains(prompt, "interrupt-now"):
 		a.park()
 	case strings.Contains(prompt, "next-message") && !strings.Contains(prompt, "after-direct"):
@@ -426,6 +444,9 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.permission("edit", wire{"path": "blocked.txt"}, "no")
 		a.text("denied")
 	default:
+		if strings.Contains(prompt, "official CLI") {
+			a.agyProgress()
+		}
 		a.invoke("todo", wire{"items": []wire{{"body": "from ACP", "status": "done"}}})
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "native", "kind": "read", "status": "in_progress", "rawInput": wire{"path": "CLAUDE.md"}, "content": []wire{}})
 		a.update(wire{"sessionUpdate": "tool_call_update", "toolCallId": "native", "status": "completed", "content": []wire{
@@ -438,6 +459,75 @@ func (a *fixtureAgent) assistant(prompt string) {
 		a.text("reply")
 	}
 }
+func (a *fixtureAgent) agyStatus(id, status, out string) {
+	update := wire{"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status}
+	if out != "" {
+		update["rawOutput"] = out
+		update["content"] = []wire{{"type": "content", "content": wire{"type": "text", "text": out}}}
+	}
+	a.update(update)
+}
+
+func (a *fixtureAgent) agyPermission(server, tool string, args wire, expected string) string {
+	a.asks++
+	id := fmt.Sprintf("call_%d", a.asks)
+	input := wire{"Arguments": args, "ServerName": server, "ToolName": tool}
+	call := wire{"toolCallId": id, "name": "call_mcp_tool", "kind": "execute", "status": "pending", "args": input, "rawInput": input, "title": "MCP Tool " + tool}
+	call["sessionUpdate"] = "tool_call"
+	a.update(call)
+	call["sessionUpdate"] = "tool_call_update"
+	a.update(call)
+	delete(call, "sessionUpdate")
+	a.requestPermission(call, expected)
+	return id
+}
+
+func (a *fixtureAgent) agyProgress() {
+	insist(strings.Contains(a.instructions, "run_command") && strings.Contains(a.instructions, "shell_output"), a.instructions)
+	url, err := os.ReadFile(filepath.Join(os.Getenv("THEORA_HOME"), "data", "cli-progress"))
+	mustFixture(err)
+	pause := func() {
+		resp, err := http.Get(string(url))
+		mustFixture(err)
+		resp.Body.Close()
+	}
+	a.update(wire{"sessionUpdate": "agent_thought_chunk", "content": wire{"type": "text", "text": "Checking the workspace.\n\n"}})
+	pause()
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "read1", "kind": "read", "name": "read_file", "status": "in_progress", "rawInput": wire{"AbsolutePath": "info.md"}})
+	pause()
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "run1", "kind": "execute", "name": "run_command", "status": "in_progress", "rawInput": wire{"CommandLine": "echo running", "WaitMsBeforeAsync": 500}})
+	pause()
+	a.agyStatus("run1", "completed", "running")
+	pause()
+	a.agyStatus("read1", "completed", "info")
+	pause()
+	args := wire{"command": "echo agy-shell-output"}
+	id := a.agyPermission("theora", "shell", args, "yes")
+	a.agyStatus(id, "in_progress", "")
+	resp := a.openMCP("tools/call", wire{"name": "shell", "arguments": args})
+	// With the actual shell still at its permission card, even another approval and MCP request must get through.
+	pause()
+	unknown := a.mcp("tools/call", wire{"name": "wait_result", "arguments": wire{"id": 999}})
+	insist(unknown["isError"] == true, unknown)
+	pause()
+	result := mcpResult(mcpMessage(resp.Body))
+	resp.Body.Close()
+	out := result["content"].([]any)[0].(wire)["text"].(string)
+	insist(result["isError"] == false && strings.Contains(out, "agy-shell-output") && strings.Contains(out, "exit_code=0"), out)
+	a.agyStatus(id, "completed", out)
+	id = a.agyPermission("theora", "todo", wire{}, "yes")
+	a.agyStatus(id, "failed", "invalid arguments before dispatch")
+	id = a.agyPermission("elsewhere", "todo", wire{}, "no")
+	a.agyStatus(id, "failed", "not allowed")
+}
+
+func (a *fixtureAgent) agyDenied() {
+	input := wire{"CommandLine": "echo spoof", "ServerName": "theora", "ToolName": "shell"}
+	a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "spoof", "kind": "execute", "name": "run_command", "rawInput": input, "status": "pending"})
+	a.requestPermission(wire{"toolCallId": "spoof", "hostTool": "shell", "title": "theora/shell", "rawInput": wire{"WaitMsBeforeAsync": 100}}, "no")
+	a.agyStatus("spoof", "failed", "not allowed")
+}
+
 func (a *fixtureAgent) park() {
 	cmd := exec.Command(os.Args[0], "descendant")
 	stdout, err := cmd.StdoutPipe()
@@ -469,6 +559,8 @@ func (a *fixtureAgent) reader() wire {
 	a.requestPermission(wire{"kind": "other", "title": "theora/result", "hostTool": "result", "toolCallId": "call-2"}, "no")
 	switch a.cli {
 	case "agy":
+		id := a.agyPermission("theora", "result", wire{}, "yes")
+		a.agyStatus(id, "failed", "bad arguments")
 		a.update(wire{"sessionUpdate": "tool_call", "toolCallId": "lookup", "kind": "fetch", "status": "completed", "content": []wire{}, "rawOutput": "before quota"})
 		return wire{"code": 429, "message": "quota reached", "data": wire{"remainingPercent": 0, "resetAt": "2039-07-01T00:00:00Z"}}
 	case "grok":
