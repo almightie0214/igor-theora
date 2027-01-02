@@ -234,6 +234,9 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 			return nil, err
 		}
 		m.ContextWindow, m.Thresholds = 0, nil
+		if m.Delegate == nil {
+			m.Delegate = b.Model.Delegate
+		}
 	}
 	c, err := a.conversations.Create(r.Context(), store.Beginning{Project: b.Project, Task: b.Task, Mode: b.Mode, Planning: b.Planning, Model: b.Model, LeftOut: b.LeftOut, Apart: b.Apart, Box: b.Box}, b.Comments, b.Text, b.Files, conversation.When{At: b.At})
 	if errors.Is(err, os.ErrNotExist) {
@@ -379,6 +382,9 @@ func (a *consoleAPI) firstModel(ctx context.Context, last *config.ChatTarget) (*
 	}
 	for _, t := range candidates {
 		if c.checkChat(&t) == nil {
+			if last != nil {
+				t.Delegate = last.Delegate
+			}
 			return &t, nil
 		}
 	}

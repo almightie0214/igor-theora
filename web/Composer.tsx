@@ -304,7 +304,7 @@ export function Composer({view,runInShell,cli,project,projects,conversations,liv
         run: () => {setModesOpen(false); void changeMode(m); back()}})),
         ...view?.allowed ? [{id: 'allowed', head: <hr/>, name: say('이 대화에서 허용한 것'), side: view.allowed, run: () => {setModesOpen(false); setAllowed(true)}}] : []]}/></Pick></span>
       {several ? <Comparing models={several} open={() => setPicking(true)} disabled={locked}/>
-        : <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} compare={comparable ? () => setPicking(true) : undefined} save={value => void changeModel(value)} back={back}/>}
+        : <ChatModel value={model} models={models?.data?.models || []} conversations={conversations} accounts={accounts} disabled={locked} reads={leave === 'plan'} workModel={models?.data?.implementer} compare={comparable ? () => setPicking(true) : undefined} save={value => void changeModel(value)} back={back}/>}
       <input type="file" hidden multiple ref={input}
         onChange={e => {attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <span className="gap"/>

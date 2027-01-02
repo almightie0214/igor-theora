@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -272,4 +273,186 @@ func holdHandedWork(t *testing.T, s *chatSession, provider chatProvider, repo, t
 		t.Fatalf("the other model did not hear how its command ended: %+v", r.input.Items)
 	}
 	s.chatInterrupt()
+}
+
+// The conversation model reads the harness record of what the work model actually did, corrects the work through the
+// checkpoint pause, and can stop it explicitly.
+func TestChatWorkCheckpointRecord(t *testing.T) {
+	t.Parallel()
+	s, provider, repo, _ := handing(t)
+	s.path = s.createConversation(repo, "Do the work.")
+	r := s.from(provider, "chat")
+	if !testdir.HasTool(r.input, "delegate_record") {
+		t.Fatal("the conversation model was not given delegate_record")
+	}
+	r.reply <- handOver("Do it.", "checkpoint", 2)
+	s.from(provider, "other").reply <- testdir.CallReply("read", "path", "CLAUDE.md")
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "pages.txt", "content", "1\n2\n")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "중간 점검", "하네스 기록: 도구 호출 2회", "pages.txt +2 -0")
+	r.reply <- testdir.CallReply("delegate_record", "work", 1)
+	r = s.from(provider, "chat")
+	list := testdir.ToolOutput(r.input, "")
+	checkText(t, list, "pages.txt", "write")
+	n := stepNumber(t, list, "write")
+	r.reply <- testdir.CallReply("delegate_record", "work", 1, "step", n)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "입력:", "pages.txt", "출력:")
+	// Correcting the instruction continues the paused work in the same session.
+	r.reply <- handOver("Use another name.", "continue", 1)
+	r2 := s.from(provider, "other")
+	if !testdir.HasMessage(r2.input, "user", "Use another name.") {
+		t.Fatalf("the corrected instruction did not reach the work model: %+v", r2.input.Items)
+	}
+	r2.reply <- testdir.Text("Changed.")
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "Changed.")
+	r.reply <- testdir.Text("Finished.")
+	s.chatFinish("Do the work.")
+}
+
+// checkText fails when text lacks any of the wanted parts.
+func checkText(t *testing.T, text string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %q", want, text)
+		}
+	}
+}
+
+// stepNumber reads the event number of the newest execution of a tool from a delegate_record list.
+func stepNumber(t *testing.T, list, tool string) int {
+	t.Helper()
+	for _, line := range strings.Split(list, "\n") {
+		if rest, ok := strings.CutPrefix(line, "#"); ok && strings.Contains(line, tool) {
+			id, _, _ := strings.Cut(rest, " ")
+			n, err := strconv.Atoi(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+	}
+	t.Fatalf("no step of %s in %q", tool, list)
+	return 0
+}
+
+// Choosing to work directly in the conversation model leaves no delegate tool or guidance, and keeps that choice when the model
+// changes, while another conversation keeps its own.
+func TestChatDirectWorkChoice(t *testing.T) {
+	t.Parallel()
+	s, provider, repo, _ := handing(t)
+	s.path = s.createConversation(repo, "Directly.")
+	var view struct {
+		Model config.ChatTarget `json:"model"`
+	}
+	s.get(s.path, &view)
+	if view.Model.Delegate != nil {
+		t.Fatalf("default choice should follow the roles: %+v", view.Model.Delegate)
+	}
+	// A new conversation inherits the last conversation's choice whether to hand work over.
+	s.call("PUT", s.path+"/model", config.ChatTarget{Target: modelTarget("openai", "chat"), Delegate: new(bool)}, 200)
+	s.get(s.path, &view)
+	if view.Model.Delegate == nil || *view.Model.Delegate {
+		t.Fatalf("the conversation's choice: %+v", view.Model.Delegate)
+	}
+	// The running turn still gets its tools from the conversation's current choice.
+	s.from(provider, "chat").reply <- testdir.Text("Done.")
+	s.chatFinish("Directly.")
+	s.sendMessage(s.path, "Check.")
+	r := s.from(provider, "chat")
+	if testdir.HasTool(r.input, "delegate") || testdir.HasTool(r.input, "delegate_record") || strings.Contains(r.input.Instructions, "delegate") {
+		t.Fatalf("direct mode still offers delegation: %+v", r.input.Tools)
+	}
+	r.reply <- testdir.Text("Checked.")
+	s.chatFinish("Check.")
+	// A new conversation in the same project keeps the last choice, and the existing one keeps its own.
+	second := s.createConversation(repo, "New one.")
+	var next struct {
+		Model config.ChatTarget `json:"model"`
+	}
+	s.get(second, &next)
+	if next.Model.Delegate == nil || *next.Model.Delegate {
+		t.Fatalf("the new conversation did not keep the last choice: %+v", next.Model.Delegate)
+	}
+	first := s.path
+	s.path = second
+	s.from(provider, "chat").reply <- testdir.Text("New done.")
+	s.chatFinish("New one.")
+	s.call("PUT", first+"/model", config.ChatTarget{Target: modelTarget("openai", "chat"), Delegate: new(true)}, 200)
+	s.call("PUT", second+"/model", modelTarget("openai", "chat"), 200)
+	view.Model = config.ChatTarget{}
+	s.get(second, &view)
+	if view.Model.Delegate == nil || *view.Model.Delegate {
+		t.Fatalf("changing the model lost the conversation's choice: %+v", view.Model.Delegate)
+	}
+}
+
+// A risky mass deletion is held after permission. Continue alone does not run it, a corrected instruction checks again, only
+// approve_change with the same change runs that one change, and stopping leaves the file untouched.
+func TestChatRiskyDeleteNeedsApprove(t *testing.T) {
+	t.Parallel()
+	s, provider, repo, _ := handing(t)
+	body := strings.Repeat("line\n", 40)
+	testdir.Write(t, filepath.Join(repo, "keep.txt"), body)
+	s.path = s.createConversation(repo, "Clean up.")
+	r := s.from(provider, "chat")
+	r.reply <- handOver("Clear keep.txt.")
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "keep.txt", "content", "")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "보류", "keep.txt", "approve_change=true")
+	if got, err := os.ReadFile(filepath.Join(repo, "keep.txt")); err != nil || string(got) != body {
+		t.Fatalf("held change ran: %v %q", err, got)
+	}
+	// Continue without approve does not allow the held change: the retry is held again.
+	r.reply <- handOver("Go on.", "continue", 1)
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "keep.txt", "content", "")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "보류", "keep.txt")
+	if got, err := os.ReadFile(filepath.Join(repo, "keep.txt")); err != nil || string(got) != body {
+		t.Fatalf("continue alone ran the held change: %v %q", err, got)
+	}
+	// Approval of one path never grants the same deletion in another file.
+	testdir.Write(t, filepath.Join(repo, "another.txt"), body)
+	r.reply <- handOver("Only keep.txt.", "continue", 1, "approve_change", true)
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "another.txt", "content", "")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "보류", "another.txt")
+	if got, err := os.ReadFile(filepath.Join(repo, "another.txt")); err != nil || string(got) != body {
+		t.Fatalf("approval applied to another file: %v %q", err, got)
+	}
+	// Stopping leaves the file as it was.
+	r.reply <- handOver("Stop here.", "continue", 1, "stop", true)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "중단")
+	if got, err := os.ReadFile(filepath.Join(repo, "keep.txt")); err != nil || string(got) != body {
+		t.Fatalf("stop changed the file: %v %q", err, got)
+	}
+	r.reply <- testdir.Text("Stopped.")
+	s.chatFinish("Clean up.")
+
+	// approve_change together with continue lets exactly the held change run, after the person's permission again.
+	s.path = s.createConversation(repo, "Clear again.")
+	r = s.from(provider, "chat")
+	r.reply <- handOver("Clear keep.txt.")
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "keep.txt", "content", "")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "보류", "keep.txt")
+	r.reply <- handOver("Approved.", "continue", 1, "approve_change", true)
+	s.from(provider, "other").reply <- testdir.CallReply("write", "path", "keep.txt", "content", "")
+	s.call("POST", s.chatAskPath("write"), conversation.Answer{Decision: "allow_once"}, 200)
+	s.from(provider, "other").reply <- testdir.Text("Cleared.")
+	r = s.from(provider, "chat")
+	checkText(t, testdir.ToolOutput(r.input, ""), "작업 1이 끝남")
+	if got, err := os.ReadFile(filepath.Join(repo, "keep.txt")); err != nil || string(got) != "" {
+		t.Fatalf("approved change did not run: %v %q", err, got)
+	}
+	r.reply <- testdir.Text("Done.")
+	s.chatFinish("Clear again.")
 }

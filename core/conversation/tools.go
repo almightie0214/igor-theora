@@ -90,7 +90,7 @@ func (l *live) tools() []session.HarnessTool {
 		}))
 	}
 	if l.hands() {
-		ts = append(ts, l.delegateTool())
+		ts = append(ts, l.delegateTool(), l.delegateRecordTool())
 	}
 	ts = append(ts, l.workspaceTools()...)
 	ts = append(append(append(ts, l.gitTools()...), l.visualTools()...), append(l.browseTools(), l.computerTools()...)...)

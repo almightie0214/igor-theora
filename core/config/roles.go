@@ -25,9 +25,20 @@ type Target struct {
 }
 
 // ChatTarget remembers the endpoint the person selected, even after a restart.
+// Delegate is the person's choice for this conversation whether the work model does the changes. Nil keeps the old default.
 type ChatTarget struct {
 	Target
 	Endpoint string `json:"endpoint,omitempty"`
+	Delegate *bool  `json:"delegate,omitempty"`
+}
+
+// Hands tells whether the conversation lets the work model change files: nil keeps the default, which hands when a work
+// model is set and differs from the conversation model, and true or false is the person's choice.
+func (t ChatTarget) Hands(implementer string) bool {
+	if t.Delegate != nil && !*t.Delegate {
+		return false
+	}
+	return implementer != "" && implementer != t.Model
 }
 
 type Thresholds struct {

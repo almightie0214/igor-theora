@@ -28,6 +28,11 @@ func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event,
 	return s.events("conversation_id=?1 AND kind IN ('turn','permission','question','plan') AND (?2=0 OR id<?2) AND NOT (role='rewind' AND coalesce(data->>'bare',0)) ORDER BY id DESC LIMIT ?3", id, before, limit)
 }
 
+// ConversationToolSteps lists the tool calls of one handed-over work number in a conversation, newest first.
+func (s *Store) ConversationToolSteps(id string, work int, limit int) ([]Event, error) {
+	return s.events(`conversation_id=?1 AND kind='turn' AND role='tool' AND json_extract(data,'$.work')=?2 AND coalesce(data->>'name','')<>'delegate' AND coalesce(data->>'kind','')<>'think' ORDER BY id DESC LIMIT ?3`, id, work, limit)
+}
+
 // DrawnAndRead gives the calls of a conversation that drew something in it or read the web, the newest first.
 func (s *Store) DrawnAndRead(id string) ([]Event, error) {
 	return s.events(`conversation_id=? AND kind='turn' AND role='tool' AND (data->>'kind'='web' OR data->>'visual'<>'') ORDER BY id DESC LIMIT 300`, id)

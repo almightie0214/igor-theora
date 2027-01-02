@@ -13,7 +13,7 @@ import { showTip } from './Tips'
 import { byCompany, checkUsedModels, companyOf, groupLabel, useUsedModels, waysTo, type CompanyModel, type UsedModel } from './UsedModels'
 import { say } from './text'
 
-export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string}
+export interface Target {provider: string; model: string; effort: string; service_tier?: string; endpoint?: string; delegate?: boolean}
 
 const key = (t: {provider: string; model: string}) => t.provider + '/' + t.model
 // A model keeps the effort it can take; otherwise medium, as the apps start. A model that names none takes none.
@@ -37,7 +37,7 @@ export function availableModel(models: UsedModel[] | undefined, target?: Target 
   if (!was) return undefined
   if (offered(was)) return was.endpoint === target.endpoint ? target : undefined
   const next = was.older && models!.find(m => offered(m) && !m.older && m.family === was.family && companyOf(m) === companyOf(was))
-  return next ? asTarget(next, target.effort) : undefined
+  return next ? {...asTarget(next, target.effort), delegate: target.delegate} : undefined
 }
 
 /** The same model where it can be picked now, for a target that a role names. */
@@ -70,7 +70,7 @@ export function chatModels(models: UsedModel[], chosen: Target | undefined, conv
   // Every account of a company tries a model any of its providers lists, so a company shows each model once.
   const groups = byCompany(listed, m => m === current)
   const known = current?.efforts ?? []
-  const target = (m: UsedModel) => asTarget(m, value?.effort)
+  const target = (m: UsedModel) => ({...asTarget(m, value?.effort), delegate: value?.delegate})
   const row = ({model, same}: CompanyModel, place = '', m = reads && same.find(isHeld) || model): Found => ({
     id: place + key(m), name: modelLabel(m.model), detail: place && serverName(m.provider), side: [m.price && priceWords(m.price), shortWindow(m.context_window)].filter(Boolean).join(' · '), on: !!value && key(m) === key(value),
     title: [key(m), waysTo(same).join(', '), m.transport === 'cli' && m.isolation !== 'theora-srt' && say('에이전트 자체 격리 · 제공자 보고가 없으면 사용량 확인 불가')].filter(Boolean).join(' · '),
@@ -156,10 +156,12 @@ export function ModelList({groups: companies, recent, head = say('최근'), limi
 }
 
 /** The model that answers, what is about to run out, how hard the model thinks and whether it goes first. */
-export function ChatModel({value: chosen, models, conversations, accounts, disabled, reads, compare, save, back}: {
+export function ChatModel({value: chosen, models, conversations, accounts, disabled, reads, compare, save, back, workModel}: {
   value?: Target; models: UsedModel[]; conversations: Conversation[]; accounts?: AccountList; disabled: boolean; reads: boolean; save: (t: Target) => void
   /** Offers to ask several models at once. */
   compare?: () => void
+  /** The model work is handed to, from the roles setting; missing means no work model is set. */
+  workModel?: {provider: string; model: string} | null
   /** Gives the focus back to the message box. */
   back: () => void
 }) {
@@ -172,11 +174,21 @@ export function ChatModel({value: chosen, models, conversations, accounts, disab
   // The list goes first, so the focus it gives back does not take the message box's.
   const closing = (r: Found): Found => ({...r, run: () => {setOpen(''); r.run(); back()}})
   const tunable = !!value && efforts.length > 1
+  const hands = value?.delegate !== false
+  const canHand = !!workModel?.model && workModel.model !== value?.model
+  const workLabel = workModel ? modelLabel(workModel.model) : ''
   useActions({model: !disabled && (() => choose(true)), effort: !disabled && tunable && (() => setOpen('effort')), compare: !disabled && compare})
   useOffers(() => disabled ? [] : groups.flatMap(g => g.rows.map((r): Found => ({...r, id: 'model:' + r.id, icon: 'cube', name: say('모델: {name}', {name: r.name}), side: g.name, on: undefined}))))
   return <>
     <Pick label={say('대화 모델')} value={value ? targetLabel(value) : say('모델 고르기')} title={tip(say('모델 고르기'), 'model')} className="models" disabled={disabled} open={open === 'model'} setOpen={choose}>
       <ModelList groups={groups.map(g => ({...g, rows: g.rows.map(closing)}))} recent={recent.map(closing)} limits={limits}/>
+      {value && <div className="pick-foot">
+        {canHand && <button type="button" className="pick-row" aria-pressed={hands} aria-label={say('작업 맡김: {value}', {value: hands ? say('작업 모델에 맡김 · {model}', {model: workLabel}) : say('직접 작업')})}
+          title={hands ? say('지금은 작업 모델 {model}이(가) 큰 일을 맡는다. 누르면 이 대화에서는 대화 모델이 도구로 직접 일한다.', {model: workLabel}) : say('지금은 대화 모델이 직접 일한다. 누르면 이 대화에서 큰 일을 작업 모델 {model}에 맡길 수 있다.', {model: workLabel})}
+          onClick={() => {setOpen(''); save({...value, delegate: !hands}); back()}}>
+          <Icon name={hands ? 'check' : 'cube'}/><span className="ell">{say('작업 모델에 맡김')}</span><small className="ell">{hands ? say('켜짐: {model}', {model: workLabel}) : say('꺼짐')}</small></button>}
+        {!canHand && <small>{workModel ? say('대화 모델과 작업 모델이 같아 직접 작업합니다') : say('작업 모델이 설정되지 않아 직접 작업합니다')}</small>}
+      </div>}
       {compare && <div className="pick-foot"><button type="button" className="pick-row" onClick={() => {setOpen(''); compare()}}><Icon name="cols"/><span className="ell">{say('여러 모델로 비교…')}</span></button></div>}</Pick>
     {!!warning.length && <button type="button" className="limdot" aria-label={warning.join(', ')} title={warning.join('\n')}
       onClick={e => showTip({at: e.currentTarget.getBoundingClientRect(), words: warning.join('\n')})}><i className="dot err"/></button>}

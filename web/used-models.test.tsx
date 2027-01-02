@@ -370,3 +370,30 @@ it('설정 파일의 effort가 목록과 맞지 않아 건너뛰는 대상은 �
   const field = await element('input[aria-label="웹 읽기 모델 2번째 effort"]') as HTMLInputElement
   expect([field.value,field.placeholder]).toEqual(['','effort'])
 })
+
+it('작업 모델을 쓸지 대화마다 대화 모델 메뉴에서 고르고, 고른 모델과 함께 선택을 보낸다', async () => {
+  const chat = choices[1], work = {provider:'openai',model:'autumn',used:true,context_window:100000,efforts:['low']}
+  const saves: unknown[] = []
+  reply('/api/models/used',{...list([chat,work]),implementer:{provider:'openai',model:'autumn'}})
+  reply('/api/conversations/spring/model',(req:RequestInit) => {saves.push(JSON.parse(String(req.body))); return Response.json({})})
+  const model = {provider:'openai',model:'fixture',effort:'medium'}
+  await open(conversation({model}))
+  ;(await button('대화 모델: fixture')).click()
+  const on = await element('button[aria-label="작업 맡김: 작업 모델에 맡김 · autumn"]')
+  expect(on.getAttribute('aria-pressed')).toBe('true')
+  expect(on.title).toContain('누르면 이 대화에서는 대화 모델이 도구로 직접 일한다')
+  on.click()
+  await vi.waitFor(() => expect(saves).toEqual([{provider:'openai',model:'fixture',effort:'medium',delegate:false}]))
+  const direct = {...model,delegate:false}
+  await open(conversation({model:direct}))
+  ;(await button('대화 모델: fixture')).click()
+  const off = await element('button[aria-label="작업 맡김: 직접 작업"]')
+  expect(off.getAttribute('aria-pressed')).toBe('false')
+  off.click()
+  await vi.waitFor(() => expect(saves[1]).toEqual({provider:'openai',model:'fixture',effort:'medium',delegate:true}))
+  // Choosing another model preserves this conversation's setting.
+  await open(conversation({model:direct}))
+  const rows = await options('대화 모델')
+  rows.find(r => r.querySelector('.ell')?.textContent === 'autumn')!.click()
+  await vi.waitFor(() => expect(saves[2]).toEqual({provider:'openai',model:'autumn',effort:'low',delegate:false}))
+})

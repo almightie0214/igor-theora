@@ -23,7 +23,7 @@ export type UsedModel = Connection & {
   price?: Price
   group?: string; group_name?: string; host?: string; via?: Connection[]
 }
-export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]}
+export type UsedModelList = {models: UsedModel[]; problems: Record<string,string>; effort_candidates: string[]; implementer?: {provider:string; model:string}}
 
 /** A model under its company: every connection that lists it (same) tries it in the company's account order. */
 export type CompanyModel = {model: UsedModel; same: UsedModel[]}

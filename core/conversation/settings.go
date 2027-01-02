@@ -105,6 +105,9 @@ func (e *Engine) setModel(id string, t config.ChatTarget) error {
 			return err
 		}
 	}
+	if t.Delegate == nil {
+		t.Delegate = c.Model.Delegate // A model swap keeps the conversation's choice whether the work model is used.
+	}
 	if err = e.Store.SetConversationModel(id, t); err != nil {
 		return err
 	}

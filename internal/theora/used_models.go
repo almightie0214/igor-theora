@@ -48,6 +48,8 @@ type usedModel struct {
 type usedCatalog struct {
 	Models   []usedModel       `json:"models"`
 	Problems map[string]string `json:"problems"`
+	// Implementer is the first model that the work role names, which a conversation may hand work to.
+	Implementer *config.ModelName `json:"implementer,omitempty"`
 	// EffortCandidates are what a conversation offers for a model whose efforts nobody knows yet;
 	// its first request measures them.
 	EffortCandidates []string `json:"effort_candidates"`
@@ -105,6 +107,9 @@ func (a *consoleAPI) readUsedModels(ctx context.Context, mode lookup) (*usedCata
 		return nil, err
 	}
 	c := &usedCatalog{Models: []usedModel{}, Problems: map[string]string{}, EffortCandidates: provider.EffortCandidates, unused: unused, older: older}
+	if len(roles.Implementer) > 0 {
+		c.Implementer = &config.ModelName{Provider: roles.Implementer[0].Provider, Model: roles.Implementer[0].Model}
+	}
 	c.usedBy = rolesUsing(roles)
 	if _, err := a.usedProviders(ctx, c, mode); err != nil {
 		return nil, err
