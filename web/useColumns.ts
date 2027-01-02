@@ -63,11 +63,13 @@ export function useColumns(viewWidth: number, phone: boolean, panelOpen: boolean
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', release)
+    window.addEventListener('lostpointercapture', release)
     window.addEventListener('blur', finish)
     return () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', release)
       window.removeEventListener('pointercancel', release)
+      window.removeEventListener('lostpointercapture', release)
       window.removeEventListener('blur', finish)
     }
   }, [dragging, viewWidth, sidebarWidth, room])

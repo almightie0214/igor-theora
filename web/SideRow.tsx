@@ -4,6 +4,7 @@ import { Dot, type Attention, type Item, Mark } from './attention'
 import { Answered } from './Answered'
 import { answersOf, conversationCount } from './compared'
 import type { LiveConversation } from './conversation'
+import { inApp } from './Desktop'
 import type { Unsent } from './draft'
 import { Icon, IconButton } from './icons'
 import { Tick } from './PickBar'
@@ -31,7 +32,7 @@ export function TaskRow({task: t, at, current, sub, open}: {task: Task; at: Atte
 /** One line for all that got the same words, with the state of the most urgent of them. */
 export function ComparedRow({item: {id, title, at, members}, path, current, mark, navigate, children}: {item: Item; path: string; current: boolean; mark: string; navigate: (path: string) => void; children: ReactNode}) {
   const {rows} = usePreferences(), line = (at.ask || rows.includes('line')) && at.line
-  return <div className={'conv' + mark} data-row={id} data-place={path} draggable={matchMedia('(hover: hover)').matches} {...useRow(id, 'side', false)}>
+  return <div className={'conv' + mark} data-row={id} data-place={path} draggable={!inApp() && matchMedia('(hover: hover)').matches} {...useRow(id, 'side', false)}>
     <button className={'srow' + (current ? ' cur' : '') + (line ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} onClick={() => navigate(path)}>
       <span className={current ? 't' : 't priv'}>{title}</span><span className="r">{conversationCount(members!.length)}</span><Mark at={at}/>
       {line && <span className={'l2' + (at.kind === 'permission' ? ' mono' : '')}>{line}</span>}
@@ -110,7 +111,7 @@ export function ConversationRow({item, chat: c, project, current, mark, navigate
   const facts = [rows.includes('proj') && project && <span className="priv">{project}</span>, rows.includes('branch') && c.branch && <span className="branch"><Icon name="branch"/>{c.branch}</span>,
     rows.includes('stat') && !!c.changed?.files && <Lines changed={c.changed}/>].filter(Boolean)
   const picked = picks.rows.some(i => i.id === id)
-  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-place={conversationPath(id)} data-files={id} draggable={!named && matchMedia('(hover: hover)').matches} {...row}>
+  return <div className={'conv' + mark + (picked ? ' picked' : '')} data-row={id} data-place={conversationPath(id)} data-files={id} draggable={!named && !inApp() && matchMedia('(hover: hover)').matches} {...row}>
     {named ? <Rename id={id} title={title} place="side"/>
       : <button className={'srow' + (current ? ' cur' : '') + (line || facts.length ? ' two' : '')} data-side={id} aria-current={current ? 'page' : undefined} aria-keyshortcuts="F2" aria-pressed={picks.picking ? picked : undefined}
         onClick={e => { if (!picks.press(id, 'side', e)) navigate(conversationPath(id)) }} {...summary}>

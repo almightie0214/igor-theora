@@ -49,7 +49,7 @@ export function Pin({label, add}: {label: string; add: (at: Spot, text: string) 
       setWriting(undefined)
       from.current = place(e)
       drag(e)
-    }} onPointerMove={drag} onPointerUp={write} onPointerCancel={drop}>
+    }} onPointerMove={drag} onPointerUp={write} onPointerCancel={drop} onLostPointerCapture={() => { if (from.current) drop() }}>
     {spot && <i className={spot.w || spot.h ? 'pinbox' : 'pinbox dot'} style={{left: spot.x + '%', top: spot.y + '%', width: spot.w + '%', height: spot.h + '%'}}/>}
     {spot && writing && createPortal(<div onPointerDown={e => e.stopPropagation()}><CommentBubble key={spotName(spot)} at={writing.at} label={label} where={spotName(spot)}
       save={text => { add(spot, text); drop() }} close={drop}/></div>, writing.in)}

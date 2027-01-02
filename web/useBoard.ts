@@ -152,7 +152,8 @@ export function useBoard<F extends Placed>({board, frames, ready, chosen, again,
         const [at, ...others] = h.now
         dropped(h.by === 'move' ? [{...at, ...nearest(at, others)}, ...others] : h.now, at.name, h.by)
       },
-      onPointerCancel(e: PointerEvent<HTMLElement>) { release(e) },
+      onPointerCancel: release,
+      onLostPointerCapture: release,
     },
   }
 }
