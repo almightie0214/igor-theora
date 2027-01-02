@@ -438,9 +438,9 @@ go build -tags 'production,devtools' -ldflags '-H=windowsgui' -o "$appHome\bin\t
 <details>
 <summary>Windows 설치 파일 빌드와 배포</summary>
 
-Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.9.1`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.9.1-x64.exe`다. srt 버전을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
+Windows에서 웹 화면을 빌드한 뒤 저장소 맨 위에서 `./installer/windows/build.ps1 -Version 0.9.2`을 실행한다. [빌드 스크립트](installer/windows/build.ps1)가 필요한 파일을 내려받아 SHA-256으로 검증하고 [설치 스크립트](installer/windows/theora.iss)를 컴파일한다. 출력은 `.theora\setup\Theora-0.9.2-x64.exe`다. srt 버전을 바꿀 때는 배포 파일 확인값과 [실행 모듈 목록](installer/windows/srt-lock.json)을 함께 갱신한다.
 
-[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.9.1`은 제품 버전 `0.9.1`과 Windows 파일 버전 `0.9.1.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.9.1 릴리스 노트](docs/releases/v0.9.1.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
+[설치·배포 자동 검사](.github/workflows/installer.yml)는 `vX.Y.Z` 태그에서 실행한다. 각 자리는 앞에 0을 붙이지 않은 0~65535의 정수다. `v0.9.2`는 제품 버전 `0.9.2`와 Windows 파일 버전 `0.9.2.0`을 만든다. 새 Windows 실행기에서 [설치 동작 시험](installer/windows/test.ps1)을 통과한 설치 파일만 같은 태그의 GitHub Release에 올린다. 릴리스 본문은 태그와 같은 이름의 파일(예: [v0.9.2 릴리스 노트](docs/releases/v0.9.2.md))에서 읽는다. 파일이 없거나 비어 있으면 GitHub가 변경 목록을 자동으로 작성한다.
 
 공개 배포 없이 설치 파일을 받으려면 GitHub Actions에서 **Windows 설치와 배포**를 수동으로 실행한다. 시험에 통과하면 실행 결과의 `windows`에서 하루 동안 내려받을 수 있다. 브랜치에서 만들면 버전은 `0.0.0`이다.
 
