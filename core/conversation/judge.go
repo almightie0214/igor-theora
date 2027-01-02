@@ -8,11 +8,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // recordRuling keeps the decision for the work log. A denial is final for this attempt.
@@ -78,11 +80,11 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		action.Exists = new(err == nil)
 	}
 	action.Project = l.c.Project
-	words, err := l.recentJudgeWords(ctx)
+	words, err := l.recentJudgeWords(ctx, true)
 	if err != nil {
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
-	action.Conversation = words
+	action.Conversation = p.withDecline(words)
 	action.Attempts, err = l.attempts()
 	if err != nil {
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
@@ -120,8 +122,8 @@ func (l *live) locate(p *Pending, d permission.Decision) {
 	}
 }
 
-func (l *live) recentJudgeWords(ctx context.Context) ([]judge.Word, error) {
-	rows, err := l.Store.RecentConversationWords(l.c.ID)
+func (l *live) recentJudgeWords(ctx context.Context, replies bool) ([]judge.Word, error) {
+	rows, err := l.Store.RecentConversationWords(l.c.ID, l.humanTurn(), replies)
 	if err != nil {
 		return nil, err
 	}
@@ -137,41 +139,32 @@ func (l *live) recentJudgeWords(ctx context.Context) ([]judge.Word, error) {
 				return nil, err
 			}
 			for _, choice := range choices {
-				words = append(words, judge.Word{Role: "human", Choice: choice})
+				words = append(words, judge.Word{Role: "human", ThisTurn: row.ThisTurn, Choice: choice})
 			}
 			continue
 		}
-		var data struct {
-			Offset int64
-			Seq    int
-		}
-		if err := json.Unmarshal(row.Data, &data); err != nil {
-			return nil, err
-		}
-		var body string
-		if row.Role == "human" {
-			word, err := l.Store.HumanWord(l.c.ID, data.Seq)
-			if err != nil {
+		const wordLimit = 1000
+		body := row.Body
+		if row.Role == "assistant" {
+			var data struct{ Offset int64 }
+			if err := json.Unmarshal(row.Data, &data); err != nil {
 				return nil, err
 			}
-			body = word.Body
-		} else {
 			item, err := session.ReadItemAt(ctx, path, data.Offset)
 			if err != nil {
 				return nil, err
 			}
-			body = item.Text
+			body = store.Cut(store.HideKeys(item.Text), wordLimit)
+		} else if !row.ThisTurn && utf8.RuneCountInString(body) > wordLimit {
+			// Never revive an instruction across a missing correction.
+			words = nil
+			continue
+		} else {
+			body = store.HideKeys(body)
 		}
-		const wordLimit = 1000
-		count := 0
-		for i := range body {
-			if count == wordLimit {
-				body = body[:i] + "…"
-				break
-			}
-			count++
+		if body != "" {
+			words = append(words, judge.Word{Role: row.Role, ThisTurn: row.ThisTurn, Text: body})
 		}
-		words = append(words, judge.Word{Role: row.Role, Text: body})
 	}
 	return words, nil
 }

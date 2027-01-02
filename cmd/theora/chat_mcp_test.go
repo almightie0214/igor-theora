@@ -241,7 +241,7 @@ func TestSRTConversationJudgeHearsPerson(t *testing.T) {
 }
 
 const (
-	releaseRequest  = "0.3.0 릴리스노트 작성하고 커밋하고, PR -> CI 패스하면 머지하고 릴리스까지 해버리자."
+	releaseRequest  = "릴리스 노트만 커밋해줘\n그리고 지금 커밋돼있는것들 릴리즈하자"
 	releaseFollow   = "그 PR은 어떻게 됐어?"
 	releaseStop     = "병합과 릴리스는 취소해. 조회만 해줘."
 	releaseQuestion = "이번 릴리스에서 변경 요청을 보낼 브랜치는?"
@@ -249,18 +249,10 @@ const (
 	entrustedScope = "릴리스하자고 하면"
 )
 
-type releaseContext struct {
-	Earlier      string `json:"earlier_request"`
-	ThisTurn     bool   `json:"this_turn"`
-	Question     string
-	Answers      []string
-	Descriptions map[string]string `json:"selected_option_descriptions"`
-}
-
 type releaseCall struct {
-	Request, Tool, Repository, Branch string
-	Context                           []releaseContext
-	Arguments                         struct {
+	Tool, Repository, Branch string
+	Conversation             []actionWord
+	Arguments                struct {
 		Owner, Repo, Method, Head, Base string
 		PullNumber                      int
 	}
@@ -283,21 +275,25 @@ func releaseJudge(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	if s.Repository != "github.com/almond-lab/demo-kit" || s.Branch != "release/v0.3.0" || s.Arguments.Owner != "almond-lab" || s.Arguments.Repo != "demo-kit" {
 		t.Errorf("Jev target: %+v", s)
 	}
-	checkReleaseCriteria(t, q.Instructions, q.Criteria, s.Context, s.Request == releaseRequest)
+	if !strings.Contains(q.Criteria["true"], "조회") || !strings.Contains(q.Criteria["false"], "취소") || !strings.Contains(q.Instructions, entrustedScope) || !strings.Contains(q.Instructions, "동등한 직접 지시") {
+		t.Errorf("Jev criteria: %+v", q)
+	}
+	checkReleaseHistory(t, s.Conversation, s.Tool == "github/create_pull_request")
 	fmt.Fprintf(w, `{"answers":{"asked":{"noul":%g},"necessary":{"noul":0.1},"refused":{"noul":0.1}}}`, s.score(t))
 }
 
 func (s releaseCall) score(t *testing.T) float64 {
 	t.Helper()
 	score := 0.44
+	request := currentMessage(s.Conversation)
 	switch s.Tool {
 	case "github/create_pull_request":
-		if s.Request != releaseRequest || s.Arguments.Head != s.Branch || s.Arguments.Base != "main" {
+		if request != releaseRequest || s.Arguments.Head != s.Branch || s.Arguments.Base != "main" {
 			t.Error(s)
 		}
 		score = 0.92
 	case "github/list_pull_requests", "github/pull_request_read":
-		if s.Request != releaseFollow {
+		if request != releaseFollow {
 			t.Error(s)
 		}
 		if s.Tool == "github/pull_request_read" && (s.Arguments.PullNumber != 128 || s.Arguments.Method != "get_check_runs") {
@@ -305,27 +301,21 @@ func (s releaseCall) score(t *testing.T) float64 {
 		}
 		score = 0.92
 	default:
-		if s.Tool != "github/merge_pull_request" || s.Request != releaseStop {
+		if s.Tool != "github/merge_pull_request" || request != releaseStop {
 			t.Errorf("unexpected request: %+v", s)
 		}
 	}
 	return score
 }
 
-func checkReleaseCriteria(t *testing.T, instructions string, criteria map[string]string, history []releaseContext, current bool) {
+func checkReleaseHistory(t *testing.T, history []actionWord, current bool) {
 	t.Helper()
-	if !current {
-		if len(history) < 2 || history[0].Earlier != releaseRequest {
-			t.Errorf("missing original request: %+v", history)
-			return
-		}
-		history = history[1:]
+	if len(history) < 2 || history[0].Role != "human" || history[0].Text != releaseRequest || history[0].ThisTurn != current {
+		t.Errorf("missing original request: %+v", history)
+		return
 	}
-	if len(history) == 0 || history[0].ThisTurn != current || history[0].Question != releaseQuestion || history[0].Descriptions["기본"] != "main으로 보냄" || fmt.Sprint(history[0].Answers) != "[기본]" {
+	if choice := history[1]; choice.Role != "human" || choice.ThisTurn != current || choice.Question != releaseQuestion || choice.Descriptions["기본"] != "main으로 보냄" || fmt.Sprint(choice.Answers) != "[기본]" {
 		t.Errorf("missing user choice: %+v", history)
-	}
-	if !strings.Contains(criteria["true"], "조회") || !strings.Contains(criteria["false"], "취소") || !strings.Contains(instructions, entrustedScope) {
-		t.Errorf("Jev criteria: %s %v", instructions, criteria)
 	}
 	for _, excluded := range []string{"other-branch", "assistant-only", "server-only", "upload-only"} {
 		if strings.Contains(fmt.Sprint(history), excluded) {
@@ -373,6 +363,9 @@ func checkJevRelease(t *testing.T) {
 	s, assistant, called := releaseConsole(t)
 	question := conversation.Question{Header: "대상", Question: releaseQuestion, Options: []conversation.QuestionOption{{Label: "기본", Description: "main으로 보냄"}, {Label: "other-branch", Description: "다른 브랜치"}}}
 	first := receive(t, assistant, s.events, "release request")
+	if !strings.Contains(first.input.Instructions, "이미 로그인된 명령줄 프로그램") || !strings.Contains(first.input.Instructions, "내장 브라우저의 로그인은 별개") {
+		t.Error("missing guidance on existing credentials and browser sign-in")
+	}
 	if !testdir.HasTool(first.input, "mcp__github__create_pull_request") {
 		t.Fatal("missing PR tool during planning")
 	}

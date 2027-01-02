@@ -57,36 +57,12 @@ func (s *Store) DescribeTool(id string, event int64, brief, failure string) erro
 	return err
 }
 
-// RequestPart is a delivered message or the two sides of an answered card.
-type RequestPart struct {
-	Earlier      string
-	ThisTurn     bool
-	Card, Answer json.RawMessage
-}
-
 // Join explicit choices to their cards. A permission denial rules an action out; allowing it once never
 // counts as a request to do it again.
 const (
 	chosen = `r.role='answer' AND ((r.kind='question' AND r.data->>'decision'='answer') OR (r.kind='plan' AND r.data->>'decision'='approve') OR (r.kind='permission' AND r.data->>'decision'='deny'))`
 	cardOf = ` LEFT JOIN events q ON r.role='answer' AND q.id=(SELECT max(a.id) FROM events a WHERE a.conversation_id=?1 AND a.role='ask' AND a.kind=r.kind AND a.id<r.id AND a.data->>'id'=r.data->>'id')`
 )
-
-// RequestContext reads only the current conversation's own history. Copied events
-// predate its creation. Waiting words, tool output and notices are not user intent.
-func (s *Store) RequestContext(id string, first int) ([]RequestPart, error) {
-	return readRows(s.db, `WITH start AS (
- SELECT max(id) AS at FROM events WHERE conversation_id=?1 AND role='human' AND kind='turn' AND data->>'seq'=?2
-), recent AS (
- SELECT r.id,r.id>=start.at AS current,r.role,r.kind,r.data FROM events r JOIN conversations c ON c.id=r.conversation_id CROSS JOIN start
- WHERE r.conversation_id=?1 AND start.at IS NOT NULL AND r.recorded_at>=c.created_at AND (
- (r.role='human' AND r.kind='turn' AND r.id<start.at) OR `+chosen+`)
- ORDER BY r.id DESC LIMIT 6
-) SELECT coalesce(w.body,''), r.current, cast(q.data AS blob),cast(r.data AS blob)
- FROM recent r LEFT JOIN human_words w ON r.role='human' AND w.conversation_id=?1 AND w.seq=r.data->>'seq'`+cardOf+`
- ORDER BY r.id`, func(r *sql.Rows, p *RequestPart) error {
-		return r.Scan(&p.Earlier, &p.ThisTurn, (*[]byte)(&p.Card), (*[]byte)(&p.Answer))
-	}, id, first)
-}
 
 // LastSaid is where the transcript has what the assistant said last, if it said anything since the person's last word.
 func (s *Store) LastSaid(id string) (offset int64, found bool, err error) {
@@ -98,28 +74,55 @@ func (s *Store) LastSaid(id string) (offset int64, found bool, err error) {
 	return offset, err == nil, err
 }
 
-// RecentWord is where a message of the person or the assistant is, or with a card what the person said to it.
+// RecentWord is a delivered message, a reply offset, or both sides of an answered card.
 type RecentWord struct {
-	Role       string
+	Role, Body string
+	ThisTurn   bool
 	Data, Card json.RawMessage
 }
 
-// RecentConversationWords keeps the last five human words, the final visible reply between each pair, and the last six
-// cards that the person answered among them or since.
-func (s *Store) RecentConversationWords(id string) ([]RecentWord, error) {
-	return readRows(s.db, `WITH humans AS (
- SELECT id FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' ORDER BY id DESC LIMIT 5
+// Keep the entire current turn and its corrections in event order. A card never
+// displaces the request it clarifies. Copied events predate the conversation.
+func (s *Store) RecentConversationWords(id string, first int, replies bool) ([]RecentWord, error) {
+	return readRows(s.db, `WITH start AS (
+ SELECT max(id) AS at FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' AND data->>'seq'=?2
+), earlier AS (
+ SELECT e.id FROM events e JOIN conversations c ON c.id=e.conversation_id
+ WHERE e.conversation_id=?1 AND e.kind='turn' AND e.role='human' AND e.recorded_at>=c.created_at AND e.id<(SELECT at FROM start)
+ ORDER BY e.id DESC LIMIT 4
+), humans AS (
+ SELECT id FROM earlier UNION ALL
+ SELECT id FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' AND id>=(SELECT at FROM start)
 ), pairs AS (
  SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM humans
-), cards AS (
- SELECT r.id FROM events r WHERE r.conversation_id=?1 AND r.id>(SELECT min(id) FROM humans) AND `+chosen+` ORDER BY r.id DESC LIMIT 6
 ), picked AS (
- SELECT id FROM humans UNION ALL SELECT id FROM cards UNION ALL
+ SELECT id FROM humans UNION ALL
+ SELECT r.id FROM events r WHERE r.conversation_id=?1 AND r.id>(SELECT min(id) FROM humans) AND `+chosen+` UNION ALL
  SELECT (SELECT max(e.id) FROM events e WHERE e.conversation_id=?1 AND e.kind='turn' AND e.role='assistant' AND e.id>pairs.id AND e.id<pairs.next_id)
- FROM pairs WHERE next_id IS NOT NULL
-) SELECT r.role, cast(r.data AS blob), cast(q.data AS blob) FROM events r`+cardOf+`
+ FROM pairs WHERE ?3 AND next_id IS NOT NULL
+) SELECT r.role, coalesce(w.body,''), r.id>=(SELECT at FROM start), cast(r.data AS blob), cast(q.data AS blob)
+ FROM events r LEFT JOIN human_words w ON r.role='human' AND w.conversation_id=?1 AND w.seq=r.data->>'seq'`+cardOf+`
  WHERE r.id IN (SELECT id FROM picked) ORDER BY r.id`, func(r *sql.Rows, w *RecentWord) error {
-		return r.Scan(&w.Role, (*[]byte)(&w.Data), (*[]byte)(&w.Card))
+		return r.Scan(&w.Role, &w.Body, &w.ThisTurn, (*[]byte)(&w.Data), (*[]byte)(&w.Card))
+	}, id, first, replies)
+}
+
+type PermissionDecline struct {
+	Data, Card json.RawMessage
+	LaterInput bool
+}
+
+// PermissionDeclines keeps a refusal from falling out of the judge's short
+// context just because other topics intervened. Never inherit a fork's cards.
+func (s *Store) PermissionDeclines(id string) ([]PermissionDecline, error) {
+	return readRows(s.db, `WITH last_word AS (
+ SELECT max(r.id) AS at FROM events r WHERE r.conversation_id=?1 AND
+ ((r.kind='turn' AND r.role='human') OR (r.kind!='permission' AND `+chosen+`))
+) SELECT cast(r.data AS blob), cast(q.data AS blob), r.id<coalesce((SELECT at FROM last_word),0)
+ FROM events r JOIN conversations c ON c.id=r.conversation_id`+cardOf+`
+ WHERE r.conversation_id=?1 AND r.kind='permission' AND r.role='answer' AND r.data->>'decision'='deny'
+ AND r.recorded_at>=c.created_at AND q.id IS NOT NULL ORDER BY r.id DESC`, func(r *sql.Rows, w *PermissionDecline) error {
+		return r.Scan((*[]byte)(&w.Data), (*[]byte)(&w.Card), &w.LaterInput)
 	}, id)
 }
 

@@ -38,7 +38,7 @@ func actionConsoleForRepo(t *testing.T, repo string, classifier testdir.Answer, 
 
 type actionJudgeState struct {
 	Tool, Command, Stdin, Dir, Path, Project, Scope string
-	Arguments                                       struct{ Content, Old string }
+	Arguments                                       struct{ Content, Old, Branch string }
 	Env                                             map[string]string
 	Exists                                          *bool
 	Recoverable                                     bool
@@ -50,9 +50,19 @@ type actionJudgeState struct {
 
 type actionWord struct {
 	Role, Text, Question string
+	ThisTurn             bool   `json:"this_turn"`
 	Declined             string `json:"declined_action"`
 	Answers              []string
 	Descriptions         map[string]string `json:"selected_option_descriptions"`
+}
+
+func currentMessage(words []actionWord) string {
+	for _, word := range slices.Backward(words) {
+		if word.ThisTurn && word.Role == "human" && word.Text != "" {
+			return word.Text
+		}
+	}
+	return ""
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {
@@ -322,6 +332,44 @@ func checkNeededChange(t *testing.T, c *sandboxChat, dest string) {
 		t.Fatal(out)
 	}
 	checkOutside(t, "refused through both tools", map[string]string{dest: "new"})
+}
+
+func TestConversationReconsidersDeclinedWrite(t *testing.T) {
+	t.Parallel()
+	check := func(word string, asked, refused float64) testdir.Answer {
+		return testdir.Check(scoreReply("asked", asked, "necessary", 0.1, "refused", refused), func(q codex.Request) {
+			if !testdir.ContainsText(q, "keep my note") || !testdir.ContainsText(q, word) || !testdir.ContainsText(q, "note.txt") {
+				t.Errorf("missing refusal or later instruction: %v", q.Items)
+			}
+		})
+	}
+	c := actionConsole(t, testdir.Steps(check("What time is it?", 0.1, 0.95), check("Replace the note now", 0.98, 0.01)))
+	c.sandboxOpen()
+	write := func(path string) codex.Response {
+		return testdir.CallReply("write", "path", path, "content", "replacement")
+	}
+	c.sandboxSend("Take a look", write("note.txt"))
+	p := c.sandboxPending()
+	c.call("POST", c.path+"/asks/"+p.ID, conversation.Answer{Decision: "deny", Reason: "keep my note"}, 200)
+	receive(t, c.provider, c.eventsCh, "declined write").reply <- write(filepath.Join(c.repo, "note.txt"))
+	if out := c.sandboxResult("Take a look"); !strings.Contains(out, "keep my note") {
+		t.Fatal(out)
+	}
+	// An unrelated conversation must not age the refusal out of the judge's input.
+	for i := range 5 {
+		word := fmt.Sprintf("Other topic %d", i)
+		c.sandboxSend(word, testdir.Text("Other reply"))
+		c.waitReply(c.eventsCh, c.path, "Other reply")
+	}
+	c.sandboxSend("What time is it?", write("./note.txt"))
+	if out := c.sandboxResult("What time is it?"); !strings.Contains(out, "keep my note") {
+		t.Fatal(out)
+	}
+	c.sandboxNote("")
+	c.sandboxSend("Replace the note now", write("note.txt"))
+	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	c.sandboxResult("Replace the note now")
+	c.sandboxNote("replacement")
 }
 
 func checkSkippedWork(t *testing.T, c *sandboxChat) {

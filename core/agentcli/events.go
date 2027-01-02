@@ -188,8 +188,8 @@ func (t ToolCall) replacesPrevious() bool {
 // ask asks permission for a call of the CLI's own tool. One that is not let run ends there. So does one let run when the CLI
 // asks for something else under its id: what was judged and what ran are the same in every line of the conversation.
 func (c *client) ask(active bool, t ToolCall) (bool, error) {
-	if !active || t.ToolCallID == "" {
-		return c.permit(active, t)
+	if !active {
+		return false, nil
 	}
 	if t.replacesPrevious() {
 		if err := c.lost(c.pending[t.ToolCallID]); err != nil {
@@ -201,21 +201,25 @@ func (c *client) ask(active bool, t ToolCall) (bool, error) {
 	}
 	t.asked, t.refused, t.reached = nil, false, false
 	asked := t
-	t.asked = &asked
-	c.pending[t.ToolCallID] = t
+	if t.ToolCallID != "" {
+		t.asked = &asked
+		c.pending[t.ToolCallID] = t
+	}
 	why, err := c.decision(active, t)
 	if err != nil {
 		return false, err
 	}
 	if why == "" {
-		if t.Kind != "other" && t.Kind != "mcp" || t.mcp != nil {
+		if t.ToolCallID != "" && (t.Kind != "other" && t.Kind != "mcp" || t.mcp != nil) {
 			c.announced(t)
 		}
 		return true, nil
 	}
-	t.refused = true
-	c.pending[t.ToolCallID] = t
-	c.running()
+	if t.ToolCallID != "" {
+		t.refused = true
+		c.pending[t.ToolCallID] = t
+		c.running()
+	}
 	asked.Status, asked.Refusal = "failed", why
 	return false, c.observe(asked, "error: "+strings.TrimPrefix(why, "error: "))
 }

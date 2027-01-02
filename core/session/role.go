@@ -33,6 +33,7 @@ type Tools struct {
 }
 
 type ToolResult struct {
+	Denied          bool // Permission was refused, not an error from a tool that ran.
 	Failed          bool
 	Text            string
 	End             Reason

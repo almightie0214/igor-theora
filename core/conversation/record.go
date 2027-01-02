@@ -64,7 +64,7 @@ func deniedLine(d *session.DeniedCall) string {
 	target := stepTarget(stepKind(d.Call.Name), d.Call)
 	what := store.Line(strings.TrimSpace(d.Tool+" "+target), 200)
 	why := store.Line(strings.TrimPrefix(d.Reason, "error: "), 400)
-	return lang.Say("%s 호출이 거부되어 %s가 답 없이 차례를 끝냈습니다. 까닭: %s. 이어서 하라고 말하면 계속할 수 있습니다.", what, d.CLI, why)
+	return lang.Say("%s 요청은 거부됐습니다. %s에 나머지 작업을 이어 달라고 했지만 답 없이 끝났습니다. 거부 이유: %s", what, d.CLI, why)
 }
 
 // recorded ends the session when what it did was not written down.
@@ -196,6 +196,7 @@ func (l *live) recordIdle(interrupted bool) {
 
 func (l *live) recordHuman(word session.Message, newTurn bool) {
 	l.mu.Lock()
+	l.declines = nil
 	if newTurn || l.turnSeq == 0 {
 		l.turnSeq = word.Seq
 	}

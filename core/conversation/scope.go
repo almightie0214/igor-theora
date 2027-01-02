@@ -146,11 +146,14 @@ func (l *live) permitShell(ctx context.Context, p Pending) (string, error) {
 			return "", err
 		}
 	}
-	if mode == "default" && kept == nil && l.letRead(ctx, &p) {
+	if mode == "default" && kept == nil && !p.fixed && l.letRead(ctx, &p) {
 		return "", nil
 	}
 	if unplanned != nil {
 		return "error: " + unplanned.Error(), nil
+	}
+	if p.fixed {
+		d.Effect, d.Fixed, d.Reason = "ask", true, p.why
 	}
 	added := plan.description(expand)
 	p.Scope = scope.shown(plan.root, added)

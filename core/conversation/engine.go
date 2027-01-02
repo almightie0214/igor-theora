@@ -141,9 +141,10 @@ type live struct {
 	fileTurn      bool
 	beyond        outside // what was kept of other folders in the last turn that changed some
 	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
-	steps map[string]*Step
-	step  *Step
-	done  chan struct{}
+	steps    map[string]*Step
+	step     *Step
+	declines map[string]decline // Derived from this conversation's permission cards, never a grant.
+	done     chan struct{}
 	*Engine
 	reader          session.Provider
 	c               store.Conversation

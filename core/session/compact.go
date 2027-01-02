@@ -24,6 +24,7 @@ type conversation struct {
 	external, externalRevision string
 	externalTail               int
 	cliEnd                     Result
+	refusals                   cliRefusals
 	reviewPatches              []reviewPatch
 	lastReviewTurn             string
 	reviewStart                int // Transcript id of the evidence for the current review.

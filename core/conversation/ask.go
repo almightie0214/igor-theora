@@ -42,6 +42,7 @@ type Pending struct {
 	Ease   bool             `json:"ease,omitzero"` // the person may have the conversation stop asking of commands and files
 	Call   int64            `json:"call,omitzero"` // where the transcript has the plan
 	// arguments is the model's call and why is the reason to ask; ask turns them into Name, Summary and Reason.
+	declined  *judge.Choice // The last matching refusal, including one outside the recent conversation.
 	arguments string
 	agent     codex.Provider // the agent CLI that runs the call by itself, if one does
 	why       error
@@ -176,6 +177,7 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, text, data); err != nil {
 		return err
 	}
+	l.declines = nil
 	asked := l.answer
 	l.closeAsk()
 	asked <- reply
@@ -238,10 +240,7 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 			return err
 		}
 	case "deny":
-		output = "error: " + lang.Say("사람이 거부함")
-		if a.Reason != "" {
-			output = "error: " + lang.Say("사람이 거부함: %s", a.Reason)
-		}
+		output = humanDenial(a.Reason)
 	case keepConversation, "rule":
 		if err := l.allowLonger(p, &a); err != nil {
 			return err

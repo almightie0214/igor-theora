@@ -103,7 +103,7 @@ type Event struct {
 	Context *ContextSize
 	// Refused names attachments a provider turned down that left the record.
 	Refused *Refused
-	// NoReply is a normal CLI turn end after an unanswered permission refusal.
+	// NoReply is a CLI that stayed silent even after a refusal continuation.
 	NoReply *DeniedCall
 	// Rewound follows the row of the session's Rewind, once the transcript holds it.
 	Rewound bool
@@ -473,6 +473,7 @@ func (s *conversation) appendMessage(m Message) {
 	id := s.log.writeEntry(row)
 	s.appendTail(id, item, row.Instruction)
 	if m.From == "human" && s.Role == "assistant" {
+		s.refusals = cliRefusals{}
 		s.record(Event{Human: &m, NewTurn: s.waiting})
 	}
 }
@@ -521,6 +522,9 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, i
 		return s.toolEnds(s.cliEnd.Report, s.cliEnd.Reason)
 	}
 	if lastCall < 0 && s.Role == "assistant" {
+		if s.refusals.last != nil && slices.ContainsFunc(resp.Items, func(item codex.Item) bool { return strings.TrimSpace(item.Text) != "" }) {
+			s.refusals.last = nil
+		}
 		reason, err := s.endTurn()
 		return nil, reason, err
 	}

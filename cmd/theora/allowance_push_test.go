@@ -8,15 +8,38 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
+
+const (
+	pushQuestion = "이번 릴리스 브랜치만 예외로 올릴까요?"
+	pushChoice   = "릴리스 브랜치만 올려줘"
+	pushEffect   = "release/test 브랜치만 푸시합니다."
+)
+
+func pushChoiceJudge(t *testing.T) testdir.Answer {
+	t.Helper()
+	return testdir.Check(scoreReply("asked", 0.9, "necessary", 0.1, "refused", 0.1), func(q codex.Request) {
+		state := actionState(t, q)
+		if state.Tool != "git_push" || state.Arguments.Branch != "release/test" || len(state.Conversation) < 2 {
+			t.Errorf("unexpected push review: %+v", state)
+			return
+		}
+		turn := state.Conversation[len(state.Conversation)-2:]
+		if !turn[0].ThisTurn || turn[0].Text != releaseRequest || !turn[1].ThisTurn || turn[1].Role != "human" || turn[1].Question != pushQuestion ||
+			len(turn[1].Answers) != 1 || turn[1].Answers[0] != pushChoice || turn[1].Descriptions[pushChoice] != pushEffect || testdir.ContainsText(q, "other-option") {
+			t.Errorf("push without the person's exact choice: %+v", turn)
+		}
+	})
+}
 
 // A model pushes only what the person let go: the branch that the card named, over nothing that origin has, and with no hook
 // that a model could have written.
 func TestModelPush(t *testing.T) {
 	t.Parallel()
-	c := sandboxConsole(t)
+	c := actionConsole(t, pushChoiceJudge(t))
 	origin, ran := filepath.Join(testdir.New(t), "origin.git"), filepath.Join(testdir.New(t), "ran")
 	mustGit(t, c.repo, "init", "-q", "--bare", origin)
 	mustGit(t, c.repo, "remote", "add", "origin", origin)
@@ -103,4 +126,16 @@ func TestModelPush(t *testing.T) {
 	mustGit(t, c.repo, "remote", "set-url", "origin", origin)
 	c.call("POST", "/api/projects/push", wish, 200)
 	has("planned", wish.Commit)
+
+	mustGit(t, c.repo, "switch", "-q", "-c", "release/test")
+	tip := commit("Release notes")
+	c.call("PUT", c.path+"/mode", wire{"mode": "full"}, 200)
+	c.sandboxSend(releaseRequest, testdir.CallReply("ask_human", "questions", []conversation.Question{{Header: "푸시", Question: pushQuestion,
+		Options: []conversation.QuestionOption{{Label: pushChoice, Description: pushEffect}, {Label: "직접 할게", Description: "other-option"}}}}))
+	p = c.sandboxPending()
+	c.call("POST", c.path+"/asks/"+p.ID, conversation.Answer{Decision: "answer", Answers: map[string][]string{pushQuestion: {pushChoice}}}, 200)
+	receive(t, c.provider, c.eventsCh, "push choice").reply <- testdir.CallReply("git_push")
+	c.sandboxResult(releaseRequest)
+	has("release/test", tip)
+	has(main, second)
 }

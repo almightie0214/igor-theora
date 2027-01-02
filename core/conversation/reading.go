@@ -77,7 +77,7 @@ func (r *onlyReading) runs(tool, action, agent string) bool {
 
 // permitReading lets a command run that is not known to change something, whatever the mode. It could not either way.
 func (l *live) permitReading(ctx context.Context, p Pending) (string, error) {
-	if !l.letRead(ctx, &p) {
+	if p.fixed || !l.letRead(ctx, &p) {
 		refusal := l.under.only.refusal.Error()
 		if p.why != nil {
 			refusal = lang.Say("%s 까닭: %s", refusal, p.why)
