@@ -296,13 +296,9 @@ type LeftTurn struct {
 	activeAt            string
 }
 
-// EndLeftTurns closes turns left behind when the previous console died, with the leave given for them, and says why.
+// EndLeftTurns closes turns left behind when the previous console died and says why.
 func (s *Store) EndLeftTurns(end func(LeftTurn) (why string, failure any)) error {
 	return s.write(func(tx *sql.Tx) error {
-		// The end comes right after what the conversation did last, as the turn's does below.
-		if err := endLeave(tx, "", "conversation_id IS NOT NULL"); err != nil {
-			return err
-		}
 		turns, err := readRows(tx, `SELECT c.id,c.dir,c.active_at,coalesce(e.role,'preparing') AS status,coalesce(e.recorded_at,'') FROM conversations c
  LEFT JOIN events e ON e.id=(SELECT max(id) FROM events WHERE conversation_id=c.id AND kind='status') WHERE status NOT IN ('idle','error')`,
 			func(r *sql.Rows, t *LeftTurn) error { return r.Scan(&t.ID, &t.Dir, &t.activeAt, &t.Status, &t.At) })

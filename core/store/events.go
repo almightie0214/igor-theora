@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Event struct {
@@ -35,6 +33,25 @@ func (s *Store) DrawnAndRead(id string) ([]Event, error) {
 	return s.events(`conversation_id=? AND kind='turn' AND role='tool' AND (data->>'kind'='web' OR data->>'visual'<>'') ORDER BY id DESC LIMIT 300`, id)
 }
 
+// BlockedTool records the call before its wording is ready. Only that row may be amended, even on a repeated attempt.
+func (s *Store) BlockedTool(id, name string, data any) (int64, error) {
+	var event int64
+	err := s.write(func(tx *sql.Tx) error {
+		if err := conversationEvent(tx, id, "tool", "turn", name, stamp(), data); err != nil {
+			return err
+		}
+		return tx.QueryRow("SELECT last_insert_rowid()").Scan(&event)
+	})
+	return event, err
+}
+
+// DescribeTool changes neither the conversation's activity time nor its unread state. The row may have been rewound.
+func (s *Store) DescribeTool(id string, event int64, brief, failure string) error {
+	_, err := s.exec(`UPDATE events SET data=json_set(data,'$.brief',?,'$.brief_error',?)
+		WHERE conversation_id=? AND id=? AND role='tool' AND kind='turn'`, brief, failure, id, event)
+	return err
+}
+
 // RequestPart is a delivered message or the two sides of an answered card.
 type RequestPart struct {
 	Earlier      string
@@ -42,10 +59,10 @@ type RequestPart struct {
 	Card, Answer json.RawMessage
 }
 
-// Of the rows r, chosen are what the person answered to a question or the plans they accepted, and cardOf joins the card q
-// of such an answer. A card they turned down or let go says nothing of what they want.
+// Join explicit choices to their cards. A permission denial rules an action out; allowing it once never
+// counts as a request to do it again.
 const (
-	chosen = `r.role='answer' AND ((r.kind='question' AND r.data->>'decision'='answer') OR (r.kind='plan' AND r.data->>'decision'='approve'))`
+	chosen = `r.role='answer' AND ((r.kind='question' AND r.data->>'decision'='answer') OR (r.kind='plan' AND r.data->>'decision'='approve') OR (r.kind='permission' AND r.data->>'decision'='deny'))`
 	cardOf = ` LEFT JOIN events q ON r.role='answer' AND q.id=(SELECT max(a.id) FROM events a WHERE a.conversation_id=?1 AND a.role='ask' AND a.kind=r.kind AND a.id<r.id AND a.data->>'id'=r.data->>'id')`
 )
 
@@ -101,7 +118,15 @@ func (s *Store) RecentConversationWords(id string) ([]RecentWord, error) {
 	}, id)
 }
 
-// Allowance is something a person let a conversation do when it asked, or a call they let through after the judge blocked it.
+// RecentAttempts reads only the last few operations since the latest delivered message, without tool output or file contents.
+func (s *Store) RecentAttempts(id string) ([]json.RawMessage, error) {
+	return readRows(s.db, `SELECT cast(data AS blob) FROM events WHERE conversation_id=?1 AND kind='turn' AND role='tool'
+ AND id>(SELECT max(id) FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human')
+ AND (data->>'kind' IN ('shell','edit','browser','mcp','computer') OR data->>'name'='git_push')
+ ORDER BY id DESC LIMIT 6`, func(r *sql.Rows, data *json.RawMessage) error { return r.Scan((*[]byte)(data)) }, id)
+}
+
+// Allowance is something a person let a conversation do when it asked.
 type Allowance struct {
 	ID         string `json:"id"` // the question's
 	Action     string `json:"action"`
@@ -131,86 +156,6 @@ func (s *Store) Allowances(id string) ([]Allowance, error) {
 		ORDER BY a.id DESC`, func(r *sql.Rows, a *Allowance) error {
 		return r.Scan(&a.ID, &a.Action, &a.Tool, &a.Target, &a.Decision, &a.RecordedAt, &a.Name, &a.Stdin, (*[]byte)(&a.Env), &a.Dir, &a.Scope, &a.Summary, &a.Request, (*[]byte)(&a.Rule))
 	}, id)
-}
-
-// leave is the answer that lets one blocked call pass, for as long as it names the request. The assistant hears of it as of
-// a notice, which marks it heard.
-const leave = "role='answer' AND kind='permission' AND data->>'request' IS NOT NULL"
-
-// spendLeave takes from leave what only that call and the assistant read, so that no call can use it any more.
-const spendLeave = "UPDATE events SET data=json_remove(data,'$.request','$.text','$.heard') WHERE id="
-
-// UseLeave uses up leave for the request, if the assistant has heard of any.
-func (s *Store) UseLeave(id, request string) (bool, error) {
-	res, err := s.exec(spendLeave+"(SELECT min(id) FROM events WHERE conversation_id=? AND "+leave+" AND data->>'heard' AND data->>'request'=?)", id, request)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
-}
-
-// EndLeave ends the leave nobody used: what the assistant has heard of, which was for the turn that ends, or all of it.
-func (s *Store) EndLeave(id string, all bool) error {
-	return s.write(func(tx *sql.Tx) error {
-		return endLeave(tx, stamp(), "conversation_id=? AND (? OR data->>'heard')", id, all)
-	})
-}
-
-// endLeave adds a row that says so, whereupon the person may give the leave again. Only an assistant that heard of the
-// leave hears of its end, for it was told to make the call.
-func endLeave(tx *sql.Tx, at, where string, args ...any) error {
-	type given struct {
-		row, step              int64
-		id, conversation, name string
-		heard                  bool
-	}
-	left, err := readRows(tx, "SELECT id,data->>'step',data->>'id',conversation_id,summary,coalesce(data->>'heard',0) FROM events WHERE "+leave+" AND "+where+" ORDER BY id",
-		func(r *sql.Rows, g *given) error {
-			return r.Scan(&g.row, &g.step, &g.id, &g.conversation, &g.name, &g.heard)
-		}, args...)
-	if err != nil {
-		return err
-	}
-	for _, g := range left {
-		if _, err := tx.Exec(spendLeave+"?", g.row); err != nil {
-			return err
-		}
-		data := map[string]any{"id": g.id, "step": g.step, "decision": "lapsed"}
-		if g.heard {
-			data["text"] = lang.Say("앞에서 알린 한 번 허용이 쓰이지 않은 채 응답이 끝나 사라짐: %s\n그 호출을 다시 하라는 말은 더 따르지 않는다. 지금 하는 일에 필요하면 다시 하되, 그때는 판정을 받는다.", g.name)
-		}
-		if err := conversationEvent(tx, g.conversation, "answer", "permission", g.name, at, data); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// LetThrough records that the person lets the call of a blocked step pass once: a question like a card's, and its answer.
-func (s *Store) LetThrough(id string, step int64, summary string, ask any, answer map[string]any) error {
-	answer["step"] = step
-	return s.write(func(tx *sql.Tx) error {
-		var done bool
-		if err := tx.QueryRow("SELECT coalesce((SELECT data->>'decision' FROM events WHERE conversation_id=? AND role='answer' AND kind='permission' AND data->>'step'=? ORDER BY id DESC LIMIT 1)='allow_once',0)", id, step).Scan(&done); err != nil {
-			return err
-		}
-		if done {
-			return lang.Errorf("이미 허용한 호출")
-		}
-		if err := conversationEvent(tx, id, "ask", "permission", summary, stamp(), ask); err != nil {
-			return err
-		}
-		return conversationEvent(tx, id, "answer", "permission", summary, stamp(), answer)
-	})
-}
-
-func (s *Store) LastActionDenials(id string) (int, error) {
-	var denials int
-	err := s.db.QueryRow(`SELECT coalesce((SELECT data->>'judge_denials' FROM events
-		WHERE conversation_id=? AND role='tool' AND kind='turn' AND data->>'judge_denials' IS NOT NULL
-		ORDER BY id DESC LIMIT 1),0)`, id).Scan(&denials)
-	return denials, err
 }
 
 func (s *Store) events(where string, args ...any) ([]Event, error) {

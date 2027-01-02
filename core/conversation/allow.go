@@ -2,18 +2,14 @@ package conversation
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"slices"
 
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/permission"
-	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -109,7 +105,7 @@ func (e *Engine) TakeBack(id, ask string) error {
 // keeping says how long the person may allow what the card asks.
 func (p *Pending) keeping() string {
 	switch {
-	case p.fixed, p.once:
+	case p.fixed, p.once, p.Judge != nil && p.Judge.Effect == "ask" && len(p.Judge.Risks) > 0:
 		return ""
 	case p.Request != "", p.Action == "mcp", p.Action == browserTool, p.Action == computerTool, p.Action == "write", p.Rule != nil && !p.Rule.Default:
 		// None is saved as a rule, and a saved one would not win over the person's own rule to ask.
@@ -241,89 +237,4 @@ func sameArguments(args json.RawMessage) any {
 		return string(args)
 	}
 	return value
-}
-
-// review asks the judge about a request, unless the person let the same one pass after the judge blocked it.
-// A step the judge blocks keeps the request, so the person can.
-func (l *live) review(request string, ask func() judge.Ruling) judge.Ruling {
-	if free, err := l.Store.UseLeave(l.c.ID, request); err != nil {
-		return judge.Ruling{Effect: "deny", Reason: lang.Errorf("허락 판단 실패: 한 번 허용한 것을 읽을 수 없음 · %w", err)}
-	} else if free {
-		return judge.Ruling{Effect: "allow"}
-	}
-	r := ask()
-	l.step.ruled(r)
-	if r.Effect == "deny" && !l.alone() { // What the turn of a schedule was refused is for another turn to do.
-		l.step.Request = request
-	}
-	return r
-}
-
-// blockedAsk is the question a card would have asked of the call.
-func (e *Engine) blockedAsk(repo, transcript string, step Step) (Pending, error) {
-	p := Pending{Kind: "permission", ID: rand.Text(), Action: "write", Tool: step.Name, Target: step.Target, Scope: step.Scope}
-	if step.Kind == "mcp" || step.Kind == "shell" {
-		p.Action = step.Kind
-	} else if step.Name == pushTool {
-		p.Action = "theora"
-	} else if step.Name == browserTool {
-		p.Action, p.Target = browserTool, step.Site
-	}
-	p.Name = p.title()
-	if p.Action != "shell" {
-		return p, nil
-	}
-	call, err := session.ReadItemAt(e.ctx, transcript, step.Call)
-	if err != nil {
-		return p, err
-	}
-	p.arguments = call.Arguments
-	if step.Name != "shell" { // An agent's own shell. Which agent the request already holds.
-		p.agent.ID = step.Name
-		if p.arguments, err = session.NativeShell(call.Arguments); err != nil {
-			return p, err
-		}
-	}
-	if _, _, err := e.target(codex.Item{Name: "shell", Arguments: p.arguments}, &p); err != nil {
-		return p, err
-	}
-	p.Dir = shellDirectory(repo, p.Dir)
-	p.summarize(nil)
-	return p, nil
-}
-
-// AllowStep lets one call the judge blocked pass once. The assistant hears of it, in a turn of its own when none runs,
-// and may make the same call again.
-func (e *Engine) AllowStep(id string, event int64) error {
-	transcript, step, err := e.step(id, event)
-	if err != nil {
-		return err
-	}
-	if step.Request == "" {
-		return lang.Errorf("허락 판단 모델이 막은 호출이 아님")
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.ctx.Err(); err != nil {
-		return err
-	}
-	c, err := e.Store.Conversation(id)
-	if err != nil {
-		return err
-	}
-	p, err := e.blockedAsk(c.Folder, transcript, step)
-	if err != nil {
-		return err
-	}
-	what := step.Target
-	if step.Site != "" { // The page named what is on it.
-		what = step.Site
-	}
-	answer := map[string]any{"id": p.ID, "decision": "allow_once", "request": step.Request,
-		"text": lang.Say("허락 판단 모델이 막은 호출을 사람이 한 번 허용함: %s %s\n이 응답이 끝나기 전에 똑같은 호출을 한 번 더 하면 판정 없이 실행된다. 그 호출을 다시 하고 하던 일을 이어서 한다.", p.Name, what)}
-	if err := e.Store.LetThrough(id, event, p.Name, p, answer); err != nil {
-		return err
-	}
-	e.wakeLocked(c)
-	return nil
 }

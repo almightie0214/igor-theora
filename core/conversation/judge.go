@@ -15,19 +15,28 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-const judgeDenialLimit = 3
+// recordRuling keeps the decision for the work log. A denial is final for this attempt.
+func (l *live) recordRuling(p Pending, r judge.Ruling) {
+	if r.Effect == "deny" && r.Scores == nil {
+		r.Scores = map[string]float64{}
+	}
+	l.step.ruled(r)
+	if r.Effect == "deny" && !l.alone() {
+		l.step.Scope = p.Scope
+		l.step.describeBlocked(p)
+	}
+}
 
 func (l *live) reviewDecision(ctx context.Context, p Pending, d permission.Decision, mode string) (permission.Decision, error) {
 	if d.Effect != "judge" {
 		return d, nil
 	}
-	r := l.review(fingerprint(p.Tool, d.Path, sameArguments(json.RawMessage(p.arguments))), func() judge.Ruling { return l.judgeAction(ctx, p, d) })
+	r := l.judgeAction(ctx, p, d)
+	l.recordRuling(p, r)
 	if err := ctx.Err(); err != nil {
 		return d, err
 	}
 	if r.Effect == "deny" {
-		l.judgeDenials++
-		l.judgeChanged = true
 		return permission.Decision{Effect: "deny", Reason: lang.Errorf("도구 호출 막힘: %s — %w", p.Tool, r.Reason)}, nil
 	}
 	now, err := l.decision(p, mode)
@@ -60,9 +69,6 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	if p.Action == "shell" {
 		action.Repositories, action.Copies, action.Unkept = p.at.repositories, p.at.files, !p.whole
 	}
-	if l.judgeDenials >= judgeDenialLimit {
-		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 모델이 %d번 연달아 거부하여 확인이 필요함", judgeDenialLimit)}
-	}
 	if p.Action == "write" {
 		action.Path, action.Arguments = d.Path, json.RawMessage(p.arguments)
 		_, err := os.Stat(action.Path)
@@ -77,6 +83,10 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
 	}
 	action.Conversation = words
+	action.Attempts, err = l.attempts()
+	if err != nil {
+		return judge.Ruling{Effect: "ask", Reason: lang.Errorf("허락 판단 실패: 최근 대화를 읽을 수 없음 · %w", err)}
+	}
 	return checker.ReviewAction(ctx, action)
 }
 

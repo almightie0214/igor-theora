@@ -131,7 +131,7 @@ func (l *live) permitPort(ctx context.Context, p Pending, u *url.URL, does strin
 		return "", nil
 	}
 	p.Target, p.does, p.arguments = place, does, ""
-	refused, err := l.step.blocked(l.permitAsked(ctx, p, "", nil))
+	refused, err := l.step.blocked(l.permitAsked(ctx, p, nil))
 	if refused == "" && err == nil {
 		l.Browser.Let(l.c.ID, place)
 	}
@@ -236,7 +236,7 @@ func (l *live) permitOutside(ctx context.Context, p Pending, a browsing) (string
 	if err != nil {
 		return "", err
 	}
-	return l.step.blocked(l.permitAsked(ctx, p, fingerprint(browserTool, sameArguments(given)), given))
+	return l.step.blocked(l.permitAsked(ctx, p, given))
 }
 
 // shownAddress is an address without what may let somebody in.

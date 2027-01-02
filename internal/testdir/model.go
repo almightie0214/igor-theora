@@ -104,6 +104,9 @@ func explanation(t *testing.T, req codex.Request) codex.Response {
 	if err != nil {
 		t.Errorf("what is to be explained: %v", err)
 	}
+	if !bytes.Contains(req.Tools[0].Parameters, []byte(`"ask"`)) {
+		return CallReply(explainTool, "does", "Brief: "+deed.Call.Command+deed.Call.Function)
+	}
 	var scripts []string
 	for _, s := range deed.Scripts {
 		scripts = append(scripts, s.Text)

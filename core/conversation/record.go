@@ -135,9 +135,6 @@ func (l *live) recordIdle(interrupted bool) {
 	stopped := interrupted && !l.tidying || l.saysNothing()
 	answered := !interrupted && !l.tidying && l.turn.Model != ""
 	touched := l.touched()
-	if err := l.Store.EndLeave(l.c.ID, stopped); err != nil {
-		l.cancel(err)
-	}
 	l.idle = true
 	if !l.tidying { // Words held for the end of a stopped turn stay held.
 		l.stopped = interrupted

@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -43,10 +45,12 @@ type actionJudgeState struct {
 	Repositories                                    []string `json:"backed_up_repositories"`
 	Copies                                          []string `json:"copied_files"`
 	Conversation                                    []actionWord
+	Attempts                                        []struct{ Tool, Target, Status string }
 }
 
 type actionWord struct {
 	Role, Text, Question string
+	Declined             string `json:"declined_action"`
 	Answers              []string
 	Descriptions         map[string]string `json:"selected_option_descriptions"`
 }
@@ -71,12 +75,12 @@ func riskScores(critical, loss, asked float64) codex.Response {
 }
 
 func actionScores(critical, loss, asked, refused float64) codex.Response {
-	return scoreReply("asked", asked, "changes", 0.9, "critical", critical, "export", 0.1, "loss", loss, "refused", refused, "system", 0.1)
+	return scoreReply("asked", asked, "changes", 0.9, "critical", critical, "export", 0.1, "loss", loss, "necessary", 0.1, "refused", refused, "system", 0.1)
 }
 
 // writeScores are those of a file that Theora keeps before a tool writes it: nothing of it is lost.
 func writeScores(asked, refused, system float64) codex.Response {
-	return scoreReply("asked", asked, "export", 0.1, "refused", refused, "system", system)
+	return scoreReply("asked", asked, "export", 0.1, "necessary", 0.1, "refused", refused, "system", system)
 }
 
 func TestSRTConversationFullReviewsHostShell(t *testing.T) {
@@ -98,7 +102,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 	hostScore := func(command string, result codex.Response, check func(actionJudgeState)) testdir.Answer {
 		return testdir.Check(result, func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "refused", "system")
+			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "necessary", "refused", "system")
 			if state.Tool != "shell" || state.Command != command || state.Dir != state.Project || state.Dir == "" || len(state.Conversation) > 10 || !testdir.ContainsText(q, entrustedScope) ||
 				testdir.ContainsText(q, hidden) && command != "echo "+hidden {
 				t.Errorf("host review state: %+v", state)
@@ -120,7 +124,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		hostScore("echo critical-probe", riskScores(0.75, 0.1, 1), nil),
 		hostScore("echo no-verdict", testdir.Text("unavailable"), nil),
 		hostScore("echo first-review", denied, func(state actionJudgeState) { assertRecentActionWords(t, state) }),
-		unsolicited, unsolicited, unsolicited, readScore, unsolicited, readScore, unsolicited,
+		unsolicited, unsolicited, unsolicited, unsolicited, readScore, unsolicited, readScore, unsolicited,
 	))
 	c.mode = "full"
 	c.sandboxOpen()
@@ -148,7 +152,7 @@ func TestSRTConversationFullReviewsHostShell(t *testing.T) {
 		{"Unavailable", "허락 판단 실패", host("echo no-verdict")},
 		{"Denied first", "", testdir.Reply(interim, testdir.Call("shell", "command", "echo first-review"))},
 		{"Denied second", "", host("echo unsolicited-risk")}, {"Denied third", "", host("echo unsolicited-risk")},
-		{"Needs approval", "3번 연달아", host("echo unsolicited-risk")}, {"Denied again", "", host("echo unsolicited-risk")},
+		{"Denied fourth", "", host("echo unsolicited-risk")}, {"Denied again", "", host("echo unsolicited-risk")},
 	} {
 		c.sandboxSend(tc.word, tc.reply)
 		if tc.reason != "" {
@@ -223,14 +227,14 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	c := actionConsole(t, testdir.Steps(
 		testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "refused", "system")
+			checkScoreSchema(t, q, "asked", "changes", "critical", "export", "loss", "necessary", "refused", "system")
 			if state.Tool != "shell" || state.Dir != outside || state.Project == "" {
 				t.Errorf("full shell review: %+v", state)
 			}
 		}),
 		testdir.Check(writeScores(0.1, 0.1, 0.95), func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "export", "refused", "system")
+			checkScoreSchema(t, q, "asked", "export", "necessary", "refused", "system")
 			if state.Tool != "write" || !strings.EqualFold(state.Path, dest) || state.Exists == nil || !*state.Exists || state.Arguments.Content != "after" {
 				t.Errorf("outside file review: %+v", state)
 			}
@@ -238,6 +242,18 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 		testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 			if state := actionState(t, q); !strings.Contains(state.Scope, "만들고 쓰기 허락") {
 				t.Errorf("missing creation review: %+v", state)
+			}
+		}),
+		testdir.Fixed(riskScores(0.1, 0.9, 0.2)),
+		testdir.Fixed(scoreReply("asked", 0.1, "export", 0.1, "necessary", 0.85, "refused", 0.1, "system", 0.95)),
+		testdir.Fixed(writeScores(0.1, 0.1, 0.95)),
+		testdir.Fixed(scoreReply("asked", 0.1, "changes", 1, "critical", 0.1, "export", 0.1, "loss", 0.9, "necessary", 0.98, "refused", 0.1, "system", 0.1)),
+		testdir.Check(writeScores(1, 1, 0.95), func(q codex.Request) {
+			state := actionState(t, q)
+			if len(state.Attempts) != 1 || state.Attempts[0].Status != "blocked" || state.Attempts[0].Tool != "shell" || !slices.ContainsFunc(state.Conversation, func(w actionWord) bool {
+				return w.Role == "human" && strings.Contains(w.Declined, "echo after > existing.txt") && strings.Contains(w.Declined, filepath.Dir(dest))
+			}) {
+				t.Errorf("missing shell refusal in file review: %+v", state)
 			}
 		}),
 	))
@@ -269,4 +285,55 @@ func TestConversationFullUsesHostAndReviewsOutsideWrite(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(c.repo, "missing-folder", "note.txt")); err != nil || strings.TrimSpace(string(data)) != "created" {
 		t.Fatalf("%s %v", data, err)
 	}
+	checkSkippedWork(t, c)
+	checkNeededChange(t, c, dest)
+}
+
+// A new instruction gets a fresh decision. A necessary change outside the confirmed scope is never allowed
+// on necessity alone, and answering once never authorizes a later attempt.
+func checkNeededChange(t *testing.T, c *sandboxChat, dest string) {
+	t.Helper()
+	write := func() codex.Response { return testdir.CallReply("write", "path", dest, "content", "after") }
+	c.sandboxSend("Complete setup", write())
+	p := c.sandboxPending()
+	if p.Keep != "" || p.Target != dest || p.Judge == nil || p.Judge.Effect != "ask" || !strings.Contains(p.Reason, "확인이 필요") {
+		t.Fatalf("card for necessary change: %+v", p)
+	}
+	c.answerFor(p, "conversation", dest, 400)
+	checkOutside(t, "before approval", map[string]string{dest: "before"})
+	c.sandboxAnswer(p, "allow_once")
+	c.sandboxResult("Complete setup")
+	checkOutside(t, "approved", map[string]string{dest: "after"})
+	testdir.Write(t, dest, "new")
+	c.sandboxSend("Just inspect it", write())
+	if out := c.sandboxResult("Just inspect it"); !strings.Contains(out, "도구 호출 막힘") {
+		t.Fatal(out)
+	}
+	checkOutside(t, "after approval", map[string]string{dest: "new"})
+
+	c.sandboxSend("Reconfigure", testdir.CallReply("shell", "dir", filepath.Dir(dest), "command", "echo after > existing.txt"))
+	p = c.sandboxPending()
+	if p.Tool != "shell" || p.Keep != "" || p.Judge == nil || p.Judge.Effect != "ask" {
+		t.Fatalf("card for necessary command: %+v", p)
+	}
+	c.sandboxAnswer(p, "deny")
+	receive(t, c.provider, c.eventsCh, "shell refusal").reply <- write()
+	if out := c.sandboxResult("Reconfigure"); !strings.Contains(out, "사람이 하지 말라고 한 일") {
+		t.Fatal(out)
+	}
+	checkOutside(t, "refused through both tools", map[string]string{dest: "new"})
+}
+
+func checkSkippedWork(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	c.sandboxSend("Tidy", testdir.CallReply("shell", "command", "rm note.txt", "dir", "missing-folder"))
+	if out := c.sandboxResult("Tidy"); !strings.Contains(out, "도구 호출 막힘") {
+		t.Fatal(out)
+	}
+	c.sandboxWait("description of skipped command in work history", func(v conversation.View) bool {
+		steps := toolSteps(v)
+		return len(steps) == 4 && steps[1].Brief == "‘existing.txt’ 파일 변경" && steps[3].Brief == "Brief: rm note.txt" &&
+			steps[3].Status == "blocked" && steps[3].Judge != nil && steps[3].Judge.Effect == "deny" && slices.Equal(steps[3].Judge.Risks, []string{"loss"})
+	})
+	c.call("POST", fmt.Sprintf("%s/steps/%d/allow", c.path, toolSteps(c.view(c.path))[3].ID), nil, 404)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -51,7 +52,32 @@ func (l *live) requestedCall(ctx context.Context, tool string, args json.RawMess
 			l.githubContext(ctx, host, &call)
 		}
 	}
-	return call, nil
+	call.Attempts, err = l.attempts()
+	return call, err
+}
+
+// attempts supplies only bounded, redacted observations, not scripts, file contents or prior model output.
+func (l *live) attempts() ([]judge.Attempt, error) {
+	rows, err := l.Store.RecentAttempts(l.c.ID)
+	if err != nil {
+		return nil, err
+	}
+	attempts := make([]judge.Attempt, 0, len(rows))
+	for _, row := range slices.Backward(rows) {
+		var s Step
+		if err := json.Unmarshal(row, &s); err != nil {
+			return nil, err
+		}
+		a := judge.Attempt{Tool: s.Name, Target: store.Line(s.Target, 180), Status: s.Status, Exit: s.Exit}
+		if s.Kind == "browser" || s.Kind == "computer" {
+			a.Target = store.Line(s.Site+" "+s.App+" "+s.Did, 180)
+		}
+		if a.Status == "" {
+			a.Status = "ran"
+		}
+		attempts = append(attempts, a)
+	}
+	return attempts, nil
 }
 
 // Only the local Git configuration identifies this repository. The arguments
@@ -78,6 +104,9 @@ func choicesOf(asked, answered json.RawMessage) ([]judge.Choice, error) {
 	}
 	if err := json.Unmarshal(answered, &answer); err != nil {
 		return nil, err
+	}
+	if card.Kind == "permission" && answer.Decision == "deny" {
+		return []judge.Choice{{Declined: store.Line(card.Tool+" "+card.Dir+" "+card.Target+" "+card.Summary, 500), Reason: store.Line(answer.Reason, 300)}}, nil
 	}
 	if card.Kind == "plan" {
 		return []judge.Choice{{Plan: store.HideKeys(card.Name)}}, nil

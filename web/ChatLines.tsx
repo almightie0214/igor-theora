@@ -1,5 +1,5 @@
-import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react'
-import { accountTitle, conversationEndpoint, errorText, request, type AccountList } from './api'
+import { Fragment, useContext, useState, type ReactNode } from 'react'
+import { accountTitle, type AccountList } from './api'
 import type { Item, ToolCall } from './conversation'
 import { useConnection } from './connection'
 import { compact } from './detail'
@@ -9,7 +9,6 @@ import { Leads } from './open'
 import { undoFresh } from './rewind'
 import { schedulesPath } from './schedule'
 import { hideSecrets } from './Secret'
-import { Body, gravest } from './Steps'
 import { useRead } from './useRead'
 import { say } from './text'
 import { toastFailure } from './Toast'
@@ -61,25 +60,3 @@ export function ScheduledBy({of: {name, held}}: {of: {name: string; held: boolea
 
 /** What a turn that a schedule began did not do, for nobody was there to allow it. */
 export const Refused = ({call}: {call: ToolCall}) => <div className="flow"><Icon name="shield"/><span>{say('읽기만 하는 차례라 하지 않음')}</span><code>{hideSecrets(call.target || call.name)}</code></div>
-
-/** A call the judge blocked stays in sight however the work is folded, with the way to let it pass once. It opens, so a
- * person can read the whole of what they would let pass. */
-export function Blocked({call, conversation, answer, refresh}: {call: ToolCall; conversation: string; answer?: {row: number; decision: string}; refresh: () => void}) {
-  const [open,setOpen] = useState(false)
-  const [busy,setBusy] = useState(false), [error,setError] = useState('')
-  const risk = gravest(call.judge), passed = answer?.decision === 'allow_once'
-  async function pass() {
-    setBusy(true); setError('')
-    try {
-      await request(conversationEndpoint(conversation)+'/steps/'+call.id+'/allow',{})
-      refresh()
-    } catch (err) { setError(errorText(err)); setBusy(false) }
-  }
-  // The button waits for the row its press adds. That one may already say that nobody used it, and then it can be pressed again.
-  useEffect(() => setBusy(false), [answer?.row])
-  return <><div className="flow"><Icon name="shield"/><span>{call.name === 'git_push' && call.judge ? say('올리지 않음 · 시킨 일이 아니라고 판단됨') : say('막음')}</span>
-    <button type="button" className="what" aria-expanded={open} onClick={() => setOpen(!open)}><code>{hideSecrets(call.target)}</code></button>
-    {!passed && <>{risk && <span className="hi">{risk.name} {risk.percent}%</span>}<button type="button" className="btn" disabled={busy} onClick={() => void pass()}>{say('이번만 허용')}</button></>}</div>
-    {open && <div className="wkb"><Body call={call} steps={conversationEndpoint(conversation)+'/steps'}/></div>}
-    {error && <div role="alert" className="input-error">{error}</div>}</>
-}

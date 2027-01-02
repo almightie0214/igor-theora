@@ -56,22 +56,14 @@ func networkQuestions() map[string]question {
 	}
 }
 
-// Asked checks the effect of a call against what the person asked to accomplish.
-func (c Checker) Asked(ctx context.Context, call Call) Ruling {
-	values, target, detail := c.evaluate(ctx, call, askedQuestions())
+// ReviewExternal never permits an unverified call when no model could assess it.
+func (c Checker) ReviewExternal(ctx context.Context, call Call) Ruling {
+	values, target, detail := c.evaluate(ctx, call, externalQuestions())
 	if values == nil {
 		return Ruling{Effect: "deny", Reason: detail}
 	}
-	r := values.ruling(target)
-	th := cmp.Or(target.Thresholds, &config.Thresholds{})
-	if score := r.Scores["asked"]; score < scoreThreshold(th.MCP) {
-		r.Effect, r.Reason = "deny", with(lang.Errorf("사람이 맡긴 일의 범위에 맞는 호출로 판단되지 않음 (%.2f, %s)", score, target.Model), detail)
-		return r
-	}
-	r.Effect = "allow"
-	return r
+	return values.decide(target, true, detail)
 }
-
 func (c Checker) Network(ctx context.Context, work string, commands []string, host string, port int) (bool, string) {
 	state := map[string]any{"work": work, "running_commands": commands, "host": host, "port": port}
 	values, target, detail := c.evaluate(ctx, state, networkQuestions())

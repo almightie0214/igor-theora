@@ -396,15 +396,6 @@ func (c nativeCall) shell() (string, error) {
 	return string(data), err
 }
 
-// NativeShell writes what an agent CLI gave its own shell as the arguments of Theora's shell.
-func NativeShell(input string) (string, error) {
-	c, ok := readNative(input)
-	if !ok {
-		return "", lang.Errorf("the call names no single command and folder")
-	}
-	return c.shell()
-}
-
 func (a *agentTurn) nativePermission(ctx context.Context, t agentcli.ToolCall) (bool, error) {
 	call, ok := readNative(string(t.RawInput))
 	name := strings.ToLower(t.Kind)

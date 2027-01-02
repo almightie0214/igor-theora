@@ -72,7 +72,8 @@ func (l *live) speak(ctx context.Context, p *Pending) *judge.Deed {
 	switch {
 	case p.Action == "shell":
 		w.Ask = lang.Say("이 명령을 실행해도 될까요?")
-		deed := l.deedOfShell(p)
+		deed := p.shellDeed()
+		deed.Scripts = l.scriptsOf(p)
 		l.undoOfShell(ctx, p, deed.Scripts)
 		return deed
 	case p.Action == "write":
@@ -83,7 +84,7 @@ func (l *live) speak(ctx context.Context, p *Pending) *judge.Deed {
 	case p.Action == "mcp":
 		server, tool, _ := strings.Cut(p.Target, "/")
 		w.elsewhere(lang.Say("%s에서 ‘%s’ 기능을 실행해도 될까요?", server, tool), "")
-		return &judge.Deed{Call: map[string]any{"tool": "mcp", "service": server, "function": tool, "arguments": cutText(p.arguments)}}
+		return p.mcpDeed()
 	case p.asks != "":
 		w.elsewhere(p.asks, p.Summary)
 	case p.Action == "read" || p.Action == "web" || p.Action == browserTool || p.Tool == fetchTool:
@@ -277,7 +278,12 @@ func cutText(text string) string {
 	return string([]rune(text)[:maxDeedText]) + "…"
 }
 
-func (l *live) deedOfShell(p *Pending) *judge.Deed {
+func (p *Pending) mcpDeed() *judge.Deed {
+	server, tool, _ := strings.Cut(p.Target, "/")
+	return &judge.Deed{Call: map[string]any{"tool": "mcp", "service": server, "function": tool, "arguments": cutText(p.arguments)}}
+}
+
+func (p *Pending) shellDeed() *judge.Deed {
 	call := map[string]any{"tool": "shell", "command": cutText(p.Target), "dir": p.Dir}
 	if p.Stdin != "" {
 		call["stdin"] = cutText(p.Stdin)
@@ -285,7 +291,7 @@ func (l *live) deedOfShell(p *Pending) *judge.Deed {
 	if p.Scope != "" {
 		call["may_write"] = p.Scope
 	}
-	return &judge.Deed{Call: call, Scripts: l.scriptsOf(p)}
+	return &judge.Deed{Call: call}
 }
 
 // scriptNames are the files that a command runs rather than works on.

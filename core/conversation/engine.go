@@ -139,8 +139,6 @@ type live struct {
 	turnSeq       int // the word that began the last turn a person began, which the session tells also of an earlier console's
 	backedUp      int
 	fileTurn      bool
-	judgeDenials  int
-	judgeChanged  bool
 	beyond        outside // what was kept of other folders in the last turn that changed some
 	// steps holds each tool call from its permission check to its output, by call id, and step the one at work.
 	steps map[string]*Step
@@ -479,10 +477,6 @@ func (l *live) ended(err error, anew bool) {
 	if l.ctx.Err() != nil && !l.idle {
 		err = errConsoleOff
 	}
-	// A turn that failed can go on, and then hears of the leave it has not heard of.
-	if failed := l.Store.EndLeave(l.c.ID, over); failed != nil {
-		l.Report(lang.Errorf("쓰지 않은 허락을 끝내지 못함"), failed)
-	}
 	if !over && !anew && l.turnEnded(false) {
 		l.wg.Go(func() { l.left(l.ctx, l.c, l.touched()) })
 	}
@@ -587,10 +581,6 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 	l.leftOut = left
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
-		if err != nil {
-			return err
-		}
-		l.judgeDenials, err = l.Store.LastActionDenials(l.c.ID)
 		if err != nil {
 			return err
 		}

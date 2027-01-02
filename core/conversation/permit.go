@@ -172,7 +172,7 @@ func (l *live) permitTool(ctx context.Context, p Pending, args json.RawMessage, 
 	}
 	if p.Action == "mcp" {
 		p.fixed, p.once = only, l.merges(p.Target)
-		return l.step.blocked(l.permitAsked(ctx, p, fingerprint(p.Target, sameArguments(args)), args))
+		return l.step.blocked(l.permitAsked(ctx, p, args))
 	}
 	return l.permitCall(ctx, p)
 }
@@ -381,7 +381,6 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 			d.Effect = "allow"
 		}
 	}
-	judged := d.Effect == "judge"
 	l.locate(&p, d)
 	d, err = l.reviewDecision(ctx, p, d, mode)
 	if err != nil {
@@ -394,9 +393,6 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		if out, err := l.confirmDecision(ctx, p, d, mode); err != nil || out != "" {
 			return out, err
 		}
-	}
-	if judged && l.judgeDenials > 0 {
-		l.judgeDenials, l.judgeChanged = 0, true
 	}
 	return l.keepFirst(ctx, p)
 }

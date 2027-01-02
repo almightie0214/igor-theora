@@ -1199,22 +1199,30 @@ it('권한 답은 대화에 한 줄로 남고 그 명령은 턴의 한 줄에 �
   expect(document.querySelectorAll('.flow')).toHaveLength(1)
 })
 
-it('허락 판단 모델이 막은 호출은 까닭과 함께 보이고, 누르면 그 호출만 한 번 허용한다', async () => {
-  const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .62, export: .88, system: .1, critical: .2, asked: .03}}}
-  const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(2, 'shell', 'rm -rf seeds', {...blocked, request: 'seeds'}), call(3, 'shell', 'rm -rf labels', blocked)]}]
-  const pass = vi.fn((_: RequestInit) => Response.json({ok: true}))
-  reply('/api/conversations/spring/steps/2/allow', pass)
+it('자동으로 막은 작업은 작업 내역에만 짧게 남고 원문을 펼쳐도 허용할 수 없다', async () => {
+  const blocked = {status: 'blocked' as const, judge: {effect: 'deny' as const, model: 'haiku', scores: {loss: .89, export: .02, system: .84, asked: .32, necessary: .18}, risks: ['loss', 'system']}}
+  const items: Item[] = [{id: 1, kind: 'tools', recorded_at: stamp, calls: [call(2, 'shell', 'rm -rf seeds', {...blocked, brief: '씨앗 폴더 삭제'}), call(3, 'shell', 'rm -rf labels', {...blocked, brief_error: '모델 연결 실패'})]}]
+  const read = vi.fn(() => Response.json({input: {command: 'rm -rf seeds'}, output: ''}))
+  reply('/api/conversations/spring/steps/2', read)
   await open(conversation({items}))
-  expect(told(await element('.flow', 'rm -rf seeds'))).toBe('막음rm -rf seeds자료 내보내기 88%이번만 허용')
-  ;(await button('이번만 허용')).click()
-  await vi.waitFor(() => expect(pass).toHaveBeenCalledOnce())
-  // What ended unused says so, and the person can let it pass again.
-  conversation({items: [...items, {id: 60, kind: 'permission', text: '셸 rm -rf seeds', recorded_at: stamp, data: {id: seedRequest.id, decision: 'lapsed', step: 2}}]})
-  sendEvent('permission', {conversation: 'spring'})
-  await element('.flow', '허용이 쓰이지 않고 끝남')
-  await vi.waitFor(async () => expect((await button('이번만 허용')).disabled).toBe(false))
-  ;(await button('이번만 허용')).click()
-  await vi.waitFor(() => expect(pass).toHaveBeenCalledTimes(2))
+  const history = await element('.toolsum', '작업 내역')
+  expect(document.querySelector('.chat')!.textContent).not.toMatch(/rm -rf|씨앗 폴더|89%|이번만 허용/)
+  history.click()
+  const row = await element('.wk', '씨앗 폴더 삭제')
+  expect(told(row)).toBe('실행하지 않음씨앗 폴더 삭제')
+  expect(told(await element('.wk', '명령 실행'))).toBe('실행하지 않음명령 실행')
+  expect(document.querySelector('.chat')!.textContent).not.toMatch(/rm -rf|89%|이번만 허용/)
+  row.click()
+  const detail = await element('.wkb', '시스템 설정이나 권한이 바뀔 수 있습니다.')
+  expect(detail.textContent).toContain('자료가 사라지면 되돌리기 어려울 수 있습니다.')
+  expect(detail.textContent).not.toContain('개인 자료가 외부로')
+  expect(read).not.toHaveBeenCalled()
+  expect(detail.textContent).not.toMatch(/rm -rf|89%|이번만 허용/)
+  ;(await element('.wkb button', '원문과 판단 근거 보기')).click()
+  await element('.wkb .kvs', 'rm -rf seeds')
+  expect(detail.textContent).toContain('되돌릴 수 없는 손실 89%')
+  expect(detail.textContent).toContain('꼭 필요함 18%')
+  expect(detail.textContent).not.toContain('이번만 허용')
 })
 
 it('behavior 84: the shell permission card shows the working directory, input and environment', async () => {

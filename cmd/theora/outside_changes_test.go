@@ -48,7 +48,7 @@ func TestConversationOutsideFilesGoBack(t *testing.T) {
 	review := func(refused float64) testdir.Answer {
 		return testdir.Check(writeScores(0.1, refused, 0.1), func(q codex.Request) {
 			state := actionState(t, q)
-			checkScoreSchema(t, q, "asked", "export", "refused", "system")
+			checkScoreSchema(t, q, "asked", "export", "necessary", "refused", "system")
 			if !strings.EqualFold(state.Path, page) && !strings.EqualFold(state.Path, memory) || !state.Recoverable {
 				t.Errorf("review: %+v", state)
 			}
@@ -131,7 +131,7 @@ func TestConversationOutsideCommandsGoBack(t *testing.T) {
 		})
 	}
 	fine := review(riskScores(0.1, 0.1, 0.1))
-	reads := scoreReply("asked", 0.1, "changes", 0.05, "critical", 0.1, "export", 0.1, "loss", 0.1, "refused", 0.1, "system", 0.1)
+	reads := scoreReply("asked", 0.1, "changes", 0.05, "critical", 0.1, "export", 0.1, "loss", 0.1, "necessary", 0.1, "refused", 0.1, "system", 0.1)
 	c := actionConsole(t, testdir.Steps(review(riskScores(0.1, 0.95, 0.1)), review(reads), fine, fine, fine, fine, fine))
 	c.mode = "full"
 	c.sandboxOpen()

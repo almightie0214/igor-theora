@@ -75,13 +75,13 @@ func (j *judgeConsole) classify(t *testing.T, req codex.Request) (codex.Response
 	if j.fail == "unavailable" {
 		return codex.Response{}, &testdir.HTTPError{Status: http.StatusInternalServerError, Body: "fixture busy", Header: http.Header{"Retry-After": {"0"}}}
 	}
-	checkScoreSchema(t, req, "asked")
-	a := testdir.Reply(codex.Item{Kind: "message", Role: "assistant", Text: "I have submitted the scores."}, testdir.Call("submit_scores", "asked", 0.12))
+	checkScoreSchema(t, req, "asked", "necessary", "refused")
+	a := testdir.Reply(codex.Item{Kind: "message", Role: "assistant", Text: "I have submitted the scores."}, testdir.Call("submit_scores", "asked", 0.12, "necessary", 0.1, "refused", 0.1))
 	switch j.fail {
 	case "text":
 		a = testdir.Text("{\"asked\":0.99}")
 	case "bad score":
-		a = testdir.CallReply("submit_scores", "asked", 1.1)
+		a = testdir.CallReply("submit_scores", "asked", 1.1, "necessary", 0.1, "refused", 0.1)
 	}
 	a.Usage.Input, a.Usage.Output = 17, 2
 	return a, nil
@@ -126,7 +126,7 @@ func (j *judgeConsole) jevReply(t *testing.T, w http.ResponseWriter, r *http.Req
 	case http.StatusInternalServerError:
 		http.Error(w, "fixture-jev-key", status)
 	default:
-		io.WriteString(w, `{"answers":{"asked":{"noul":0.12}},"usage":{"input_tokens":23,"output_tokens":3}}`)
+		io.WriteString(w, `{"answers":{"asked":{"noul":0.12},"necessary":{"noul":0.1},"refused":{"noul":0.1}},"usage":{"input_tokens":23,"output_tokens":3}}`)
 	}
 }
 
@@ -147,13 +147,13 @@ func (j *judgeConsole) googleReply(t *testing.T, w http.ResponseWriter, r *http.
 	var state struct{ Request, Tool string }
 	q := input.Questions["q0"]
 	if r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != "fixture-google-key" || r.Header.Get("Authorization") != "" ||
-		input.Model != "custom-decision" || len(input.Questions) != 1 || q.Type != "noul" || q.Instructions == "" ||
+		input.Model != "custom-decision" || len(input.Questions) != 3 || q.Type != "noul" || q.Instructions == "" ||
 		len(q.Criteria) != 2 || q.Criteria["true_description"] == "" || q.Criteria["false_description"] == "" ||
 		json.Unmarshal([]byte(input.Input), &state) != nil || state.Tool != "desk/lookup" {
 		t.Errorf("invalid Google decision request: %+v", input)
 	}
 	j.attempts = append(j.attempts, input.Model)
-	fmt.Fprintf(w, `{"answers":{"q0":{"noul":%g}},"usage":{"total_input_tokens":13}}`, j.googleScore)
+	fmt.Fprintf(w, `{"answers":{"q0":{"noul":%g},"q1":{"noul":0.1},"q2":{"noul":0.1}},"usage":{"total_input_tokens":13}}`, j.googleScore)
 }
 
 // Check the schema received by the HTTP provider, including the closed set of answers.
