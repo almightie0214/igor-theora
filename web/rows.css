@@ -38,6 +38,8 @@
 @media (max-width: 759.98px) { .lnew input { height: 44px } .menu .lrow .ib { width: 44px; height: 44px } }
 /* a row on its way to another place */
 .moving .srow { cursor: grabbing }
+:is(.conv[data-row], .tab[data-tab-id], .otab[data-item]):not(:has(input)) { user-select: none }
+.moving-item { position: fixed; top: 0; left: 0; z-index: 100; pointer-events: none; user-select: none; max-width: 16rem; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px #0002 }
 .conv.before { box-shadow: 0 -2px 0 var(--accent-fg) }
 .conv.after { box-shadow: 0 2px 0 var(--accent-fg) }
 .conv.over, .srow.over { outline: 2px solid var(--accent-fg); outline-offset: -2px; border-radius: 6px }

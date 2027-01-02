@@ -236,15 +236,36 @@ it('새 탭 생성과 대화 드래그 분할에 애니메이션을 적용하고
     expect(animated.some(el => el.classList.contains('tab'))).toBe(true)
     const panes = await element('.panes')
     vi.spyOn(panes, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1200, 600))
-    const data = {types: ['application/x-theora-place'], dropEffect: 'none', getData: () => first}
-    const dragOver = new Event('dragover', {bubbles: true, cancelable: true})
-    Object.defineProperties(dragOver, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
-    panes.dispatchEvent(dragOver)
+    // The row can disappear before the browser reports the end. Moving back over the list must not leave it in drag mode.
+    const spring = await element('[data-place="' + first + '"]')
+    // The DOM emulator only supplies Event for DragEvent.
+    vi.stubGlobal('DragEvent', class extends MouseEvent {
+      dataTransfer: DataTransfer | null
+      constructor(type: string, init: DragEventInit) { super(type, init); this.dataTransfer = init.dataTransfer ?? null }
+    })
+    const start = new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()})
+    spring.dispatchEvent(start)
+    await element('.task-scroll.moving')
+    autumnRow.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse'}))
+    await vi.waitFor(() => expect(document.querySelector('.task-scroll.moving')).toBeNull())
+    // In the app a move stays within the window. Losing capture cancels the preview without opening a side.
+    window.theoraDesktop = {quit:false, startup:false, repairing:'', helper:'', hotkey:'', connectionError:''}
+    window.dispatchEvent(new Event('theora-desktop'))
+    await element('.titlebar .tabs')
+    expect(spring.getAttribute('draggable')).toBe('false')
+    vi.spyOn(document, 'elementFromPoint').mockReturnValue(panes)
+    const point = (type: string, x: number) => spring.dispatchEvent(new PointerEvent(type, {pointerId: 1, pointerType: 'mouse', isPrimary: true,
+      bubbles: true, clientX: x, clientY: 300, buttons: type === 'pointerup' ? 0 : 1}))
+    point('pointerdown', 120)
+    point('pointermove', 900)
+    await element('.dropzone', '오른쪽에 열기')
+    point('lostpointercapture', 900)
+    await vi.waitFor(() => expect(document.querySelector('.dropzone,.panes.two,.moving-item')).toBeNull())
+    point('pointerdown', 120)
+    point('pointermove', 900)
     await element('.dropzone', '오른쪽에 열기')
     animated.length = 0
-    const drop = new Event('drop', {bubbles: true, cancelable: true})
-    Object.defineProperties(drop, {dataTransfer: {value: data}, clientX: {value: 900}, clientY: {value: 300}})
-    panes.dispatchEvent(drop)
+    point('pointerup', 900)
     await element('.panes.two')
     expect(animated.some(el => el.classList.contains('main'))).toBe(true)
     // With prefers-reduced-motion, new tabs skip script animations.
@@ -256,6 +277,7 @@ it('새 탭 생성과 대화 드래그 분할에 애니메이션을 적용하고
     await vi.waitFor(() => expect(document.querySelectorAll('.tabs > .tab')).toHaveLength(3))
     expect(animated).toHaveLength(0)
   } finally {
+    delete window.theoraDesktop
     HTMLElement.prototype.animate = origAnimate
   }
 })

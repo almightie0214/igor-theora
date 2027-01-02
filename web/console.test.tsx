@@ -963,6 +963,13 @@ it('캔버스의 화면은 내용이 다 보이는 크기로 놓이고, 끌면 �
       on.dispatchEvent(new PointerEvent(type, {clientX: 100 + at * x * k, clientY: 100 + at * y * k, pointerId: 1, pointerType: 'mouse', bubbles: true}))
   }
   const sent = (call: number) => JSON.parse(String(put.mock.calls[call][0].body)).places
+  // A window can lose capture before the button comes up. The next move must not keep carrying the frame.
+  const board = await element('.board')
+  for (const [type, x] of [['pointerdown', 100], ['pointermove', 200], ['lostpointercapture', 200], ['pointermove', 300]] as const)
+    frame('폰').querySelector('.cb')!.dispatchEvent(new PointerEvent(type, {clientX: x, pointerId: 1, pointerType: 'mouse', bubbles: true}))
+  await new Promise(requestAnimationFrame)
+  expect(board.classList.contains('pan')).toBe(false)
+  expect(place('폰')).toEqual([1328, 472, 390, 844])
   drag(frame('폰').querySelector('.cb')!, 400, 0)
   await vi.waitFor(() => expect(place('폰')).toEqual([1728, 472, 390, 844]))
   expect(sent(0)).toEqual({'설정': {x: 0, y: 472}, '폰': {x: 1728, y: 472}, '옛 화면': {x: 0, y: 0, w: 420, h: 280}})

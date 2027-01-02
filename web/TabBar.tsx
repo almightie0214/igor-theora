@@ -1,6 +1,6 @@
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject } from 'react'
 import { tip } from './actions'
-import { pageDragType, placeType } from './Attachments'
+import { placeType } from './Attachments'
 import { Dot, type Attention } from './attention'
 import { inApp } from './Desktop'
 import { Icon, IconButton } from './icons'
@@ -8,7 +8,7 @@ import { LabelMark } from './RowMenu'
 import { Rename, Rows } from './rows'
 import type { Layout } from './tabs'
 import { say } from './text'
-import { hideTip } from './Tips'
+import { itemDrag } from './itemDrag'
 import './tabs.css'
 
 /** What an address shows, for its name where the screen itself is not read. The id is the conversation's or the Task's, and that of a
@@ -24,7 +24,7 @@ export function useTabDrop(count: number, move: (held: string, to: number) => vo
   const [held, setHeld] = useState<string>()
   // The number of the tab that what is dragged would stand before, which can be one past the last.
   const [spot, setSpot] = useState<{at: number; tab: boolean}>()
-  return {held, spot: spot?.tab ? spot.at : undefined, hold: setHeld, handlers: {
+  return {held, spot: spot?.tab ? spot.at : undefined, hold: (name?: string) => { setHeld(name); if (name === undefined) setSpot(undefined) }, handlers: {
     'data-over': spot && !spot.tab || undefined,
     onDragOver(e: DragEvent) {
       if (!Array.from(e.dataTransfer.types).includes(placeType)) return
@@ -100,18 +100,10 @@ export function TabBar({layout: {tabs, at}, covered, pair, about, drop: {held, h
     <div className="tabs" role="tablist" aria-label={say('열어 둔 대화')} ref={box} onWheel={e => { box.current!.scrollLeft += e.deltaY || e.deltaX }}>
       {tabs.map(({sides, on}, i) => {
         const here = i === at && !covered, name = about(sides[0]).id
-        return <div key={name} data-tab-id={name} role="presentation" draggable={!renaming}
+        return <div key={name} data-tab-id={name} role="presentation" draggable={!renaming && !inApp()}
           className={['tab', here && 'on', sides.length > 1 && 'duo', held === name && 'drag', spot === i ? 'before' : spot === tabs.length && i === spot - 1 && 'after'].filter(Boolean).join(' ')}
           onMouseDown={e => { if (e.button === 1) e.preventDefault() }} onAuxClick={e => { if (e.button === 1) close(i) }}
-          onDragStart={e => {
-            hideTip()
-            e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData(pageDragType, '')
-            e.dataTransfer.setData(placeType, sides[on])
-            e.dataTransfer.setData('text/plain', about(sides[on]).name)
-            // Changing the tab while the browser takes its picture would end the drag.
-            setTimeout(() => hold(name))
-          }} onDragEnd={() => hold(undefined)}>
+          {...!renaming && itemDrag('[data-tab-id]', () => ({place: sides[on], title: about(sides[on]).name, hold: active => hold(active ? name : undefined)}))}>
           {sides.map((side, j) => {
             const of = about(side)
             return <Fragment key={of.id}>{j > 0 && <i className="cut"/>}

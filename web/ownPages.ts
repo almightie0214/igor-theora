@@ -69,11 +69,19 @@ const keys = () => [...actionIds.filter(id => actions[id].terminal && !actions[i
 
 /** Whether something of the console is being dragged. It may be dropped where nothing is to be seen before it comes. */
 let dragged = false
-// The end is not told of what left the screen on the way, but the mouse moves only when nothing is dragged.
-for (const [what, on] of [['dragstart', true], ['dragend', false], ['pointermove', false]] as const) window.addEventListener(what, () => {
+export function coverPages(on: boolean) {
   if (dragged === on) return
   dragged = on
   tell()
+}
+// An image or text selection can start a native drag. The source may disappear before dragend.
+window.addEventListener('dragstart', () => {
+  coverPages(true)
+  const controller = new AbortController()
+  for (const name of ['dragend', 'pointermove', 'pointerdown']) window.addEventListener(name, () => {
+    controller.abort()
+    coverPages(false)
+  }, {signal: controller.signal, capture: true})
 }, true)
 
 /** Tells the app how the console has the pages now, if that changed. */

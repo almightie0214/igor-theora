@@ -1,8 +1,8 @@
 import { useState, type DragEvent } from 'react'
-import { fromPage, placeType } from './Attachments'
+import { fromPage } from './Attachments'
 import type { Placing } from './RowMenu'
 import type { Section } from './sections'
-import { hideTip } from './Tips'
+import { itemDrag } from './itemDrag'
 
 /** Rows dragged to another place in the list. Among the pinned and under a label the person's own order holds; elsewhere
  * time and state put them in order, so there a row can only stop being pinned or lose its label. The parts are what is
@@ -38,16 +38,10 @@ export function useDragging(parts: Section[], whole: (key: string) => string[], 
     mark: (id: string) => spot?.row === id && id !== held ? spot.after ? ' after' : ' before' : '',
     takes: (key: string) => spot?.part?.key === key && !spot.row,
     handlers: {
-      onDragStart(e: DragEvent) {
-        const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]')
-        if (!row) return
-        hideTip()
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData(placeType, row.dataset.place!)
-        e.dataTransfer.setData('text/plain', row.querySelector('.t')?.textContent ?? '')
-        // Changing the row while the browser takes its picture would end the drag.
-        setTimeout(() => setHeld(row.dataset.row!))
-      },
+      ...itemDrag('[data-row]:not(:has(input))', row => ({
+        place: row.dataset.place, title: row.querySelector('.t')?.textContent ?? '',
+        hold: on => on ? setHeld(row.dataset.row!) : end(),
+      })),
       onDragOver(e: DragEvent) {
         const to = find(e)
         if (!held || !takes(to.part)) return setSpot(undefined)
@@ -56,7 +50,7 @@ export function useDragging(parts: Section[], whole: (key: string) => string[], 
         if (spot?.part?.key !== to.part?.key || spot?.row !== to.row || spot?.after !== to.after) setSpot(to)
       },
       onDragLeave(e: DragEvent<HTMLElement>) { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSpot(undefined) },
-      onDrop: drop, onDragEnd: end,
+      onDrop: drop,
     }}
 }
 

@@ -17,7 +17,8 @@ import { openMenu, type Line } from './PointMenu'
 import { isShared, readScreen } from './route'
 import { oneLine } from './Secret'
 import { say } from './text'
-import { hideTip } from './Tips'
+import { itemDrag } from './itemDrag'
+import { inApp } from './Desktop'
 import { focusPanel, type Stance, type usePanel } from './usePanel'
 import './opentabs.css'
 
@@ -122,16 +123,14 @@ export function OpenTabs({panel, known, phone, big, widen, hide}: {
         {close(card.title, '', panel.closeFront)}</div>}
       {items.map((item, i) => {
         const {name, title, mark, count} = looks[i], on = item === at && !card, shell = panel.shellOf(item)
-        return <div key={item} role="presentation" data-item={i} draggable={!phone && panel.naming !== item}
+        const movable = !phone && panel.naming !== item
+        return <div key={item} role="presentation" data-item={i} draggable={movable && !inApp()}
           className={['otab', on && 'on', held === item && 'drag', shell && 'shell', held && (spot === i ? 'before' : spot === items.length && i === spot - 1 && 'after')].filter(Boolean).join(' ')}
           onContextMenu={press.contextMenu} onPointerDown={press.start} onPointerMove={press.move} onPointerUp={press.cancel} onPointerCancel={press.cancel} {...middle(item)}
-          onDragStart={e => {
-            hideTip()
-            e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData('text/plain', title)
-            // Changing the tab while the browser takes its picture would end the drag.
-            setTimeout(() => setHeld(item))
-          }} onDragEnd={() => { setHeld(undefined); setSpot(undefined) }}>
+          {...movable && itemDrag('[data-item]', () => ({title, hold: active => {
+            setHeld(active ? item : undefined)
+            if (!active) { setSpot(undefined); setBelow(false) }
+          }}))}>
           {panel.naming === item ? <TabName panel={panel} name={name}/>
             : <button type="button" className="oname" role="tab" aria-selected={on} aria-haspopup="menu" title={title} onClick={() => pick(item)}>{mark}<span className="ell">{name}</span>{!!count && <span className="badge">{count}</span>}</button>}
           {close(name, panel.sureOf(item), () => void panel.close(item))}
