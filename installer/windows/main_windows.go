@@ -79,6 +79,9 @@ func dispatch() error {
 			fmt.Println(strings.TrimPrefix(filepath.Base(dir), "Theora-"))
 		}
 		return err
+	case "prepare-quit":
+		_, err := config.CleanDesktopQuit(home)
+		return err
 	case "webview":
 		return webview()
 	case "plan":

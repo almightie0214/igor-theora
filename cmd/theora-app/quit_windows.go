@@ -175,36 +175,52 @@ func (d *desktop) serveQuit() error {
 // Publish only after reserving a fresh pipe. The kernel closes the
 // non-inheritable file and deletes the endpoint even on process failure.
 func publishQuit(home, nonce string, sa windows.SecurityAttributes) error {
-	dir := filepath.Join(home, "data")
-	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+	path := config.DesktopQuitPath(home)
+	if err := fileio.EnsurePrivateDirectory(filepath.Dir(path)); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "desktop.quit")
+	busy, err := config.CleanDesktopQuit(home)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return lang.Errorf("다른 프로그램이 Theora 종료 파일을 사용 중입니다. 실행 중인 Theora를 끝낸 뒤 다시 시도하세요 · %s", path)
+	}
 	h, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.GENERIC_WRITE|windows.DELETE,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_DELETE, &sa, windows.CREATE_NEW, windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
 	if err != nil {
 		return fmt.Errorf("%s · %w", path, err)
 	}
 	var n uint32
-	return windows.WriteFile(h, []byte(fmt.Sprintf("%d %s", os.Getpid(), nonce)), &n, nil)
+	if err = windows.WriteFile(h, []byte(fmt.Sprintf("%d %s", os.Getpid(), nonce)), &n, nil); err != nil {
+		return fmt.Errorf("%s · %w", path, errors.Join(err, windows.CloseHandle(h)))
+	}
+	return nil
 }
 
 func requestQuit(home string, report func(string)) error {
-	name := windows.StringToUTF16Ptr(filepath.Join(home, "data", "desktop.quit"))
-	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, 0, 0)
+	busy, err := config.CleanDesktopQuit(home)
+	if err != nil {
+		return err
+	}
+	if !busy {
+		return theora.StopInstalledHome(home, report)
+	}
+	path := config.DesktopQuitPath(home)
+	name := windows.StringToUTF16Ptr(path)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return theora.StopInstalledHome(home, report)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%s · %w", path, err)
 	}
-	f := os.NewFile(uintptr(h), "desktop.quit")
+	f := os.NewFile(uintptr(h), path)
 	var pid uint32
 	var nonce string
 	_, err = fmt.Fscan(f, &pid, &nonce)
-	f.Close()
-	if err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err != nil {
+		return fmt.Errorf("%s · %w", path, err)
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

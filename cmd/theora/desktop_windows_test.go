@@ -2,10 +2,12 @@ package main_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,24 +90,59 @@ func privateGit(t *testing.T, home string) string {
 	return filepath.Join(dest, "cmd", "git.exe")
 }
 
+var buildDesktop = sync.OnceValue(func() error {
+	build := exec.Command("go", "build", "-tags", "production,devtools", "-ldflags", "-H=windowsgui", "-o", binaryPath("theora-app"), "./cmd/theora-app")
+	build.Dir = filepath.Join("..", "..")
+	// The app needs modules that these tests do not, so the build may fetch them.
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=")
+	if out, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("build app: %w: %s", err, out)
+	}
+	return nil
+})
+
+func installDesktop(t *testing.T, home string) string {
+	t.Helper()
+	if err := buildDesktop(); err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(home, "bin", "theora-app.exe")
+	if err := os.MkdirAll(filepath.Dir(app), 0700); err != nil {
+		t.Fatal(err)
+	}
+	testdir.CleanupBinary(t, app)
+	if err := copyExecutable(binaryPath("theora-app"), app); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+// A reused PID in an orphaned file must not make the installer wait for this test process.
+func TestDesktopQuitAfterInterruptedSession(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	app := installDesktop(t, home)
+	path := filepath.Join(home, "data", "desktop.quit")
+	testdir.Write(t, path, fmt.Sprintf("%d stale", os.Getpid()))
+	cmd := exec.CommandContext(t.Context(), app, "--quit")
+	cmd.Env = append(os.Environ(), "USERPROFILE="+profile, "HOME="+profile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("quit: %v: %s", err, out)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("stale endpoint %s: %v", path, err)
+	}
+}
+
 // Start the installed GUI executable exactly as the desktop server does.
 // Keep the definition lock until the reply arrives so EOF can never be
 // mistaken for the child's startup notification.
 func TestSRTDesktopRunStart(t *testing.T) {
 	testdir.SRT(t)
 	j := consoleNewJob(t)
-	bin := filepath.Join(j.home, "bin")
-	app := filepath.Join(bin, "theora-app.exe")
-	worker := filepath.Join(bin, "theora-worker.exe")
-	testdir.CleanupBinary(t, app)
+	app := installDesktop(t, j.home)
+	worker := filepath.Join(j.home, "bin", "theora-worker.exe")
 	testdir.CleanupBinary(t, worker)
-	build := exec.CommandContext(t.Context(), "go", "build", "-tags", "production,devtools", "-ldflags", "-H=windowsgui", "-o", app, "./cmd/theora-app")
-	build.Dir = filepath.Join("..", "..")
-	// The app needs modules that these tests do not, so the build may fetch them. Everything else here stays offline.
-	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build app: %v: %s", err, out)
-	}
 	if err := copyExecutable(binaryPath("theora-worker"), worker); err != nil {
 		t.Fatal(err)
 	}
